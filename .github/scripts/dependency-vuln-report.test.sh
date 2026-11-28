@@ -94,7 +94,7 @@ DEPENDABOT_ALERTS_JSON="$WORK/notarray.json" DEPENDABOT_CRITICAL_BASELINE="$WORK
   bash "$SCRIPT" > /dev/null 2>&1
 check_nonzero "8. non-array payload fails the report" "$?"
 
-# 9. The workflow wiring: weekly schedule, security-events read, uses the script.
+# 9. The workflow wiring: weekly schedule, vulnerability-alerts read, uses the script.
 [ -f "$WF" ] && ok "9. workflow exists" || bad "9. workflow missing"
 grep -q "cron:" "$WF" && ok "9a. scheduled" || bad "9a. no cron schedule"
 grep -q "vulnerability-alerts: read" "$WF" && ok "9b. vulnerability-alerts read" || bad "9b. missing vulnerability-alerts: read"

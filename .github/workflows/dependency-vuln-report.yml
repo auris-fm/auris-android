@@ -6,7 +6,7 @@
 # decides the previous run was answered.
 #
 # Dependabot alerts cover the Gradle dependencies (reported by submit-gradle-dependencies.yml)
-# and the Ruby tooling in Gemfile.lock. Reading them needs `security-events: read` on the
+# and the Ruby tooling in Gemfile.lock. Reading them needs `vulnerability-alerts: read` on the
 # workflow token; nothing else uses that permission.
 name: "Dependency vulnerability report"
 

@@ -48,7 +48,7 @@ class WebSocketCloudTurnTransportNoTerminalTest {
         accessToken = "token",
         requestId = "req-1",
         request = "play something",
-        context = mock(),
+        context = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteContext(),
         capabilities = emptyList(),
         codecs = listOf("opus@48k"),
         routeHint = null,

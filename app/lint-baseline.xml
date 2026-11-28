@@ -1,499 +1,707 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<issues format="6" by="lint 8.13.2" type="baseline" client="gradle" dependencies="true" name="AGP (8.13.2)" variant="all" version="8.13.2">
+<issues format="6" by="lint 9.3.2" type="baseline" client="gradle" dependencies="true" name="AGP (9.3.2)" variant="all" version="9.3.2">
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="            val navigateToSignIn = Build.MANUFACTURER.lowercase() == &quot;mercedes-benz&quot; &amp;&amp; Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.R"
+        errorLine2="                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/account/ChangeEmailFragment.kt"
-            line="82"
-            column="18"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/account/AccountActivity.kt"
+            line="98"
+            column="89"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/profile/cloud/CloudFilesFragment.kt"
-            line="153"
-            column="18"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/AppearanceSettingsFragment.kt"
+            line="195"
+            column="13"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &amp;&amp; mode == AudioManager.MODE_CALL_SCREENING) ||"
+        errorLine2="             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/EffectsFragment.kt"
-            line="79"
-            column="18"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/gate/AudioModeCallWatcher.kt"
+            line="52"
+            column="14"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &amp;&amp;"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/podcasts/view/episode/EpisodeFragment.kt"
-            line="214"
-            column="18"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/gate/AudioModeCallWatcher.kt"
+            line="54"
+            column="17"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                            Build.VERSION.SDK_INT > 29 -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()"
+        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/HelpFragment.kt"
-            line="75"
-            column="18"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/bookmark/BookmarksFragment.kt"
+            line="177"
+            column="29"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        contentPadding = if (Build.VERSION.SDK_INT > 29) {"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/podcasts/view/ProfileEpisodeListFragment.kt"
-            line="227"
-            column="18"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/chapters/ChaptersPage.kt"
+            line="44"
+            column="30"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="    if (Build.VERSION.SDK_INT &lt;= Build.VERSION_CODES.S_V2) {"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/search/SearchFragment.kt"
-            line="117"
-            column="18"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/views/extensions/Clipboard.kt"
+            line="17"
+            column="9"/>
     </issue>
 
     <issue
-        id="MissingSuperCall"
-        message="Overriding method should call `super.onAttach`"
-        errorLine1="    override fun onAttach(context: Context) {"
-        errorLine2="                 ~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        val startThreshold = if (android.os.Build.VERSION.SDK_INT >= 31) track.startThresholdInFrames.toString() else &quot;n/a&quot;"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/UpNextFragment.kt"
-            line="255"
-            column="18"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/audio/CloudAudioPlayer.kt"
+            line="807"
+            column="34"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.Bookmark&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    @Mock"
-        errorLine2="    ^">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/ui/MainActivityViewModelTest.kt"
-            line="78"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/DownloadEpisodeWorker.kt"
+            line="355"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (!isMonitoring.getAndSet(true) &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/shortcuts/DynamicShortcutsSynchronizer.kt"
+            line="34"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 25"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.N_MR1)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/shortcuts/DynamicShortcutsSynchronizer.kt"
+            line="44"
             column="5"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        whenever(episodeManager.findEpisodeByUuid(TEST_EPISODE_UUID)).thenReturn(mock&lt;PodcastEpisode>())"
-        errorLine2="                                                                                 ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/ui/MainActivityViewModelTest.kt"
-            line="157"
-            column="82"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/views/extensions/EditText.kt"
+            line="38"
+            column="13"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        whenever(episodeManager.findEpisodeByUuid(TEST_EPISODE_UUID)).thenReturn(mock&lt;UserEpisode>())"
-        errorLine2="                                                                                 ~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/ui/MainActivityViewModelTest.kt"
-            line="171"
-            column="82"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.Bookmark&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        whenever(bookmarkManager.findBookmark(TEST_BOOKMARK_UUID)).thenReturn(mock())"
-        errorLine2="                                                                              ~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/ui/MainActivityViewModelTest.kt"
-            line="182"
-            column="79"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.Bookmark&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        whenever(bookmarkManager.findBookmark(TEST_BOOKMARK_UUID)).thenReturn(mock())"
-        errorLine2="                                                                              ~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/ui/MainActivityViewModelTest.kt"
-            line="192"
-            column="79"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    @Mock"
-        errorLine2="    ^">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/PlayerViewModelTest.kt"
-            line="108"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    @Mock"
-        errorLine2="    ^">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/PlayerViewModelTest.kt"
-            line="111"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.Podcast&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    @Mock"
-        errorLine2="    ^">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/PlayerViewModelTest.kt"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/podcasts/view/notifications/EnableNotificationsPromptFragment.kt"
             line="114"
-            column="5"/>
+            column="13"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    private val downloadedEpisodesMock = listOf(mock&lt;PodcastEpisode>())"
-        errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/podcasts/view/ProfileEpisodeListViewModelTest.kt"
-            line="41"
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/engage/EngageSdkBroadcastReceiver.kt"
+            line="39"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/download/FixDownloadsWorker.kt"
+            line="76"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                    Build.VERSION.SDK_INT >= 31 -> PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/sharing/ItemSharedReceiver.kt"
+            line="42"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; e is ForegroundServiceStartNotAllowedException) {"
+        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/LegacyPlaybackService.kt"
+            line="268"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/ui/MainActivity.kt"
+            line="436"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/MediaSessionManager.kt"
+            line="544"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/MediaSessionManager.kt"
+            line="664"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        hasNotificationChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/notifications/data/NotificationFeaturesProvider.kt"
+            line="14"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="    override fun hasNotificationsPermission() = Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.TIRAMISU ||"
+        errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/notification/NotificationHelperImpl.kt"
+            line="26"
             column="49"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    private val starredEpisodesMock = listOf(mock&lt;PodcastEpisode>())"
-        errorLine2="                                             ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O || activity == null) return"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/podcasts/view/ProfileEpisodeListViewModelTest.kt"
-            line="42"
-            column="46"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/notification/NotificationHelperImpl.kt"
+            line="30"
+            column="13"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    private val listeningHistoryEpisodesMock = listOf(mock&lt;PodcastEpisode>())"
-        errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) return"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/podcasts/view/ProfileEpisodeListViewModelTest.kt"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/notification/NotificationHelperImpl.kt"
             line="43"
-            column="55"/>
+            column="13"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        val filteredEpisodes = listOf(mock&lt;PodcastEpisode>())"
-        errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O || activity == null) return"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/podcasts/view/ProfileEpisodeListViewModelTest.kt"
-            line="146"
-            column="39"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/notification/NotificationHelperImpl.kt"
+            line="240"
+            column="13"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        val episode = mock&lt;PodcastEpisode>()"
-        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/ShelfViewModelTest.kt"
-            line="56"
-            column="23"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/account/onboarding/upgrade/OnboardingUpgradeHelper.kt"
+            line="307"
+            column="17"/>
     </issue>
 
     <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        val episode = mock&lt;PodcastEpisode>()"
-        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.S) // Blur only works on Android >=12"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/ShelfViewModelTest.kt"
-            line="75"
-            column="23"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        val episode = mock&lt;PodcastEpisode>()"
-        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/ShelfViewModelTest.kt"
-            line="97"
-            column="23"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        shelfViewModel.setData(items, mock&lt;PodcastEpisode>())"
-        errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/ShelfViewModelTest.kt"
-            line="207"
-            column="39"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="        return mock&lt;LoginTokenResponse>().apply {"
-        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/repositories/sync/SyncManagerImplTest.kt"
-            line="90"
-            column="16"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.preferences.RefreshToken&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="            whenever(refreshToken).thenReturn(mock())"
-        errorLine2="                                              ~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/repositories/sync/SyncManagerImplTest.kt"
-            line="93"
-            column="47"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.preferences.AccessToken&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="            whenever(accessToken).thenReturn(mock())"
-        errorLine2="                                             ~~~~~~">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/repositories/sync/SyncManagerImplTest.kt"
-            line="94"
-            column="46"/>
-    </issue>
-
-    <issue
-        id="DoNotMockDataClass"
-        message="&apos;au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode&apos; is a data class, so mocking it should not be necessary"
-        errorLine1="    @Mock"
-        errorLine2="    ^">
-        <location
-            file="src/test/java/au/com/shiftyjelly/pocketcasts/repositories/podcast/UserEpisodeManagerImplTest.kt"
-            line="34"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/account/onboarding/upgrade/OnboardingUpgradeHelper.kt"
+            line="320"
             column="5"/>
     </issue>
 
     <issue
-        id="NotSibling"
-        message="`btnFav` is not a sibling in the same `ConstraintLayout`"
-        errorLine1="            app:constraint_referenced_ids=&quot;lblDate,lblTimeLeft,btnDownload, btnShare, btnFav, btnAddToUpNext, btnArchive, btnPlay, btnPlayed&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 31"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.S) // Blur only works on Android >=12"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout-land/fragment_episode.xml"
-            line="20"
-            column="13"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/account/onboarding/upgrade/OnboardingUpgradeHelper.kt"
+            line="343"
+            column="5"/>
     </issue>
 
     <issue
-        id="NotSibling"
-        message="`btnShare` is not a sibling in the same `ConstraintLayout`"
-        errorLine1="            app:constraint_referenced_ids=&quot;lblDate,lblTimeLeft,btnDownload, btnShare, btnFav, btnAddToUpNext, btnArchive, btnPlay, btnPlayed&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout-land/fragment_episode.xml"
-            line="20"
-            column="13"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/opml/OpmlImportTask.kt"
+            line="212"
+            column="20"/>
     </issue>
 
     <issue
-        id="DiffUtilEquals"
-        message="Suspicious equality check: `equals()` is not implemented in Object"
-        errorLine1="        return oldItem == newItem"
-        errorLine2="                       ~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/discover/util/DiscoverPodcastDiffCallback.kt"
-            line="12"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/PackageUtil.kt"
+            line="13"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; e is ForegroundServiceStartNotAllowedException) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/playback/PlaybackService.kt"
+            line="112"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                        useBlurredArtwork = Build.VERSION.SDK_INT >= 31,"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/playlists/component/PlaylistHeaderAdapter.kt"
+            line="71"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    private val headerType = if (Build.VERSION.SDK_INT >= 31) {"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/podcasts/view/podcast/PodcastFragment.kt"
+            line="197"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/referrals/ReferralCardAnimatedGradientView.kt"
+            line="125"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="internal val isSystemCornerRadiusSupported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S"
+        errorLine2="                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/widget/ui/RounderCornerBox.kt"
+            line="45"
+            column="52"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                Build.VERSION.SDK_INT >= 34 -> createNativeScreenshotProcess(activity, onScreenshot)"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/ScreenshotCaptureDetector.kt"
+            line="29"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 34"
+        errorLine1="        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/ScreenshotCaptureDetector.kt"
+            line="35"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                        Build.VERSION.SDK_INT >= 29 -> activity.contentResolver.detectScreenshotBasedOnPath(uri, onScreenshot)"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/ScreenshotCaptureDetector.kt"
+            line="80"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (!isUnrestrictedBattery &amp;&amp; Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/SettingsFragmentPage.kt"
+            line="78"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        defaultValue = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q, // Only default on Android 10+"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/preferences/SettingsImpl.kt"
+            line="1518"
             column="24"/>
     </issue>
 
     <issue
-        id="DiffUtilEquals"
-        message="Suspicious equality check: `equals()` is not implemented in List"
-        errorLine1="                oldItem.podcasts.map { it.uuid } == newItem.podcasts.map { it.uuid }"
-        errorLine2="                                                 ~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/views/adapter/FolderItemDiffCallback.kt"
-            line="23"
-            column="50"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/preferences/SettingsImpl.kt"
+            line="1578"
+            column="24"/>
     </issue>
 
     <issue
-        id="LocalContextGetResourceValueCall"
-        message="Querying resource values using LocalContext.current"
-        errorLine1="                    is BookmarkMessage.BookmarkEpisodeNotFound -> context.getString(LR.string.episode_not_found)"
-        errorLine2="                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    private val displayPodcastCover: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/bookmark/BookmarksPage.kt"
-            line="123"
-            column="67"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/sharing/SharingClient.kt"
+            line="64"
+            column="48"/>
     </issue>
 
     <issue
-        id="LocalContextGetResourceValueCall"
-        message="Querying resource values using LocalContext.current"
-        errorLine1="                    is BookmarkMessage.PlayingBookmark -> context.getString(LR.string.playing_bookmark, message.bookmarkTitle)"
-        errorLine2="                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    private val displayPodcastCover: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,"
+        errorLine2="                                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/bookmark/BookmarksPage.kt"
-            line="124"
-            column="59"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/sharing/SharingClient.kt"
+            line="64"
+            column="48"/>
     </issue>
 
     <issue
-        id="LocalContextGetResourceValueCall"
-        message="Querying resource values using LocalContext.current"
-        errorLine1="                            context.getString(it.summary)"
-        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="    private val showCustomCopyFeedback: Boolean = Build.VERSION.SDK_INT &lt;= Build.VERSION_CODES.S_V2,"
+        errorLine2="                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/notifications/components/NotificationPreferenceCategory.kt"
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/sharing/SharingClient.kt"
+            line="65"
+            column="51"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="    private val showCustomCopyFeedback: Boolean = Build.VERSION.SDK_INT &lt;= Build.VERSION_CODES.S_V2,"
+        errorLine2="                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/sharing/SharingClient.kt"
+            line="65"
+            column="51"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    val obscureModifier = if (Build.VERSION.SDK_INT >= 31) {"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/compose/summary/SummaryPaywall.kt"
+            line="93"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (Build.VERSION.SDK_INT >= 30) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/repositories/support/Support.kt"
+            line="234"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="                if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.P) {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/SystemBatteryRestrictions.kt"
+            line="55"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        return if (Build.VERSION.SDK_INT >= 35) {"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt"
+            line="372"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O` is never true here"
+        errorLine1="        else if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt"
+            line="376"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        return if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) {"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/ui/theme/Theme.kt"
+            line="385"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="            if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/ui/TranscriptLines.kt"
+            line="75"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    return if (Build.VERSION.SDK_INT >= 31) {"
+        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/ui/TranscriptLines.kt"
+            line="226"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/transcripts/ui/TranscriptWebView.kt"
+            line="35"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/video/VideoActivity.kt"
+            line="100"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        if (Build.VERSION.SDK_INT &lt; Build.VERSION_CODES.O) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/video/VideoActivity.kt"
+            line="157"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 26"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.O)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/video/VideoActivity.kt"
+            line="184"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 26"
+        errorLine1="    @RequiresApi(Build.VERSION_CODES.O)"
+        errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/view/video/VideoActivity.kt"
             line="191"
-            column="29"/>
+            column="5"/>
     </issue>
 
     <issue
-        id="LocalContextGetResourceValueCall"
-        message="Querying resource values using LocalContext.current"
-        errorLine1="                            context.getString(it.titleRes)"
-        errorLine2="                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is never &lt; 35"
+        errorLine1="        if (Build.VERSION.SDK_INT &lt;= Build.VERSION_CODES.Q &amp;&amp; System.currentTimeMillis() - lastTimeHidingControls &lt; 200L) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/settings/notifications/components/NotificationPreferenceCategory.kt"
-            line="209"
-            column="29"/>
-    </issue>
-
-    <issue
-        id="UnusedBoxWithConstraintsScope"
-        message="BoxWithConstraints scope is not used"
-        errorLine1="    ) {"
-        errorLine2="      ^">
-        <location
-            file="src/main/java/au/com/shiftyjelly/pocketcasts/compose/podcast/PodcastSubscribeImage.kt"
-            line="66"
-            column="7"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="        android:tint=&quot;?attr/primary_icon_01&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/car_header.xml"
-            line="18"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="            android:tint=&quot;?attr/primary_icon_01&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/fragment_account.xml"
-            line="25"
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/player/viewmodel/VideoViewModel.kt"
+            line="76"
             column="13"/>
     </issue>
 
     <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                android:tint=&quot;?attr/player_contrast_02&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/fragment_effects.xml"
-            line="69"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="                android:tint=&quot;?attr/player_contrast_02&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/fragment_effects.xml"
-            line="106"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="            android:tint=&quot;@color/white&quot; />"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/item_grid.xml"
-            line="39"
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/service/VoiceControlNotificationManager.kt"
+            line="32"
             column="13"/>
     </issue>
 
     <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="        android:tint=&quot;?attr/primary_icon_01&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; useDynamicColors) {"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/preference_playback_speed.xml"
-            line="11"
-            column="9"/>
+            file="src/main/kotlin/au/com/shiftyjelly/pocketcasts/widget/ui/WidgetTheme.kt"
+            line="21"
+            column="22"/>
     </issue>
 
     <issue
-        id="UseAppTint"
-        message="Must use `app:tint` instead of `android:tint`"
-        errorLine1="        android:tint=&quot;?attr/primary_icon_01&quot;"
-        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 35"
+        errorLine1="fun WindowManager.deviceAspectRatio() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {"
+        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/layout/preference_playback_speed.xml"
-            line="31"
-            column="9"/>
+            file="src/main/java/au/com/shiftyjelly/pocketcasts/utils/extensions/WindowManager.kt"
+            line="7"
+            column="45"/>
     </issue>
 
     <issue
-        id="ExtraTranslation"
-        message="&quot;player_tab_playing&quot; is translated here but not found in default locale"
-        errorLine1="    &lt;string name=&quot;player_tab_playing&quot;>@string/player_tab_playing_wide&lt;/string>"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        id="ObsoleteSdkInt"
+        message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 35. Merge all the resources in this folder into `mipmap-anydpi`.">
         <location
-            file="src/main/res/values-sw350dp/strings.xml"
-            line="3"
-            column="13"/>
+            file="src/main/res/mipmap-anydpi-v26"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="This folder configuration (`v27`) is unnecessary; `minSdkVersion` is 35. Merge all the resources in this folder into `values`.">
+        <location
+            file="src/main/res/values-v27"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="This folder configuration (`v28`) is unnecessary; `minSdkVersion` is 35. Merge all the resources in this folder into `values`.">
+        <location
+            file="src/main/res/values-v28"/>
     </issue>
 
 </issues>

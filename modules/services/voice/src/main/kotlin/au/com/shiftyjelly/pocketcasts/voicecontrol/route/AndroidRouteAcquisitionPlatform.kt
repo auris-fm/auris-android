@@ -75,7 +75,7 @@ class AndroidRouteAcquisitionPlatform(
     private fun communicationDevice(deviceId: Int): AudioDeviceInfo? = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id == deviceId }
         ?: allDevices().firstOrNull { it.id == deviceId }
 
-    private fun allDevices(): Array<AudioDeviceInfo> = audioManager.getDevices(AudioManager.GET_DEVICES_ALL)
+    private fun allDevices(): Array<AudioDeviceInfo> = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS or AudioManager.GET_DEVICES_OUTPUTS)
 }
 
 /** A minimal device projection so candidate selection can be unit tested without Android. */

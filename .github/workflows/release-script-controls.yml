@@ -126,6 +126,10 @@ jobs:
         name: Native dependency control
         run: bash .buildkite/scripts/native-deps.test.sh
 
+      - if: steps.scope.outputs.run == 'true'
+        name: Dependency vulnerability report control
+        run: bash .github/scripts/dependency-vuln-report.test.sh
+
       # No Gradle step here on purpose: the seed control exercises the cold-runner path itself, with
       # an empty Gradle home, so it proves the script fetches what it needs rather than assuming a
       # prior build supplied it.

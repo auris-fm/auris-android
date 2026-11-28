@@ -85,7 +85,7 @@ class WebSocketCloudTurnTransportRefusalTest {
         accessToken = "token",
         requestId = requestId,
         request = "play something",
-        context = mock(),
+        context = CloudRouteContext(),
         capabilities = emptyList(),
         codecs = listOf("opus@48k"),
         routeHint = null,

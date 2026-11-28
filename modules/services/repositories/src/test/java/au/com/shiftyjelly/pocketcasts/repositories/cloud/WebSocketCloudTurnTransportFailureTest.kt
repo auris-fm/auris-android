@@ -51,7 +51,7 @@ class WebSocketCloudTurnTransportFailureTest {
         accessToken = "token",
         requestId = "req-1",
         request = "play something",
-        context = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteContext(),
+        context = CloudRouteContext(),
         capabilities = emptyList(),
         codecs = listOf("opus@48k"),
         routeHint = null,

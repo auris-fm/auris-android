@@ -9,8 +9,9 @@
 #   4. Zero alerts is a clean pass.
 #   5. A missing baseline file with critical alerts present fails closed (every critical is new).
 #   6. The script prints one counts line per severity it saw.
-#   7. Alerts beyond the first page (per_page pagination) are counted too.
-#   8. The workflow runs on a weekly schedule and reads security events only.
+#   7. A failing `gh` fetch fails the report (a failed read must never masquerade as "no alerts").
+#   8. A fetched payload that is not a JSON array fails the report.
+#   9. The workflow runs on a weekly schedule and reads security events only.
 set -u
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$DIR/.github/scripts/dependency-vuln-report.sh"
@@ -28,8 +29,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 # The seam: the script reads its alerts from the file named by DEPENDABOT_ALERTS_JSON when set,
-# exactly the JSON shape `gh api repos/OWNER/REPO/dependabot/alerts?state=open&per_page=100&page=N`
-# returns (an array; empty when a page is past the end).
+# exactly the document `gh api --paginate repos/OWNER/REPO/dependabot/alerts?state=open&per_page=100`
+# emits (one JSON array; the API returns `[]` when there are no open alerts).
 json_alert() { # number severity
   printf '{"number": %s, "security_advisory": {"severity": "%s", "ghsa_id": "GHSA-test-0000"}, "dependency": {"manifest_path": "gradle/libs.versions.toml", "package": {"name": "com.example:thing"}}}' "$1" "$2"
 }
@@ -76,25 +77,38 @@ OUT6="$(DEPENDABOT_ALERTS_JSON="$WORK/known.json" DEPENDABOT_CRITICAL_BASELINE="
 echo "$OUT6" | grep -qE "critical: 1" && ok "6a. critical count" || bad "6a. critical count missing"
 echo "$OUT6" | grep -qE "high: 1" && ok "6b. high count" || bad "6b. high count missing"
 
-# 7. Pagination: the script must keep reading pages past an empty... actually past a FULL page.
-# The seam is a directory of page files: DEPENDABOT_ALERTS_JSON points at page 1; page N is the
-# same path with ".pageN" appended. Page 1 full (the seam returns 100 entries when it looks full)
-# is hard to fake compactly, so the seam contract is: the script re-reads "$path.page2" when page
-# 1 is non-empty, until a page is empty or an array shorter than the page size.
-printf '[%s]\n' "$(json_alert 21 critical)" > "$WORK/page1.json"
-printf '[%s]\n' "$(json_alert 22 critical)" > "$WORK/page1.json.page2"
-printf '[]\n' > "$WORK/page1.json.page3"
-OUT7="$(DEPENDABOT_ALERTS_JSON="$WORK/page1.json" DEPENDABOT_CRITICAL_BASELINE="$WORK/does-not-exist.txt" \
-  bash "$SCRIPT" 2>&1)"
-check_nonzero "7. criticals across pages fail" "$?"
-echo "$OUT7" | grep -q "21" && echo "$OUT7" | grep -q "22" && ok "7a. both pages counted" || bad "7a. page 2 alert missed"
+# 7. A failing `gh` fetch fails the report. The fake gh always exits 1; the script must not
+# turn that into "no alerts" and pass. (jq -s 'add' on empty input prints null and exits 0,
+# which is exactly the trap this control pins.)
+mkdir -p "$WORK/fakebin"
+printf '#!/bin/bash\nexit 1\n' > "$WORK/fakebin/gh"
+chmod +x "$WORK/fakebin/gh"
+DEPENDABOT_ALERTS_JSON="" DEPENDABOT_CRITICAL_BASELINE="$WORK/baseline-known.txt" \
+  GITHUB_REPOSITORY="auris-fm/auris-android" PATH="$WORK/fakebin:$PATH" \
+  bash "$SCRIPT" > /dev/null 2>&1
+check_nonzero "7. failing gh fetch fails the report" "$?"
 
-# 8. The workflow wiring: weekly schedule, security-events read, uses the script, fails on new criticals.
-[ -f "$WF" ] && ok "8. workflow exists" || bad "8. workflow missing"
-grep -q "cron:" "$WF" && ok "8a. scheduled" || bad "8a. no cron schedule"
-grep -q "security-events: read" "$WF" && ok "8b. security-events read" || bad "8b. missing security-events: read"
-grep -q "dependency-vuln-report.sh" "$WF" && ok "8c. runs the script" || bad "8c. script not wired"
-[ -f "$BASE" ] && ok "8d. baseline file exists" || bad "8d. baseline file missing"
+# 8. A fetched payload that is not a JSON array fails the report.
+printf 'null\n' > "$WORK/notarray.json"
+DEPENDABOT_ALERTS_JSON="$WORK/notarray.json" DEPENDABOT_CRITICAL_BASELINE="$WORK/baseline-known.txt" \
+  bash "$SCRIPT" > /dev/null 2>&1
+check_nonzero "8. non-array payload fails the report" "$?"
+
+# 9. The workflow wiring: weekly schedule, security-events read, uses the script.
+[ -f "$WF" ] && ok "9. workflow exists" || bad "9. workflow missing"
+grep -q "cron:" "$WF" && ok "9a. scheduled" || bad "9a. no cron schedule"
+grep -q "security-events: read" "$WF" && ok "9b. security-events read" || bad "9b. missing security-events: read"
+grep -q "dependency-vuln-report.sh" "$WF" && ok "9c. runs the script" || bad "9c. script not wired"
+[ -f "$BASE" ] && ok "9d. baseline file exists" || bad "9d. baseline file missing"
+
+# The merge-queue rule: a schedule-only report never runs in the queue, so it must be in
+# NOT_REQUIRED in the queue trigger control (it would otherwise be demanded a merge_group).
+grep -q "dependency-vuln-report.yml" "$DIR/.github/scripts/merge-queue.test.sh" \
+  && ok "9e. listed in NOT_REQUIRED" || bad "9e. missing from NOT_REQUIRED"
+
+# The controls run in CI like every other script control.
+grep -q "dependency-vuln-report.test.sh" "$DIR/.github/workflows/release-script-controls.yml" \
+  && ok "9f. wired into release-script-controls" || bad "9f. not wired into release-script-controls"
 
 echo
 echo "passed: $PASS failed: $FAIL"

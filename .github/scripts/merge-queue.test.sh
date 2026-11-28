@@ -28,7 +28,7 @@ RELEASE_WORKFLOW="auris-release.yml"
 # Workflows that never produce a required check and so have no business in the queue:
 # comment-driven reviews, scheduled scans, manual sweeps, and side effects such as
 # dependency submission and Slack notifications.
-NOT_REQUIRED="claude.yml claude-code-review.yml monthly-code-review.yml upstream-sync.yml submit-gradle-dependencies.yml high-prio-issue-notify-slack.yml"
+NOT_REQUIRED="claude.yml claude-code-review.yml monthly-code-review.yml upstream-sync.yml submit-gradle-dependencies.yml high-prio-issue-notify-slack.yml dependency-vuln-report.yml"
 
 # Required checks whose queue build is reported by a different workflow, so that no pull
 # request ever sees a second check with the same name. Danger is one: the pull request path

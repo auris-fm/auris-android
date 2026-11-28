@@ -11,7 +11,7 @@
 #   6. The script prints one counts line per severity it saw.
 #   7. A failing `gh` fetch fails the report (a failed read must never masquerade as "no alerts").
 #   8. A fetched payload that is not a JSON array fails the report.
-#   9. The workflow runs on a weekly schedule and reads security events only.
+#   9. The workflow runs on a weekly schedule and holds vulnerability-alerts: read.
 set -u
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$DIR/.github/scripts/dependency-vuln-report.sh"
@@ -97,7 +97,7 @@ check_nonzero "8. non-array payload fails the report" "$?"
 # 9. The workflow wiring: weekly schedule, security-events read, uses the script.
 [ -f "$WF" ] && ok "9. workflow exists" || bad "9. workflow missing"
 grep -q "cron:" "$WF" && ok "9a. scheduled" || bad "9a. no cron schedule"
-grep -q "security-events: read" "$WF" && ok "9b. security-events read" || bad "9b. missing security-events: read"
+grep -q "vulnerability-alerts: read" "$WF" && ok "9b. vulnerability-alerts read" || bad "9b. missing vulnerability-alerts: read"
 grep -q "dependency-vuln-report.sh" "$WF" && ok "9c. runs the script" || bad "9c. script not wired"
 [ -f "$BASE" ] && ok "9d. baseline file exists" || bad "9d. baseline file missing"
 

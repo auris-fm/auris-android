@@ -14,8 +14,9 @@
 #                                 the script fetches it live with `gh`.
 #   DEPENDABOT_CRITICAL_BASELINE  path to the baseline file (default: the repo's).
 #
-# The Dependabot alerts REST API needs `security-events: read` on the workflow's GITHUB_TOKEN;
-# nothing else in the repository uses that permission.
+# The Dependabot alerts REST API needs `vulnerability-alerts: read` on the workflow's
+# GITHUB_TOKEN (security-events covers CODE SCANNING alerts only); nothing else in the
+# repository uses that permission.
 set -eu
 set -o pipefail
 

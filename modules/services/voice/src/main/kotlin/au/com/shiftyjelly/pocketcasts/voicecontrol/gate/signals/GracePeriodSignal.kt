@@ -107,19 +107,6 @@ class GracePeriodSignal @Inject constructor() {
     }
 
     /**
-     * Whether an utterance CAPTURED UNDER [captured] and still in recognition may dispatch.
-     *
-     * The spec rule for in-flight turns (#28): only a successor generation or capture becoming
-     * disallowed refuses. A window that merely timed out, or closed because the app lost foreground
-     * while capture stayed allowed, does NOT refuse an utterance that was admitted while the window
-     * was open — refusing those dropped speech the user spoke in time. This is deliberately narrower
-     * than [isCurrent]: it is for turns already in flight, not for preparing new requests.
-     */
-    fun inFlightTurnAdmitted(captured: Long): Boolean = synchronized(windowLock) {
-        captured == generation && !closureDisallowedCapture
-    }
-
-    /**
      * Whether the request being prepared is the FIRST of its window, so it begins a conversation.
      *
      * PER REQUEST, not a property of the window: a window is opened by a wake, but the wake's own
@@ -162,14 +149,6 @@ class GracePeriodSignal @Inject constructor() {
     private var closedByPrivacy = false
 
     /**
-     * True when the window's close DISALLOWS CAPTURE (a gate blocker or a route change), which
-     * refuses in-flight work. A backgrounded close is NOT this: the mic stays allowed (for example
-     * screen off with playback), so an utterance already in recognition keeps its window and may
-     * still dispatch. Reset by the same paths that reset [closedByPrivacy].
-     */
-    private var closureDisallowedCapture = false
-
-    /**
      * True when the window is closed because a privacy event ended it and no wake has reopened it.
      *
      * Exposed because a privacy closure does not pass through the playback layer, so code that
@@ -209,6 +188,42 @@ class GracePeriodSignal @Inject constructor() {
     }
 
     private var timerJob: Job? = null
+
+    /**
+     * Utterances captured under THIS window and currently in recognition. The expiry recheck
+     * counts them as work-in-progress (#28): a deadline that fires while the user's speech is
+     * being recognised must NOT close the window — refusing those dropped speech the user spoke
+     * in time. Reset by every close and every open, so it never leaks across windows.
+     */
+    private var utterancesInFlight = 0
+
+    /**
+     * Marks an utterance as entered recognition under the CURRENT window (spec #28 round 2).
+     * Returns the window generation the utterance was marked under; a caller that observes a
+     * different generation at settle simply calls [noteUtteranceSettled] regardless — the
+     * counter is scoped to the window that owned the recognition.
+     */
+    fun noteUtteranceInRecognition() = synchronized(windowLock) {
+        utterancesInFlight++
+        generation
+    }
+
+    /**
+     * Marks an utterance's recognition settled. If the window is still open with no holds and
+     * no timer (the deferred-expiry case), a fresh timer is armed: recognition was the last
+     * work the window had, and the follow-up window survives until it truly goes quiet.
+     */
+    fun noteUtteranceSettled() {
+        val rearm = synchronized(windowLock) {
+            if (utterancesInFlight > 0) utterancesInFlight--
+            if (utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
+                generation
+            } else {
+                null
+            }
+        }
+        if (rearm != null) armTimerForLocked(rearm)
+    }
     private val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     /**
@@ -224,14 +239,10 @@ class GracePeriodSignal @Inject constructor() {
 
     /** Holds only an already-live window; an old request cannot borrow its successor's grace. */
     fun holdCloudTurn(fromGeneration: Long? = null, owner: Long? = null): CloudTurnHold? = synchronized(windowLock) {
-        // An in-flight turn's hold follows the SAME rule as its dispatch (inFlightTurnAdmitted):
-        // refused by a successor generation or a capture-disallowed close; a timeout-expired or
-        // backgrounded-closed window still holds, because the utterance was admitted while open.
         val refusal = when {
+            closedByPrivacy -> Reason.HoldRejectedPrivacy
+            !_isActive.value -> Reason.HoldRejectedInactive
             fromGeneration != null && fromGeneration != generation -> Reason.HoldRejectedGeneration
-            closureDisallowedCapture -> Reason.HoldRejectedPrivacy
-            fromGeneration == null && closedByPrivacy -> Reason.HoldRejectedPrivacy
-            fromGeneration == null && !_isActive.value -> Reason.HoldRejectedInactive
             else -> null
         }
         if (refusal != null) {
@@ -272,7 +283,7 @@ class GracePeriodSignal @Inject constructor() {
      * the hold finishes immediately — retirement wins over output.
      */
     fun transferHoldToOutput(requestId: String, hold: CloudTurnHold) = synchronized(windowLock) {
-        if (closureDisallowedCapture || hold.generation != generation) {
+        if (closedByPrivacy || !_isActive.value || hold.generation != generation) {
             // Already under windowLock: remove directly, no re-entrant synchronized needed.
             val retired = cloudTurns.remove(hold)
             if (retired) {
@@ -419,7 +430,7 @@ class GracePeriodSignal @Inject constructor() {
         // captured under it prepares CREATE even if an older conversation handle exists.
         val ended = synchronized(windowLock) {
             closedByPrivacy = false
-            closureDisallowedCapture = false
+            utterancesInFlight = 0
             val previous = openWindowLocked(Reason.Wake)
             wakeGeneration = generation
             previous
@@ -524,6 +535,14 @@ class GracePeriodSignal @Inject constructor() {
             if (ownedGeneration != generation) return@synchronized null
             if (timerJob !== thisTimer) return@synchronized null
             if (cloudTurns.isNotEmpty()) return@synchronized null
+            // An utterance in recognition is WORK on this window: the expiry recheck counts it
+            // as work-in-progress and DEFERS instead of closing (#28). The utterance's own paths
+            // re-arm the timer — the grace reset at recognition, a hold at dispatch — and its
+            // settle re-arms too; this re-arm is the safety net for the path where neither fires.
+            if (utterancesInFlight > 0) {
+                timerJob = null
+                return@synchronized -1L
+            }
             Trace.record(
                 Event(
                     Kind.Window,
@@ -539,6 +558,11 @@ class GracePeriodSignal @Inject constructor() {
             _isActive.value = false
             ownedGeneration
         } ?: return@launch
+        if (ended == -1L) {
+            // DEFERRED, not ended: re-arm this window's timer under the ownership guard.
+            armTimerForLocked(ownedGeneration)
+            return@launch
+        }
         // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
         // deadlock against a component that calls back in.
         onWindowEnded?.invoke(ended)
@@ -597,7 +621,7 @@ class GracePeriodSignal @Inject constructor() {
             timerJob?.cancel()
             cloudTurns.clear()
             closedByPrivacy = true
-            closureDisallowedCapture = reason == Reason.RouteChanged || reason == Reason.EligibilityOff
+            utterancesInFlight = 0
             _isActive.value = false
             generation
         } ?: return

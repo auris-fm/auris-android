@@ -1326,11 +1326,12 @@ class VoiceAsrEngineTest {
     }
 
     @Test
-    fun `an escalation after the app is backgrounded during recognition dispatches`() = runTest {
-        // #28: recognition begins in generation 1 and the app loses foreground WHILE it runs
-        // (capture stays allowed: screen off with playback, Continuous -> WakeWord). The utterance
-        // was admitted while the window was open, so the escalation must DISPATCH -- a backgrounded
-        // close is not a refusal for an in-flight turn.
+    fun `an escalation refuses when a capture-disallowing close lands during recognition`() = runTest {
+        // #28 round 2: the production backgrounded-with-listening-context case never closes the
+        // window at all (the service's gate-keyed path skips the close), so escalation dispatches
+        // under the still-open window -- that is pinned by the service wiring test. What THIS
+        // engine guard must refuse is a close that DID land during recognition (the gate
+        // disallowed capture): a privacy close ends the window for an in-flight utterance too.
         val signal = GracePeriodSignal(timeoutMs = 30_000L)
         signal.onWakeWordDetected()
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
@@ -1381,9 +1382,9 @@ class VoiceAsrEngineTest {
         advanceUntilIdle()
 
         assertTrue(
-            "an escalation captured while the window was open must dispatch after backgrounding " +
+            "a privacy close that landed during recognition must refuse the escalation " +
                 "(intents=${intents.map { (it as? VoiceIntent.CloudRoute)?.windowGeneration }})",
-            intents.any { it is VoiceIntent.CloudRoute },
+            intents.none { it is VoiceIntent.CloudRoute },
         )
         engine.stop()
     }

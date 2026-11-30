@@ -578,77 +578,62 @@ class GracePeriodSignalTest {
         assertTrue("and the successor is still open", signal.isActive.value)
     }
 
-    // ---- In-flight turns whose window closed while recognition ran (#28) ----
-    // spec ruling: an utterance admitted while the window was open remains eligible through
-    // recognition. Losing foreground with capture still allowed is NOT a refusal; only a
-    // successor generation or capture becoming disallowed refuses.
+    // ---- Expiry deferral for an utterance in recognition (#28 round 2) ----
+    // spec ruling: the deadline NEVER closes the window while an utterance captured under it is
+    // in recognition — the expiry recheck counts the utterance as work and defers. The engine
+    // marks recognition start/end; a settle without a dispatch re-arms the timer.
 
     @Test
-    fun `a backgrounded close admits an in-flight turn and its cloud hold`() = runTest {
-        val signal = GracePeriodSignal(timeoutMs = 30_000L)
-        signal.onWakeWordDetected()
-        val captured = signal.currentGeneration
-
-        signal.onAppBackgrounded()
-
-        assertTrue(
-            "an utterance captured while the window was open escalates after backgrounding",
-            signal.inFlightTurnAdmitted(captured),
-        )
-        // AND THE HOLD: dispatch then holds grace by the cloud-turn rule, so the hold must be
-        // admitted for a backgrounded-closed window too.
-        assertTrue(
-            "the dispatch's cloud hold is admitted for a backgrounded-closed window",
-            signal.holdCloudTurn(fromGeneration = captured) != null,
-        )
-    }
-
-    @Test
-    fun `capture becoming disallowed refuses an in-flight turn`() = runTest {
-        val signal = GracePeriodSignal(timeoutMs = 30_000L)
-        signal.onWakeWordDetected()
-        val captured = signal.currentGeneration
-
-        signal.onCaptureDisallowed()
-
-        assertFalse(
-            "capture disallowed refuses the in-flight turn",
-            signal.inFlightTurnAdmitted(captured),
-        )
-        assertTrue(
-            "the cloud hold is refused when capture is disallowed",
-            signal.holdCloudTurn(fromGeneration = captured) == null,
-        )
-    }
-
-    @Test
-    fun `a route change refuses an in-flight turn`() = runTest {
-        val signal = GracePeriodSignal(timeoutMs = 30_000L)
-        signal.onWakeWordDetected()
-        val captured = signal.currentGeneration
-
-        signal.onAudioRouteChanged()
-
-        assertFalse("a route change disallows capture", signal.inFlightTurnAdmitted(captured))
-    }
-
-    @Test
-    fun `a timeout expiry admits an in-flight turn`() = runTest {
+    fun `an expiry during recognition defers and the window stays open`() = runTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         signal.onWakeWordDetected()
         val captured = signal.currentGeneration
 
+        signal.noteUtteranceInRecognition()
         delay(150L)
-        assertFalse(signal.isActive.value)
 
         assertTrue(
-            "an utterance captured in time escalates after the window expired",
-            signal.inFlightTurnAdmitted(captured),
+            "the deadline must not close a window with an utterance in recognition",
+            signal.isActive.value,
         )
         assertTrue(
-            "the dispatch's cloud hold is admitted after expiry",
+            "the dispatch's cloud hold is admitted while the window is still open",
             signal.holdCloudTurn(fromGeneration = captured) != null,
         )
+    }
+
+    @Test
+    fun `a settle without dispatch re-arms the timer and the next expiry closes`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 100L)
+        signal.onWakeWordDetected()
+        signal.noteUtteranceInRecognition()
+        delay(150L)
+        assertTrue("deferred window still open", signal.isActive.value)
+
+        signal.noteUtteranceSettled()
+        assertTrue("settle keeps the open window open", signal.isActive.value)
+
+        delay(100L)
+        assertFalse(
+            "the re-armed timer closes the window when it truly goes quiet",
+            signal.isActive.value,
+        )
+    }
+
+    @Test
+    fun `a deferred expiry still closes when the hold is released without further work`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 100L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+        signal.noteUtteranceInRecognition()
+        delay(150L)
+        val hold = signal.holdCloudTurn(fromGeneration = captured)
+        signal.noteUtteranceSettled()
+        signal.transferHoldToOutput("req-defer", hold!!)
+        signal.finishOutputHold("req-defer")
+
+        delay(100L)
+        assertFalse("window closes after the hold is released", signal.isActive.value)
     }
 
     @Test
@@ -660,28 +645,12 @@ class GracePeriodSignalTest {
         signal.onWakeWordDetected()
 
         assertFalse(
-            "a successor generation refuses the in-flight turn",
-            signal.inFlightTurnAdmitted(captured),
+            "a successor generation refuses the in-flight turn (stale-origin rule)",
+            signal.isCurrent(captured),
         )
         assertTrue(
             "the cloud hold is refused for a superseded generation",
             signal.holdCloudTurn(fromGeneration = captured) == null,
-        )
-    }
-
-    @Test
-    fun `an in-flight hold survives output transfer across a backgrounded close`() = runTest {
-        val signal = GracePeriodSignal(timeoutMs = 30_000L)
-        signal.onWakeWordDetected()
-        val captured = signal.currentGeneration
-
-        signal.onAppBackgrounded()
-        val hold = signal.holdCloudTurn(fromGeneration = captured)!!
-        signal.transferHoldToOutput("req-1", hold)
-
-        assertTrue(
-            "the output hold must not be retired by the backgrounded close that admitted it",
-            signal.hasOutputHold("req-1"),
         )
     }
 }

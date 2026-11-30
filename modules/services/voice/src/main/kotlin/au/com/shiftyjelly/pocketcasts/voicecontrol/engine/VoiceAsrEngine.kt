@@ -1220,210 +1220,213 @@ class VoiceAsrEngine @Inject constructor(
         timing: TurnTimingRecord? = null,
         onDispatch: () -> Unit = {},
     ) {
-        val recognizer = intentRecognizer
-        val handler = onIntent ?: run {
-            // No handler is wired, so routing cannot happen for this capture. Recorded as its own
-            // cause: leaving the record's routing unreported would let a misconfigured build look
-            // like a clip that simply had nothing to route.
-            capture?.let { joinOutcome(CollectionOutcome.RoutingFailed(it.captureId, ROUTER_NO_HANDLER)) }
-            return
-        }
-        fun routed(category: String?, fields: Map<String, String> = emptyMap()) {
-            // A null name means the schema defines no action for this intent. Routing still
-            // happened -- the app decided -- so the stage is recorded; the name is simply absent
-            // rather than invented.
-            if (capture != null) joinOutcome(CollectionOutcome.Routed(capture.captureId, category, fields))
-        }
-
-        val ready = recognizer.ensureReady()
-        if (ready.isFailure) {
-            Timber.e(ready.exceptionOrNull(), "[VoicePipeline] intent not ready")
-            // The router was attempted and could not be used. A fault, and the one fact that
-            // explains why nothing was routed, so it is joined before returning.
-            capture?.let { joinOutcome(CollectionOutcome.RoutingFailed(it.captureId, ROUTER_UNAVAILABLE)) }
-            // The router never ran, which is the same class as the router's own
-            // `model_not_loaded`: a turn happened and nothing an answer it. Say
-            // so — silence here is the complaint this change exists to remove.
-            // Deliberately not escalated: a capability failure would turn a
-            // broken install into cloud traffic (see CloudEscalationPolicy).
-            audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-            return
-        }
-
-        // P1: the router identity is claimed only when routing
-        // ACTUALLY RUNS, bound to the recognizer ACTUALLY CALLED (`recognizer`, not another
-        // component's load state) — its own verified loader evidence.
-        capture?.let { ctxCap ->
-            recognizer.loadedModelRef()?.let { ref ->
-                segmentObserver.noteRouterInvocation(ctxCap, ref)
+        // Recognition start is the window's WORK marker (spec #28 round 2): the expiry
+        // recheck defers while this is in flight, and settle re-arms if nothing dispatched.
+        gracePeriodSignal.noteUtteranceInRecognition()
+        try {
+            val recognizer = intentRecognizer
+            val handler = onIntent ?: run {
+                // No handler is wired, so routing cannot happen for this capture. Recorded as its own
+                // cause: leaving the record's routing unreported would let a misconfigured build look
+                // like a clip that simply had nothing to route.
+                capture?.let { joinOutcome(CollectionOutcome.RoutingFailed(it.captureId, ROUTER_NO_HANDLER)) }
+                return
             }
-        }
+            fun routed(category: String?, fields: Map<String, String> = emptyMap()) {
+                // A null name means the schema defines no action for this intent. Routing still
+                // happened -- the app decided -- so the stage is recorded; the name is simply absent
+                // rather than invented.
+                if (capture != null) joinOutcome(CollectionOutcome.Routed(capture.captureId, category, fields))
+            }
 
-        val t0 = System.currentTimeMillis()
-        val ctx = VoiceRecognitionContext(
-            listeningMode = currentMode,
-            micExposure = micExposureProvider?.invoke() ?: MicExposure.Exposed,
-        )
-        // CAPTURED BEFORE the recognition suspends. Recognition can take seconds, and a wake that
-        // arrives while it runs opens a NEW window: stamping the intent afterwards would attach it to
-        // the window that opened during the wait, so a request issued before a successor wake would
-        // act as though it belonged to the successor.
-        val windowAtRequest = gracePeriodSignal.capturedGeneration()
-        // THE ADMITTED IDENTITY arrives from capture admission (TranscribeRequest.admittedId),
-        // minted BEFORE ASR/trim/translation so every diagnostic from that point forward names
-        // the same request. A retry of the same request reuses this value; two separate user acts
-        // that happen to say the same words do not. The dialog path mints its own for
-        // clarification flows; this is the producer for a plain utterance.
-        val outcome = recognizer.recognize(input, ctx, admittedId)
-        timing?.mark(TurnTimingRecord.Stage.RoutingDone, TurnTimingRecord.clockNanos())
-        val elapsedMs = System.currentTimeMillis() - t0
-        val intent = outcome.intent
-        val diagnostic = outcome.diagnostic
+            val ready = recognizer.ensureReady()
+            if (ready.isFailure) {
+                Timber.e(ready.exceptionOrNull(), "[VoicePipeline] intent not ready")
+                // The router was attempted and could not be used. A fault, and the one fact that
+                // explains why nothing was routed, so it is joined before returning.
+                capture?.let { joinOutcome(CollectionOutcome.RoutingFailed(it.captureId, ROUTER_UNAVAILABLE)) }
+                // The router never ran, which is the same class as the router's own
+                // `model_not_loaded`: a turn happened and nothing an answer it. Say
+                // so — silence here is the complaint this change exists to remove.
+                // Deliberately not escalated: a capability failure would turn a
+                // broken install into cloud traffic (see CloudEscalationPolicy).
+                audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+                return
+            }
 
-        if (intent != null) {
-            Timber.i(
-                "[VoicePipeline] intent %s %dms ← '%s'",
-                intent,
-                elapsedMs,
-                input.routerTranscript,
+            // P1: the router identity is claimed only when routing
+            // ACTUALLY RUNS, bound to the recognizer ACTUALLY CALLED (`recognizer`, not another
+            // component's load state) — its own verified loader evidence.
+            capture?.let { ctxCap ->
+                recognizer.loadedModelRef()?.let { ref ->
+                    segmentObserver.noteRouterInvocation(ctxCap, ref)
+                }
+            }
+
+            val t0 = System.currentTimeMillis()
+            val ctx = VoiceRecognitionContext(
+                listeningMode = currentMode,
+                micExposure = micExposureProvider?.invoke() ?: MicExposure.Exposed,
             )
-            // A cloud turn outlives the window it was issued in, so it carries
-            // that window's identity and cannot extend a later one.
-            routed(intentCategory(intent))
-            pendingExecutionContext = capture
-            onDispatch()
-            invokeHandler(
-                handler,
-                // Bind the immutable input for this recognition, not model-authored cloud text.
-                // Local intents keep their English routing protocol unchanged.
-                (
-                    if (intent is VoiceIntent.CloudRoute) {
-                        intent.copy(
-                            request = input.sourceTranscript ?: input.routerTranscript,
-                            sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                        )
-                    } else {
-                        intent
-                    }
-                    )
-                    .stampedForWindow(windowAtRequest)
-                    // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
-                    // prepared once and may be retried. A local intent has no wire identity to reuse.
-                    .let { it.withLogicalRequest(admittedId) },
-                admittedId,
-            )
-            // The record's lifetime transfers with the intent: the engine does NOT publish
-            // here — publish() unregisters the admitted id, and the async arm downstream (the
-            // executor for a local action, the route sink for a cloud turn, the audio player for
-            // first audible) still marks through the registry after this dispatch returns. The
-            // producer that owns the turn's end finishes and publishes the table.
-            return
-        }
+            // CAPTURED BEFORE the recognition suspends. Recognition can take seconds, and a wake that
+            // arrives while it runs opens a NEW window: stamping the intent afterwards would attach it to
+            // the window that opened during the wait, so a request issued before a successor wake would
+            // act as though it belonged to the successor.
+            val windowAtRequest = gracePeriodSignal.capturedGeneration()
+            // THE ADMITTED IDENTITY arrives from capture admission (TranscribeRequest.admittedId),
+            // minted BEFORE ASR/trim/translation so every diagnostic from that point forward names
+            // the same request. A retry of the same request reuses this value; two separate user acts
+            // that happen to say the same words do not. The dialog path mints its own for
+            // clarification flows; this is the producer for a plain utterance.
+            val outcome = recognizer.recognize(input, ctx, admittedId)
+            timing?.mark(TurnTimingRecord.Stage.RoutingDone, TurnTimingRecord.clockNanos())
+            val elapsedMs = System.currentTimeMillis() - t0
+            val intent = outcome.intent
+            val diagnostic = outcome.diagnostic
 
-        val stage = diagnostic?.failedStage ?: "unknown"
-        val reason = diagnostic?.reason ?: "none"
-        Timber.i(
-            "[VoicePipeline] intent none %dms stage=%s reason=%s ← '%s'",
-            elapsedMs,
-            stage,
-            reason,
-            input.routerTranscript,
-        )
-
-        // P1: the recognizer's OWN reported decision travels — a null
-        // intent is NOT always no_candidates (it may be validation or a model failure), and
-        // the observation stream is NOT closed: a later cloud escalation can still supply
-        // its normal outcome. NONTERMINAL fact.
-        capture?.let { joinOutcome(CollectionOutcome.RoutingNone(it.captureId, diagnostic?.reason)) }
-
-        val escalation = CloudEscalationPolicy.decide(reason, addressed)
-        // THE RECORD STAYS OPEN WHILE THE CLOUD OWNS THE TURN. A local `no_intent` that escalates
-        // does not end the turn: the cloud answers it, and the FIRST SOUND is what finishes the
-        // table. publish() unregisters the record, so publishing here made the route sink's
-        // first-audible mark land on nothing — measured on the Pixel (07:49:13), where the answer
-        // played and no `first_audible` stage was ever recorded. Only a turn that ends locally
-        // (rejection, earcon, spoken fallback, error) publishes at this point.
-        if (escalation != CloudEscalation.DISPATCH) {
-            // The router ran and produced no intent, and the turn ENDS here: no action was executed,
-            // and the table says so rather than leaving the reader to infer it from a missing stage.
-            // A turn that escalates has not ended -- the cloud answers it, so recording a failed
-            // action would claim a failure for the very turn whose answer the table reports.
-            timing?.markOutcome(TurnTimingRecord.Outcome.ActionFailed)
-            timing?.publish()
-        }
-
-        // No usable intent: three outcomes, decided in one place
-        // (see [CloudEscalationPolicy] for which reason lands where).
-        when (escalation) {
-            // A rejection, not a failure. A wake-negative capture lands here — a follow-up the wake
-            // did not cover in its own segment, or speech caught from the room.
-            // Heard something we could not route and the user was not addressing us: a tone is
-            // all that is warranted.
-            CloudEscalation.EARCON -> audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-
-            CloudEscalation.SILENT -> Unit
-
-            // They addressed us and we could not place it: say so in their language, falling back
-            // to the earcon in a locale this build has no line for.
-            CloudEscalation.SPEAK_UNROUTED -> {
-                val line = SpokenLine.forKey(
-                    KEY_CLOUD_UNROUTED,
-                    templateResolver,
-                    diagnostic?.sourceLanguage,
+            if (intent != null) {
+                Timber.i(
+                    "[VoicePipeline] intent %s %dms ← '%s'",
+                    intent,
+                    elapsedMs,
+                    input.routerTranscript,
                 )
-                if (line.isBlank()) {
-                    audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-                } else {
-                    audioFeedbackRenderer.render(VoiceResponse.Spoken(line))
-                }
-            }
-
-            // Nothing was sent, but a turn happened: the earcon table already
-            // requires a tone for this case.
-            CloudEscalation.SPEAK_ERROR -> audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-
-            // The client has no answer of its own, so the service gets asked —
-            // through the same handler a chosen `cloud_route` uses, so
-            // superseded-turn cancellation and the auto-pause obligation apply.
-            CloudEscalation.DISPATCH -> {
-                // THE ORIGIN IS THE ONE CAPTURED AT REGISTRATION, not the window that happens to be
-                // live now. Recognition can take seconds, and a wake arriving meanwhile opens a NEW
-                // window: escalating under that window would let OLD recognition consume its
-                // successor's conversation. A stale origin is rejected before dispatch.
-                // IN-FLIGHT RULE: this recognition was admitted while windowAtRequest was open,
-                // so only a successor wake (new generation) or capture becoming disallowed refuses
-                // it. A timeout or a backgrounded close during recognition must not drop speech
-                // the user spoke in time.
-                if (!gracePeriodSignal.inFlightTurnAdmitted(windowAtRequest)) {
-                    Timber.i(
-                        "[VoicePipeline] cloud escalation skipped: origin %d is no longer live",
-                        windowAtRequest,
-                    )
-                    audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
-                    return
-                }
-                routed("cloud_escalation")
+                // A cloud turn outlives the window it was issued in, so it carries
+                // that window's identity and cannot extend a later one.
+                routed(intentCategory(intent))
                 pendingExecutionContext = capture
-                Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
                 onDispatch()
                 invokeHandler(
                     handler,
-                    VoiceIntent.CloudRoute(
-                        request = input.sourceTranscript ?: input.routerTranscript,
-                        sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                        tier = VoiceIntent.CloudTier.Unknown,
-                        // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
-                        // issued under -- the same value the chosen-route path uses.
-                        windowGeneration = windowAtRequest,
-                        origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
-                        // THE REGISTERED IDENTITY, not a second one: this escalation belongs to the SAME
-                        // logical request as the recognition it follows, so a retry of that request
-                        // names one identity rather than two.
-                        logicalRequestId = admittedId,
-                    ),
+                    // Bind the immutable input for this recognition, not model-authored cloud text.
+                    // Local intents keep their English routing protocol unchanged.
+                    (
+                        if (intent is VoiceIntent.CloudRoute) {
+                            intent.copy(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                            )
+                        } else {
+                            intent
+                        }
+                        )
+                        .stampedForWindow(windowAtRequest)
+                        // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
+                        // prepared once and may be retried. A local intent has no wire identity to reuse.
+                        .let { it.withLogicalRequest(admittedId) },
                     admittedId,
                 )
+                // The record's lifetime transfers with the intent: the engine does NOT publish
+                // here — publish() unregisters the admitted id, and the async arm downstream (the
+                // executor for a local action, the route sink for a cloud turn, the audio player for
+                // first audible) still marks through the registry after this dispatch returns. The
+                // producer that owns the turn's end finishes and publishes the table.
+                return
             }
+
+            val stage = diagnostic?.failedStage ?: "unknown"
+            val reason = diagnostic?.reason ?: "none"
+            Timber.i(
+                "[VoicePipeline] intent none %dms stage=%s reason=%s ← '%s'",
+                elapsedMs,
+                stage,
+                reason,
+                input.routerTranscript,
+            )
+
+            // P1: the recognizer's OWN reported decision travels — a null
+            // intent is NOT always no_candidates (it may be validation or a model failure), and
+            // the observation stream is NOT closed: a later cloud escalation can still supply
+            // its normal outcome. NONTERMINAL fact.
+            capture?.let { joinOutcome(CollectionOutcome.RoutingNone(it.captureId, diagnostic?.reason)) }
+
+            val escalation = CloudEscalationPolicy.decide(reason, addressed)
+            // THE RECORD STAYS OPEN WHILE THE CLOUD OWNS THE TURN. A local `no_intent` that escalates
+            // does not end the turn: the cloud answers it, and the FIRST SOUND is what finishes the
+            // table. publish() unregisters the record, so publishing here made the route sink's
+            // first-audible mark land on nothing — measured on the Pixel (07:49:13), where the answer
+            // played and no `first_audible` stage was ever recorded. Only a turn that ends locally
+            // (rejection, earcon, spoken fallback, error) publishes at this point.
+            if (escalation != CloudEscalation.DISPATCH) {
+                // The router ran and produced no intent, and the turn ENDS here: no action was executed,
+                // and the table says so rather than leaving the reader to infer it from a missing stage.
+                // A turn that escalates has not ended -- the cloud answers it, so recording a failed
+                // action would claim a failure for the very turn whose answer the table reports.
+                timing?.markOutcome(TurnTimingRecord.Outcome.ActionFailed)
+                timing?.publish()
+            }
+
+            // No usable intent: three outcomes, decided in one place
+            // (see [CloudEscalationPolicy] for which reason lands where).
+            when (escalation) {
+                // A rejection, not a failure. A wake-negative capture lands here — a follow-up the wake
+                // did not cover in its own segment, or speech caught from the room.
+                // Heard something we could not route and the user was not addressing us: a tone is
+                // all that is warranted.
+                CloudEscalation.EARCON -> audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+
+                CloudEscalation.SILENT -> Unit
+
+                // They addressed us and we could not place it: say so in their language, falling back
+                // to the earcon in a locale this build has no line for.
+                CloudEscalation.SPEAK_UNROUTED -> {
+                    val line = SpokenLine.forKey(
+                        KEY_CLOUD_UNROUTED,
+                        templateResolver,
+                        diagnostic?.sourceLanguage,
+                    )
+                    if (line.isBlank()) {
+                        audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+                    } else {
+                        audioFeedbackRenderer.render(VoiceResponse.Spoken(line))
+                    }
+                }
+
+                // Nothing was sent, but a turn happened: the earcon table already
+                // requires a tone for this case.
+                CloudEscalation.SPEAK_ERROR -> audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+
+                // The client has no answer of its own, so the service gets asked —
+                // through the same handler a chosen `cloud_route` uses, so
+                // superseded-turn cancellation and the auto-pause obligation apply.
+                CloudEscalation.DISPATCH -> {
+                    // THE ORIGIN IS THE ONE CAPTURED AT REGISTRATION, not the window that happens to be
+                    // live now. Recognition can take seconds, and a wake arriving meanwhile opens a NEW
+                    // window: escalating under that window would let OLD recognition consume its
+                    // successor's conversation. A stale origin is rejected before dispatch.
+                    if (!gracePeriodSignal.isCurrent(windowAtRequest)) {
+                        Timber.i(
+                            "[VoicePipeline] cloud escalation skipped: origin %d is no longer live",
+                            windowAtRequest,
+                        )
+                        audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+                        return
+                    }
+                    routed("cloud_escalation")
+                    pendingExecutionContext = capture
+                    Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
+                    onDispatch()
+                    invokeHandler(
+                        handler,
+                        VoiceIntent.CloudRoute(
+                            request = input.sourceTranscript ?: input.routerTranscript,
+                            sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                            tier = VoiceIntent.CloudTier.Unknown,
+                            // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
+                            // issued under -- the same value the chosen-route path uses.
+                            windowGeneration = windowAtRequest,
+                            origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                            // THE REGISTERED IDENTITY, not a second one: this escalation belongs to the SAME
+                            // logical request as the recognition it follows, so a retry of that request
+                            // names one identity rather than two.
+                            logicalRequestId = admittedId,
+                        ),
+                        admittedId,
+                    )
+                }
+            }
+        } finally {
+            gracePeriodSignal.noteUtteranceSettled()
         }
     }
 

@@ -487,10 +487,10 @@ class VoicePlaybackIntentExecutorTest {
 
     @Test
     fun `a capture-disallowed window is not current even at a matching generation`() = runTest {
-        // third correction, narrowed by the in-flight rule (#28): currentness must reject a closed
-        // window, not just compare numbers -- but only when CAPTURE became disallowed (gate blocker
-        // or route change). A backgrounded close admits an in-flight turn (the sibling test), so this
-        // refusal is pinned on the capture-disallowed close.
+        // Currentness rejects a closed window. The only closes that admit an in-flight retry are
+        // the ones that never happen: with capture still allowed (backgrounded, screen off) the
+        // foreground monitor no longer closes the window at all, so any close the executor sees
+        // here had capture go disallowed. The test is pinned on the capture-disallowed close.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
         val executor = sinks.executor(signal)
@@ -981,43 +981,6 @@ class VoicePlaybackIntentExecutorTest {
             "a retry under a capture-disallowed window must not reach the sink " +
                 "(dispatches=${sinks.fakeCloudRoute.preparedDispatches})",
             sinks.fakeCloudRoute.preparedDispatches.isEmpty(),
-        )
-    }
-
-    @Test
-    fun `a prepared retry whose window closed by backgrounding dispatches`() = runTest {
-        // #28: the utterance was admitted while the window was open. A backgrounded close (capture
-        // still allowed) does not refuse an in-flight turn, so the retry path dispatches it.
-        val sinks = FakeSinks()
-        val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
-        val executor = sinks.executor(signal)
-        signal.onWakeWordDetected()
-        val window = signal.capturedGeneration()
-
-        val prepared = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn(
-            request = "prepared request",
-            context = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteContext(),
-            requestId = "request-id-1",
-            conversationId = "handle-1",
-            conversationMode = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudConversationMode.Create,
-            capturedOrigin = window,
-        )
-        signal.onAppBackgrounded()
-
-        executor.execute(
-            VoiceIntent.CloudRoute(
-                request = "prepared request",
-                tier = VoiceIntent.CloudTier.Premium,
-                windowGeneration = window,
-                preparedTurn = prepared,
-            ),
-        )
-
-        assertEquals(
-            "a retry captured in time must reach the sink despite the backgrounded close " +
-                "(dispatches=${sinks.fakeCloudRoute.preparedDispatches.map { it.request }})",
-            listOf("prepared request"),
-            sinks.fakeCloudRoute.preparedDispatches.map { it.request },
         )
     }
 

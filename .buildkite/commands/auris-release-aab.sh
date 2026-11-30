@@ -142,7 +142,12 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 # reports arrive as unsymbolicated stack traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing
 # parser was unidentifiable. A failed run must say exactly where it threw.
-./gradlew :app:bundleRelease --no-daemon --stacktrace
+# Proxy variables are stripped for THIS command only: sentry-cli dies with
+# SSL_ERROR_SYSCALL through the runner's proxy, while direct connections
+# succeed (measured on the runner, #116). The Play and R2 steps after this
+# keep their environment — they work through the proxy today.
+env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY \
+  ./gradlew :app:bundleRelease --no-daemon --stacktrace
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

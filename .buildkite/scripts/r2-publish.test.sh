@@ -312,6 +312,8 @@ NATIVESTUB
 chmod +x "$WORK/repo/.buildkite/scripts/native-deps.sh"
 (
   cd "$WORK/repo"
+  # The fixture's environment carries proxy variables (the agent daemon exports
+  # all_proxy on the runner), so the gradle proxy strip is proven, not assumed.
   # Producer fixture: the signing gate needs a real keystore; Gradle and the
   # signature verifier are stubbed because this control targets the artifact
   # hand-off, not signing (keystore-decode.test.sh owns that gate).
@@ -323,6 +325,13 @@ chmod +x "$WORK/repo/.buildkite/scripts/native-deps.sh"
   cat > gradlew <<'PRODSTUB'
 #!/bin/bash
 printf '%s\n' "$*" > gradlew-args.txt
+# Record which proxy variables the Gradle invocation inherited: the lane must
+# strip them for this command (sentry-cli cannot traverse the runner's proxy).
+: > gradlew-env.txt
+for v in all_proxy ALL_PROXY http_proxy HTTP_PROXY https_proxy HTTPS_PROXY; do
+  val="${!v:-}"
+  [ -n "$val" ] && printf '%s=%s\n' "$v" "$val" >> gradlew-env.txt
+done
 exit 0
 PRODSTUB
   chmod +x gradlew
@@ -342,6 +351,8 @@ PRODSTUB
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
   AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false" \
+  all_proxy=http://localhost:7897 \
+  https_proxy=http://localhost:7897 \
   BUILDKITE_BUILD_NUMBER=8522 \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
@@ -354,6 +365,15 @@ check "producer runs and carries its built version" 0 "$?"
 grep -q 'skipSentryProguardMappingUpload' "$WORK/repo/gradlew-args.txt" \
   && { FAIL=$((FAIL+1)); echo "FAIL: release build skips the Sentry mapping upload"; } \
   || { PASS=$((PASS+1)); echo "ok: release build uploads the Sentry mapping (no skip flag)"; }
+# The Gradle invocation must NOT inherit proxy variables: sentry-cli gets
+# SSL_ERROR_SYSCALL through the runner's proxy while direct works (#116). The
+# fixture's environment sets all_proxy/https_proxy; the stub records whatever
+# survived, and any survivor fails this row.
+if [ -s "$WORK/repo/gradlew-env.txt" ]; then
+  FAIL=$((FAIL+1)); echo "FAIL: gradle inherited proxy variables: $(tr '\n' ' ' < "$WORK/repo/gradlew-env.txt")"
+else
+  PASS=$((PASS+1)); echo "ok: gradle runs with proxy variables stripped"
+fi
 # 1000 base + 8522 build number = 9522, produced by the real script.
 check "producer uploaded built-version-code.txt to the artifact store" 9522 "$(cat "$MOCK_ARTIFACTS/built-version-code.txt" 2>/dev/null)"
 # fastlane stub: success without touching anything.

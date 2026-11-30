@@ -461,11 +461,19 @@ check "flagless play step uploads" 0 "$?"
 check "flagless play step records the version" 9522 "$(cat "$MOCK_META/uploaded-version-code" 2>/dev/null)"
 
 # 9b. The R2 publish likewise publishes (versioned object + aliases) on
-# a plain run, no flag needed.
+# a plain run, no flag needed. Exit 0 alone is not evidence: the old
+# no-op path also exited 0 without a flag. Assert the objects.
 rm -f "$MOCK_ARTIFACTS"/*.apk 2>/dev/null
+rm -rf "$MOCK_STORE/auris-download"
 (cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1)
 check "flagless R2 publish publishes" 0 "$?"
+[ -f "$MOCK_STORE/auris-download/apk/auris-8.20-9522.apk" ] && r=ok || r=missing
+check "flagless R2 versioned object created" ok "$r"
+grep -q '"versionCode": 9522' "$MOCK_STORE/auris-download/apk/latest.json" && r=ok || r=missing
+check "flagless R2 latest.json at 9522" ok "$r"
+[ -f "$MOCK_STORE/auris-download/apk/latest.apk" ] && r=ok || r=missing
+check "flagless R2 latest.apk published" ok "$r"
 
 # 10. A buildkite-agent failure must FAIL the step, not be walked past: a dropped
 # artifact strands the NEXT step just as a dropped meta-data write strands this

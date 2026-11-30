@@ -231,7 +231,6 @@ exit 0
 STUB
 chmod +x bin/buildkite-agent
 export PATH="$WORK/play/pin-bin:$WORK/play/bin:$PATH"
-export 
 export PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
 export BUILDKITE_BUILD_PATH="$HANDOFF_ROOT"
 export BUILDKITE_BUILD_ID="$BUILD_ID"

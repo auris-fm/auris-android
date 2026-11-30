@@ -141,7 +141,6 @@ check_zero "pinned ruby and bundler let the AAB step proceed" $?
 [ -f gradlew-reached ] && { PASS=$((PASS+1)); echo "ok: Gradle reached with the pinned pair"; } || { FAIL=$((FAIL+1)); echo "FAIL: Gradle not reached with the pinned pair"; }
 
 # The Play step: same gate, and it must run before any gem work.
-export 
 export PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
 play() { # bin-path out-file
   rm -f "$WORK/bundle-reached"

@@ -125,6 +125,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val unfinished: java.util.concurrent.CopyOnWriteArrayList<Job> =
         java.util.concurrent.CopyOnWriteArrayList(),
+    /**
+     * The barge-in contract's client side: genuine speech onset during a playing cloud answer
+     * stops that answer (interruption section, cloud-assistant.md). Null when no sink binding
+     * exists — the engine asks, the SINK decides whether anything is actually playing.
+     */
+    private val cloudAnswerBargeIn: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -320,6 +326,19 @@ class VoiceAsrEngine @Inject constructor(
                 voiceAudioProcessor.startProcessing().collect { result ->
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
+                            // BARGE-IN (interruption contract): the user's genuine speech — this
+                            // segmenter onset, post-echo-filter, so podcast and the assistant's
+                            // own voice never reach it — stops a playing cloud answer before
+                            // anything else about this utterance is decided. The SINK decides
+                            // whether an answer is actually playing; the result changes nothing
+                            // about how this utterance is recognised or routed.
+                            cloudAnswerBargeIn?.let { bargeIn ->
+                                // Tracked like every job the engine waits on at teardown, so
+                                // stop() cannot release the backend under a barge-in in flight.
+                                val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
+                                unfinished.add(bargeInJob)
+                                bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
+                            }
                             // A new utterance must not inherit a verdict or an identity scored for
                             // the last one. Both live across the endpoint (SpeechEnded), where the
                             // endpoint path still needs them: the turn must carry the SAME id the

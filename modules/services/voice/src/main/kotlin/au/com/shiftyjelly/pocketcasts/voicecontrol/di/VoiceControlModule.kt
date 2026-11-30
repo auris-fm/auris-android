@@ -96,6 +96,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindVoiceCloudRouteSink(impl: CloudRouteSink): VoiceCloudRouteSink
 
+    @Binds abstract fun bindCloudAnswerBargeIn(impl: CloudRouteSink): au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+
     @Binds abstract fun bindCloudRouteAnalytics(impl: TimberCloudRouteAnalytics): CloudRouteAnalytics
 
     @Binds abstract fun bindPlaybackContextProvider(impl: PlaybackManagerPlaybackContextProvider): PlaybackContextProvider

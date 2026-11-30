@@ -1,0 +1,145 @@
+package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
+
+import android.content.Context
+import android.media.AudioManager
+import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
+
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.any
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+
+/**
+ * The engine's share of the barge-in contract: a genuine speech onset (the segmenter's
+ * [VoiceSegmenterResult.SpeechStarted], which the echo filter's output feeds) must ASK the sink
+ * to stop a playing cloud answer. The engine must not decide whether anything is playing, and
+ * the ask must change nothing about how the utterance is recognised or routed.
+ */
+class VoiceAsrEngineBargeInTest {
+
+    @get:Rule
+    val mainCoroutineRule = MainCoroutineRule()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val context = mock<Context>()
+    private val audioManager = mock<AudioManager>()
+    private val voiceAudioProcessor = mock<VoiceAudioProcessor>()
+    private val intentRecognizer = mock<VoiceRecognizer>()
+    private val wakeWordDetector = mock<WakeWordDetector>()
+    private val gracePeriodSignal = mock<GracePeriodSignal>()
+    private val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
+    private val backend = mock<AsrBackend>()
+    private val translationStage = mock<TranslationStage>()
+    private val retentionSink = ContributionRetentionSink()
+    private val observer = mock<SegmentObserver>()
+    private val collectionAuthority: () -> AuthorityDecision = {
+        AuthorityDecision(collectionPermitted = false, fullRevocation = true)
+    }
+
+    /** Records the onset asks; the deferred makes the await below deterministic. */
+    private class RecordingBargeIn : CloudAnswerBargeIn {
+        val asked = CompletableDeferred<Unit>()
+        var calls = 0
+        override suspend fun stopForSpeechOnset(): Boolean {
+            calls += 1
+            asked.complete(Unit)
+            return false
+        }
+    }
+
+    private fun CoroutineScope.createEngine(bargeIn: CloudAnswerBargeIn?, capture: Flow<VoiceSegmenterResult>): VoiceAsrEngine {
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(voiceAudioProcessor.attachCapture()).thenReturn(true)
+        whenever(voiceAudioProcessor.startProcessing()).thenReturn(capture)
+        whenever(voiceAudioProcessor.peekSpeechDelta(any())).thenReturn(0 to ShortArray(0))
+        kotlinx.coroutines.runBlocking {
+            whenever(
+                wakeWordDetector.detect(any(), any(), any()),
+            ).thenReturn(WakeWordResult(detected = false, confidence = 0f, completionSample = 4000))
+        }
+
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = mock(),
+            intentRecognizer = intentRecognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = collectionAuthority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        return engine
+    }
+
+    private fun VoiceAsrEngine.start() {
+        start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a genuine speech onset asks the sink to stop the answer`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+        )
+        engine.start()
+
+        kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
+        advanceUntilIdle()
+        assertTrue("the onset must reach the sink's stop", bargeIn.calls >= 1)
+        engine.stop()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an engine with no barge-in binding processes onsets unchanged`() = runTest {
+        val engine = createEngine(
+            bargeIn = null,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+        )
+        engine.start()
+        advanceUntilIdle()
+        engine.stop()
+    }
+}

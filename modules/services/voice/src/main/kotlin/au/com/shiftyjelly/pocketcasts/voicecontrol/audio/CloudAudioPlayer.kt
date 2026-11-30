@@ -582,6 +582,19 @@ class CloudAudioPlayer(
     fun trackFramesForTest(): Long = trackFrames
 
     /**
+     * How far into the answer's playback the user has actually heard, in milliseconds: the
+     * track's playback head in its own sample rate. Null when the head cannot be observed —
+     * the interruption report then omits the position rather than claiming one.
+     */
+    fun playbackPositionMs(): Long? {
+        val t = audioTrack ?: return null
+        val headFrames = readPlaybackHeadFrames?.invoke(t) ?: t.playbackHeadPosition.toLong()
+        val sampleRate = t.sampleRate
+        if (sampleRate <= 0) return null
+        return headFrames * 1000L / sampleRate
+    }
+
+    /**
      * Drains the queued frames and then WAITS until the output is observed to have played them, per
      * @spec's completion ruling: frames handed to the track are SUBMITTED, not played, and a turn is
      * complete only when the playback head reaches what was written.

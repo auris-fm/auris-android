@@ -52,6 +52,19 @@ class WebSocketCloudTurnTransport(
         adopted.set(connection)
     }
 
+    /**
+     * The send function of the socket this transport is CURRENTLY running, set when the
+     * connection opens (dialled) or the adopted send is first used, and cleared when the
+     * exchange tears the socket down. Null means no live socket: the interrupt fact cannot
+     * travel on this turn and becomes a pending report instead.
+     */
+    private val liveSender = java.util.concurrent.atomic.AtomicReference<((String) -> Boolean)?>(null)
+
+    override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
+        val send = liveSender.get() ?: return false
+        return send(CloudRouteJson.interruptAdapter.toJson(CloudTurnFrame.Interrupt(requestId, playbackPositionMs)))
+    }
+
     override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = callbackFlow {
         // Use a large bounded channel (4096 events) so the WebSocket listener can
         // buffer frames without silently dropping them. With an unbounded channel,
@@ -131,6 +144,7 @@ class WebSocketCloudTurnTransport(
                     return
                 }
                 observer?.onSocketOpened(requestId)
+                liveSender.set(webSocket::send)
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }
             }
 
@@ -273,6 +287,7 @@ class WebSocketCloudTurnTransport(
                     fun ensureAuthSent() {
                         if (authSent) return
                         authSent = true
+                        liveSender.set(connection::send)
                         sendAuthFrame(frame.requestId) { json -> connection.send(json) }
                     }
                     for (raw in events) {
@@ -338,6 +353,7 @@ class WebSocketCloudTurnTransport(
                 // an onOpen of its own.
                 launch {
                     observer?.onSocketOpened(frame.requestId)
+                    liveSender.set(connection::send)
                     sendAuthFrame(frame.requestId) { json -> connection.send(json) }
                 }
             }
@@ -381,6 +397,9 @@ class WebSocketCloudTurnTransport(
             // From here the turn has stopped collecting, so any close the socket reports is this
             // teardown coming back through the listener rather than a connection it lost.
             exchangeCancelled.set(true)
+            // The socket stops being an interrupt path the moment the exchange tears it down;
+            // a late onset during buffered playback is path 2 of the contract, not path 1.
+            liveSender.set(null)
             // An adopted socket belongs to ITS EXCHANGE once adopted: completion, error and
             // cancellation all close it here, so a finished turn can never leave a socket open.
             // Before adoption it belongs to its connection, whose own bookkeeping closes it.
@@ -458,6 +477,7 @@ class WebSocketCloudTurnTransport(
 
     private fun CloudTurnFrame.toJson(): String = when (this) {
         is CloudTurnFrame.Authenticate -> CloudRouteJson.authenticateAdapter.toJson(this)
+        is CloudTurnFrame.Interrupt -> CloudRouteJson.interruptAdapter.toJson(this)
     }
 
     internal companion object {

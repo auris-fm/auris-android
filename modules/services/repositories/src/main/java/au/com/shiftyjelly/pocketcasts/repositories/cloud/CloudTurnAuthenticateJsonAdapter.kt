@@ -59,6 +59,19 @@ internal class CloudTurnAuthenticateJsonAdapter(moshi: Moshi) : JsonAdapter<Clou
         }
         writer.name("conversation_id").value(value.conversationId)
         writer.name("conversation_mode").value(value.conversationMode.wireValue)
+        // Pending interruption reports ride only when there are any: an ordinary turn is
+        // byte-identical to the frame that existed before the field.
+        if (value.interrupts.isNotEmpty()) {
+            writer.name("interrupts")
+            writer.beginArray()
+            value.interrupts.forEach { report ->
+                writer.beginObject()
+                writer.name("request_id").value(report.requestId)
+                report.playbackPositionMs?.let { writer.name("playback_position_ms").value(it) }
+                writer.endObject()
+            }
+            writer.endArray()
+        }
         writer.endObject()
     }
 

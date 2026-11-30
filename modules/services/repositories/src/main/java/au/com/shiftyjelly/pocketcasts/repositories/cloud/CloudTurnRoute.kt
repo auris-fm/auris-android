@@ -49,6 +49,12 @@ class CloudTurnRoute(
      * Null disables adoption: every turn dials for itself, exactly as before this seam existed.
      */
     private val earlyConnections: EarlyConnectionOpener? = null,
+    /**
+     * Answers the user interrupted after their sockets had closed, reported with this turn's
+     * authentication frame (path 2 of the interruption contract). The caller owns the store and
+     * the drop rule; the route only carries what it is given.
+     */
+    private val pendingInterrupts: List<CloudTurnFrame.InterruptReport> = emptyList(),
 ) {
     fun route(turn: CloudRouteTurn): Flow<CloudRouteEvent> = flow {
         // Fail closed, and fail loudly: no token means no request is attempted.
@@ -75,6 +81,7 @@ class CloudTurnRoute(
             // whichever handle happened to be current.
             conversationId = turn.conversationId,
             conversationMode = turn.conversationMode,
+            interrupts = pendingInterrupts,
         )
         // Adopt the connection opened for THIS utterance, if one is still held and usable.
         //
@@ -95,11 +102,12 @@ class CloudTurnRoute(
                 null
             }
         }
-        // Adoption lives on the concrete transport: it is the thing that owns a socket, and the
-        // one-method interface exists so tests can substitute a transport wholesale. An injected
-        // transport dials its own way and adoption does not apply to it.
-        val socket = transport ?: WebSocketCloudTurnTransport(baseUrl, okHttpClient, observer).also {
-            if (adopted != null) it.adopt(adopted)
+        // Adoption lives on the concrete transport: it is the thing that owns a socket. The caller
+        // may supply the REAL transport itself (it must hold it, so a mid-turn interrupt can reach
+        // the live socket) — adoption then applies to it just as it would to one created here. A
+        // substitute transport dials its own way and adoption does not apply to it.
+        val socket = (transport ?: WebSocketCloudTurnTransport(baseUrl, okHttpClient, observer)).also {
+            if (adopted != null) (it as? WebSocketCloudTurnTransport)?.adopt(adopted)
         }
         // Everything the socket reports is the turn's outcome — including a refused upgrade, which
         // arrives as `connection_lost` and ends the turn rather than being retried elsewhere.

@@ -38,6 +38,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -125,7 +126,7 @@ class CloudRouteSink internal constructor(
      */
     @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
     private val seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) : VoiceCloudRouteSink {
+) : VoiceCloudRouteSink, CloudAnswerBargeIn {
 
     init {
         // FIRST AUDIBLE is observed here because this is where the turn's identity lives: the player
@@ -210,6 +211,40 @@ class CloudRouteSink internal constructor(
 
     /** The correction loop of the last uncovered reference seek; superseded by a newer seek. */
     private val pendingSeekCorrection = AtomicReference<Job?>(null)
+
+    // --- BARGE-IN STATE (cloud-assistant.md > Interruption) ---
+    /**
+     * The request id whose answer is (or was last) audible, set when the player starts playing
+     * this turn's audio and cleared whenever that audio is stopped — by a server interrupt, a
+     * successor's transfer, or the user's own speech. Null means nothing is credited as audible.
+     */
+    @Volatile
+    private var playingRequestId: String? = null
+
+    /** The conversation [playingRequestId] belongs to; kept together with it. */
+    @Volatile
+    private var playingConversationId: String? = null
+
+    /**
+     * The turn whose answer the user's speech stopped WHILE its socket was still live: its
+     * remaining audio frames must not restart the player. Cleared at every turn registration.
+     */
+    @Volatile
+    private var bargeInStoppedRequestId: String? = null
+
+    /**
+     * The transport carrying the current turn, so a speech onset can send the interrupt frame on
+     * its live socket (path 1). Cleared when the exchange completes — after that the fact can
+     * only travel as a pending report (path 2).
+     */
+    private val activeTransport = AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport?>(null)
+
+    /**
+     * Answers interrupted after their sockets had closed, keyed by conversation, waiting to ride
+     * the next cloud turn's authentication frame. Dropped with the conversation: a turn in a new
+     * conversation takes nothing the abandoned one left behind.
+     */
+    private val pendingInterrupts = java.util.concurrent.ConcurrentHashMap<String, MutableList<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport>>()
 
     /**
      * The request id whose timing table the FIRST AUDIBLE mark belongs to, set while this sink is
@@ -603,6 +638,12 @@ class CloudRouteSink internal constructor(
                 if (previousTurn != null && previousTurn !== myJob) {
                     audioPlayer?.stop()
                 }
+                // A NEW turn owns audibility from here: the predecessor's audio, playing or not,
+                // is no longer this sink's answer to interrupt, and its user speech stopped if
+                // it was still playing.
+                playingRequestId = null
+                playingConversationId = null
+                bargeInStoppedRequestId = null
                 previousTurn
             }
             // The live origin is declared here ONLY when the caller supplied no captured window. With
@@ -793,6 +834,10 @@ class CloudRouteSink internal constructor(
                         // alone could still race the transfer; the mutation itself must be inside.
                         turnMutex.withLock {
                             if (activeTurnId != myId) return@collect
+                            // The user's speech already stopped THIS answer while its socket
+                            // was live: the server has been told, and the frames still in flight
+                            // must not restart — or re-duck around — what the user silenced.
+                            if (bargeInStoppedRequestId == turn.requestId) return@collect
                             if (!audioPlayed) {
                                 audioPlayed = true
                                 (playbackSink as? PlaybackManagerPlaybackSink)?.duckReporting(onDuck)
@@ -804,6 +849,9 @@ class CloudRouteSink internal constructor(
                             }
                             audioPlayer?.submitFrame(event.bytes)
                             audioPlayer?.play()
+                            // From the first play, THIS answer is what a speech onset interrupts.
+                            playingRequestId = turn.requestId
+                            playingConversationId = turn.conversationId
                             // Audio submission boundary: play() called on the cloud audio player.
                             // This is a submission/request, not confirmed audible output.
                             if (audioPlayer != null) {
@@ -823,7 +871,11 @@ class CloudRouteSink internal constructor(
                             outputTokens = event.outputTokens,
                         )
                         val interrupted = event.outcome == CloudRouteEvent.Outcome.Interrupted
-                        if (interrupted) audioPlayer?.stop()
+                        if (interrupted) {
+                            audioPlayer?.stop()
+                            playingRequestId = null
+                            playingConversationId = null
+                        }
                         // Restore the host player to full volume.
                         if (ducked) {
                             playbackSink.restore()
@@ -1157,7 +1209,16 @@ class CloudRouteSink internal constructor(
                 }
             }
         }
+        // The transport is built HERE, and held for the turn's lifetime: a genuine speech onset
+        // during playback sends the interrupt frame through [activeTransport]'s live socket, and
+        // the exchange's completion clears it, moving later onsets to the pending-report path.
         val transport = transportFactory?.invoke(resolveBaseUrl(), CloudTurnRoute.defaultOkHttpClient(), transportObserver)
+            ?: au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
+                resolveBaseUrl(),
+                okHttpClient ?: CloudTurnRoute.defaultOkHttpClient(),
+                transportObserver,
+            )
+        activeTransport.set(transport)
         return CloudTurnRoute(
             resolveBaseUrl(),
             tokenProvider,
@@ -1165,7 +1226,61 @@ class CloudRouteSink internal constructor(
             transport = transport,
             observer = transportObserver,
             earlyConnections = earlyConnectionOpener,
+            // Path 2 of the interruption contract: answers interrupted after their sockets closed
+            // ride this turn's auth frame, and only this conversation's — anything keyed to a
+            // conversation the user has moved on from is dropped here as abandoned.
+            pendingInterrupts = takePendingInterrupts(turn.conversationId),
         ).route(turn)
+            .onCompletion { activeTransport.compareAndSet(transport, null) }
+    }
+
+    /**
+     * Takes the pending interruption reports for [conversationId], dropping every other
+     * conversation's: a turn that opens or resumes a DIFFERENT conversation is the act of
+     * abandoning the one the reports belong to, and a report must not haunt a conversation the
+     * user has left. Resuming the SAME conversation keeps its reports — including across any
+     * number of locally handled requests in between, which never reach this sink.
+     */
+    private fun takePendingInterrupts(conversationId: String): List<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport> {
+        // Not the isolation mechanism — take-by-id above already scopes each report to its own
+        // conversation, and admission never mints the same id twice, so a foreign report can
+        // never reach another turn's frame. This bound keeps the map from growing without end
+        // across abandoned conversations in a long session.
+        pendingInterrupts.keys.retainAll { it == conversationId }
+        return pendingInterrupts.remove(conversationId) ?: emptyList()
+    }
+
+    override suspend fun stopForSpeechOnset(): Boolean {
+        val player = audioPlayer ?: return false
+        return turnMutex.withLock {
+            // The sink decides, not the engine: only an answer actually playing is barge-in.
+            if (!player.isPlaying) return@withLock false
+            val requestId = playingRequestId ?: return@withLock false
+            val conversationId = playingConversationId
+            val positionMs = player.playbackPositionMs()
+            player.stop()
+            playingRequestId = null
+            playingConversationId = null
+            // Frames still in flight for this turn must not restart the silenced answer.
+            bargeInStoppedRequestId = requestId
+            val transport = activeTransport.get()
+            val sentLive = transport != null && transport.sendInterrupt(requestId, positionMs)
+            if (sentLive) {
+                Timber.i("[CloudRoute] answer %.8s interrupted by speech onset at %d ms (live socket)", requestId, positionMs ?: -1L)
+            } else {
+                // Path 2: the turn's socket is already gone (typically `done` arrived while
+                // buffered audio still played). The report rides the next cloud turn's auth
+                // frame in the same conversation.
+                if (conversationId != null) {
+                    pendingInterrupts.getOrPut(conversationId) { java.util.concurrent.CopyOnWriteArrayList() }
+                        .add(au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs))
+                    Timber.i("[CloudRoute] answer %.8s interrupted by speech onset at %d ms (report pending on conversation %.8s)", requestId, positionMs ?: -1L, conversationId)
+                } else {
+                    Timber.i("[CloudRoute] answer %.8s interrupted by speech onset; no conversation to report against", requestId)
+                }
+            }
+            true
+        }
     }
 
     /**

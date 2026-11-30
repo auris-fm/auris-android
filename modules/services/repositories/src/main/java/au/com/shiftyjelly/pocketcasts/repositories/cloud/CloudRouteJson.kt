@@ -11,6 +11,8 @@ internal object CloudRouteJson {
 
     val authenticateAdapter: JsonAdapter<CloudTurnFrame.Authenticate> =
         CloudTurnAuthenticateJsonAdapter(moshi)
+    val interruptAdapter: JsonAdapter<CloudTurnFrame.Interrupt> =
+        CloudTurnInterruptJsonAdapter()
     val connectedAdapter: JsonAdapter<CloudRouteConnectedPayload> = CloudRouteConnectedPayloadJsonAdapter(moshi)
     val errorAdapter: JsonAdapter<CloudRouteErrorPayload> = CloudRouteErrorPayloadJsonAdapter(moshi)
     val flexibleMapAdapter: JsonAdapter<Map<String, Any?>> = FlexibleMapAdapter()

@@ -90,10 +90,11 @@ class BargeInOnsetGate(
         if (playbackBufferProvider().samples.isEmpty()) return true
 
         val sampleRateHz = inProgressUtterance.sampleRateHz()
-        // The reader copies the utterance from its start, so the buffer must hold the longest
-        // segment the segmenter can open; a capped prefix would freeze and hide late speech.
-        val snapshot = ShortArray(MAX_SEGMENT_SAMPLES * sampleRateHz)
+        // Header-only probe: the gate reads the ACTIVE generation's PCM by cursor, so no fixed
+        // prefix can freeze under a long utterance -- speech joining after any length of echo
+        // still reaches the judge.
         val header = LongArray(3)
+        val headerProbe = ShortArray(1)
         var generation = -1L
         var processed = 0
         var run = 0
@@ -101,7 +102,7 @@ class BargeInOnsetGate(
         // segment without waiting real time; production gets the real bound.
         val accepted = kotlinx.coroutines.withTimeoutOrNull(MAX_SEGMENT_ELIGIBILITY_MS) {
             while (true) {
-                val samples = inProgressUtterance.readSnapshot(snapshot, header)
+                inProgressUtterance.readSnapshot(headerProbe, header)
                 if (header[0] != generation) {
                     // A different utterance: nothing previously processed belongs to it, not
                     // even the fitted delay the tracked search would start from.
@@ -110,35 +111,40 @@ class BargeInOnsetGate(
                     run = 0
                     fittedDelaySamples = -1
                 }
-                if (samples - processed >= WINDOW_SAMPLES) {
+                if (header[2] - processed >= WINDOW_SAMPLES) {
                     // Judge ONE new window per poll — each capture sample exactly once, so
-                    // repeated snapshots cannot stack the run counter.
+                    // repeated snapshots cannot stack the run counter. The window comes from a
+                    // cursor read of the active generation, not a fixed prefix.
                     val from = processed
-                    processed += WINDOW_SAMPLES
-                    val window = FloatArray(WINDOW_SAMPLES) { snapshot[from + it] / 32768f }
-                    // A live answer's echo changes: read the reference fresh for this window.
-                    val reference = playbackBufferProvider()
-                    if (reference.samples.isEmpty()) return@withTimeoutOrNull true
-                    val placed = locate(window, reference, sampleRateHz, from, generation)
-                    if (placed >= 0) {
-                        val residual = residualRms(window, reference.samples, placed)
-                        onPoll(residual, true)
-                        run = if (residual >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
-                    } else if (placed == UNPLACEABLE) {
-                        // The window could not be placed against the reference at all — the
-                        // reference is short, or the window's echo has left the retained PCM.
-                        // That says nothing about speech: break the run rather than judge the
-                        // frame's loudness, which pure echo would pass.
-                        onPoll(0f, false)
-                        run = 0
-                    } else {
-                        // Placeable, no fit: judge the window on mic energy alone — neither
-                        // fires at once nor breaks the run (see the class comment).
-                        val mic = windowRms(window)
-                        onPoll(mic, false)
-                        run = if (mic >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
+                    val windowPcm = ShortArray(WINDOW_SAMPLES)
+                    val got = inProgressUtterance.readRange(generation, from, windowPcm)
+                    if (got >= WINDOW_SAMPLES) {
+                        processed += WINDOW_SAMPLES
+                        val window = FloatArray(WINDOW_SAMPLES) { windowPcm[it] / 32768f }
+                        // A live answer's echo changes: read the reference fresh for this window.
+                        val reference = playbackBufferProvider()
+                        if (reference.samples.isEmpty()) return@withTimeoutOrNull true
+                        val placed = locate(window, reference, sampleRateHz, from, generation)
+                        if (placed >= 0) {
+                            val residual = residualRms(window, reference.samples, placed)
+                            onPoll(residual, true)
+                            run = if (residual >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
+                        } else if (placed == UNPLACEABLE) {
+                            // The window could not be placed against the reference at all — the
+                            // reference is short, or the window's echo has left the retained PCM.
+                            // That says nothing about speech: break the run rather than judge the
+                            // frame's loudness, which pure echo would pass.
+                            onPoll(0f, false)
+                            run = 0
+                        } else {
+                            // Placeable, no fit: judge the window on mic energy alone — neither
+                            // fires at once nor breaks the run (see the class comment).
+                            val mic = windowRms(window)
+                            onPoll(mic, false)
+                            run = if (mic >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
+                        }
+                        if (run >= REQUIRED_RUN_WINDOWS) return@withTimeoutOrNull true
                     }
-                    if (run >= REQUIRED_RUN_WINDOWS) return@withTimeoutOrNull true
                 }
                 delay(POLL_INTERVAL_MS)
             }
@@ -313,7 +319,6 @@ class BargeInOnsetGate(
         /** How far a tracked alignment may drift before the anchored range is searched again. */
         const val ALIGN_TRACK_SAMPLES = 800
         /** The longest segment the segmenter can open (its own 5 s cap), so no capture is hidden. */
-        const val MAX_SEGMENT_SAMPLES = 5
         /** A segment stays eligible at most this long even if its end event is never observed. */
         const val MAX_SEGMENT_ELIGIBILITY_MS = 30_000L
     }

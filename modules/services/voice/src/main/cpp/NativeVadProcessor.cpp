@@ -208,15 +208,39 @@ int32_t NativeVadProcessor::getInProgressSnapshot(int16_t* outBuffer, int32_t ma
 }
 
 void NativeVadProcessor::getInProgressOrigin(int64_t utteranceGeneration, int64_t out[2]) {
+    // Fresh HAL xrun evidence, sampled the same way and at the same point the finalized path
+    // samples it -- before the speech mutex -- so no lock-order difference opens between the
+    // two callers. A drop or overrun AFTER the onset invalidates positions just as much as one
+    // before it, and the generation alone does not show it.
+    mCapture->sampleXrunContinuity();
+    const bool continuous = mCapture->sampleAccountingContinuous();
     std::lock_guard<std::mutex> lock(mSpeechMutex);
     out[0] = mUtteranceGeneration;
     // Same lock as the snapshot fields, so the origin can never describe a different utterance
     // than the generation the caller carried from its snapshot: a stale generation -- one that
     // named a completed utterance -- reports a zero origin, and the caller treats absence as
-    // absent rather than anchoring at the stream start.
-    out[1] = (mSpeechActive && mUtteranceGeneration == utteranceGeneration && mSpeechStartStreamPosition > 0)
+    // absent rather than anchoring at the stream start. Continuity must hold NOW, not only
+    // have held at onset: the origin was recorded then, but positions are only as trustworthy
+    // as the accounting still is.
+    out[1] = (mSpeechActive && mUtteranceGeneration == utteranceGeneration &&
+              mSpeechStartStreamPosition > 0 && continuous)
         ? mSpeechStartStreamPosition
         : 0;
+}
+
+int32_t NativeVadProcessor::getInProgressRange(int64_t utteranceGeneration, int32_t fromSample, int16_t* out, int32_t maxSamples) {
+    std::lock_guard<std::mutex> lock(mSpeechMutex);
+    if (!mSpeechActive || mUtteranceGeneration != utteranceGeneration || out == nullptr ||
+        maxSamples <= 0 || fromSample < 0) {
+        return 0;
+    }
+    const int32_t size = static_cast<int32_t>(mSpeechBuffer.size());
+    if (fromSample >= size) {
+        return 0;
+    }
+    const int32_t count = (maxSamples < size - fromSample) ? maxSamples : size - fromSample;
+    std::memcpy(out, mSpeechBuffer.data() + fromSample, static_cast<size_t>(count) * sizeof(int16_t));
+    return count;
 }
 
 void NativeVadProcessor::setEarlyWakeCutoff(int32_t samples) {

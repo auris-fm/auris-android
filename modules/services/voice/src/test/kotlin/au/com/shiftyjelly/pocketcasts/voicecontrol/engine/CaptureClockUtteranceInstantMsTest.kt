@@ -14,6 +14,7 @@ class CaptureClockUtteranceInstantMsTest {
     private class FakeHardware(
         private val origin: LongArray?,
         private val clock: LongArray?,
+        private val continuous: Boolean = true,
     ) : CaptureHardware {
         override fun startCaptureAndVad(sampleRate: Int, channels: Int, assetManager: android.content.res.AssetManager) = true
         override fun stopCaptureAndVad() {}
@@ -33,9 +34,11 @@ class CaptureClockUtteranceInstantMsTest {
         override fun getFramesConsumed() = 0L
         override fun getCaptureClock(): LongArray? = clock
         // The interface contract: the origin only describes the utterance the caller's
-        // generation names. (The real hardware enforces this in native; the fake mirrors it.)
+        // generation names, and only while the capture accounting is STILL continuous -- a drop
+        // or overrun after the onset invalidates positions the same as one before it. (The real
+        // hardware enforces both in native; the fake mirrors them.)
         override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? =
-            origin?.takeIf { it[0] == utteranceGeneration }
+            origin?.takeIf { it[0] == utteranceGeneration && continuous }
     }
 
     @Test
@@ -51,6 +54,16 @@ class CaptureClockUtteranceInstantMsTest {
         val clock = longArrayOf(48000, 5_000_000_000L, 16000, 1)
         // Origin carries generation 8; the caller's snapshot is generation 7 -- completed metadata.
         val instant = CaptureClockUtteranceInstantMs(FakeHardware(longArrayOf(8, 48000), clock))
+        assertNull(instant.instantMs(7, 1600L))
+    }
+
+    @Test
+    fun `continuity lost after the onset stays absent`() {
+        val clock = longArrayOf(48000, 5_000_000_000L, 16000, 1)
+        // The origin was valid at onset; a ring drop or HAL overrun since then invalidates it.
+        val instant = CaptureClockUtteranceInstantMs(
+            FakeHardware(longArrayOf(7, 48000), clock, continuous = false),
+        )
         assertNull(instant.instantMs(7, 1600L))
     }
 

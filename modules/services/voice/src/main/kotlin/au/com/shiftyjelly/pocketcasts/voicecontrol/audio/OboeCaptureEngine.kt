@@ -70,6 +70,9 @@ internal object OboeNative {
     /** See [NativeVadProcessor.getInInProgressOrigin]; zeros when absent. */
     external fun nativeGetInProgressOrigin(generation: Long, out: LongArray)
 
+    /** See [NativeVadProcessor.getInInProgressRange]; 0 when inactive, stale or out of range. */
+    external fun nativeGetInProgressRange(generation: Long, fromSample: Int, out: ShortArray): Int
+
     /**
      * Whether libonnxruntime.so is already loaded in this process. Lets a test assert that capture
      * succeeds without wake/embedding/transcriber setup having run first.
@@ -175,6 +178,14 @@ interface CaptureHardware {
      * never become stream start.
      */
     fun getInProgressOrigin(utteranceGeneration: Long): LongArray? = null
+
+    /**
+     * A cursor read of the ACTIVE utterance's retained PCM from [fromSample] into [out], valid
+     * only for [utteranceGeneration]. Returns the number of samples copied; 0 when inactive,
+     * stale, or out of range. The caller decides what it has processed, so no fixed prefix can
+     * freeze under a long utterance.
+     */
+    fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = 0
 }
 
 /** The production [CaptureHardware], delegating to the JNI bridge. */
@@ -197,6 +208,8 @@ class OboeCaptureHardware : CaptureHardware {
     override fun getSpeechEndStreamPosition(): Long = OboeNative.nativeGetSpeechEndStreamPosition()
     override fun getFramesConsumed(): Long = OboeNative.nativeGetFramesConsumed()
     override fun getCaptureClock(): LongArray? = OboeNative.nativeCaptureClock()
+    override fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int =
+        OboeNative.nativeGetInProgressRange(utteranceGeneration, fromSample, out)
     override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? {
         val out = LongArray(2)
         OboeNative.nativeGetInProgressOrigin(utteranceGeneration, out)

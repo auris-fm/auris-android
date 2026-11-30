@@ -74,6 +74,12 @@ public:
     // completed utterance), or unaccounted -- never an approximate origin.
     void getInProgressOrigin(int64_t utteranceGeneration, int64_t out[2]);
 
+    // Copies the ACTIVE utterance's retained PCM starting at [fromSample] into [out], under the
+    // same lock as the snapshot, for the caller's generation. A cursor read: the caller decides
+    // what it has already processed, so no fixed prefix can freeze under a long utterance.
+    // Returns the number of samples copied; 0 when inactive, stale, or out of range.
+    int32_t getInProgressRange(int64_t utteranceGeneration, int32_t fromSample, int16_t* out, int32_t maxSamples);
+
     /**
      * The speech onset inside the utterance STILL IN PROGRESS, in samples from its start.
      * Taken under the same lock as the in-progress reads, so a reader can place the early-score

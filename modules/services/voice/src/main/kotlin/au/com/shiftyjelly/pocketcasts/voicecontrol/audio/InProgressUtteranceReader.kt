@@ -26,6 +26,14 @@ interface InProgressUtteranceReader {
      * snapshot describes audio the caller's utterance does not contain.
      */
     fun readSnapshot(buffer: ShortArray, header: LongArray): Int
+
+    /**
+     * A cursor read: the ACTIVE utterance's retained PCM from [fromSample] into [out], valid
+     * only for [utteranceGeneration]. Returns the number of samples copied; 0 when inactive,
+     * stale, or out of range. A caller that tracks how far it has processed reads forward by
+     * cursor, so no fixed prefix can freeze under a longer utterance.
+     */
+    fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = 0
 }
 
 /** The production reader, over the native capture bridge. */
@@ -35,4 +43,6 @@ class NativeInProgressUtteranceReader(
 ) : InProgressUtteranceReader {
     override fun sampleRateHz(): Int = sampleRateHz
     override fun readSnapshot(buffer: ShortArray, header: LongArray): Int = hardware.getInProgressSnapshot(buffer, header)
+    override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int =
+        hardware.getInProgressRange(utteranceGeneration, fromSample, out)
 }

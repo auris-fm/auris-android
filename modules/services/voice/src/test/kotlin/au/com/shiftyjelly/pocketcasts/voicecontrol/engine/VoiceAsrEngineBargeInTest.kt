@@ -106,7 +106,13 @@ class VoiceAsrEngineBargeInTest {
             System.arraycopy(samples, 0, buffer, 0, n)
             header[0] = 1L
             header[1] = 0L
-            header[2] = n.toLong()
+            header[2] = samples.size.toLong()
+            return n
+        }
+        override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int {
+            if (utteranceGeneration != 1L || fromSample < 0 || fromSample >= samples.size) return 0
+            val n = out.size.coerceAtMost(samples.size - fromSample)
+            System.arraycopy(samples, fromSample, out, 0, n)
             return n
         }
     }
@@ -267,21 +273,21 @@ class VoiceAsrEngineBargeInTest {
     ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
         private val windows = windows
         private var served = 0
+        private val flattened: ShortArray = windows.reduce { acc, w -> acc + w }
         override fun sampleRateHz(): Int = 16_000
         override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
-            // The reader copies the utterance from its start; the gate has seen `served` windows.
-            val total = (windows.size.coerceAtMost(50) * 1_600).coerceAtMost(buffer.size)
-            var written = 0
-            while (written < total && written < buffer.size) {
-                val window = windows[kotlin.math.min(written / 1_600, windows.size - 1)]
-                System.arraycopy(window, 0, buffer, written, 1_600)
-                written += 1_600
-            }
-            val n = total.coerceAtMost(buffer.size)
+            // The reader serves the utterance by cursor; the header reports the full retained size
+            // regardless of how small the caller's probe buffer is.
             served += 1
             header[0] = 1L
             header[1] = 0L
-            header[2] = n.toLong()
+            header[2] = flattened.size.toLong()
+            return flattened.size.coerceAtMost(buffer.size)
+        }
+        override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int {
+            if (utteranceGeneration != 1L || fromSample < 0 || fromSample >= flattened.size) return 0
+            val n = out.size.coerceAtMost(flattened.size - fromSample)
+            System.arraycopy(flattened, fromSample, out, 0, n)
             return n
         }
     }
@@ -529,20 +535,29 @@ class VoiceAsrEngineBargeInTest {
         private var memoizedSamples = 0
         fun currentSamples(): Int = memoizedSamples
         override fun sampleRateHz(): Int = 16_000
+        private val flattened: ShortArray by lazy { windows.reduce { acc, w -> acc + w } }
         override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
             reads += 1
             memoizedSamples =
                 (((reads + perSnapshot - 1) / perSnapshot) * perSnapshot).coerceAtMost(windows.size) * 1_600
             val total = memoizedSamples.coerceAtMost(buffer.size)
             var written = 0
-            while (written < total) {
+            while (written < total && written + 1_600 <= buffer.size) {
                 System.arraycopy(windows[written / 1_600], 0, buffer, written, 1_600)
                 written += 1_600
             }
             header[0] = 1L
             header[1] = 0L
-            header[2] = total.toLong()
+            header[2] = memoizedSamples.toLong()
             return total
+        }
+        override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int {
+            if (utteranceGeneration != 1L || fromSample < 0) return 0
+            val available = memoizedSamples.coerceAtMost(flattened.size)
+            if (fromSample >= available) return 0
+            val n = out.size.coerceAtMost(available - fromSample)
+            System.arraycopy(flattened, fromSample, out, 0, n)
+            return n
         }
     }
 
@@ -762,6 +777,59 @@ class VoiceAsrEngineBargeInTest {
         kotlinx.coroutines.delay(200)
         assertTrue("a stale first observation must bias one window, not the segment", bargeIn.calls == 0)
         assertTrue("the gate must have judged the corrected windows", providerCalls >= 4)
+        engine.stop()
+    }
+
+    /**
+     * SPEECH JOINING AFTER MORE THAN FIVE SECONDS OF ECHO: the utterance runs 9.6 s, pure echo
+     * for the first 6.6 s, the user's speech joins at 6.6 s. A gate that reads a FIXED 5 s
+     * prefix freezes after window 49 — it never sees the joining speech and never stops the
+     * answer. The cursor read keeps judging new windows for the whole segment, so the run
+     * completes and fires shortly after the join.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `speech joining after more than five seconds of echo still stops the answer`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val acoustic = 2_400 // 150 ms
+        val s0 = 40_000 // the answer began well before the onset
+        val joinAt = 41 // window index where the user's speech joins (6.56 s in)
+        val total = 60
+        val streamState = java.util.Random(515_151L)
+        val stream = FloatArray(s0 + total * 1_600) { streamState.nextFloat() * 2f - 1f }
+        val speechState = java.util.Random(9_001L)
+        val windows = Array(total) { j ->
+            val from = s0 + j * 1_600 - acoustic
+            ShortArray(1_600) { i ->
+                val v = if (j >= joinAt) (stream[from + i] + speechState.nextFloat() * 2f - 1f) / 2f else stream[from + i]
+                (v * 32767f).toInt().toShort()
+            }
+        }
+        val reader = WindowReader(windows.toList())
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = reader,
+            onsetReferenceProvider = OnsetReferenceProvider {
+                // The whole segment has sounded: one static rendered window holding every echo.
+                val rendered = s0 + total * 1_600
+                au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
+                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                )
+            },
+            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
+                (s0 + sample) * 1000L / 16_000
+            },
+        )
+        engine.start(
+            reference = {
+                au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(stream, 16_000, startPositionMs = null)
+            },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(3_000)
+        assertTrue("speech joining past the 5 s prefix must stop the answer", bargeIn.calls == 1)
         engine.stop()
     }
 }

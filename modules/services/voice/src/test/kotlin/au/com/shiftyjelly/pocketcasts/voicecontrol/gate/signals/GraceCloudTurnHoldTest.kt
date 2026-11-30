@@ -36,7 +36,7 @@ class GraceCloudTurnHoldTest {
     }
 
     @Test
-    fun `only a live matching origin can acquire a hold`() = runTest {
+    fun `only a live or in-flight-admitted matching origin can acquire a hold`() = runTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         assertNull(signal.holdCloudTurn())
         signal.onWakeWordDetected()
@@ -44,7 +44,11 @@ class GraceCloudTurnHoldTest {
         advanceTimeBy(100L)
         runCurrent()
         assertFalse(signal.isActive.value)
-        assertNull(signal.holdCloudTurn(signal.currentGeneration))
+        // #28: an utterance admitted while the window was open keeps its window through recognition,
+        // so its dispatch's hold is admitted even though the window expired meanwhile.
+        val hold = signal.holdCloudTurn(signal.currentGeneration)
+        assertTrue("an expired window still holds for an in-flight turn", hold != null)
+        signal.finishCloudTurn(hold!!)
     }
 
     @Test

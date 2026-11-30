@@ -577,4 +577,111 @@ class GracePeriodSignalTest {
         )
         assertTrue("and the successor is still open", signal.isActive.value)
     }
+
+    // ---- In-flight turns whose window closed while recognition ran (#28) ----
+    // spec ruling: an utterance admitted while the window was open remains eligible through
+    // recognition. Losing foreground with capture still allowed is NOT a refusal; only a
+    // successor generation or capture becoming disallowed refuses.
+
+    @Test
+    fun `a backgrounded close admits an in-flight turn and its cloud hold`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        signal.onAppBackgrounded()
+
+        assertTrue(
+            "an utterance captured while the window was open escalates after backgrounding",
+            signal.inFlightTurnAdmitted(captured),
+        )
+        // AND THE HOLD: dispatch then holds grace by the cloud-turn rule, so the hold must be
+        // admitted for a backgrounded-closed window too.
+        assertTrue(
+            "the dispatch's cloud hold is admitted for a backgrounded-closed window",
+            signal.holdCloudTurn(fromGeneration = captured) != null,
+        )
+    }
+
+    @Test
+    fun `capture becoming disallowed refuses an in-flight turn`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        signal.onCaptureDisallowed()
+
+        assertFalse(
+            "capture disallowed refuses the in-flight turn",
+            signal.inFlightTurnAdmitted(captured),
+        )
+        assertTrue(
+            "the cloud hold is refused when capture is disallowed",
+            signal.holdCloudTurn(fromGeneration = captured) == null,
+        )
+    }
+
+    @Test
+    fun `a route change refuses an in-flight turn`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        signal.onAudioRouteChanged()
+
+        assertFalse("a route change disallows capture", signal.inFlightTurnAdmitted(captured))
+    }
+
+    @Test
+    fun `a timeout expiry admits an in-flight turn`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 100L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        delay(150L)
+        assertFalse(signal.isActive.value)
+
+        assertTrue(
+            "an utterance captured in time escalates after the window expired",
+            signal.inFlightTurnAdmitted(captured),
+        )
+        assertTrue(
+            "the dispatch's cloud hold is admitted after expiry",
+            signal.holdCloudTurn(fromGeneration = captured) != null,
+        )
+    }
+
+    @Test
+    fun `a successor wake still refuses an in-flight turn`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        signal.onWakeWordDetected()
+
+        assertFalse(
+            "a successor generation refuses the in-flight turn",
+            signal.inFlightTurnAdmitted(captured),
+        )
+        assertTrue(
+            "the cloud hold is refused for a superseded generation",
+            signal.holdCloudTurn(fromGeneration = captured) == null,
+        )
+    }
+
+    @Test
+    fun `an in-flight hold survives output transfer across a backgrounded close`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        val captured = signal.currentGeneration
+
+        signal.onAppBackgrounded()
+        val hold = signal.holdCloudTurn(fromGeneration = captured)!!
+        signal.transferHoldToOutput("req-1", hold)
+
+        assertTrue(
+            "the output hold must not be retired by the backgrounded close that admitted it",
+            signal.hasOutputHold("req-1"),
+        )
+    }
 }

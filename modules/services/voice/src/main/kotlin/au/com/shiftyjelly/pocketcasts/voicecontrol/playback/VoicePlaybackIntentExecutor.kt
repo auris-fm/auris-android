@@ -242,7 +242,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         ?.takeIf { intent.isRetry }
                         ?.let { retainedForLogical(it) }
                     val sinkResolvedOrigin = resolvedBySink?.capturedOrigin
-                    if (sinkResolvedOrigin != null && !gracePeriodSignal.isCurrent(sinkResolvedOrigin)) {
+                    if (sinkResolvedOrigin != null && !gracePeriodSignal.inFlightTurnAdmitted(sinkResolvedOrigin)) {
                         Timber.i("[Voice] superseded retry discarded (stamp=$sinkResolvedOrigin)")
                         return VoiceResponse.Silent
                     }
@@ -252,7 +252,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         // an older logical request still carries the older origin, and it is that turn
                         // which must be refused. Checking the incoming stamp let the old turn through.
                         val captureForRetry = alreadyPrepared.capturedOrigin
-                        if (captureForRetry != null && !gracePeriodSignal.isCurrent(captureForRetry)) {
+                        if (captureForRetry != null && !gracePeriodSignal.inFlightTurnAdmitted(captureForRetry)) {
                             Timber.i("[Voice] superseded retry discarded (stamp=$captureForRetry)")
                             return VoiceResponse.Silent
                         }
@@ -282,7 +282,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                     // governs which CONVERSATION a turn joins, while this governs whether a superseded
                     // request may act on the successor's playback at all -- and a stale dispatch reaching
                     // the sink would still be a mutation made on behalf of a replaced user act.
-                    if (captured != null && !gracePeriodSignal.isCurrent(captured)) {
+                    if (captured != null && !gracePeriodSignal.inFlightTurnAdmitted(captured)) {
                         Timber.i("[Voice] superseded dispatch discarded (stamp=$captured)")
                         return VoiceResponse.Silent
                     }

@@ -297,6 +297,7 @@ class TurnTimingWiringTest {
         // The escalation is rejected before dispatch unless its captured window is still live.
         whenever(gracePeriodSignal.capturedGeneration()).thenReturn(1L)
         whenever(gracePeriodSignal.isCurrent(any())).thenReturn(true)
+        whenever(gracePeriodSignal.inFlightTurnAdmitted(any())).thenReturn(true)
         // THREE SECONDS of speech (48_000 samples at 16 kHz). A segment shorter than
         // WAKE_ONLY_TOLERANCE_MS (120 ms = 1920 samples) counts as "wake only" for ANY wake
         // reading and would be dropped before routing; this one is a real command.

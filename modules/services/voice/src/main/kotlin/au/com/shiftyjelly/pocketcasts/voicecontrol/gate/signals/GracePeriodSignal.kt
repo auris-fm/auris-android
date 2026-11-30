@@ -107,6 +107,19 @@ class GracePeriodSignal @Inject constructor() {
     }
 
     /**
+     * Whether an utterance CAPTURED UNDER [captured] and still in recognition may dispatch.
+     *
+     * The spec rule for in-flight turns (#28): only a successor generation or capture becoming
+     * disallowed refuses. A window that merely timed out, or closed because the app lost foreground
+     * while capture stayed allowed, does NOT refuse an utterance that was admitted while the window
+     * was open — refusing those dropped speech the user spoke in time. This is deliberately narrower
+     * than [isCurrent]: it is for turns already in flight, not for preparing new requests.
+     */
+    fun inFlightTurnAdmitted(captured: Long): Boolean = synchronized(windowLock) {
+        captured == generation && !closureDisallowedCapture
+    }
+
+    /**
      * Whether the request being prepared is the FIRST of its window, so it begins a conversation.
      *
      * PER REQUEST, not a property of the window: a window is opened by a wake, but the wake's own
@@ -147,6 +160,14 @@ class GracePeriodSignal @Inject constructor() {
      * Only a new wake opens an invalidated window again.
      */
     private var closedByPrivacy = false
+
+    /**
+     * True when the window's close DISALLOWS CAPTURE (a gate blocker or a route change), which
+     * refuses in-flight work. A backgrounded close is NOT this: the mic stays allowed (for example
+     * screen off with playback), so an utterance already in recognition keeps its window and may
+     * still dispatch. Reset by the same paths that reset [closedByPrivacy].
+     */
+    private var closureDisallowedCapture = false
 
     /**
      * True when the window is closed because a privacy event ended it and no wake has reopened it.
@@ -203,10 +224,14 @@ class GracePeriodSignal @Inject constructor() {
 
     /** Holds only an already-live window; an old request cannot borrow its successor's grace. */
     fun holdCloudTurn(fromGeneration: Long? = null, owner: Long? = null): CloudTurnHold? = synchronized(windowLock) {
+        // An in-flight turn's hold follows the SAME rule as its dispatch (inFlightTurnAdmitted):
+        // refused by a successor generation or a capture-disallowed close; a timeout-expired or
+        // backgrounded-closed window still holds, because the utterance was admitted while open.
         val refusal = when {
-            closedByPrivacy -> Reason.HoldRejectedPrivacy
-            !_isActive.value -> Reason.HoldRejectedInactive
             fromGeneration != null && fromGeneration != generation -> Reason.HoldRejectedGeneration
+            closureDisallowedCapture -> Reason.HoldRejectedPrivacy
+            fromGeneration == null && closedByPrivacy -> Reason.HoldRejectedPrivacy
+            fromGeneration == null && !_isActive.value -> Reason.HoldRejectedInactive
             else -> null
         }
         if (refusal != null) {
@@ -247,7 +272,7 @@ class GracePeriodSignal @Inject constructor() {
      * the hold finishes immediately — retirement wins over output.
      */
     fun transferHoldToOutput(requestId: String, hold: CloudTurnHold) = synchronized(windowLock) {
-        if (closedByPrivacy || !_isActive.value || hold.generation != generation) {
+        if (closureDisallowedCapture || hold.generation != generation) {
             // Already under windowLock: remove directly, no re-entrant synchronized needed.
             val retired = cloudTurns.remove(hold)
             if (retired) {
@@ -394,6 +419,7 @@ class GracePeriodSignal @Inject constructor() {
         // captured under it prepares CREATE even if an older conversation handle exists.
         val ended = synchronized(windowLock) {
             closedByPrivacy = false
+            closureDisallowedCapture = false
             val previous = openWindowLocked(Reason.Wake)
             wakeGeneration = generation
             previous
@@ -571,6 +597,7 @@ class GracePeriodSignal @Inject constructor() {
             timerJob?.cancel()
             cloudTurns.clear()
             closedByPrivacy = true
+            closureDisallowedCapture = reason == Reason.RouteChanged || reason == Reason.EligibilityOff
             _isActive.value = false
             generation
         } ?: return

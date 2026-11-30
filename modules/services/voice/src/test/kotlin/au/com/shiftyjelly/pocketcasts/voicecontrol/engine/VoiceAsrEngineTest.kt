@@ -1325,6 +1325,69 @@ class VoiceAsrEngineTest {
         engine.stop()
     }
 
+    @Test
+    fun `an escalation after the app is backgrounded during recognition dispatches`() = runTest {
+        // #28: recognition begins in generation 1 and the app loses foreground WHILE it runs
+        // (capture stays allowed: screen off with playback, Continuous -> WakeWord). The utterance
+        // was admitted while the window was open, so the escalation must DISPATCH -- a backgrounded
+        // close is not a refusal for an in-flight turn.
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                    speechOnsetSample = 2,
+                ),
+            ),
+        )
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult(
+                detected = false,
+                confidence = 0f,
+                completionSample = 4000,
+            ),
+        )
+        val intents = mutableListOf<VoiceIntent>()
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            // The app backgrounds WHILE recognition is suspended.
+            intentRecognizer = SuccessorWakeRecognizer(
+                reason = RouterStageDiagnostic.REASON_CLASSIFY_FAILED,
+            ) { signal.onAppBackgrounded() },
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
+            context = context,
+        )
+        engine.scope = this
+
+        engine.start(
+            backend = FakeAsrBackend("unclear question"),
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ -> intents += intent },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "an escalation captured while the window was open must dispatch after backgrounding " +
+                "(intents=${intents.map { (it as? VoiceIntent.CloudRoute)?.windowGeneration }})",
+            intents.any { it is VoiceIntent.CloudRoute },
+        )
+        engine.stop()
+    }
+
     fun `a router that cannot load its model says so and does not escalate`() = runTest {
         `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)

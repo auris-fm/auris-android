@@ -1390,7 +1390,11 @@ class VoiceAsrEngine @Inject constructor(
                 // live now. Recognition can take seconds, and a wake arriving meanwhile opens a NEW
                 // window: escalating under that window would let OLD recognition consume its
                 // successor's conversation. A stale origin is rejected before dispatch.
-                if (!gracePeriodSignal.isCurrent(windowAtRequest)) {
+                // IN-FLIGHT RULE: this recognition was admitted while windowAtRequest was open,
+                // so only a successor wake (new generation) or capture becoming disallowed refuses
+                // it. A timeout or a backgrounded close during recognition must not drop speech
+                // the user spoke in time.
+                if (!gracePeriodSignal.inFlightTurnAdmitted(windowAtRequest)) {
                     Timber.i(
                         "[VoicePipeline] cloud escalation skipped: origin %d is no longer live",
                         windowAtRequest,

@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,6 +61,10 @@ private class RecordingTransport(
         order.add("auth:${auth.requestId}")
         authFrames.add(auth)
         events.collect { emit(it) }
+    }
+
+    override fun terminate() {
+        order.add("terminate")
     }
 
     override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
@@ -419,12 +425,110 @@ internal class CloudRouteSinkBargeInTest {
             authFrames.last().interrupts,
         )
     }
+
+    /**
+     * A transport LOSS that lands BEFORE any follow-up exists still gates the follow-up that
+     * comes later: the failed obligation persists until consumed.
+     */
+    @Test
+    fun `a transport loss before any follow-up persists and discards the later follow-up`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        // The turn runs on a live stream the case DROPS without a terminal — a lost transport.
+        // A hot stream only ends when something ENDS it: a dropped socket's exchange closes the
+        // flow, so the fake ends its relay when the loss lands, not on the next emission.
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val loss = CompletableDeferred<Unit>()
+        val events = kotlinx.coroutines.flow.channelFlow {
+            val relay = launch { stream.collect { send(it) } }
+            loss.await()
+            relay.cancel()
+        }
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = events, interruptAccepted = true)
+        val sink = deps.sink(authFrames, interrupts)
+
+        val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+        // The loss lands AFTER the interrupt: the exchange ends without a terminal.
+        loss.complete(Unit)
+        withTimeout(5_000) { predecessor.join() }
+        // The failure has already landed. Only NOW does the follow-up arrive.
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(
+            "a persisted failure gates the follow-up that arrives after it",
+            false,
+            successor.succeeded,
+        )
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), successor.feedback)
+        assertEquals(
+            "the lost-transport follow-up never reaches the wire",
+            1,
+            authFrames.size,
+        )
+    }
+
+    /**
+     * An open socket that stays SILENT through the settlement bound is a failure too: the
+     * follow-up is discarded without dispatching, and the silent transport is terminated.
+     * Virtual time advances the bound.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a silent socket through the settlement bound discards the follow-up and terminates the transport`() = kotlinx.coroutines.test.runTest {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        // An OPEN stream that never emits a terminal: the socket stays up and silent.
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = stream, interruptAccepted = true)
+        val sink = deps.sink(authFrames, interrupts, order)
+
+        val predecessor = launch { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        runCurrent()
+        org.mockito.kotlin.verify(player).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        var successor: CloudTurnResult? = null
+        val followUp = launch { successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true) }
+        // The bound expires in VIRTUAL time: no real waiting.
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(
+            "a bound-expired settlement is a failure: the follow-up reports local generic failure",
+            false,
+            successor?.succeeded,
+        )
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), successor?.feedback)
+        assertEquals(
+            "the silent-socket follow-up never reaches the wire",
+            1,
+            authFrames.size,
+        )
+        assertTrue(
+            "the silent transport is terminated, not left open",
+            "terminate" in order,
+        )
+        predecessor.cancel()
+        followUp.cancel()
+    }
 }
 
-/**
- * A hot stream wrapped so the exchange completes at the turn's terminal: a raw
- * MutableSharedFlow collector never completes, but a real socket's exchange does.
- */
+/** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
 private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> =
     transformWhile { value ->
         emit(value)

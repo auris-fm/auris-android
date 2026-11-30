@@ -60,9 +60,17 @@ class WebSocketCloudTurnTransport(
      */
     private val liveSender = java.util.concurrent.atomic.AtomicReference<((String) -> Boolean)?>(null)
 
+    /** The live [WebSocket] when this transport owns one directly, for termination on the refusal path. */
+    private val liveSocket = java.util.concurrent.atomic.AtomicReference<okhttp3.WebSocket?>(null)
+
     override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
         val send = liveSender.get() ?: return false
         return send(CloudRouteJson.interruptAdapter.toJson(CloudTurnFrame.Interrupt(requestId, playbackPositionMs)))
+    }
+
+    override fun terminate() {
+        liveSender.set(null); liveSocket.set(null)
+        liveSocket.getAndSet(null)?.cancel()
     }
 
     override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = callbackFlow {
@@ -145,6 +153,7 @@ class WebSocketCloudTurnTransport(
                 }
                 observer?.onSocketOpened(requestId)
                 liveSender.set(webSocket::send)
+                liveSocket.set(webSocket)
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }
             }
 
@@ -399,7 +408,7 @@ class WebSocketCloudTurnTransport(
             exchangeCancelled.set(true)
             // The socket stops being an interrupt path the moment the exchange tears it down;
             // a late onset during buffered playback is path 2 of the contract, not path 1.
-            liveSender.set(null)
+            liveSender.set(null); liveSocket.set(null)
             // An adopted socket belongs to ITS EXCHANGE once adopted: completion, error and
             // cancellation all close it here, so a finished turn can never leave a socket open.
             // Before adoption it belongs to its connection, whose own bookkeeping closes it.

@@ -86,6 +86,29 @@ class CloudAudioPlayerTest {
     }
 
     @Test
+    fun `a normal answer after an interruption is not marked interrupted`() = kotlinx.coroutines.runBlocking {
+        // First answer interrupted mid-drain (head pinned below the submitted count).
+        player.readPlaybackHeadFrames = { _ -> 0L }
+        player.submitFrame(ByteArray(3200))
+        player.play()
+        var first: CloudAudioPlayer.Completion? = null
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { first = player.drainAndAwaitCompletion(timeoutMs = 10_000) }
+        kotlinx.coroutines.delay(200)
+        player.stopForSpeechInterruption()
+        kotlinx.coroutines.withTimeout(5_000) { job.join() }
+        org.junit.Assert.assertEquals(CloudAudioPlayer.Completion.Interrupted, first)
+        // The SAME player then serves a normal answer: the previous interruption must not mark it.
+        player.readPlaybackHeadFrames = null
+        player.submitFrame(ByteArray(3200))
+        player.play()
+        org.junit.Assert.assertEquals(
+            "the next answer drains on its own terms, not under the previous interruption",
+            CloudAudioPlayer.Completion.Consumed,
+            player.drainAndAwaitCompletion(timeoutMs = 10_000),
+        )
+    }
+
+    @Test
     fun submitFrame_addsToBuffer() {
         val frame = byteArrayOf(0x00, 0x01, 0x02, 0x03)
         player.submitFrame(frame)

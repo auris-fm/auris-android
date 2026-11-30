@@ -556,25 +556,24 @@ class CloudRouteSink internal constructor(
         // INTERRUPTION SETTLEMENT GATE (cloud-assistant.md > Interruption): a predecessor
         // interrupted on a live socket still owes the server its terminal, and this turn's
         // registration would cancel that turn — closing the socket before the acknowledgement.
-        // Wait on the settlement OUTCOME, bounded: the terminal releases the successor to
-        // dispatch; an error terminal, a refusal, or a bound that expires discards this
-        // follow-up with a local generic failure — never an unacknowledged dispatch. The
-        // obligation stays readable to the predecessor while it is waited on (it clears it
-        // when the exchange ends), and only a bound-expiry clears it from here.
-        turnMutex.withLock { interruptSettlement?.second }?.let { settlement ->
-            when (withTimeoutOrNull(SETTLEMENT_WAIT_MS) { settlement.await() }) {
-                SettlementOutcome.SETTLED -> Unit
-                else -> {
-                    turnMutex.withLock {
-                        if (interruptSettlement?.second === settlement) interruptSettlement = null
-                    }
-                    Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled")
-                    return CloudTurnResult(
-                        feedback = VoiceResponse.Earcon(EarconId.ERROR),
-                        action = CloudRouteActionOutcome.None,
-                        succeeded = false,
-                    )
-                }
+        // Wait on the settlement OUTCOME, bounded. The obligation PERSISTS until a follow-up
+        // consumes it — a failure (error terminal, refusal, lost transport) that lands before
+        // any successor started must still gate the later one — and the successor is the only
+        // clearer, so the predecessor always retains something it can resolve. The terminal
+        // releases the follow-up to dispatch; anything else — including a bound that expires
+        // against a silent socket — discards this follow-up with a local generic failure,
+        // terminates the interrupted turn's transport, and never dispatches unacknowledged.
+        turnMutex.withLock { interruptSettlement }?.let { held ->
+            val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.second.await() }
+            turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+            if (outcome != SettlementOutcome.SETTLED) {
+                activeTransport.getAndSet(null)?.terminate()
+                Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
+                return CloudTurnResult(
+                    feedback = VoiceResponse.Earcon(EarconId.ERROR),
+                    action = CloudRouteActionOutcome.None,
+                    succeeded = false,
+                )
             }
         }
 
@@ -1305,12 +1304,11 @@ class CloudRouteSink internal constructor(
                 // waiting successor is discarded rather than dispatched unacknowledged.
                 // If the exchange ended WITHOUT a terminal — a lost transport — the turn can
                 // never settle: fail the held obligation so a waiting successor is discarded
-                // rather than dispatched unacknowledged. A terminal-completed settlement is
-                // already resolved there, so this completion is a no-op in that case.
+                // rather than dispatched unacknowledged. The obligation persists for a follow-up
+                // that has not arrived yet; a terminal-completed settlement makes this a no-op.
                 turnMutex.withLock {
                     val held = interruptSettlement
                     if (held?.first == turn.requestId) {
-                        interruptSettlement = null
                         held.second.complete(SettlementOutcome.FAILED)
                     }
                 }
@@ -1342,7 +1340,10 @@ class CloudRouteSink internal constructor(
         turnMutex.withLock {
             val held = interruptSettlement
             if (held?.first == requestId) {
-                interruptSettlement = null
+                // The obligation is NOT cleared here: it persists until a follow-up turn
+                // consumes it, so a failure that lands before any successor started still
+                // gates the later one. A double terminal completes an already-resolved
+                // deferred, which is a no-op.
                 held.second.complete(outcome)
                 if (outcome == SettlementOutcome.FAILED) {
                     pendingInterrupts.remove(conversationId)
@@ -1400,6 +1401,7 @@ class CloudRouteSink internal constructor(
                 if (conversationId != null) {
                     pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
                 }
+                transport.terminate()
                 Timber.w("[CloudRoute] interrupt for %.8s refused on the live socket; holding a failed settlement", requestId)
             }
             true

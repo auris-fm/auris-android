@@ -619,7 +619,9 @@ class CloudAudioPlayer(
         // but never arrived). It must be taken DURING the wait -- after stop() the track reports a
         // zero head, which would misread as an observation.
         var headWasObservable = false
-        var interruptedHere = false
+        // The epoch THIS drain started under: only a stop that moves PAST it interrupts this
+        // answer; an earlier interruption belongs to the previous answer.
+        val epochAtStart = interruptionEpoch.get()
         val head: Long? = try {
             kotlinx.coroutines.withTimeout(timeoutMs) {
                 while (true) {
@@ -636,10 +638,9 @@ class CloudAudioPlayer(
                         headWasObservable = true
                         if (observed >= submittedAtSubmitTime) break
                     }
-                    if (intentionallyInterrupted.get()) {
+                    if (interruptionEpoch.get() != epochAtStart) {
                         // An intentional interruption silenced the track: the head will never
                         // reach the submitted count, and that is not a local fault.
-                        interruptedHere = true
                         break
                     }
                     kotlinx.coroutines.delay(20L)
@@ -651,7 +652,7 @@ class CloudAudioPlayer(
         }
         stop()
         return when {
-            interruptedHere || intentionallyInterrupted.getAndSet(false) -> Completion.Interrupted
+            interruptionEpoch.get() != epochAtStart -> Completion.Interrupted
             head != null -> Completion.Consumed
             headWasObservable -> Completion.Unconsumed
             else -> Completion.Unknown
@@ -659,12 +660,12 @@ class CloudAudioPlayer(
     }
 
     /**
-     * True from the moment an INTENTIONAL interruption (barge-in or a server interrupt) stops
-     * playback until the next drain reads it: the drain must learn the output was cut on
-     * purpose, not time out against a head that will never arrive and report the frames as
-     * locally lost.
+     * Bumped by every INTENTIONAL interruption (barge-in or a server interrupt). A drain in
+     * flight recognises a cut that lands DURING its own wait by the epoch moving past the value
+     * it recorded at its start — so a stop belongs to the answer being drained, and the next
+     * answer on this same player can never inherit the previous answer's interruption.
      */
-    private val intentionallyInterrupted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val interruptionEpoch = java.util.concurrent.atomic.AtomicLong(0)
 
     /**
      * Stop playback as an intentional interruption and tell the drain: a barge-in or server
@@ -673,7 +674,7 @@ class CloudAudioPlayer(
      * reporting the answer as locally cut short.
      */
     fun stopForSpeechInterruption() {
-        intentionallyInterrupted.set(true)
+        interruptionEpoch.incrementAndGet()
         stop()
     }
 

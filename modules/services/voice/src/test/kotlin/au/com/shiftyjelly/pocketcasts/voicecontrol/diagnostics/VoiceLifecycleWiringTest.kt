@@ -275,21 +275,9 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
                 var terminate: () -> Unit = {}
-                whenever(
-                        engine.start(
-                            any(),
-                            any(),
-                            any(),
-                            any(),
-                            any(),
-                            org.mockito.ArgumentMatchers.nullable(au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs::class.java),
-                            any(),
-                            any(),
-                            any(),
-                        ),
-                    )
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenAnswer { invocation ->
-                        terminate = invocation.getArgument(8)
+                        terminate = invocation.getArgument(7)
                         CaptureAttachment(CompletableDeferred(true))
                     }
                 val backend = mock<AsrBackend>()
@@ -478,19 +466,7 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.route).thenReturn(route)
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
-                whenever(
-                        engine.start(
-                            any(),
-                            any(),
-                            any(),
-                            any(),
-                            any(),
-                            org.mockito.ArgumentMatchers.nullable(au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs::class.java),
-                            any(),
-                            any(),
-                            any(),
-                        ),
-                    )
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(CaptureAttachment(CompletableDeferred(true)))
                 val backend = mock<AsrBackend>()
                 whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))

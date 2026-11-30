@@ -171,7 +171,6 @@ class VoiceAsrEngineBargeInTest {
         },
         audioRoute: AudioRoute = AudioRoute.Speaker,
         onsetReferenceProvider: OnsetReferenceProvider? = null,
-        utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = null,
     ) {
         start(
             backend = backend,
@@ -179,7 +178,6 @@ class VoiceAsrEngineBargeInTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = reference,
             onsetReferenceProvider = onsetReferenceProvider,
-            utteranceCaptureInstantMs = utteranceCaptureInstantMs,
             micExposureProvider = { MicExposure.Exposed },
             onIntent = { _, _, _ -> },
         )
@@ -488,7 +486,7 @@ class VoiceAsrEngineBargeInTest {
                     stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
-            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { sample ->
+            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
                 captureInstantCalls += 1
                 (s0 + sample) * 1000L / 16_000
             },
@@ -644,7 +642,7 @@ class VoiceAsrEngineBargeInTest {
                     stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
-            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { sample ->
+            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
                 (s0 + sample) * 1000L / 16_000
             },
         )
@@ -700,7 +698,7 @@ class VoiceAsrEngineBargeInTest {
                     )
                 }
             },
-            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { sample ->
+            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
                 (s0 + sample) * 1000L / 16_000
             },
         )
@@ -751,7 +749,7 @@ class VoiceAsrEngineBargeInTest {
                     startPositionMs = (rendered - 32_000 + staleness) * 1000L / 16_000,
                 )
             },
-            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { sample ->
+            utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
                 (onset + sample) * 1000L / 16_000
             },
         )

@@ -67,6 +67,9 @@ internal object OboeNative {
      */
     external fun nativeCaptureClock(): LongArray
 
+    /** See [NativeVadProcessor.getInInProgressOrigin]; zeros when absent. */
+    external fun nativeGetInProgressOrigin(generation: Long, out: LongArray)
+
     /**
      * Whether libonnxruntime.so is already loaded in this process. Lets a test assert that capture
      * succeeds without wake/embedding/transcriber setup having run first.
@@ -164,6 +167,14 @@ interface CaptureHardware {
      * consumer can place a stream position on the monotonic clock.
      */
     fun getCaptureClock(): LongArray? = null
+
+    /**
+     * The ABSOLUTE stream frame of the ACTIVE utterance's retained-buffer sample 0 (pre-roll
+     * included) for [utteranceGeneration], as `[generation, originFrame]`, or null when inactive,
+     * stale, or the capture accounting is not continuous. Null stays null: an absent origin must
+     * never become stream start.
+     */
+    fun getInProgressOrigin(utteranceGeneration: Long): LongArray? = null
 }
 
 /** The production [CaptureHardware], delegating to the JNI bridge. */
@@ -186,6 +197,11 @@ class OboeCaptureHardware : CaptureHardware {
     override fun getSpeechEndStreamPosition(): Long = OboeNative.nativeGetSpeechEndStreamPosition()
     override fun getFramesConsumed(): Long = OboeNative.nativeGetFramesConsumed()
     override fun getCaptureClock(): LongArray? = OboeNative.nativeCaptureClock()
+    override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? {
+        val out = LongArray(2)
+        OboeNative.nativeGetInProgressOrigin(utteranceGeneration, out)
+        return out.takeIf { it[1] > 0L }
+    }
 }
 
 /** Configuration constants shared between Kotlin capture loop and native code. */

@@ -198,15 +198,7 @@ abstract class VoiceControlModule {
         fun provideUtteranceCaptureInstantMs(
             captureHardware: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware,
         ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs { utteranceSample ->
-                val clock = captureHardware.getCaptureClock() ?: return@UtteranceCaptureInstantMs null
-                val onset = captureHardware.getSpeechOnsetSample()
-                if (onset < 0) return@UtteranceCaptureInstantMs null
-                au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeNsForPosition(
-                    clock,
-                    onset + utteranceSample,
-                )?.div(1_000_000L)
-            }
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
 
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(

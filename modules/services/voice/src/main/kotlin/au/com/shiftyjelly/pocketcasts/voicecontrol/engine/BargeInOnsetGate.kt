@@ -119,7 +119,7 @@ class BargeInOnsetGate(
                     // A live answer's echo changes: read the reference fresh for this window.
                     val reference = playbackBufferProvider()
                     if (reference.samples.isEmpty()) return@withTimeoutOrNull true
-                    val placed = locate(window, reference, sampleRateHz, from)
+                    val placed = locate(window, reference, sampleRateHz, from, generation)
                     if (placed >= 0) {
                         val residual = residualRms(window, reference.samples, placed)
                         onPoll(residual, true)
@@ -164,12 +164,13 @@ class BargeInOnsetGate(
         reference: PlaybackReference,
         sampleRateHz: Int,
         windowStartSamples: Int,
+        utteranceGeneration: Long,
     ): Int {
         val samples = reference.samples
         if (samples.size < window.size) return UNPLACEABLE
         val maxOffset = samples.size - window.size
         val position = reference.startPositionMs
-        val instant = if (position != null) captureInstantMs?.instantMs(windowStartSamples.toLong()) else null
+        val instant = if (position != null) captureInstantMs?.instantMs(utteranceGeneration, windowStartSamples.toLong()) else null
         if (position != null && instant != null) {
             val instantSamples = msToSamples(instant, sampleRateHz)
             val positionSamples = msToSamples(position, sampleRateHz)

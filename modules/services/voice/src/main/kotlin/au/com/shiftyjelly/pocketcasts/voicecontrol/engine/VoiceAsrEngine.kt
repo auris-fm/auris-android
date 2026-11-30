@@ -230,8 +230,8 @@ class VoiceAsrEngine @Inject constructor(
      */
     private var onsetReferenceProvider: OnsetReferenceProvider? = injectedOnsetReferenceProvider
 
-    /** See [injectedUtteranceCaptureInstantMs]. Settable at start for tests. */
-    private var utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
+    /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
+    private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
@@ -289,7 +289,6 @@ class VoiceAsrEngine @Inject constructor(
         listeningMode: ListeningMode,
         playbackBufferProvider: () -> PlaybackReference,
         onsetReferenceProvider: OnsetReferenceProvider? = null,
-        utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = null,
         micExposureProvider: () -> MicExposure,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
@@ -315,7 +314,6 @@ class VoiceAsrEngine @Inject constructor(
         // Only an explicitly supplied rendered provider overrides the constructor binding; a
         // caller that omits it keeps the injected one rather than losing it.
         if (onsetReferenceProvider != null) this.onsetReferenceProvider = onsetReferenceProvider
-        if (utteranceCaptureInstantMs != null) this.utteranceCaptureInstantMs = utteranceCaptureInstantMs
         this.micExposureProvider = micExposureProvider
         utteranceFilter.reset()
 

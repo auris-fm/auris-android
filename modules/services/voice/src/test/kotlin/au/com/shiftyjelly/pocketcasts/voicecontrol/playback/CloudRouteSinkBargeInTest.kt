@@ -1,28 +1,30 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
-// BARGE-IN TESTS (interruption contract, ruling in core:a787ed4a). Kept in a dedicated file:
-// the contract has its own two paths (live-socket interrupt frame, closed-socket pending report)
-// and its own failure modes, and CloudRouteSinkTest is already at the limit of one file's
-// usefulness. The fixtures mirror TestDeps' shape (same fake transports, same event flows) so
-// the two suites stay readable as one body of work.
+// BARGE-IN TESTS (interruption contract, cloud-assistant.md > Interruption). Kept in a dedicated
+// file: the contract has its own two paths (live-socket interrupt frame, closed-socket pending
+// report) and its own failure modes. The fixtures mirror CloudRouteSinkTest's TestDeps shape
+// (same fake transports, same event flows) so the two suites stay readable as one body of work.
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteEvent
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
-import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport
+import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.Completion
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,24 +34,34 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.timeout
 import org.mockito.kotlin.whenever
+import java.util.Collections
 
-private val playbackContext = PlaybackContext(episodeId = "episode-id", clientPositionMs = 50_000L)
+private val playbackContext = PlaybackContext(
+    episodeId = "episode-id",
+    podcastId = "podcast-id",
+    referencePositionMs = 1_230_000L,
+    clientPositionMs = 50_000L,
+)
 private const val FIRST_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 private const val SECOND_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fe"
 
-/** A transport fake that records the auth frames it is handed and its interrupt sends. */
+/** A transport fake that records the auth frames it is handed, its interrupt sends, and the order of both. */
 private class RecordingTransport(
     private val events: Flow<CloudRouteEvent>,
     private val authFrames: MutableList<CloudTurnFrame.Authenticate>,
     private val interrupts: MutableList<Pair<String, Long?>>,
+    private val order: MutableList<String> = Collections.synchronizedList(mutableListOf()),
     private val interruptAccepted: Boolean = false,
 ) : CloudTurnTransport {
-    override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = flow {
-        authFrames.add(frame as CloudTurnFrame.Authenticate)
+    override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+        val auth = frame as CloudTurnFrame.Authenticate
+        order.add("auth:${auth.requestId}")
+        authFrames.add(auth)
         events.collect { emit(it) }
     }
 
     override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
+        order.add("interrupt:$requestId")
         interrupts.add(requestId to playbackPositionMs)
         return interruptAccepted
     }
@@ -57,7 +69,10 @@ private class RecordingTransport(
 
 internal class CloudRouteSinkBargeInTest {
 
-    /** PATH 1: the turn socket is live — the onset stops the answer AND the frame goes out. */
+    /**
+     * PATH 1: the turn socket is live — the onset stops the answer AND the frame goes out, and
+     * frames still in flight afterwards cannot restart (or re-duck around) the silenced answer.
+     */
     @Test
     fun `speech onset while the socket is live stops the answer and sends the interrupt frame`() = runBlocking {
         val player = mock<CloudAudioPlayer>()
@@ -66,14 +81,15 @@ internal class CloudRouteSinkBargeInTest {
         whenever(player.playbackPositionMs()).thenReturn(1200L)
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
         val interrupts = mutableListOf<Pair<String, Long?>>()
-        // A live stream the case can extend: frames keep arriving after the onset, as they do
-        // when the server has not yet processed the interrupt.
-        val stream = kotlinx.coroutines.flow.MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        // A live stream the case extends: frames keep arriving after the onset, as they do
+        // while the server is still processing the interrupt.
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
         stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
         stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
         val deps = CloudRouteSinkBargeInDeps(
             audioPlayer = player,
-            events = stream,
+            events = stream.completingAtTerminal(),
             interruptAccepted = true,
         )
         val sink = deps.sink(authFrames, interrupts)
@@ -90,21 +106,44 @@ internal class CloudRouteSinkBargeInTest {
             interrupts,
         )
         org.mockito.kotlin.verify(player).stop()
-        // Frames still in flight after the interruption must NOT restart what the user silenced.
+        // A later frame, then the turn's terminal: completing the turn PROVES the frame after
+        // the onset was consumed by the same collector — no fixed wait for a frame that might
+        // not have been read.
         stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(3, 4)))
-        kotlinx.coroutines.delay(300)
+        stream.tryEmit(CloudRouteEvent.Done(0, 0))
+        withTimeout(5_000) { turnJob.join() }
         org.mockito.kotlin.verify(player, times(1)).submitFrame(any())
-        turnJob.cancel()
+        org.mockito.kotlin.verify(player, times(1)).play()
     }
 
-    /** PATH 2: the socket closed after `done` — no frame, but the report rides the next auth. */
+    /**
+     * PATH 2: the socket closed after `done` while buffered audio still played — the onset
+     * fires DURING that playback, no frame can carry the fact, and the report rides the next
+     * cloud turn's auth frame in the same conversation, surviving a locally handled request
+     * driven through the real handler in between.
+     */
     @Test
-    fun `speech onset after done reports the interruption on the next turn's auth frame`() = runBlocking {
+    fun `speech onset during buffered playback after done reports the interruption on the next turn's auth frame`() = runBlocking {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
         whenever(player.isPlaying).thenReturn(true)
         whenever(player.playbackPositionMs()).thenReturn(750L)
-        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        // The real playback interval the reviewer's finding names: after `done` the turn holds
+        // the drain open while buffered audio plays. The onset fires there, and the drain is
+        // released IN RESPONSE to the stop — the stop ends the playback wait.
+        val drainOpened = CompletableDeferred<Unit>()
+        val drainGate = CompletableDeferred<Unit>()
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            kotlinx.coroutines.runBlocking {
+                drainOpened.complete(Unit)
+                drainGate.await()
+            }
+            Completion.Consumed
+        }
+        whenever(player.stop()).thenAnswer {
+            drainGate.complete(Unit)
+            kotlin.Unit
+        }
         val answerEvents = flowOf(
             CloudRouteEvent.Connected("pcm_s16le@24k"),
             CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
@@ -115,31 +154,57 @@ internal class CloudRouteSinkBargeInTest {
         val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = answerEvents)
         val sink = deps.sink(authFrames, interrupts)
 
-        val first = sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
-        assertEquals("the control turn must end normally", VoiceResponse.Silent, first.feedback)
-        assertTrue("buffered audio is still playing after done (fixture premise)", sink.stopForSpeechOnset())
+        var first: CloudTurnResult? = null
+        val turnJob = launch(Dispatchers.Default) {
+            first = sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
+        }
+        withTimeout(5_000) { drainOpened.await() }
+
+        assertTrue("buffered audio is playing — the onset must count as barge-in", sink.stopForSpeechOnset())
         assertEquals(
             "the socket is gone; the fact must NOT travel on its own frame",
             emptyList<Pair<String, Long?>>(),
             interrupts,
         )
-        assertEquals(
-            "the first turn's own auth frame predates the onset and carries nothing",
-            emptyList<CloudTurnFrame.InterruptReport>(),
-            authFrames.single().interrupts,
-        )
+        org.mockito.kotlin.verify(player).stop()
+        // The stop releases the drain: the turn ends promptly, with its normal outcome — an
+        // INTENTIONAL interruption is not a local playback failure, so no error line or earcon
+        // path runs (feedback stays the completed turn's own).
+        withTimeout(5_000) { turnJob.join() }
+        assertEquals(VoiceResponse.Silent, first?.feedback)
+        assertEquals(true, first?.succeeded)
 
-        // A LOCALLY HANDLED request between the onset and the next cloud turn changes nothing:
-        // it never reaches the sink, so the report must still be sitting there (nothing to
-        // assert — the second turn below IS the proof it survived).
+        // A LOCALLY HANDLED request in between, driven through the REAL executor: it reaches the
+        // playback sink only and never touches the sink's pending report.
+        val playbackSink = mock<VoicePlaybackSink>()
+        whenever(playbackSink.pause()).thenReturn(VoiceResponse.Silent)
+        val executor = VoicePlaybackIntentExecutor(
+            playbackSink = playbackSink,
+            effectsSink = mock(),
+            volumeSink = mock(),
+            sleepSink = mock(),
+            chapterSink = mock(),
+            bookmarkSink = mock(),
+            cloudRouteSink = sink,
+            playbackContextProvider = object : PlaybackContextProvider {
+                override fun current(): PlaybackContext = playbackContext
+            },
+            queueSink = mock(),
+            playbackQuerySink = mock(),
+            statsQuerySink = mock(),
+            gracePeriodSignal = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal>(),
+            playbackManager = mock(),
+            playbackContextMonitor = mock(),
+        )
+        assertEquals(VoiceResponse.Silent, executor.execute(VoiceIntent.Playback.Pause))
 
         // A follow-up INSIDE the same conversation (a live grace turn resumes the conversation
-        // the answer belongs to; the locally handled request in between never touched the sink).
+        // the answer belongs to) carries the report that survived the local request.
         val second = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
         assertEquals(VoiceResponse.Silent, second.feedback)
         assertEquals(
             "the next cloud turn's auth frame carries the pending report",
-            listOf(CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L)),
+            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L),
             authFrames.last().interrupts,
         )
     }
@@ -171,7 +236,7 @@ internal class CloudRouteSinkBargeInTest {
         sink.routeToCloud("next question", playbackContext, admitted = SECOND_WIRE_ID)
         assertEquals(
             "a report must not haunt a conversation the user has left",
-            emptyList<CloudTurnFrame.InterruptReport>(),
+            null,
             authFrames.last().interrupts,
         )
     }
@@ -190,7 +255,76 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals(emptyList<Pair<String, Long?>>(), interrupts)
         org.mockito.kotlin.verify(player, org.mockito.kotlin.never()).stop()
     }
+
+    /**
+     * SETTLEMENT: a follow-up cloud request after a live-socket interruption waits for the
+     * interrupted turn's terminal before registering — registering would cancel that turn and
+     * close its socket before the server's acknowledgement.
+     */
+    @Test
+    fun `a follow-up cloud turn waits for the interrupted predecessor's terminal before dispatching`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(900L)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        // A live stream the case controls: the predecessor's terminal is HELD BACK until the
+        // case releases it, so the successor must provably wait for it.
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts, order)
+
+        val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        val successor = launch(Dispatchers.Default) {
+            sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        }
+        // ABSENCE, bounded: while the terminal is withheld, no successor auth may appear.
+        delay(500)
+        assertEquals(
+            "the successor must not dispatch while the interrupted turn's terminal is outstanding",
+            1,
+            authFrames.size,
+        )
+
+        // The terminal arrives: the settlement releases, and the successor dispatches.
+        stream.tryEmit(CloudRouteEvent.Done(0, 0, CloudRouteEvent.Outcome.Interrupted))
+        withTimeout(5_000) {
+            while (authFrames.size < 2) delay(20)
+        }
+        withTimeout(5_000) { predecessor.join(); successor.join() }
+        assertEquals(
+            "ordering: the predecessor's exchange, the interrupt, the terminal, then the successor's dispatch",
+            listOf("auth:$FIRST_WIRE_ID", "interrupt:$FIRST_WIRE_ID", "auth:$SECOND_WIRE_ID"),
+            order,
+        )
+        assertEquals(
+            "a live-socket interruption needs no pending report",
+            null,
+            authFrames.last().interrupts,
+        )
+    }
 }
+
+/**
+ * A hot stream wrapped so the exchange completes at the turn's terminal: a raw
+ * MutableSharedFlow collector never completes, but a real socket's exchange does.
+ */
+private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> =
+    transformWhile { value ->
+        emit(value)
+        value !is CloudRouteEvent.Done
+    }
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
 private class CloudRouteSinkBargeInDeps(
@@ -203,9 +337,10 @@ private class CloudRouteSinkBargeInDeps(
     fun sink(
         authFrames: MutableList<CloudTurnFrame.Authenticate>,
         interrupts: MutableList<Pair<String, Long?>>,
+        order: MutableList<String> = Collections.synchronizedList(mutableListOf()),
     ): CloudRouteSink {
         val factory: ((String, okhttp3.OkHttpClient, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver?) -> au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport) =
-            { _, _, _ -> RecordingTransport(events, authFrames, interrupts, interruptAccepted) }
+            { _, _, _ -> RecordingTransport(events, authFrames, interrupts, order, interruptAccepted) }
         return sinkWithFactory(factory)
     }
 

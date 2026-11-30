@@ -19,8 +19,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 /**
- * The client-side half of the interruption contract (cloud-assistant.md > Interruption, ruling in
- * core:a787ed4a): genuine speech onset during a playing answer stops the output, and the caller
+ * The client-side half of the interruption contract (cloud-assistant.md > Interruption): genuine speech onset during a playing answer stops the output, and the caller
  * reports the interruption to the server. Two paths:
  *
  * 1. The turn socket is still OPEN — an `interrupt` frame goes out on it immediately.
@@ -29,8 +28,8 @@ import org.mockito.kotlin.whenever
  *    the next turn's authentication frame in the same conversation.
  *
  * These tests pin the transport's own share: which path is live, the exact wire shape of both
- * frames, and the omission rules (a null playback position is absent, an empty `interrupts` list
- * leaves the auth frame byte-identical to the frame that existed before the field).
+ * frames, and the omission rules (a null playback position is absent, an absent report leaves
+ * the auth frame byte-identical to the frame that existed before the field).
  */
 class WebSocketCloudTurnTransportInterruptTest {
 
@@ -160,9 +159,9 @@ class WebSocketCloudTurnTransportInterruptTest {
         assertTrue("no interrupt frame may leave after the socket is gone", interruptJsons(client.socket).isEmpty())
     }
 
-    /** The auth frame carries pending reports only when there are any. */
+    /** The auth frame carries the pending report as ONE OBJECT — the server rejects an array. */
     @Test
-    fun `the auth frame serialises pending interrupts and omits the field when empty`() {
+    fun `the auth frame serialises the pending interrupt as an object and omits the field when absent`() {
         val adapter = CloudRouteJson.authenticateAdapter
         val writer = okio.Buffer()
         val jsonWriter = com.squareup.moshi.JsonWriter.of(writer)
@@ -170,23 +169,21 @@ class WebSocketCloudTurnTransportInterruptTest {
         adapter.toJson(jsonWriter, frame())
         jsonWriter.flush()
         val without = writer.readUtf8()
-        assertFalse("an empty interrupts list must be omitted: $without", without.contains("interrupts"))
+        assertFalse("an absent report must be omitted: $without", without.contains("interrupts"))
 
         val writer2 = okio.Buffer()
         val jsonWriter2 = com.squareup.moshi.JsonWriter.of(writer2)
         adapter.toJson(
             jsonWriter2,
             frame().copy(
-                interrupts = listOf(
-                    CloudTurnFrame.InterruptReport(requestId = "req-0", playbackPositionMs = 750L),
-                ),
+                interrupts = CloudTurnFrame.InterruptReport(requestId = "req-0", playbackPositionMs = 750L),
             ),
         )
         jsonWriter2.flush()
         val with = writer2.readUtf8()
-        assertTrue("pending reports must ride the auth frame: $with", with.contains("\"interrupts\""))
-        assertTrue(with.contains("\"request_id\":\"req-0\""))
-        assertTrue(with.contains("\"playback_position_ms\":750"))
+        assertTrue("the report must ride the auth frame: $with", with.contains("\"interrupts\""))
+        assertTrue("ONE OBJECT, not an array (the server's parser rejects arrays): $with", with.contains("\"interrupts\":{\"request_id\":\"req-0\",\"playback_position_ms\":750}"))
+        assertFalse("no array form may appear: $with", with.contains("\"interrupts\":["))
     }
 
     /** A report without a position serialises without the field, not with a zero. */
@@ -198,9 +195,7 @@ class WebSocketCloudTurnTransportInterruptTest {
         adapter.toJson(
             jsonWriter,
             frame().copy(
-                interrupts = listOf(
-                    CloudTurnFrame.InterruptReport(requestId = "req-0", playbackPositionMs = null),
-                ),
+                interrupts = CloudTurnFrame.InterruptReport(requestId = "req-0", playbackPositionMs = null),
             ),
         )
         jsonWriter.flush()

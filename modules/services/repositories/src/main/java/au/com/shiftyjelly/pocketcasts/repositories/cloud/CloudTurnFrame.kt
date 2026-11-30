@@ -54,10 +54,12 @@ sealed interface CloudTurnFrame {
         /** Optional primary subtag of the app's UI language, omitted when unknown. */
         val uiLanguage: String? = null,
         /**
-         * Answers the user interrupted after their sockets had closed, reported with this turn.
-         * Empty for the ordinary turn; omitted on the wire, keeping the frame byte-identical
-         * to the frame that existed before the field.
+         * The answer the user interrupted after its socket had closed, reported with this turn.
+         * One report per frame — the server accepts one object (and the most recent
+         * interruption is the one that matters for the transcript). Null for the ordinary
+         * turn; omitted on the wire, keeping the frame byte-identical to the frame that
+         * existed before the field.
          */
-        val interrupts: List<InterruptReport> = emptyList(),
+        val interrupts: InterruptReport? = null,
     ) : CloudTurnFrame
 }

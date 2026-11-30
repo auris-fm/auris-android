@@ -54,7 +54,7 @@ class CloudTurnRoute(
      * authentication frame (path 2 of the interruption contract). The caller owns the store and
      * the drop rule; the route only carries what it is given.
      */
-    private val pendingInterrupts: List<CloudTurnFrame.InterruptReport> = emptyList(),
+    private val pendingInterrupts: CloudTurnFrame.InterruptReport? = null,
 ) {
     fun route(turn: CloudRouteTurn): Flow<CloudRouteEvent> = flow {
         // Fail closed, and fail loudly: no token means no request is attempted.

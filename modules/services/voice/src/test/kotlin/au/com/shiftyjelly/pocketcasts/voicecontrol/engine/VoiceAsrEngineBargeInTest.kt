@@ -230,11 +230,12 @@ class VoiceAsrEngineBargeInTest {
         // ECHO-DOMINANT mixture: the echo component correlates at ~0.6 with the reference —
         // above the correlator's bleed bar — so a one-shot correlation verdict would drop the
         // whole window as bleed. Only a residual judgement keeps the speech.
+        val mixed = capturedOnset(reference, speech, echoGain = 0.6f)
         val engine = createEngine(
             bargeIn = bargeIn,
             capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
             filter = realUtteranceFilter(),
-            reader = SnapshotReader(capturedOnset(reference, speech, echoGain = 0.6f)),
+            reader = WindowReader(List(10) { mixed }),
         )
         engine.start(
             reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
@@ -246,25 +247,66 @@ class VoiceAsrEngineBargeInTest {
     }
 
     /**
-     * A reader that serves pure echo for the first [echoReads] snapshots, then the echo mixed
-     * with the user's speech — speech joining a segment the echo already opened.
+     * An advancing capture: each poll serves the NEXT 1,600-sample window, so the gate must
+     * judge each capture sample exactly once — repeated polls cannot stack the run counter.
+     * The first [echoWindows] windows are pure echo; afterwards each window mixes in speech.
      */
-    private class JoiningReader(
-        private val echo: ShortArray,
-        private val mixed: ShortArray,
-        private val echoReads: Int,
+    private class WindowReader(
+        windows: List<ShortArray>,
     ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
-        private var reads = 0
+        private val windows = windows
+        private var served = 0
         override fun sampleRateHz(): Int = 16_000
         override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
-            val source = if (reads < echoReads) echo else mixed
-            reads += 1
-            System.arraycopy(source, 0, buffer, 0, source.size)
+            // The reader copies the utterance from its start; the gate has seen `served` windows.
+            val total = (windows.size.coerceAtMost(50) * 1_600).coerceAtMost(buffer.size)
+            var written = 0
+            while (written < total && written < buffer.size) {
+                val window = windows[kotlin.math.min(written / 1_600, windows.size - 1)]
+                System.arraycopy(window, 0, buffer, written, 1_600)
+                written += 1_600
+            }
+            val n = total.coerceAtMost(buffer.size)
+            served += 1
             header[0] = 1L
             header[1] = 0L
-            header[2] = source.size.toLong()
-            return source.size
+            header[2] = n.toLong()
+            return n
         }
+    }
+
+    /** `count` windows of pure echo of [reference], then [extraWindows] echo+speech windows. */
+    private fun echoThenSpeechWindows(reference: FloatArray, speech: FloatArray, echoWindows: Int, extraWindows: Int): List<ShortArray> {
+        val echo = capturedOnset(reference)
+        val joined = capturedOnset(reference, speech, echoGain = 0.6f)
+        return List(echoWindows) { echo } + List(extraWindows) { joined }
+    }
+
+    /**
+     * Exactly ONE joined window then no further capture: a single above-bar window must NOT
+     * fire — the run of [REQUIRED_RUN_WINDOWS] must come from DISTINCT capture, not from
+     * re-judging the same snapshot.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a single joined window does not fire the gate`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val reference = playedReference()
+        val state = java.util.Random(63L)
+        val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 1)),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(200)
+        assertTrue("one joined window is not a run of three", bargeIn.calls == 0)
+        engine.stop()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -274,13 +316,13 @@ class VoiceAsrEngineBargeInTest {
         val reference = playedReference()
         val state = java.util.Random(31L)
         val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
-        // Three echo-only windows, then speech joins: the segment must stay eligible and fire
-        // on the residual run, not on the segment's opening verdict.
+        // Fourteen echo-only windows — well past the reader's first second — then speech joins.
+        // The segment must stay eligible and fire on the residual run, not on the opening verdict.
         val engine = createEngine(
             bargeIn = bargeIn,
             capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
             filter = realUtteranceFilter(),
-            reader = JoiningReader(capturedOnset(reference), capturedOnset(reference, speech, echoGain = 0.6f), echoReads = 3),
+            reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 6)),
         )
         engine.start(
             reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
@@ -288,6 +330,54 @@ class VoiceAsrEngineBargeInTest {
 
         kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
         assertTrue("speech that joins an echo-opened segment must stop the answer", bargeIn.calls >= 1)
+        engine.stop()
+    }
+
+    /**
+     * The played reference CHANGES while the answer plays: each judged window must be compared
+     * with the reference AS IT IS THEN, not a slice frozen at the first window. The echo tracks
+     * the evolving reference, so the residual stays at the exact-copy floor and the answer
+     * keeps playing; a gate that froze its first slice would misjudge the changed echo as
+     * speech and stop the answer.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an echo that changes with playback stays echo-only through every window`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        // Five reference VERSIONS: the echoed slice is replaced by different noise in each.
+        val base = playedReference()
+        val versions = ArrayList<FloatArray>()
+        for (k in 0 until 5) {
+            val v = base.copyOf()
+            val state = java.util.Random(900L + k)
+            for (i in 27_200 until 28_800) v[i] = state.nextFloat() * 2f - 1f
+            versions.add(v)
+        }
+        val echoWindows = List(5) { k -> capturedOnset(versions[k]) }
+        // Then the echo keeps running on the last version.
+        val windows = echoWindows + List(10) { echoWindows.last() }
+        var providerCalls = 0
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = WindowReader(windows),
+        )
+        engine.start(
+            reference = {
+                // The gate's emptiness probe is the first call; judged window j pairs with call j+1.
+                val v: FloatArray
+                synchronized(this@VoiceAsrEngineBargeInTest) {
+                    v = versions[(providerCalls - 1).coerceAtLeast(0).coerceAtMost(versions.size - 1)]
+                    providerCalls += 1
+                }
+                au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(v, 16_000, startPositionMs = null)
+            },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(200)
+        assertTrue("changing echo must stay echo-only", bargeIn.calls == 0)
+        assertTrue("the gate must have judged the advancing windows", providerCalls >= 3)
         engine.stop()
     }
 }

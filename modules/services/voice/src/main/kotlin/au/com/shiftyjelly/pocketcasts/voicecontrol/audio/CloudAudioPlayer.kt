@@ -621,6 +621,13 @@ class CloudAudioPlayer(
         // answer too, not only one that arrives during the head polling below.
         val epochAtStart = interruptionEpoch.get()
         val interruptedBeforeEntry = stoppedBeforeDrain.getAndSet(false)
+        if (interruptedBeforeEntry) {
+            // The stop landed before this drain entered: the answer is already silenced, so
+            // waiting on the writer — or on a head that will never move — is futile. This IS
+            // the interruption, not a stalled write.
+            stop()
+            return Completion.Interrupted
+        }
         scheduleDrain()
         if (!awaitWriterIdle(epochAtStart)) {
             if (interruptionEpoch.get() != epochAtStart) {

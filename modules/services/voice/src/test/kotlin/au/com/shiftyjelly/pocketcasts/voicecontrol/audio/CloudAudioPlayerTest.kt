@@ -218,6 +218,54 @@ class CloudAudioPlayerTest {
         }
     }
 
+    /**
+     * The writer is still HELD when the drain enters (the stop landed while the write was
+     * blocked): the drain must return Interrupted at entry instead of waiting on the writer —
+     * with only the epoch predicate, a held writer would still ride to Unconsumed.
+     */
+    @Test
+    fun `a pre-drain stop returns interrupted even with the writer held across drain entry`() {
+        val stalledPlayer = CloudAudioPlayer(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            sampleRateHz = 16000,
+        )
+        try {
+            val writeEntered = java.util.concurrent.CountDownLatch(1)
+            val writeGate = java.util.concurrent.CountDownLatch(1)
+            stalledPlayer.readPlaybackHeadFrames = { _ -> 0L }
+            stalledPlayer.writeToSink = { _, _, _, count ->
+                writeEntered.countDown()
+                writeGate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                count
+            }
+            stalledPlayer.submitFrame(ByteArray(3200))
+            stalledPlayer.play()
+            org.junit.Assert.assertTrue("the fixture needs the writer to enter the blocked write", writeEntered.await(5_000, java.util.concurrent.TimeUnit.MILLISECONDS))
+            // The stop lands while the writer is STILL held; the drain enters afterwards.
+            stalledPlayer.stopForSpeechInterruption()
+            writeGate.countDown()
+            val start = android.os.SystemClock.elapsedRealtime()
+            var drained: CloudAudioPlayer.Completion? = null
+            val drainedLatch = java.util.concurrent.CountDownLatch(1)
+            Thread {
+                drained = kotlinx.coroutines.runBlocking {
+                    stalledPlayer.drainAndAwaitCompletion(timeoutMs = 10_000)
+                }
+                drainedLatch.countDown()
+            }.start()
+            val ended = drainedLatch.await(5_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+            org.junit.Assert.assertTrue("the drain must end promptly (ended=$ended, drained=$drained)", ended)
+            org.junit.Assert.assertEquals(
+                "the pre-drain stop is the interruption, regardless of the writer",
+                CloudAudioPlayer.Completion.Interrupted,
+                drained,
+            )
+            org.junit.Assert.assertTrue(android.os.SystemClock.elapsedRealtime() - start < 5_000)
+        } finally {
+            stalledPlayer.release()
+        }
+    }
+
     @Test
     fun submitFrame_addsToBuffer() {
         val frame = byteArrayOf(0x00, 0x01, 0x02, 0x03)

@@ -27,6 +27,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -787,10 +788,10 @@ class VoiceAsrEngineBargeInTest {
     }
 
     /**
-     * SPEECH JOINING AFTER MORE THAN FIVE SECONDS OF ECHO: the utterance runs 13.6 s, pure echo
-     * for the first 6.6 s, the user's speech joins at 6.6 s — well past any 5 s prefix. The
-     * rendered reference ADVANCES with the capture clock. The gate must not stop the answer
-     * before it has judged the third mixed window (the run rule), and must stop after it.
+     * SPEECH JOINING AFTER MORE THAN FIVE SECONDS OF ECHO: the fixture runs 8.5 s (85 windows of
+     * 100 ms), pure echo for the first 6.6 s, the user's speech joining at 6.6 s — well past any
+     * 5 s prefix. The rendered reference ADVANCES with the capture clock. The gate must stop the
+     * answer on the third mixed window (the run rule) and not before.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -837,12 +838,10 @@ class VoiceAsrEngineBargeInTest {
         advanceUntilIdle()
         kotlinx.coroutines.delay(3_000)
         assertTrue("speech joining past the 5 s prefix must stop the answer", bargeIn.calls == 1)
-        // No stop before the third mixed window: the gate judged every window up to the run's
-        // completion (call 0 is the emptiness probe, then one provider call per judged window).
-        assertTrue(
-            "the gate must not have stopped before judging through the third mixed window",
-            providerCalls >= joinAt + 3,
-        )
+        // EXACT: call 1 is the emptiness probe, then one provider call per judged window — so the
+        // third mixed window is the `1 + joinAt + 3`-th call. A second-mixed-window stop would be
+        // `1 + joinAt + 2` and must fail here.
+        assertEquals("the gate must stop on the third mixed window, not before", 1 + joinAt + 3, providerCalls)
         engine.stop()
     }
 }

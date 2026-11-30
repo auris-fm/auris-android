@@ -22,7 +22,7 @@ import kotlinx.coroutines.delay
  * Nothing playing (no reference) means there is nothing to subtract, so the onset fires as
  * before. Each CAPTURE sample is judged exactly once: the gate tracks how far into the
  * utterance it has processed and windows forward as new capture arrives, so repeated snapshots
- * cannot stack runs and late speech past the reader's earlier prefix is still seen. The played
+ * cannot stack runs and late speech joining a long echo-only segment is still seen. The played
  * reference is re-read per window — a live answer's echo changes, and a frozen slice would
  * leave residual that is not speech.
  *
@@ -318,7 +318,6 @@ class BargeInOnsetGate(
         const val ALIGN_MIN_CORRELATION = 0.3f
         /** How far a tracked alignment may drift before the anchored range is searched again. */
         const val ALIGN_TRACK_SAMPLES = 800
-        /** The longest segment the segmenter can open (its own 5 s cap), so no capture is hidden. */
         /** A segment stays eligible at most this long even if its end event is never observed. */
         const val MAX_SEGMENT_ELIGIBILITY_MS = 30_000L
     }

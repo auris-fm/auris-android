@@ -274,11 +274,17 @@ class VoiceAsrEngineBargeInTest {
         private val windows = windows
         private var served = 0
         private val flattened: ShortArray = windows.reduce { acc, w -> acc + w }
+        // Capture accrues per readSnapshot call, MEMOIZED like BatchReader's: the reference
+        // provider runs between the gate's header probe and its judge, so it must see exactly
+        // the capture clock that probe reported.
+        var currentSamples = 0
+            private set
         override fun sampleRateHz(): Int = 16_000
         override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
             // The reader serves the utterance by cursor; the header reports the full retained size
             // regardless of how small the caller's probe buffer is.
             served += 1
+            currentSamples = served * 1_600
             header[0] = 1L
             header[1] = 0L
             header[2] = flattened.size.toLong()
@@ -781,11 +787,10 @@ class VoiceAsrEngineBargeInTest {
     }
 
     /**
-     * SPEECH JOINING AFTER MORE THAN FIVE SECONDS OF ECHO: the utterance runs 9.6 s, pure echo
-     * for the first 6.6 s, the user's speech joins at 6.6 s. A gate that reads a FIXED 5 s
-     * prefix freezes after window 49 — it never sees the joining speech and never stops the
-     * answer. The cursor read keeps judging new windows for the whole segment, so the run
-     * completes and fires shortly after the join.
+     * SPEECH JOINING AFTER MORE THAN FIVE SECONDS OF ECHO: the utterance runs 13.6 s, pure echo
+     * for the first 6.6 s, the user's speech joins at 6.6 s — well past any 5 s prefix. The
+     * rendered reference ADVANCES with the capture clock. The gate must not stop the answer
+     * before it has judged the third mixed window (the run rule), and must stop after it.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -793,8 +798,8 @@ class VoiceAsrEngineBargeInTest {
         val bargeIn = RecordingBargeIn()
         val acoustic = 2_400 // 150 ms
         val s0 = 40_000 // the answer began well before the onset
-        val joinAt = 41 // window index where the user's speech joins (6.56 s in)
-        val total = 60
+        val joinAt = 66 // window index where the user's speech joins (6.6 s in)
+        val total = 85
         val streamState = java.util.Random(515_151L)
         val stream = FloatArray(s0 + total * 1_600) { streamState.nextFloat() * 2f - 1f }
         val speechState = java.util.Random(9_001L)
@@ -806,14 +811,16 @@ class VoiceAsrEngineBargeInTest {
             }
         }
         val reader = WindowReader(windows.toList())
+        var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
             capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
             filter = realUtteranceFilter(),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
-                // The whole segment has sounded: one static rendered window holding every echo.
-                val rendered = s0 + total * 1_600
+                providerCalls += 1
+                // The RENDERED window advances with the capture clock the header probe reported.
+                val rendered = s0 + reader.currentSamples
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
                     stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
@@ -830,6 +837,12 @@ class VoiceAsrEngineBargeInTest {
         advanceUntilIdle()
         kotlinx.coroutines.delay(3_000)
         assertTrue("speech joining past the 5 s prefix must stop the answer", bargeIn.calls == 1)
+        // No stop before the third mixed window: the gate judged every window up to the run's
+        // completion (call 0 is the emptiness probe, then one provider call per judged window).
+        assertTrue(
+            "the gate must not have stopped before judging through the third mixed window",
+            providerCalls >= joinAt + 3,
+        )
         engine.stop()
     }
 }

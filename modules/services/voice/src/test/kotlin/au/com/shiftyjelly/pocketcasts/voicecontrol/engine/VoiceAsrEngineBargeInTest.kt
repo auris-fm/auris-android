@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
@@ -74,7 +75,56 @@ class VoiceAsrEngineBargeInTest {
         }
     }
 
-    private fun CoroutineScope.createEngine(bargeIn: CloudAnswerBargeIn?, capture: Flow<VoiceSegmenterResult>): VoiceAsrEngine {
+    /** The reference PCM the device is currently playing (a deterministic pseudo-noise answer). */
+    private fun playedReference(): FloatArray {
+        val state = java.util.Random(20261130L)
+        return FloatArray(32_000) { state.nextFloat() * 2f - 1f }
+    }
+
+    /**
+     * What the microphone captures for the controls: at 16 kHz, a 100 ms acoustic delay puts the
+     * echoed audio inside the correlator's 50..500 ms default window. [speech] adds the user's
+     * own, uncorrelated signal on top of the echo.
+     */
+    private fun capturedOnset(reference: FloatArray, speech: FloatArray? = null): ShortArray {
+        val echo = reference.copyOfRange(reference.size - 3_200 - 1_600, reference.size - 3_200)
+        val mixed = if (speech == null) echo else {
+            FloatArray(echo.size) { i -> 0.25f * echo[i] + speech[i] }
+        }
+        return ShortArray(mixed.size) { i -> (mixed[i] * 32767f).toInt().toShort() }
+    }
+
+    /** A one-shot reader whose every snapshot is the onset audio. */
+    private class SnapshotReader(private val samples: ShortArray) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
+        override fun sampleRateHz(): Int = 16_000
+        override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
+            val n = samples.size.coerceAtMost(buffer.size)
+            System.arraycopy(samples, 0, buffer, 0, n)
+            header[0] = 1L
+            header[1] = 0L
+            header[2] = n.toLong()
+            return n
+        }
+    }
+
+    /** The real Signal Filter on the loudspeaker route, with the real correlator. */
+    private fun realUtteranceFilter(): UtteranceFilter {
+        val routeMonitor = mock<AudioRouteMonitor>()
+        whenever(routeMonitor.route).thenReturn(MutableStateFlow<AudioRoute>(AudioRoute.Speaker))
+        return UtteranceFilter(PlaybackCrossCorrelator(), routeMonitor)
+    }
+
+    private fun CoroutineScope.createEngine(
+        bargeIn: CloudAnswerBargeIn?,
+        capture: Flow<VoiceSegmenterResult>,
+        filter: UtteranceFilter = mock<UtteranceFilter>().also { stub ->
+            kotlinx.coroutines.runBlocking { whenever(stub.shouldProcessReference(any(), any(), any(), any(), any())).thenReturn(true) }
+        },
+        reader: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader? = null,
+        reference: () -> au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference = {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null)
+        },
+    ): VoiceAsrEngine {
         whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
         whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         whenever(voiceAudioProcessor.attachCapture()).thenReturn(true)
@@ -88,7 +138,7 @@ class VoiceAsrEngineBargeInTest {
 
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = voiceAudioProcessor,
-            utteranceFilter = mock(),
+            utteranceFilter = filter,
             intentRecognizer = intentRecognizer,
             wakeWordDetector = wakeWordDetector,
             gracePeriodSignal = gracePeriodSignal,
@@ -99,17 +149,22 @@ class VoiceAsrEngineBargeInTest {
             segmentObserver = observer,
             context = context,
             cloudAnswerBargeIn = bargeIn,
+            inProgressUtterance = reader,
         )
         engine.scope = this
         return engine
     }
 
-    private fun VoiceAsrEngine.start() {
+    private fun VoiceAsrEngine.start(
+        reference: () -> au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference = {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null)
+        },
+    ) {
         start(
             backend = backend,
             audioRoute = AudioRoute.Speaker,
             listeningMode = ListeningMode.WakeWord,
-            playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            playbackBufferProvider = reference,
             micExposureProvider = { MicExposure.Exposed },
             onIntent = { _, _, _ -> },
         )
@@ -140,6 +195,48 @@ class VoiceAsrEngineBargeInTest {
         )
         engine.start()
         advanceUntilIdle()
+        engine.stop()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an echo-only onset does not stop the answer`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val reference = playedReference()
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = SnapshotReader(capturedOnset(reference)),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(200)
+        assertTrue("echo-only audio must leave the answer playing", bargeIn.calls == 0)
+        engine.stop()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a near-end speech onset over the answer stops it`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val reference = playedReference()
+        val state = java.util.Random(77L)
+        val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = SnapshotReader(capturedOnset(reference, speech)),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
+        )
+
+        kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
+        assertTrue("the user's speech over the answer must stop it", bargeIn.calls >= 1)
         engine.stop()
     }
 }

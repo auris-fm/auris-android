@@ -933,7 +933,7 @@ class CloudRouteSink internal constructor(
                         }
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId)
+                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, dropCorrection = false)
                         // Restore the host player to full volume.
                         if (ducked) {
                             playbackSink.restore()
@@ -1037,10 +1037,16 @@ class CloudRouteSink internal constructor(
                             CloudRouteErrorCodes.normalizeForLog(event.code),
                         )
                         analytics.recordTurn(outcome = "error")
-                        // An `error` terminal is NOT a settlement: the exchange was never
-                        // recorded, so a waiting successor is discarded, and the pending
-                        // correction is dropped with the history it would have fixed.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.FAILED, turn.conversationId)
+                        // An `error` terminal is NOT a settlement: a waiting successor is
+                        // discarded. Only an exchange the server could NOT RECORD
+                        // (`internal_error`) drops the pending correction with it — a
+                        // `connection_lost` keeps the report, for a later explicit user request.
+                        settleInterruptedTurn(
+                            turn.requestId,
+                            SettlementOutcome.FAILED,
+                            turn.conversationId,
+                            dropCorrection = event.code == CloudRouteErrorCodes.INTERNAL_ERROR,
+                        )
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
                         if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
@@ -1336,7 +1342,7 @@ class CloudRouteSink internal constructor(
      * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
      * it, and with it — the exchange being unrecorded — the pending correction.
      */
-    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String) {
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, dropCorrection: Boolean) {
         turnMutex.withLock {
             val held = interruptSettlement
             if (held?.first == requestId) {
@@ -1345,7 +1351,7 @@ class CloudRouteSink internal constructor(
                 // gates the later one. A double terminal completes an already-resolved
                 // deferred, which is a no-op.
                 held.second.complete(outcome)
-                if (outcome == SettlementOutcome.FAILED) {
+                if (outcome == SettlementOutcome.FAILED && dropCorrection) {
                     pendingInterrupts.remove(conversationId)
                 }
             }

@@ -58,19 +58,27 @@ class WebSocketCloudTurnTransport(
      * exchange tears the socket down. Null means no live socket: the interrupt fact cannot
      * travel on this turn and becomes a pending report instead.
      */
-    private val liveSender = java.util.concurrent.atomic.AtomicReference<((String) -> Boolean)?>(null)
+    /**
+     * The LIVE connection's operations, bound together: the send the interrupt uses and the
+     * close termination uses are the SAME socket's operations, dialled or adopted. Whichever
+     * path installed them, one reference answers both questions — so termination can never
+     * close a different socket than the one the interrupt was sent on, and neither operation
+     * can be lost by clearing a field before its pair is read.
+     */
+    private val liveConnection = java.util.concurrent.atomic.AtomicReference<LiveConnection?>(null)
 
-    /** The live [WebSocket] when this transport owns one directly, for termination on the refusal path. */
-    private val liveSocket = java.util.concurrent.atomic.AtomicReference<okhttp3.WebSocket?>(null)
+    /** One live socket's operations: the interrupt's send, and the close the refusal path needs. */
+    private class LiveConnection(val send: (String) -> Boolean, val close: () -> Unit)
 
     override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
-        val send = liveSender.get() ?: return false
+        val send = liveConnection.get()?.send ?: return false
         return send(CloudRouteJson.interruptAdapter.toJson(CloudTurnFrame.Interrupt(requestId, playbackPositionMs)))
     }
 
     override fun terminate() {
-        liveSender.set(null); liveSocket.set(null)
-        liveSocket.getAndSet(null)?.cancel()
+        // Take the whole connection at once: the close runs on the SAME socket the interrupt
+        // would have used, and a later send finds no live connection.
+        liveConnection.getAndSet(null)?.close()
     }
 
     override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = callbackFlow {
@@ -152,8 +160,7 @@ class WebSocketCloudTurnTransport(
                     return
                 }
                 observer?.onSocketOpened(requestId)
-                liveSender.set(webSocket::send)
-                liveSocket.set(webSocket)
+                liveConnection.set(LiveConnection(webSocket::send, webSocket::cancel))
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }
             }
 
@@ -296,7 +303,7 @@ class WebSocketCloudTurnTransport(
                     fun ensureAuthSent() {
                         if (authSent) return
                         authSent = true
-                        liveSender.set(connection::send)
+                        liveConnection.set(LiveConnection(connection::send) { connection.close() })
                         sendAuthFrame(frame.requestId) { json -> connection.send(json) }
                     }
                     for (raw in events) {
@@ -362,7 +369,7 @@ class WebSocketCloudTurnTransport(
                 // an onOpen of its own.
                 launch {
                     observer?.onSocketOpened(frame.requestId)
-                    liveSender.set(connection::send)
+                    liveConnection.set(LiveConnection(connection::send) { connection.close() })
                     sendAuthFrame(frame.requestId) { json -> connection.send(json) }
                 }
             }
@@ -408,7 +415,7 @@ class WebSocketCloudTurnTransport(
             exchangeCancelled.set(true)
             // The socket stops being an interrupt path the moment the exchange tears it down;
             // a late onset during buffered playback is path 2 of the contract, not path 1.
-            liveSender.set(null); liveSocket.set(null)
+            liveConnection.set(null)
             // An adopted socket belongs to ITS EXCHANGE once adopted: completion, error and
             // cancellation all close it here, so a finished turn can never leave a socket open.
             // Before adoption it belongs to its connection, whose own bookkeeping closes it.

@@ -326,16 +326,23 @@ class VoiceAsrEngine @Inject constructor(
                 voiceAudioProcessor.startProcessing().collect { result ->
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
-                            // BARGE-IN (interruption contract): the user's genuine speech — this
-                            // segmenter onset, post-echo-filter, so podcast and the assistant's
-                            // own voice never reach it — stops a playing cloud answer before
-                            // anything else about this utterance is decided. The SINK decides
-                            // whether an answer is actually playing; the result changes nothing
-                            // about how this utterance is recognised or routed.
+                            // BARGE-IN (interruption contract): the user's genuine speech stops a
+                            // playing cloud answer before anything else about this utterance is
+                            // decided. The SINK decides whether an answer is actually playing; the
+                            // result changes nothing about how this utterance is recognised or
+                            // routed.
                             cloudAnswerBargeIn?.let { bargeIn ->
                                 // Tracked like every job the engine waits on at teardown, so
                                 // stop() cannot release the backend under a barge-in in flight.
-                                val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
+                                // SIGNAL FILTER (recognition-pipeline.md > Signal Filter): this
+                                // segmenter onset is RAW VAD output and the echo from the device's
+                                // own answer can raise it. The onset may stop playback only after
+                                // the reference-aware echo filter accepts the onset audio as
+                                // speech — the decision runs INSIDE the launched job so the
+                                // collection loop is never blocked by the bounded onset wait.
+                                val bargeInJob = scope.launch {
+                                    if (onsetEchoFilterAccepts()) bargeIn.stopForSpeechOnset()
+                                }
                                 unfinished.add(bargeInJob)
                                 bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
                             }
@@ -1564,6 +1571,46 @@ class VoiceAsrEngine @Inject constructor(
      * manifest identity for the artifact it verified. When the loader cannot establish a name
      * AND version, the result is [ModelRef.None]; an empty version on a Named ref is never minted.
      */
+    /**
+     * SIGNAL FILTER gate for a barge-in onset (recognition-pipeline.md > Signal Filter): echo must
+     * be filtered "before microphone activity becomes accepted speech ... interrupts playback".
+     *
+     * The segmenter's onset is RAW VAD output; this gate applies the reference-aware echo filter
+     * to the utterance the capture is still accumulating, against the reference PCM actually
+     * submitted for playback. On a headset route there is no acoustic echo path, so the onset is
+     * accepted without correlation (the filter skips it the same way at the endpoint). On the
+     * loudspeaker the decision needs at least [ONSET_MIN_ANALYSIS_SAMPLES] of captured audio (the
+     * correlator's minimum meaningful window); the gate waits up to
+     * [ONSET_DECISION_BOUND_MS] for it, because echo-only audio is NOT accepted speech and must
+     * never interrupt the answer. A onset that stays below the window within the bound is treated
+     * as echo-only: the raw activity is not accepted speech, and the user's real speech continues
+     * to accumulate and is judged at the endpoint as before.
+     *
+     * Returns true only when the onset survives the filter, i.e. may stop a playing answer.
+     */
+    private suspend fun onsetEchoFilterAccepts(): Boolean {
+        if (micExposureProvider?.invoke() == MicExposure.Isolated) return true
+        val reader = inProgressUtterance ?: return true
+        val sampleRateHz = reader.sampleRateHz()
+        val snapshot = ShortArray(sampleRateHz)
+        val header = LongArray(3)
+        var samples = 0
+        val deadline = System.nanoTime() + ONSET_DECISION_BOUND_MS * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            samples = reader.readSnapshot(snapshot, header)
+            if (samples >= ONSET_MIN_ANALYSIS_SAMPLES) break
+            kotlinx.coroutines.delay(10L)
+        }
+        if (samples < ONSET_MIN_ANALYSIS_SAMPLES) {
+            Timber.i("[VoicePipeline] barge-in onset below the echo-analysis window; not accepted speech")
+            return false
+        }
+        val floats = FloatArray(samples) { snapshot[it] / 32768f }
+        val reference = playbackBufferProvider?.invoke()
+            ?: PlaybackReference(FloatArray(0), sampleRateHz, startPositionMs = null)
+        return utteranceFilter.shouldProcessReference(floats, false, 0, reference)
+    }
+
     private fun verifiedLoadedIdentity(backend: AsrBackend): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef = // P1: only the backend's own successful-load evidence counts; a
         // configured requiredModel is a requirement, not evidence. Absence → None.
         backend.loadedModelRef() ?: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None
@@ -1650,6 +1697,10 @@ class VoiceAsrEngine @Inject constructor(
     private fun VoiceIntent.stampedForWindow(generation: Long): VoiceIntent = if (this is VoiceIntent.CloudRoute) copy(windowGeneration = generation) else this
 
     companion object {
+        /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
+        private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
+        private const val ONSET_DECISION_BOUND_MS = 300L
+
         /**
          * Marks a tracked job that finished with no cause, so the outcome map never stores null
          * (ConcurrentHashMap rejects null values).

@@ -37,6 +37,7 @@ class WebSocketCloudTurnTransportInterruptTest {
     private class RecordingSocket : WebSocket {
         val sentTexts = CopyOnWriteArrayList<String>()
         var closed = false
+        var cancelled = false
         override fun send(text: String): Boolean {
             sentTexts.add(text)
             return true
@@ -44,10 +45,29 @@ class WebSocketCloudTurnTransportInterruptTest {
         override fun send(bytes: okio.ByteString) = false
         override fun close(code: Int, reason: String?) = true.also { closed = true }
         override fun cancel() {
+            cancelled = true
             closed = true
         }
         override fun request(): Request = mock()
         override fun queueSize(): Long = 0L
+    }
+
+    /** An ADOPTED connection fake: captures sends and close, the way a held early socket answers. */
+    private class FakeConnection : au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnConnection {
+        val sentTexts = CopyOnWriteArrayList<String>()
+        @Volatile var closed = false
+        override val ownerTag = "utt-1"
+        override val openedAtMs = 0L
+        override val isSpent = false
+        override fun adopt() = true
+        override val isClosed: Boolean get() = closed
+        override fun close() {
+            closed = true
+        }
+        override fun send(text: String): Boolean {
+            sentTexts.add(text)
+            return true
+        }
     }
 
     private class CapturingOkHttpClient : OkHttpClient() {
@@ -203,5 +223,50 @@ class WebSocketCloudTurnTransportInterruptTest {
         assertTrue(json.contains("\"interrupts\""))
         assertTrue(json.contains("\"request_id\":\"req-0\""))
         assertNull("\"playback_position_ms\" must be absent", Regex("\"playback_position_ms\"").find(json))
+    }
+
+    /** Termination must close the socket the interrupt would have used — the DIALLED one. */
+    @Test
+    fun `terminate closes the dialled socket and the interrupt then finds no live connection`() = runBlocking {
+        val client = CapturingOkHttpClient()
+        val transport = WebSocketCloudTurnTransport("https://example.invalid", client)
+        val job = launch { transport.exchange(frame()).collect {} }
+        withTimeout(5_000) { while (client.listener == null) delay(10) }
+        val l = client.listener!!
+        val upgrading = mock<Response>().also { whenever(it.code).thenReturn(101) }
+        l.onOpen(client.socket, upgrading)
+        l.onMessage(client.socket, connectedJson)
+        delay(100)
+
+        transport.terminate()
+
+        assertTrue("the dialled socket is cancelled, not left open", client.socket.cancelled)
+        assertEquals(
+            "after termination the interrupt finds no live connection",
+            false,
+            transport.sendInterrupt("req-1", null),
+        )
+        job.cancel()
+    }
+
+    /** Termination must reach an ADOPTED connection too — never only the dialled socket. */
+    @Test
+    fun `terminate closes an adopted connection`() = runBlocking {
+        val client = CapturingOkHttpClient()
+        val transport = WebSocketCloudTurnTransport("https://example.invalid", client)
+        val connection = FakeConnection()
+        transport.adopt(connection)
+        val job = launch { transport.exchange(frame()).collect {} }
+        withTimeout(5_000) { while (connection.sentTexts.isEmpty()) delay(10) }
+
+        transport.terminate()
+
+        assertTrue("the adopted connection is closed, not left open", connection.closed)
+        assertEquals(
+            "after termination the interrupt finds no live connection on the adopted socket either",
+            false,
+            transport.sendInterrupt("req-1", null),
+        )
+        job.cancel()
     }
 }

@@ -109,6 +109,57 @@ class CloudAudioPlayerTest {
     }
 
     @Test
+    fun `a stop while the drain waits on the writer also interrupts promptly`() {
+        val stalledPlayer = CloudAudioPlayer(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            sampleRateHz = 16000,
+        )
+        try {
+            // The first write blocks on a latch: the drain is waiting on the WRITER, not the head.
+            val writeEntered = java.util.concurrent.CountDownLatch(1)
+            val writeGate = java.util.concurrent.CountDownLatch(1)
+            stalledPlayer.readPlaybackHeadFrames = { _ -> 0L }
+            stalledPlayer.writeToSink = { _, _, _, count ->
+                writeEntered.countDown()
+                writeGate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                count
+            }
+            stalledPlayer.submitFrame(ByteArray(3200))
+            stalledPlayer.play()
+            val start = android.os.SystemClock.elapsedRealtime()
+            var drained: CloudAudioPlayer.Completion? = null
+            val drainedLatch = java.util.concurrent.CountDownLatch(1)
+            Thread {
+                drained = kotlinx.coroutines.runBlocking {
+                    stalledPlayer.drainAndAwaitCompletion(timeoutMs = 10_000)
+                }
+                drainedLatch.countDown()
+            }.start()
+            org.junit.Assert.assertTrue("the fixture needs the writer to enter the blocked write", writeEntered.await(5_000, java.util.concurrent.TimeUnit.MILLISECONDS))
+            // The stop lands only after the drain has bound its epoch and is waiting on the
+            // WRITER — before any head poll — so the assertion is deterministic, not a race
+            // against the drain thread's start.
+            val drainDeadline = android.os.SystemClock.elapsedRealtime() + 5_000
+            while (stalledPlayer.startedDrainsForTest() == 0L && android.os.SystemClock.elapsedRealtime() < drainDeadline) Thread.sleep(5)
+            org.junit.Assert.assertTrue("the fixture needs a started drain", stalledPlayer.startedDrainsForTest() > 0L)
+            stalledPlayer.stopForSpeechInterruption()
+            // A stopped track unblocks a real device write; release the fixture's fake one too,
+            // so the writer thread can reach the drain's barriers.
+            writeGate.countDown()
+            val ended = drainedLatch.await(5_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+            org.junit.Assert.assertTrue("the interruption must end the drain promptly (ended=$ended, drained=$drained)", ended)
+            org.junit.Assert.assertEquals(
+                "a stop during the writer wait is this answer's interruption, not a stalled write",
+                CloudAudioPlayer.Completion.Interrupted,
+                drained,
+            )
+            org.junit.Assert.assertTrue(android.os.SystemClock.elapsedRealtime() - start < 5_000)
+        } finally {
+            stalledPlayer.release()
+        }
+    }
+
+    @Test
     fun submitFrame_addsToBuffer() {
         val frame = byteArrayOf(0x00, 0x01, 0x02, 0x03)
         player.submitFrame(frame)

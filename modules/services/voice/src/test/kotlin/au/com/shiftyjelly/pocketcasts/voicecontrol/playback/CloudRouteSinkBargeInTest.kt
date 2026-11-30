@@ -7,6 +7,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteEvent
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
@@ -422,6 +423,99 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals(
             "the exchange was never recorded, so the pending correction is dropped with it",
             null,
+            authFrames.last().interrupts,
+        )
+    }
+
+    /**
+     * The REAL transport loss arrives as an `Error(connection_lost)`: the follow-up is
+     * discarded, but the correction SURVIVES for a later explicit user request — only an
+     * unrecorded exchange (`internal_error`) drops it.
+     */
+    @Test
+    fun `a connection_lost terminal discards the follow-up but keeps the correction`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        // A lost transport ENDS its exchange at the loss; the retry dials a NEW transport whose
+        // exchange is a fresh socket: Connected, then Done once the retry has authenticated.
+        val loss = CompletableDeferred<Unit>()
+        val lossRelay = kotlinx.coroutines.flow.channelFlow {
+            val relay = launch { stream.collect { send(it) } }
+            loss.await()
+            relay.cancel()
+        }
+        val retryStream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        var dialCount = 0
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val factory: ((String, okhttp3.OkHttpClient, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver?) -> au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport) =
+            { _, _, _ ->
+                dialCount += 1
+                RecordingTransport(if (dialCount == 1) lossRelay else retryStream.completingAtTerminal(), authFrames, interrupts, order, interruptAccepted = true)
+            }
+        val sink = CloudRouteSinkBargeInDeps(audioPlayer = player, events = kotlinx.coroutines.flow.emptyFlow(), interruptAccepted = true)
+            .let { deps ->
+                CloudRouteSink(
+                    resolveBaseUrl = { "https://cloud.example.com" },
+                    tokenProvider = object : CloudTokenProviding { override suspend fun currentToken(): String? = "user_test" },
+                    playbackSink = mock<VoicePlaybackSink>(),
+                    fingerprintTimingManager = mock<FingerprintTimingManager>(),
+                    playbackContextProvider = object : PlaybackContextProvider { override fun current(): PlaybackContext = playbackContext },
+                    conversationAdmission = deps.conversationAdmission,
+                    cloudPlaybackContextState = CloudPlaybackContextState(),
+                    analytics = mock<CloudRouteAnalytics>(),
+                    templateResolver = SpokenTemplateResolver(emptyMap()),
+                    currentLocale = { java.util.Locale.ENGLISH },
+                    isHostPlaying = { true },
+                    elapsedNowMs = { 0L },
+                    currentPlaybackPositionMs = { 50_000 },
+                    audioPlayer = player,
+                    transportFactory = factory,
+                )
+            }
+
+        val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+        stream.tryEmit(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, "socket dropped"))
+        loss.complete(Unit)
+        withTimeout(5_000) { predecessor.join() }
+
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(
+            "a lost transport is not a settlement: the follow-up reports local generic failure",
+            false,
+            successor.succeeded,
+        )
+        assertEquals(
+            "the lost-transport follow-up never reaches the wire",
+            1,
+            authFrames.size,
+        )
+        // The correction survives: a later explicit user request in the SAME conversation —
+        // one the gate no longer holds — carries it on its auth frame.
+        val retryId = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
+        var retry: CloudTurnResult? = null
+        val retryJob = launch(Dispatchers.Default) { retry = sink.routeToCloud("retry", playbackContext, admitted = retryId, isLiveGraceTurn = true) }
+        withTimeout(5_000) {
+            while (authFrames.size < 2) kotlinx.coroutines.delay(10)
+        }
+        retryStream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        retryStream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        org.mockito.kotlin.verify(player, timeout(2_000).times(2)).play()
+        retryStream.tryEmit(CloudRouteEvent.Done(0, 0))
+        retryJob.join()
+        assertEquals(VoiceResponse.Silent, retry?.feedback)
+        assertEquals(
+            "a connection_lost keeps the pending report for the later explicit request",
+            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 600L),
             authFrames.last().interrupts,
         )
     }

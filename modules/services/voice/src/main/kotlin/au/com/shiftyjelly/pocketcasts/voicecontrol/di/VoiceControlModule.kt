@@ -188,6 +188,26 @@ abstract class VoiceControlModule {
                 playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
             }
 
+        /**
+         * Places an in-progress utterance's sample on the monotonic clock the played reference's
+         * positions use: the capture stream's own getTimestamp observation, converted at the
+         * utterance onset's accounted stream position plus the sample offset. Null when either
+         * the observation or the onset accounting is absent — an absent binding stays absent.
+         */
+        @Provides @Singleton
+        fun provideUtteranceCaptureInstantMs(
+            captureHardware: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs { utteranceSample ->
+                val clock = captureHardware.getCaptureClock() ?: return@UtteranceCaptureInstantMs null
+                val onset = captureHardware.getSpeechOnsetSample()
+                if (onset < 0) return@UtteranceCaptureInstantMs null
+                au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeNsForPosition(
+                    clock,
+                    onset + utteranceSample,
+                )?.div(1_000_000L)
+            }
+
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),

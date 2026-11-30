@@ -60,11 +60,26 @@ import kotlinx.coroutines.delay
 class BargeInOnsetGate(
     private val inProgressUtterance: InProgressUtteranceReader,
     private val playbackBufferProvider: () -> PlaybackReference,
-    /** The route's reported output latency in ms, re-read every window; null when unknown. */
+    /**
+     * The monotonic capture instant of an utterance-relative sample, on the same clock the
+     * reference's positions use. This is the shared-clock pairing the positioned path needs:
+     * each window's echo position is derived from ITS OWN capture instant against the rendered
+     * reference's timestamp, so a stale render observation biases one window's search, never
+     * the segment. Null (or a null instant) keeps the tail-anchored offset matching.
+     */
+    private val captureInstantMs: UtteranceCaptureInstantMs? = null,
+    /**
+     * The route's reported output latency in ms, anchoring the acoustic window on the
+     * TAIL-ANCHORED fallback path only — the positioned (rendered-timestamp) path already
+     * describes presentation, so route latency is never subtracted there. Null when unknown.
+     */
     private val outputLatencyMsProvider: () -> Long? = { null },
     /** Called once per judged window so the caller can keep diagnostics. */
     private val onPoll: (residualRms: Float, aligned: Boolean) -> Unit = { _, _ -> },
 ) {
+    /** The acoustic delay fitted for the previous window, in samples; the tracked search starts from it. */
+    private var fittedDelaySamples = -1
+
     /**
      * Runs until the segment's speech is ACCEPTED (returns true — the caller may stop the
      * answer), rejected for the whole segment, or the segment's eligibility bound expires.
@@ -82,24 +97,18 @@ class BargeInOnsetGate(
         var generation = -1L
         var processed = 0
         var run = 0
-        // The CAPTURE INSTANT bridge: the first judged window pairs the capture clock (the
-        // utterance's sample count at that poll) with the rendered end the reference's position
-        // then reports. Both clocks advance in real time, so every later window's echo is placed
-        // from that one pairing — a rendered observation that falls behind the submitted tail,
-        // or a buffer whose positions slide, cannot skew the lag afterwards.
-        var anchorEndSamples = -1L
-        var anchorCaptureSamples = 0
-
         // The eligibility bound is a coroutine timeout, so a test's virtual clock runs the whole
         // segment without waiting real time; production gets the real bound.
         val accepted = kotlinx.coroutines.withTimeoutOrNull(MAX_SEGMENT_ELIGIBILITY_MS) {
             while (true) {
                 val samples = inProgressUtterance.readSnapshot(snapshot, header)
                 if (header[0] != generation) {
-                    // A different utterance: nothing previously processed belongs to it.
+                    // A different utterance: nothing previously processed belongs to it, not
+                    // even the fitted delay the tracked search would start from.
                     generation = header[0]
                     processed = 0
                     run = 0
+                    fittedDelaySamples = -1
                 }
                 if (samples - processed >= WINDOW_SAMPLES) {
                     // Judge ONE new window per poll — each capture sample exactly once, so
@@ -110,24 +119,25 @@ class BargeInOnsetGate(
                     // A live answer's echo changes: read the reference fresh for this window.
                     val reference = playbackBufferProvider()
                     if (reference.samples.isEmpty()) return@withTimeoutOrNull true
-                    val position = reference.startPositionMs
-                    if (position != null && anchorEndSamples < 0) {
-                        anchorEndSamples = position + reference.samples.size * 1000L / sampleRateHz
-                        anchorCaptureSamples = samples
-                    }
-                    if (position == null) fittedDelaySamples = -1
-                    val aligned = locate(window, reference, sampleRateHz, samples, from, anchorEndSamples, anchorCaptureSamples)
-                    if (aligned < 0) fittedDelaySamples = -1
-                    val residualRms: Float
-                    if (aligned >= 0) {
-                        residualRms = residualRms(window, reference.samples, aligned)
+                    val placed = locate(window, reference, sampleRateHz, from)
+                    if (placed >= 0) {
+                        val residual = residualRms(window, reference.samples, placed)
+                        onPoll(residual, true)
+                        run = if (residual >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
+                    } else if (placed == UNPLACEABLE) {
+                        // The window could not be placed against the reference at all — the
+                        // reference is short, or the window's echo has left the retained PCM.
+                        // That says nothing about speech: break the run rather than judge the
+                        // frame's loudness, which pure echo would pass.
+                        onPoll(0f, false)
+                        run = 0
                     } else {
-                        // No fit: judge the window on mic energy alone — neither fires at once
-                        // nor breaks the run (see the class comment).
-                        residualRms = windowRms(window)
+                        // Placeable, no fit: judge the window on mic energy alone — neither
+                        // fires at once nor breaks the run (see the class comment).
+                        val mic = windowRms(window)
+                        onPoll(mic, false)
+                        run = if (mic >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
                     }
-                    onPoll(residualRms, aligned >= 0)
-                    run = if (residualRms >= RESIDUAL_RMS_THRESHOLD) run + 1 else 0
                     if (run >= REQUIRED_RUN_WINDOWS) return@withTimeoutOrNull true
                 }
                 delay(POLL_INTERVAL_MS)
@@ -140,54 +150,68 @@ class BargeInOnsetGate(
     }
 
     /**
-     * Where this window's echo sits in THIS reference. With a positioned reference the lag is
-     * computed from the anchored capture instant: the rendered end the anchor observed, moved
-     * back by the window's own lag, minus the acoustic delay, expressed against the CURRENT
-     * window's start position. Without a position the search anchors at the reference tail, as
-     * the endpoint correlator does. Either way, a range wholly outside the retained PCM stays
-     * UNPLACEABLE (-1) — its bounds are clipped, never fabricated against an edge. Returns the
-     * offset, or -1 for no fit.
+     * Where this window's echo sits in THIS reference. With a position AND a shared-clock
+     * capture instant, the lag is per window from positions: `echo position = the window's own
+     * capture instant − the acoustic delay − the reference's start position` — the rendered
+     * timestamps already describe presentation, so no route latency is subtracted here. With
+     * no position or no instant, the search anchors at the reference tail, as the endpoint
+     * correlator does, over the route-latency-anchored acoustic window. A range wholly outside
+     * the retained PCM, or a reference shorter than one window, is UNPLACEABLE — bounds are
+     * clipped, never fabricated against an edge. Returns the offset, [NO_FIT], or [UNPLACEABLE].
      */
     private fun locate(
         window: FloatArray,
         reference: PlaybackReference,
         sampleRateHz: Int,
-        captureNowSamples: Int,
         windowStartSamples: Int,
-        anchorEndSamples: Long,
-        anchorCaptureSamples: Int,
     ): Int {
         val samples = reference.samples
-        if (samples.size < window.size) return -1
+        if (samples.size < window.size) return UNPLACEABLE
         val maxOffset = samples.size - window.size
-        val latency = outputLatencyMsProvider()
-        val delayLowSamples = msToSamples(delayLowMs(latency), sampleRateHz)
-        val delayHighSamples = msToSamples(delayHighMs(latency), sampleRateHz)
         val position = reference.startPositionMs
-        val anchored = position != null && anchorEndSamples >= 0
-        val positionSamples = position?.let { msToSamples(it, sampleRateHz) } ?: 0
-        // offset(delaySamples): higher delays map to SMALLER offsets.
-        val offsetAt: (Int) -> Int =
-            if (anchored) {
-                { delay ->
-                    msToSamples(anchorEndSamples, sampleRateHz) + windowStartSamples - anchorCaptureSamples - delay - positionSamples
-                }
-            } else {
-                { delay -> maxOffset - delay }
-            }
+        val instant = if (position != null) captureInstantMs?.instantMs(windowStartSamples.toLong()) else null
+        if (position != null && instant != null) {
+            val instantSamples = msToSamples(instant, sampleRateHz)
+            val positionSamples = msToSamples(position, sampleRateHz)
+            return place(window, samples, maxOffset,
+                offsetAt = { delay -> instantSamples - delay - positionSamples },
+                delayAt = { offset -> instantSamples - positionSamples - offset },
+                delayLowMs = DEFAULT_DELAY_LOW_MS,
+                delayHighMs = DEFAULT_DELAY_HIGH_MS,
+                sampleRateHz = sampleRateHz,
+            )
+        }
+        val latency = outputLatencyMsProvider()
+        return place(window, samples, maxOffset,
+            offsetAt = { delay -> maxOffset - delay },
+            delayAt = { offset -> maxOffset - offset },
+            delayLowMs = delayLowMs(latency),
+            delayHighMs = delayHighMs(latency),
+            sampleRateHz = sampleRateHz,
+        )
+    }
+
+    /**
+     * Search [delayLowMs, delayHighMs] mapped through [offsetAt]; track the fitted delay; break
+     * to the full admissible range when the narrow search loses the fit. [delayAt] inverts [offsetAt].
+     */
+    private fun place(
+        window: FloatArray,
+        samples: FloatArray,
+        maxOffset: Int,
+        offsetAt: (Int) -> Int,
+        delayAt: (Int) -> Int,
+        delayLowMs: Long,
+        delayHighMs: Long,
+        sampleRateHz: Int,
+    ): Int {
+        val delayLowSamples = msToSamples(delayLowMs, sampleRateHz)
+        val delayHighSamples = msToSamples(delayHighMs, sampleRateHz)
         val rawHigh = offsetAt(delayLowSamples)
         val rawLow = offsetAt(delayHighSamples)
-        if (rawHigh < 0 || rawLow > maxOffset) return -1
+        if (rawHigh < 0 || rawLow > maxOffset) return UNPLACEABLE
         val low = rawLow.coerceAtLeast(0)
         val high = rawHigh.coerceAtMost(maxOffset)
-        val delayAt: (Int) -> Int =
-            if (anchored) {
-                { offset ->
-                    msToSamples(anchorEndSamples, sampleRateHz) + windowStartSamples - anchorCaptureSamples - positionSamples - offset
-                }
-            } else {
-                { offset -> maxOffset - offset }
-            }
         // Cheap first: the delay fitted for the previous window, mapped to this window's own lag.
         if (fittedDelaySamples >= 0) {
             val expected = offsetAt(fittedDelaySamples)
@@ -201,14 +225,11 @@ class BargeInOnsetGate(
                 }
             }
         }
-        // Full anchored range: every admissible delay, mapped to this window's positions.
+        // Full admissible range: every admissible delay, mapped to this window's positions.
         val found = search(window, samples, low, high)
         if (found >= 0) fittedDelaySamples = delayAt(found)
         return found
     }
-
-    /** The acoustic delay fitted for the previous window, in samples; the tracked search starts from it. */
-    private var fittedDelaySamples = -1
 
     private fun delayLowMs(latency: Long?): Long = latency?.let { (it - LATENCY_WINDOW_MS).coerceAtLeast(20L) } ?: DEFAULT_DELAY_LOW_MS
     private fun delayHighMs(latency: Long?): Long = latency?.let { it + LATENCY_WINDOW_MS } ?: DEFAULT_DELAY_HIGH_MS
@@ -269,6 +290,10 @@ class BargeInOnsetGate(
     }
 
     private companion object {
+        /** A placeable window with no credible fit: the caller judges mic energy. */
+        private const val NO_FIT = -1
+        /** A window that cannot be placed at all: the caller breaks the run, judging nothing. */
+        private const val UNPLACEABLE = -2
         /** 100 ms at 16 kHz — the correlator's minimum meaningful window. */
         const val WINDOW_SAMPLES = 1_600
         /** Poll cadence; a window is judged at most every [POLL_INTERVAL_MS]. */

@@ -979,6 +979,9 @@ class VoiceControlService : Service() {
                                 playbackBufferRecorder.renderedReference()
                                     ?: playbackBufferRecorder.window()
                             },
+                        // The injected engine constructor binding supplies the capture-instant
+                        // placement in production; start()'s parameter is a test override only.
+                        utteranceCaptureInstantMs = null,
                         micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
                         onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
                         onTerminated = {

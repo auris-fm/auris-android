@@ -128,6 +128,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     injectedOnsetReferenceProvider: OnsetReferenceProvider? = null,
     /**
+     * Places an in-progress utterance's sample on the monotonic clock the reference positions
+     * use, so the onset gate anchors each window's lag on its OWN capture instant. Null keeps
+     * the tail-anchored fallback.
+     */
+    injectedUtteranceCaptureInstantMs: UtteranceCaptureInstantMs? = null,
+    /**
      * The jobs this engine is still waiting on at teardown. A control substitutes a list that
      * forces the completion interleaving; production gets a fresh one per engine from
      * VoiceControlModule.provideUnfinishedProcessingJobList -- Dagger supplies every constructor
@@ -224,6 +230,9 @@ class VoiceAsrEngine @Inject constructor(
      */
     private var onsetReferenceProvider: OnsetReferenceProvider? = injectedOnsetReferenceProvider
 
+    /** See [injectedUtteranceCaptureInstantMs]. Settable at start for tests. */
+    private var utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
+
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
 
@@ -280,6 +289,7 @@ class VoiceAsrEngine @Inject constructor(
         listeningMode: ListeningMode,
         playbackBufferProvider: () -> PlaybackReference,
         onsetReferenceProvider: OnsetReferenceProvider? = null,
+        utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = null,
         micExposureProvider: () -> MicExposure,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
@@ -305,6 +315,7 @@ class VoiceAsrEngine @Inject constructor(
         // Only an explicitly supplied rendered provider overrides the constructor binding; a
         // caller that omits it keeps the injected one rather than losing it.
         if (onsetReferenceProvider != null) this.onsetReferenceProvider = onsetReferenceProvider
+        if (utteranceCaptureInstantMs != null) this.utteranceCaptureInstantMs = utteranceCaptureInstantMs
         this.micExposureProvider = micExposureProvider
         utteranceFilter.reset()
 
@@ -388,6 +399,7 @@ class VoiceAsrEngine @Inject constructor(
                                             this@VoiceAsrEngine.onsetReferenceProvider?.reference()
                                                 ?: playbackBufferProvider.invoke()
                                         },
+                                        captureInstantMs = this@VoiceAsrEngine.utteranceCaptureInstantMs,
                                         outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
                                     val bargeInJob = scope.launch {

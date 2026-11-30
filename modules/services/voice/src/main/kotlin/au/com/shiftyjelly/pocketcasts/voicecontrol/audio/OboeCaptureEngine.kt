@@ -157,6 +157,13 @@ interface CaptureHardware {
 
     /** See [OboeNative.nativeGetFramesConsumed]. */
     fun getFramesConsumed(): Long
+
+    /**
+     * The latest capture-clock observation (`getTimestamp`): `[framePosition, timestampNs,
+     * sampleRate, observable]`, or null when the stream reports none. Read on demand so any
+     * consumer can place a stream position on the monotonic clock.
+     */
+    fun getCaptureClock(): LongArray? = null
 }
 
 /** The production [CaptureHardware], delegating to the JNI bridge. */
@@ -178,6 +185,7 @@ class OboeCaptureHardware : CaptureHardware {
     override fun getSpeechEndSample(): Int = OboeNative.nativeGetSpeechEndSample()
     override fun getSpeechEndStreamPosition(): Long = OboeNative.nativeGetSpeechEndStreamPosition()
     override fun getFramesConsumed(): Long = OboeNative.nativeGetFramesConsumed()
+    override fun getCaptureClock(): LongArray? = OboeNative.nativeCaptureClock()
 }
 
 /** Configuration constants shared between Kotlin capture loop and native code. */

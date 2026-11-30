@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -55,6 +56,33 @@ class CloudAudioPlayerTest {
     fun tearDown() {
         player.release()
         TimestampedAudioTrackShadow.armed = false
+    }
+
+    @Test
+    fun `an intentional interruption completes the drain promptly as Interrupted, not a local failure`() = kotlinx.coroutines.runBlocking {
+        // Hold the observed head BELOW the submitted count: the drain must be mid-wait when the
+        // interruption lands, so its prompt Interrupted outcome is what the test proves.
+        player.readPlaybackHeadFrames = { _ -> 0L }
+        player.submitFrame(ByteArray(3200))
+        player.play()
+        val start = android.os.SystemClock.elapsedRealtime()
+        var drained: CloudAudioPlayer.Completion? = null
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) {
+            drained = player.drainAndAwaitCompletion(timeoutMs = 10_000)
+        }
+        kotlinx.coroutines.delay(200)
+        player.stopForSpeechInterruption()
+        kotlinx.coroutines.withTimeout(5_000) { job.join() }
+        org.junit.Assert.assertEquals(
+            "an intentional interruption is the drain's outcome, not a timeout against a silenced head",
+            CloudAudioPlayer.Completion.Interrupted,
+            drained,
+        )
+        val elapsed = android.os.SystemClock.elapsedRealtime() - start
+        org.junit.Assert.assertTrue(
+            "the interruption must end the drain promptly, not at the timeout (took ${elapsed} ms)",
+            elapsed < 5_000,
+        )
     }
 
     @Test

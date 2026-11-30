@@ -570,7 +570,7 @@ class CloudAudioPlayer(
     }
 
     /** Whether the output is observed to have consumed everything submitted to it. */
-    enum class Completion { Consumed, Unconsumed, Unknown }
+    enum class Completion { Consumed, Unconsumed, Unknown, Interrupted }
 
     /**
      * Reads the track's playback head in TRACK frames, or null when it cannot be observed. Test seam
@@ -619,6 +619,7 @@ class CloudAudioPlayer(
         // but never arrived). It must be taken DURING the wait -- after stop() the track reports a
         // zero head, which would misread as an observation.
         var headWasObservable = false
+        var interruptedHere = false
         val head: Long? = try {
             kotlinx.coroutines.withTimeout(timeoutMs) {
                 while (true) {
@@ -635,6 +636,12 @@ class CloudAudioPlayer(
                         headWasObservable = true
                         if (observed >= submittedAtSubmitTime) break
                     }
+                    if (intentionallyInterrupted.get()) {
+                        // An intentional interruption silenced the track: the head will never
+                        // reach the submitted count, and that is not a local fault.
+                        interruptedHere = true
+                        break
+                    }
                     kotlinx.coroutines.delay(20L)
                 }
                 submittedAtSubmitTime
@@ -644,10 +651,30 @@ class CloudAudioPlayer(
         }
         stop()
         return when {
+            interruptedHere || intentionallyInterrupted.getAndSet(false) -> Completion.Interrupted
             head != null -> Completion.Consumed
             headWasObservable -> Completion.Unconsumed
             else -> Completion.Unknown
         }
+    }
+
+    /**
+     * True from the moment an INTENTIONAL interruption (barge-in or a server interrupt) stops
+     * playback until the next drain reads it: the drain must learn the output was cut on
+     * purpose, not time out against a head that will never arrive and report the frames as
+     * locally lost.
+     */
+    private val intentionallyInterrupted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Stop playback as an intentional interruption and tell the drain: a barge-in or server
+     * interrupt cuts buffered audio on purpose, so [drainAndAwaitCompletion] returns promptly
+     * with [Completion.Interrupted] instead of polling a silenced track to its timeout and
+     * reporting the answer as locally cut short.
+     */
+    fun stopForSpeechInterruption() {
+        intentionallyInterrupted.set(true)
+        stop()
     }
 
     /**

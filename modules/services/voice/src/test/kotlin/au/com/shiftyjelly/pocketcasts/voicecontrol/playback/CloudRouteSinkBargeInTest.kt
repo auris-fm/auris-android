@@ -12,6 +12,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.Completion
+import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -105,7 +106,7 @@ internal class CloudRouteSinkBargeInTest {
             listOf(FIRST_WIRE_ID to 1200L),
             interrupts,
         )
-        org.mockito.kotlin.verify(player).stop()
+        org.mockito.kotlin.verify(player).stopForSpeechInterruption()
         // A later frame, then the turn's terminal: completing the turn PROVES the frame after
         // the onset was consumed by the same collector — no fixed wait for a frame that might
         // not have been read.
@@ -140,7 +141,7 @@ internal class CloudRouteSinkBargeInTest {
             }
             Completion.Consumed
         }
-        whenever(player.stop()).thenAnswer {
+        whenever(player.stopForSpeechInterruption()).thenAnswer {
             drainGate.complete(Unit)
             kotlin.Unit
         }
@@ -166,7 +167,7 @@ internal class CloudRouteSinkBargeInTest {
             emptyList<Pair<String, Long?>>(),
             interrupts,
         )
-        org.mockito.kotlin.verify(player).stop()
+        org.mockito.kotlin.verify(player).stopForSpeechInterruption()
         // The stop releases the drain: the turn ends promptly, with its normal outcome — an
         // INTENTIONAL interruption is not a local playback failure, so no error line or earcon
         // path runs (feedback stays the completed turn's own).
@@ -253,7 +254,7 @@ internal class CloudRouteSinkBargeInTest {
 
         assertEquals(false, sink.stopForSpeechOnset())
         assertEquals(emptyList<Pair<String, Long?>>(), interrupts)
-        org.mockito.kotlin.verify(player, org.mockito.kotlin.never()).stop()
+        org.mockito.kotlin.verify(player, org.mockito.kotlin.never()).stopForSpeechInterruption()
     }
 
     /**
@@ -299,9 +300,15 @@ internal class CloudRouteSinkBargeInTest {
 
         // The terminal arrives: the settlement releases, and the successor dispatches.
         stream.tryEmit(CloudRouteEvent.Done(0, 0, CloudRouteEvent.Outcome.Interrupted))
+        val releaseStart = System.nanoTime()
         withTimeout(5_000) {
             while (authFrames.size < 2) delay(20)
         }
+        val releaseMs = (System.nanoTime() - releaseStart) / 1_000_000
+        assertTrue(
+            "the terminal must release the successor well inside the 3000 ms bound (took ${releaseMs} ms)",
+            releaseMs < 1_500,
+        )
         withTimeout(5_000) { predecessor.join(); successor.join() }
         assertEquals(
             "ordering: the predecessor's exchange, the interrupt, the terminal, then the successor's dispatch",
@@ -309,7 +316,105 @@ internal class CloudRouteSinkBargeInTest {
             order,
         )
         assertEquals(
-            "a live-socket interruption needs no pending report",
+            "the settled correction still rides the successor's auth frame so the server's history is fixed before model input",
+            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 900L),
+            authFrames.last().interrupts,
+        )
+    }
+
+    /**
+     * A REFUSED interrupt is never a settlement: the held follow-up is discarded with a local
+     * generic failure and never dispatched.
+     */
+    @Test
+    fun `a refused interrupt discards the held follow-up without dispatching it`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = stream.completingAtTerminal(), interruptAccepted = false)
+        val sink = deps.sink(authFrames, interrupts)
+
+        val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(
+            "a refused interrupt is not a settlement: the follow-up reports local generic failure",
+            false,
+            successor.succeeded,
+        )
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), successor.feedback)
+        assertEquals(
+            "the refused follow-up must never reach the wire",
+            1,
+            authFrames.size,
+        )
+        stream.tryEmit(CloudRouteEvent.Done(0, 0))
+        withTimeout(5_000) { predecessor.join() }
+        assertEquals(
+            "the refused predecessor still ends with its own terminal; no follow-up frame ever carried the report",
+            1,
+            authFrames.size,
+        )
+        assertEquals(
+            "the transport attempted the interrupt once — the refusal — and nothing else went out",
+            listOf(FIRST_WIRE_ID to 600L),
+            interrupts,
+        )
+    }
+
+    /**
+     * An `error` terminal instead of the interrupted `done` is not a settlement either: the
+     * exchange was never recorded, so the follow-up is discarded AND the pending correction
+     * is dropped with the history it would have corrected.
+     */
+    @Test
+    fun `an error terminal discards the held follow-up and drops the pending correction`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = stream.completingAtTerminal(), interruptAccepted = true)
+        val sink = deps.sink(authFrames, interrupts)
+
+        val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        var successor: CloudTurnResult? = null
+        val followUp = launch(Dispatchers.Default) {
+            successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        }
+        delay(300)
+        assertEquals("no dispatch while settlement is outstanding", 1, authFrames.size)
+        stream.tryEmit(CloudRouteEvent.Error("internal_error", "exchange could not be recorded"))
+        withTimeout(5_000) { predecessor.join(); followUp.join() }
+        assertEquals(
+            "an unrecorded exchange is not a settlement: the follow-up reports local generic failure",
+            false,
+            successor?.succeeded,
+        )
+        assertEquals(
+            "the error terminal means the successor's own exchange never ran",
+            1,
+            authFrames.size,
+        )
+        assertEquals(
+            "the exchange was never recorded, so the pending correction is dropped with it",
             null,
             authFrames.last().interrupts,
         )
@@ -323,7 +428,7 @@ internal class CloudRouteSinkBargeInTest {
 private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> =
     transformWhile { value ->
         emit(value)
-        value !is CloudRouteEvent.Done
+        value !is CloudRouteEvent.Done && value !is CloudRouteEvent.Error
     }
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */

@@ -26,12 +26,14 @@ import kotlinx.coroutines.delay
  * reference is re-read per window — a live answer's echo changes, and a frozen slice would
  * leave residual that is not speech.
  *
- * LAG IS PER CAPTURE WINDOW, not a buffer index. The window's echo sits as far back in the
- * reference as the delay between its capture instant and now: `echo position = playhead −
- (captureNow − windowStart) − delay`, with `playhead = reference.startPositionMs + its length`.
- * A delayed poll, a batched snapshot, or a buffered route therefore moves older windows'
- * searches BACKWARD through the reference, exactly as far as their lag — an echo that is still
- * in the buffer is still found, wherever the poll happens to land.
+ * LAG IS PER CAPTURE WINDOW, and the judge is RENDERED audio. The caller supplies the
+ * reference through [OnsetReferenceProvider] — the window that has actually sounded, per the
+ * player's render timestamp, never queued PCM. The first judged window pairs a CAPTURE INSTANT
+ * with the rendered end that reference reports; every later window's echo position is derived
+ * from that one pairing (`echo position = anchored end − window lag − delay`, against the
+ * current window's own start position), so a delayed poll, a batched snapshot, a buffered
+ * route, or a rendered observation that falls behind the submitted tail cannot skew the lag —
+ * an echo that has sounded is found where its lag puts it, nowhere else.
  *
  * The DELAY window is anchored on the route's reported output latency ([outputLatencyMsProvider],
  * re-read every window so a route change re-anchors without state): `[latency−250 ms, latency+250 ms]`
@@ -79,8 +81,15 @@ class BargeInOnsetGate(
         val header = LongArray(3)
         var generation = -1L
         var processed = 0
-        var lastOffset = -1
         var run = 0
+        // The CAPTURE INSTANT bridge: the first judged window pairs the capture clock (the
+        // utterance's sample count at that poll) with the rendered end the reference's position
+        // then reports. Both clocks advance in real time, so every later window's echo is placed
+        // from that one pairing — a rendered observation that falls behind the submitted tail,
+        // or a buffer whose positions slide, cannot skew the lag afterwards.
+        var anchorEndSamples = -1L
+        var anchorCaptureSamples = 0
+
         // The eligibility bound is a coroutine timeout, so a test's virtual clock runs the whole
         // segment without waiting real time; production gets the real bound.
         val accepted = kotlinx.coroutines.withTimeoutOrNull(MAX_SEGMENT_ELIGIBILITY_MS) {
@@ -90,7 +99,6 @@ class BargeInOnsetGate(
                     // A different utterance: nothing previously processed belongs to it.
                     generation = header[0]
                     processed = 0
-                    lastOffset = -1
                     run = 0
                 }
                 if (samples - processed >= WINDOW_SAMPLES) {
@@ -102,15 +110,20 @@ class BargeInOnsetGate(
                     // A live answer's echo changes: read the reference fresh for this window.
                     val reference = playbackBufferProvider()
                     if (reference.samples.isEmpty()) return@withTimeoutOrNull true
-                    val aligned = locate(window, reference, sampleRateHz, samples, from, lastOffset)
+                    val position = reference.startPositionMs
+                    if (position != null && anchorEndSamples < 0) {
+                        anchorEndSamples = position + reference.samples.size * 1000L / sampleRateHz
+                        anchorCaptureSamples = samples
+                    }
+                    if (position == null) fittedDelaySamples = -1
+                    val aligned = locate(window, reference, sampleRateHz, samples, from, anchorEndSamples, anchorCaptureSamples)
+                    if (aligned < 0) fittedDelaySamples = -1
                     val residualRms: Float
                     if (aligned >= 0) {
-                        lastOffset = aligned
                         residualRms = residualRms(window, reference.samples, aligned)
                     } else {
                         // No fit: judge the window on mic energy alone — neither fires at once
                         // nor breaks the run (see the class comment).
-                        lastOffset = -1
                         residualRms = windowRms(window)
                     }
                     onPoll(residualRms, aligned >= 0)
@@ -127,11 +140,13 @@ class BargeInOnsetGate(
     }
 
     /**
-     * Where this window's echo sits in THIS reference. The lag is computed per window from
-     * positions — the window was captured `[captureNow − windowStart]` ago, so its echo sits
-     * that far plus the acoustic delay back from the playhead — and the search runs over the
-     * delay window the route's latency anchors. Falls back to the tail-anchored range when the
-     * reference carries no position. Returns the offset, or -1 for no fit.
+     * Where this window's echo sits in THIS reference. With a positioned reference the lag is
+     * computed from the anchored capture instant: the rendered end the anchor observed, moved
+     * back by the window's own lag, minus the acoustic delay, expressed against the CURRENT
+     * window's start position. Without a position the search anchors at the reference tail, as
+     * the endpoint correlator does. Either way, a range wholly outside the retained PCM stays
+     * UNPLACEABLE (-1) — its bounds are clipped, never fabricated against an edge. Returns the
+     * offset, or -1 for no fit.
      */
     private fun locate(
         window: FloatArray,
@@ -139,44 +154,61 @@ class BargeInOnsetGate(
         sampleRateHz: Int,
         captureNowSamples: Int,
         windowStartSamples: Int,
-        lastOffset: Int,
+        anchorEndSamples: Long,
+        anchorCaptureSamples: Int,
     ): Int {
         val samples = reference.samples
-        val maxOffset = (samples.size - window.size).coerceAtLeast(0)
+        if (samples.size < window.size) return -1
+        val maxOffset = samples.size - window.size
         val latency = outputLatencyMsProvider()
         val delayLowSamples = msToSamples(delayLowMs(latency), sampleRateHz)
         val delayHighSamples = msToSamples(delayHighMs(latency), sampleRateHz)
         val position = reference.startPositionMs
-        if (position == null) {
-            // No position: anchor at the reference tail, as the endpoint correlator does.
-            val low = (maxOffset - delayHighSamples).coerceAtLeast(0)
-            val high = (maxOffset - delayLowSamples).coerceAtMost(maxOffset)
-            if (high < low) return -1
-            return search(window, samples, low, high)
-        }
-        // playhead = the reference's newest sample's player-timeline position. Higher delays
-        // map to SMALLER offsets, so the anchored range runs from the low-delay anchor down.
-        val playheadMs = position + samples.size * 1000L / sampleRateHz
-        val lagSamples = captureNowSamples - windowStartSamples
-        val anchorOffset = msToSamples(playheadMs, sampleRateHz) - lagSamples -
-            msToSamples(position, sampleRateHz) - delayLowSamples
-        // Cheap first: the delay found for the previous window, moved to this window's anchor.
-        if (lastOffset >= 0) {
-            val drift = anchorOffset - lastOffset
-            val near = (lastOffset + drift - ALIGN_TRACK_SAMPLES).coerceAtLeast(0)
-            val far = (lastOffset + drift + ALIGN_TRACK_SAMPLES).coerceAtMost(maxOffset)
+        val anchored = position != null && anchorEndSamples >= 0
+        val positionSamples = position?.let { msToSamples(it, sampleRateHz) } ?: 0
+        // offset(delaySamples): higher delays map to SMALLER offsets.
+        val offsetAt: (Int) -> Int =
+            if (anchored) {
+                { delay ->
+                    msToSamples(anchorEndSamples, sampleRateHz) + windowStartSamples - anchorCaptureSamples - delay - positionSamples
+                }
+            } else {
+                { delay -> maxOffset - delay }
+            }
+        val rawHigh = offsetAt(delayLowSamples)
+        val rawLow = offsetAt(delayHighSamples)
+        if (rawHigh < 0 || rawLow > maxOffset) return -1
+        val low = rawLow.coerceAtLeast(0)
+        val high = rawHigh.coerceAtMost(maxOffset)
+        val delayAt: (Int) -> Int =
+            if (anchored) {
+                { offset ->
+                    msToSamples(anchorEndSamples, sampleRateHz) + windowStartSamples - anchorCaptureSamples - positionSamples - offset
+                }
+            } else {
+                { offset -> maxOffset - offset }
+            }
+        // Cheap first: the delay fitted for the previous window, mapped to this window's own lag.
+        if (fittedDelaySamples >= 0) {
+            val expected = offsetAt(fittedDelaySamples)
+            val near = (expected - ALIGN_TRACK_SAMPLES).coerceAtLeast(low)
+            val far = (expected + ALIGN_TRACK_SAMPLES).coerceAtMost(high)
             if (far >= near) {
                 val found = search(window, samples, near, far)
-                if (found >= 0) return found
+                if (found >= 0) {
+                    fittedDelaySamples = delayAt(found)
+                    return found
+                }
             }
         }
-        // Full anchored range: delays [low, high] mapped to this window's positions.
-        val span = delayHighSamples - delayLowSamples
-        val low = (anchorOffset - span).coerceIn(0, maxOffset)
-        val high = anchorOffset.coerceIn(0, maxOffset)
-        if (high < low) return -1
-        return search(window, samples, low, high)
+        // Full anchored range: every admissible delay, mapped to this window's positions.
+        val found = search(window, samples, low, high)
+        if (found >= 0) fittedDelaySamples = delayAt(found)
+        return found
     }
+
+    /** The acoustic delay fitted for the previous window, in samples; the tracked search starts from it. */
+    private var fittedDelaySamples = -1
 
     private fun delayLowMs(latency: Long?): Long = latency?.let { (it - LATENCY_WINDOW_MS).coerceAtLeast(20L) } ?: DEFAULT_DELAY_LOW_MS
     private fun delayHighMs(latency: Long?): Long = latency?.let { it + LATENCY_WINDOW_MS } ?: DEFAULT_DELAY_HIGH_MS

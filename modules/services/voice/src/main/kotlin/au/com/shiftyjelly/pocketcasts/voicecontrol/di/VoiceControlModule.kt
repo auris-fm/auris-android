@@ -179,6 +179,15 @@ abstract class VoiceControlModule {
             }
         }
 
+        /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
+        @Provides @Singleton
+        fun provideOnsetReferenceProvider(
+            playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+                playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
+            }
+
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),

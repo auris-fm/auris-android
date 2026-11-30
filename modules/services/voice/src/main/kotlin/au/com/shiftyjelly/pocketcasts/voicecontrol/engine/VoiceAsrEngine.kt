@@ -122,6 +122,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val routeOutputLatencyMs: RouteOutputLatencyMs? = null,
     /**
+     * The RENDERED reference the barge-in onset gate judges against — the audio that has
+     * actually sounded, per the player's render timestamp. Null falls back to the submitted
+     * playback provider, which is what the endpoint filtering keeps using.
+     */
+    injectedOnsetReferenceProvider: OnsetReferenceProvider? = null,
+    /**
      * The jobs this engine is still waiting on at teardown. A control substitutes a list that
      * forces the completion interleaving; production gets a fresh one per engine from
      * VoiceControlModule.provideUnfinishedProcessingJobList -- Dagger supplies every constructor
@@ -211,6 +217,13 @@ class VoiceAsrEngine @Inject constructor(
 
     private var playbackBufferProvider: (() -> PlaybackReference)? = null
 
+    /**
+     * The RENDERED reference the barge-in onset gate judges against — the audio that has
+     * actually sounded, per the player's render timestamp. Null falls back to the submitted
+     * playback provider, which the endpoint filtering keeps using.
+     */
+    private var onsetReferenceProvider: OnsetReferenceProvider? = injectedOnsetReferenceProvider
+
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
 
@@ -266,6 +279,7 @@ class VoiceAsrEngine @Inject constructor(
         audioRoute: AudioRoute,
         listeningMode: ListeningMode,
         playbackBufferProvider: () -> PlaybackReference,
+        onsetReferenceProvider: OnsetReferenceProvider? = null,
         micExposureProvider: () -> MicExposure,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
@@ -288,6 +302,9 @@ class VoiceAsrEngine @Inject constructor(
         this.currentRouteClass = audioRoute::class.simpleName ?: AudioRoute.Unknown::class.simpleName!!
         captureSessionIncarnation += 1
         this.playbackBufferProvider = playbackBufferProvider
+        // Only an explicitly supplied rendered provider overrides the constructor binding; a
+        // caller that omits it keeps the injected one rather than losing it.
+        if (onsetReferenceProvider != null) this.onsetReferenceProvider = onsetReferenceProvider
         this.micExposureProvider = micExposureProvider
         utteranceFilter.reset()
 
@@ -365,7 +382,12 @@ class VoiceAsrEngine @Inject constructor(
                                 } else {
                                     val gate = BargeInOnsetGate(
                                         inProgressUtterance = reader,
-                                        playbackBufferProvider = { playbackBufferProvider.invoke() },
+                                        playbackBufferProvider = {
+                                            // The property, not start()'s (nullable) parameter:
+                                            // the pipeline lambda captures that parameter otherwise.
+                                            this@VoiceAsrEngine.onsetReferenceProvider?.reference()
+                                                ?: playbackBufferProvider.invoke()
+                                        },
                                         outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
                                     val bargeInJob = scope.launch {

@@ -117,6 +117,11 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val inProgressUtterance: InProgressUtteranceReader? = null,
     /**
+     * The current route's reported output latency in ms (the barge-in onset gate anchors its
+     * delay search on it, re-reading on every route change). Null when the route reports none.
+     */
+    private val routeOutputLatencyMs: RouteOutputLatencyMs? = null,
+    /**
      * The jobs this engine is still waiting on at teardown. A control substitutes a list that
      * forces the completion interleaving; production gets a fresh one per engine from
      * VoiceControlModule.provideUnfinishedProcessingJobList -- Dagger supplies every constructor
@@ -348,9 +353,12 @@ class VoiceAsrEngine @Inject constructor(
                                 // the segment's end, so a segment stays eligible only while
                                 // it runs.
                                 val reader = inProgressUtterance
-                                if (reader == null || micExposureProvider.invoke() == MicExposure.Isolated) {
-                                    // No capture reader to judge, or a route with no acoustic
-                                    // echo path: nothing to subtract, the onset fires as before.
+                                if (reader == null) {
+                                    // No capture reader to judge: nothing to subtract, the
+                                    // onset fires as before. With a reader the gate runs on
+                                    // EVERY route — wired, Bluetooth and USB routes carry echo
+                                    // too; only the anchored delay window differs (the route's
+                                    // reported output latency, re-read every window).
                                     val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
                                     unfinished.add(bargeInJob)
                                     bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
@@ -358,6 +366,7 @@ class VoiceAsrEngine @Inject constructor(
                                     val gate = BargeInOnsetGate(
                                         inProgressUtterance = reader,
                                         playbackBufferProvider = { playbackBufferProvider.invoke() },
+                                        outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
                                     val bargeInJob = scope.launch {
                                         if (gate.isAcceptedSpeech()) bargeIn.stopForSpeechOnset()

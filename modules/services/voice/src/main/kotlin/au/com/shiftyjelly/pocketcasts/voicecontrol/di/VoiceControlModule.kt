@@ -162,6 +162,23 @@ abstract class VoiceControlModule {
          * The production reader for the utterance the native VAD is still accumulating, over the
          * capture bridge the rest of the pipeline uses.
          */
+        /**
+         * The current route's reported output latency, for the barge-in onset gate's delay
+         * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
+         * repo — re-read on every window so a route change re-anchors without state.
+         */
+        @Provides @Singleton
+        fun provideRouteOutputLatencyMs(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs {
+            when (audioRouteMonitor.route.value) {
+                is au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Headset -> 20L
+                au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.BluetoothA2dpOnly -> 150L
+                else -> null
+            }
+        }
+
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),

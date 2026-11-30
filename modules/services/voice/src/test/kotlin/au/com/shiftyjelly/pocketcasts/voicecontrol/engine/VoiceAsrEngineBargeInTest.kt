@@ -90,7 +90,9 @@ class VoiceAsrEngineBargeInTest {
         val echo = reference.copyOfRange(reference.size - 3_200 - 1_600, reference.size - 3_200)
         // The 16-bit capture saturates the SUM: scale so echoGain + speech peak stays in range,
         // keeping the mixture's proportions (normalised correlation is scale-free anyway).
-        val mixed = if (speech == null) echo else {
+        val mixed = if (speech == null) {
+            FloatArray(echo.size) { i -> echoGain * echo[i] }
+        } else {
             FloatArray(echo.size) { i -> (echoGain * echo[i] + speech[i]) / (1f + echoGain) }
         }
         return ShortArray(mixed.size) { i -> (mixed[i] * 32767f).toInt().toShort() }
@@ -123,6 +125,7 @@ class VoiceAsrEngineBargeInTest {
             kotlinx.coroutines.runBlocking { whenever(stub.shouldProcessReference(any(), any(), any(), any(), any())).thenReturn(true) }
         },
         reader: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader? = null,
+        routeOutputLatencyMs: RouteOutputLatencyMs? = null,
         reference: () -> au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference = {
             au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null)
         },
@@ -152,6 +155,7 @@ class VoiceAsrEngineBargeInTest {
             context = context,
             cloudAnswerBargeIn = bargeIn,
             inProgressUtterance = reader,
+            routeOutputLatencyMs = routeOutputLatencyMs,
         )
         engine.scope = this
         return engine
@@ -161,10 +165,11 @@ class VoiceAsrEngineBargeInTest {
         reference: () -> au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference = {
             au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16_000, startPositionMs = null)
         },
+        audioRoute: AudioRoute = AudioRoute.Speaker,
     ) {
         start(
             backend = backend,
-            audioRoute = AudioRoute.Speaker,
+            audioRoute = audioRoute,
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = reference,
             micExposureProvider = { MicExposure.Exposed },
@@ -379,5 +384,141 @@ class VoiceAsrEngineBargeInTest {
         assertTrue("changing echo must stay echo-only", bargeIn.calls == 0)
         assertTrue("the gate must have judged the advancing windows", providerCalls >= 3)
         engine.stop()
+    }
+
+    /**
+     * LOW-LEVEL ECHO OUTSIDE THE ANCHORED WINDOW: a 700 ms echo sits past every delay window
+     * the route can anchor, so there is no fit — but its level is far under the residual bar,
+     * so the answer must keep playing (the no-fit path must neither fire at once nor break).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a low-level echo outside the latency window does not stop the answer`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val reference = playedReference()
+        // 700 ms delay: the echoed slice sits 11,200 samples further back than the usual onset.
+        val state = java.util.Random(2027L)
+        val stream = FloatArray(32_000) { state.nextFloat() * 2f - 1f }
+        val far = stream.copyOfRange(32_000 - 11_200 - 1_600, 32_000 - 11_200)
+        val quiet = ShortArray(far.size) { i -> (0.03f * far[i] * 32767f).toInt().toShort() }
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = WindowReader(List(12) { quiet }),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(stream, 16_000, startPositionMs = null) },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(200)
+        assertTrue("echo outside the anchored window at low level must keep the answer playing", bargeIn.calls == 0)
+        engine.stop()
+    }
+
+    /**
+     * FULLY CANCELLED ECHO: the platform's echo canceller removed the answer entirely, so the
+     * capture is pure speech with no reference slice to subtract. There is no fit anywhere;
+     * the mic-energy judgement must still accumulate its run and stop the answer.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `near-end speech with the echo fully cancelled still stops the answer`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val state = java.util.Random(88L)
+        val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
+        val pure = ShortArray(1_600) { i -> (speech[i] * 32767f).toInt().toShort() }
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = WindowReader(List(10) { pure }),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(playedReference(), 16_000, startPositionMs = null) },
+        )
+        kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
+        assertTrue("speech the canceller stripped of echo must still stop the answer", bargeIn.calls >= 1)
+        engine.stop()
+    }
+
+    /**
+     * The reader delivers SEVERAL capture windows in one snapshot and the reference is
+     * TIMESTAMPED and ADVANCING: each batched window's lag is computed from its own capture
+     * instant against the playhead the position implies, so a 150 ms Bluetooth echo is
+     * subtracted on every window even when the poll lands several windows late. A gate that
+     * anchored every search at the reference tail would miss the older windows' echoes, judge
+     * them on mic energy, and wrongly stop the answer.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an echo on a 150 ms external route is tracked through a batched snapshot`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val delay = 2_400 // 150 ms at 16 kHz — the route's reported output latency.
+        val windowCount = 24
+        val s0 = 40_000 // playback started well before the onset, so references hold a full 2 s.
+        val streamState = java.util.Random(4242L)
+        val stream = FloatArray(s0 + (windowCount + 1) * 1_600) { streamState.nextFloat() * 2f - 1f }
+        // Window j's echo content: what was PLAYED when that window was captured, minus the delay.
+        val windows = Array(windowCount) { j ->
+            val from = s0 + j * 1_600 - delay
+            ShortArray(1_600) { i -> (stream[from + i] * 32767f).toInt().toShort() }
+        }
+        val reader = BatchReader(windows.toList(), perSnapshot = 16)
+        var latencyReads = 0
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = reader,
+            routeOutputLatencyMs = { latencyReads += 1; 150L },
+        )
+        engine.start(
+            audioRoute = AudioRoute.BluetoothA2dpOnly,
+            reference = {
+                // The playhead runs in lockstep with the capture clock: the buffer holds
+                // everything written by now, and its position is the player-timeline truth.
+                val end = s0 + reader.currentSamples()
+                val samples = stream.copyOfRange(end - 32_000, end)
+                au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
+                    samples, 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                )
+            },
+        )
+        advanceUntilIdle()
+        kotlinx.coroutines.delay(200)
+        assertTrue("the route's echo must be subtracted on every batched window", bargeIn.calls == 0)
+        assertTrue("the gate must have read the route latency and a second batch", latencyReads >= 1 && reader.reads >= 2)
+        engine.stop()
+    }
+
+    /**
+     * Delivers [perSnapshot] windows per poll: a batched snapshot means the gate judges OLDER
+     * windows while the capture clock has already moved past them.
+     */
+    private class BatchReader(
+        private val windows: List<ShortArray>,
+        private val perSnapshot: Int,
+    ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
+        var reads = 0
+            private set
+        // Capture accrues in batch quanta: the snapshot grows by [perSnapshot] windows once
+        // per [perSnapshot] polls, then holds steady while the gate works through the batch.
+        fun currentSamples(): Int =
+            (((reads + perSnapshot - 1) / perSnapshot) * perSnapshot).coerceAtMost(windows.size) * 1_600
+        override fun sampleRateHz(): Int = 16_000
+        override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
+            reads += 1
+            val total = currentSamples().coerceAtMost(buffer.size)
+            var written = 0
+            while (written < total) {
+                System.arraycopy(windows[written / 1_600], 0, buffer, written, 1_600)
+                written += 1_600
+            }
+            header[0] = 1L
+            header[1] = 0L
+            header[2] = total.toLong()
+            return total
+        }
     }
 }

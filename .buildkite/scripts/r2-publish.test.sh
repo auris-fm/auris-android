@@ -322,6 +322,7 @@ chmod +x "$WORK/repo/.buildkite/scripts/native-deps.sh"
   mkdir -p app
   cat > gradlew <<'PRODSTUB'
 #!/bin/bash
+printf '%s\n' "$*" > gradlew-args.txt
 exit 0
 PRODSTUB
   chmod +x gradlew
@@ -345,6 +346,14 @@ PRODSTUB
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
+# The release build must UPLOAD the ProGuard mapping: the Sentry gradle plugin
+# uploads when CI=true and the token/org/project properties are present, and
+# the release secrets carry them. An explicit skip flag (added when the
+# secrets had no token) silently turns crash reports into unsymbolicated
+# stack traces, so its presence fails this row.
+grep -q 'skipSentryProguardMappingUpload' "$WORK/repo/gradlew-args.txt" \
+  && { FAIL=$((FAIL+1)); echo "FAIL: release build skips the Sentry mapping upload"; } \
+  || { PASS=$((PASS+1)); echo "ok: release build uploads the Sentry mapping (no skip flag)"; }
 # 1000 base + 8522 build number = 9522, produced by the real script.
 check "producer uploaded built-version-code.txt to the artifact store" 9522 "$(cat "$MOCK_ARTIFACTS/built-version-code.txt" 2>/dev/null)"
 # fastlane stub: success without touching anything.

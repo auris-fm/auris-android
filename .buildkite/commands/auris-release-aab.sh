@@ -136,11 +136,13 @@ AURIS_NATIVE_CMAKE_ARGS="$(printf '%s ' "${NATIVE_CMAKE_ARGS[@]}")"
 export AURIS_NATIVE_CMAKE_ARGS
 echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 
-# skipSentryProguardMappingUpload: CI=true enables the mapping upload, but the
-# release secrets carry no Sentry token here; same flag as assemble-release-apk.sh.
+# The release secrets carry the Sentry token/org/project, and CI=true is set
+# on the agent, so the Sentry gradle plugin uploads the ProGuard mapping and
+# source context during this build. No skip flag: without the upload, crash
+# reports arrive as unsymbolicated stack traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing
 # parser was unidentifiable. A failed run must say exactly where it threw.
-./gradlew :app:bundleRelease --no-daemon --stacktrace -PskipSentryProguardMappingUpload=true
+./gradlew :app:bundleRelease --no-daemon --stacktrace
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

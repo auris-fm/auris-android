@@ -35,11 +35,6 @@ R2_ENDPOINT="https://f8823ef2e78cfe210b4554177000e4da.r2.cloudflarestorage.com"
 R2_BUCKET="auris-download"
 PUBLIC_BASE="https://download.auris.fm"
 
-if [ -n "${PLAY_UPLOAD:-}" ]; then
-  echo "--- PLAY_UPLOAD is obsolete: uploads are unconditional on main. Remove the flag (a stale PLAY_UPLOAD=0 would otherwise read as a dry run and silently skip publishing)." >&2
-  exit 1
-fi
-
 cleanup() {
   rm -f google-upload-credentials.json play-universal.apk play-universal.apk.part r2-apk.env
 }

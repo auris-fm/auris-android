@@ -448,41 +448,24 @@ check "meta-data write failure fails the step" 1 "$?"
   && { PASS=$((PASS+1)); echo "ok: meta-data failure happens BEFORE any upload (release not stranded)"; } \
   || { FAIL=$((FAIL+1)); echo "FAIL: uploaded to Play then failed to record the version -- unrecoverable"; }
 
-# 9. Auto-upload on main: PLAY_UPLOAD is no longer an opt-in. A run with NO
-# flag at all must take the upload path end to end -- record the version,
-# reach fastlane -- exactly like a flagged one. This pins the default flip:
-# the old script stopped at a dry run without PLAY_UPLOAD=1.
+# 9. Auto-upload on main: a plain run takes the upload path end to end --
+# records the version, reaches fastlane. This pins the default:
 rm -f "$MOCK_FASTLANE_RAN" "$MOCK_META/uploaded-version-code" "$WORK/repo/built-version-code.txt"
 printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
-(cd "$WORK/repo" && env -u PLAY_UPLOAD PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
-check "flagless play step uploads (auto-upload on main)" 0 "$?"
+check "flagless play step uploads" 0 "$?"
 [ -f "$MOCK_FASTLANE_RAN" ] \
   && { PASS=$((PASS+1)); echo "ok: flagless play step reaches fastlane"; } \
   || { FAIL=$((FAIL+1)); echo "FAIL: flagless play step dry-ran (no fastlane)"; }
 check "flagless play step records the version" 9522 "$(cat "$MOCK_META/uploaded-version-code" 2>/dev/null)"
 
-# 9b. Same for the R2 publish: no PLAY_UPLOAD, and it must still publish
-# (versioned object + aliases), not dry-run to a no-op.
+# 9b. The R2 publish likewise publishes (versioned object + aliases) on
+# a plain run, no flag needed.
 rm -f "$MOCK_ARTIFACTS"/*.apk 2>/dev/null
-(cd "$WORK/repo" && env -u PLAY_UPLOAD PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1)
 check "flagless R2 publish publishes" 0 "$?"
-
-# 9c. The obsolete flag must FAIL the step, not be re-read: a stale
-# PLAY_UPLOAD=0 left in someone's pipeline env would otherwise read as a
-# dry run and silently skip publishing. Any value, including 1, is refused.
-rm -f "$MOCK_FASTLANE_RAN" "$MOCK_META/uploaded-version-code" "$WORK/repo/built-version-code.txt"
-printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
-(cd "$WORK/repo" && PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
-  ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
-check "stale PLAY_UPLOAD=1 fails the Play step" 1 "$?"
-[ ! -f "$MOCK_FASTLANE_RAN" ] \
-  && { PASS=$((PASS+1)); echo "ok: stale flag never reaches fastlane"; } \
-  || { FAIL=$((FAIL+1)); echo "FAIL: uploaded despite the obsolete flag"; }
-(cd "$WORK/repo" && PLAY_UPLOAD=0 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
-  ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1)
-check "stale PLAY_UPLOAD=0 fails the R2 step" 1 "$?"
 
 # 10. A buildkite-agent failure must FAIL the step, not be walked past: a dropped
 # artifact strands the NEXT step just as a dropped meta-data write strands this

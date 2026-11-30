@@ -1,11 +1,10 @@
 #!/bin/bash -eu
 
 # Play internal-track upload for the auris-android pipeline. The step UPLOADS
-# on every main build: PLAY_UPLOAD is no longer an opt-in (decided 2026-11-30:
-# every green main build publishes). A missing service-account key fails the
-# step, and the downloaded bundle must verify against the pinned upload
-# certificate. The main-only guards live in the pipeline YAML and the runner
-# hook, so no other branch can run this step.
+# on every green main build. A missing service-account key fails the step
+# before anything irreversible, and the downloaded bundle must verify against
+# the pinned upload certificate. The main-only guards live in the pipeline
+# YAML and the runner hook, so no other branch can run this step.
 
 cd "$(dirname "$0")/../.."
 
@@ -13,11 +12,6 @@ cleanup() {
   rm -f google-upload-credentials.json
 }
 trap cleanup EXIT
-
-if [ -n "${PLAY_UPLOAD:-}" ]; then
-  echo "--- PLAY_UPLOAD is obsolete: uploads are unconditional on main. Remove the flag (a stale PLAY_UPLOAD=0 would otherwise read as a dry run and silently skip the upload)." >&2
-  exit 1
-fi
 
 # UPLOAD means a missing input fails the step, never a silent green no-op.
 if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then

@@ -10,10 +10,9 @@
 # All step commands live in `.buildkite/commands/` (Buildkite interpolates
 # `$` in pipeline YAML at upload time, which would break the shell scripts).
 #
-# Every green main build uploads: the Play-key reset is done, so the
-# opt-in flag is gone (auto-upload on main, decided 2026-11-30). The
-# service-account key must be present or the upload step fails; signing
-# itself is secret-gated in the scripts.
+# Every green main build uploads: the upload runs unconditionally, no
+# opt-in flag. The service-account key must be present or the upload step
+# fails; signing itself is secret-gated in the scripts.
 #
 # Both steps are main-only: a hand-started build on any other branch would
 # run that branch's copy of the scripts with the signing and Play credentials
@@ -29,8 +28,7 @@ steps:
     key: release-aab
     # main only: a hand-started build on any other branch would execute THAT
     # branch's copy of this script with the upload keystore and Play service
-    # account in its environment -- unmerged code must never see them. Dry
-    # runs happen on main after merge; every green main build uploads.
+    # account in its environment -- unmerged code must never see them.
     branches: "main"
     command: .buildkite/commands/auris-release-aab.sh
     timeout_in_minutes: 70
@@ -45,11 +43,15 @@ steps:
     depends_on: [release-aab]
     command: .buildkite/commands/auris-play-upload.sh
     timeout_in_minutes: 30
+    # Serialize uploads across builds: two overlapping main builds opening
+    # Play edits concurrently can invalidate each other. One upload at a time.
+    concurrency: 1
+    concurrency_group: "auris-android/play-upload"
 
   - label: "Publish APK to R2"
     key: r2-apk
-    # Same boundary as the other steps: main only, and the script itself is a
-    # no-op unless the Play step recorded an upload. Fetches
+    # Same boundary as the other steps: main only, and the script fails the
+    # step if the Play step recorded no uploaded version. Fetches
     # Play's signed universal APK, verifies the app-signing pin + versionCode,
     # publishes under auris-download/apk/ (versioned immutable, then
     # latest.json, then latest.apk last).

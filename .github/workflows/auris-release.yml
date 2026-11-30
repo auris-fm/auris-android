@@ -8,8 +8,8 @@ name: "Auris Android release"
 # store secrets exist, so this workflow never ships anything unexpected. The
 # trigger job only runs on refs/heads/main: a workflow_dispatch on any other
 # ref runs the checks but never labels a commit as main for Buildkite. The
-# upload itself needs PLAY_UPLOAD=1 on the pipeline (off by default; the
-# switch is turned on only after Google approves the upload-key reset).
+# upload itself is unconditional on main now: every green main build
+# publishes (the upload-key reset is done; the opt-in flag is gone).
 
 on:
   push:

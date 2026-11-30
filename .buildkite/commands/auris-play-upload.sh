@@ -1,11 +1,11 @@
 #!/bin/bash -eu
 
-# Play internal-track upload for the auris-android pipeline. Only
-# PLAY_UPLOAD != 1 is a dry run that stops at the signed AAB. With
-# PLAY_UPLOAD=1 the step UPLOADS: a missing service-account key fails it, and
-# the downloaded bundle must verify against the pinned upload certificate.
-# PLAY_UPLOAD is set on the pipeline (default off) so the upload stays off
-# during the upload-key reset window.
+# Play internal-track upload for the auris-android pipeline. The step UPLOADS
+# on every main build: PLAY_UPLOAD is no longer an opt-in (decided 2026-11-30:
+# every green main build publishes). A missing service-account key fails the
+# step, and the downloaded bundle must verify against the pinned upload
+# certificate. The main-only guards live in the pipeline YAML and the runner
+# hook, so no other branch can run this step.
 
 cd "$(dirname "$0")/../.."
 
@@ -14,15 +14,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ "${PLAY_UPLOAD:-0}" != "1" ]; then
-  echo "--- PLAY_UPLOAD not set to 1: stopping at the signed AAB (dry run)"
-  exit 0
+if [ -n "${PLAY_UPLOAD:-}" ]; then
+  echo "--- PLAY_UPLOAD is obsolete: uploads are unconditional on main. Remove the flag (a stale PLAY_UPLOAD=0 would otherwise read as a dry run and silently skip the upload)." >&2
+  exit 1
 fi
 
-# PLAY_UPLOAD=1 means UPLOAD: a missing input fails the step, never a silent
-# green no-op. Only PLAY_UPLOAD != 1 is a dry run.
+# UPLOAD means a missing input fails the step, never a silent green no-op.
 if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then
-  echo "--- PLAY_UPLOAD=1 but PLAY_SERVICE_ACCOUNT_JSON not set: cannot upload" >&2
+  echo "--- PLAY_SERVICE_ACCOUNT_JSON not set: cannot upload" >&2
   exit 1
 fi
 

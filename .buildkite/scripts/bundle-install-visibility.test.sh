@@ -124,7 +124,7 @@ chmod +x "$WORK/bin/bundle"
 
 export WORK
 export PATH="$WORK/repo/pin-bin:$WORK/bin:$PATH"
-export PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
+export PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
 
 # The R2 step needs a readable CA bundle: on macOS Go ignores SSL_CERT_FILE, so the script
 # passes it to rclone explicitly and fails closed when it is missing. Give the fixture a real

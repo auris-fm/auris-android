@@ -10,15 +10,14 @@
 # All step commands live in `.buildkite/commands/` (Buildkite interpolates
 # `$` in pipeline YAML at upload time, which would break the shell scripts).
 #
-# The upload runs only with PLAY_UPLOAD=1 set on the pipeline AND the
-# service-account key present. PLAY_UPLOAD stays off (default) until the
-# upload-key reset is approved on Play; signing itself is secret-gated in
-# the scripts.
+# Every green main build uploads: the Play-key reset is done, so the
+# opt-in flag is gone (auto-upload on main, decided 2026-11-30). The
+# service-account key must be present or the upload step fails; signing
+# itself is secret-gated in the scripts.
 #
 # Both steps are main-only: a hand-started build on any other branch would
 # run that branch's copy of the scripts with the signing and Play credentials
-# in the environment, so unmerged code must never reach them. The first dry
-# run happens on main right after merge, with PLAY_UPLOAD off. The GitHub
+# in the environment, so unmerged code must never reach them. The GitHub
 # trigger job remains the only AUTOMATIC entry, and it only ever fires for
 # refs/heads/main.
 
@@ -31,7 +30,7 @@ steps:
     # main only: a hand-started build on any other branch would execute THAT
     # branch's copy of this script with the upload keystore and Play service
     # account in its environment -- unmerged code must never see them. Dry
-    # runs happen on main after merge (PLAY_UPLOAD off until the reset window).
+    # runs happen on main after merge; every green main build uploads.
     branches: "main"
     command: .buildkite/commands/auris-release-aab.sh
     timeout_in_minutes: 70
@@ -50,7 +49,7 @@ steps:
   - label: "Publish APK to R2"
     key: r2-apk
     # Same boundary as the other steps: main only, and the script itself is a
-    # no-op unless PLAY_UPLOAD=1 and the Play step recorded an upload. Fetches
+    # no-op unless the Play step recorded an upload. Fetches
     # Play's signed universal APK, verifies the app-signing pin + versionCode,
     # publishes under auris-download/apk/ (versioned immutable, then
     # latest.json, then latest.apk last).

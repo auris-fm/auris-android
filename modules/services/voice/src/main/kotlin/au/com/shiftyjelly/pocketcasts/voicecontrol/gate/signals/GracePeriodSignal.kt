@@ -462,6 +462,10 @@ class GracePeriodSignal @Inject constructor() {
         val wasActive = _isActive.value
         val held = cloudTurns.size
         cloudTurns.clear()
+        // The WIP counter is scoped to the window it marked: every open starts a window with
+        // zero in-flight utterances (the KDoc on the counter promises this for EVERY open,
+        // including onCommandRecognized — which is why the reset lives here, not at one caller).
+        utterancesInFlight = 0
         generation += 1
         _isActive.value = true
         armTimerForLocked(ownedGeneration = generation)

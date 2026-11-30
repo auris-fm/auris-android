@@ -501,6 +501,8 @@ class CloudAudioPlayer(
     private fun startPlaybackRun() {
         trackGeneration += 1L
         trackFrames = 0L
+        // A fresh answer invalidates any stop that landed before its drain ever ran.
+        stoppedBeforeDrain.set(false)
         submittedSamples = 0L
         audioWritten = false
         // The failure flag is owned by THIS playback run (reviewer 4356625874): play() is called for
@@ -586,8 +588,7 @@ class CloudAudioPlayer(
     /** The frames handed to the current track so far. Exposed for tests that drive the head seam. */
     fun trackFramesForTest(): Long = trackFrames
 
-    /** Test seam: how many drains have passed the epoch bind, so a test can stop mid-drain deterministically. */
-    internal fun startedDrainsForTest(): Long = startedDrains.get()
+
 
     /**
      * How far into the answer's playback the user has actually heard, in milliseconds: the
@@ -619,7 +620,7 @@ class CloudAudioPlayer(
         // writer — before any frame count is read, before the head is polled — belongs to this
         // answer too, not only one that arrives during the head polling below.
         val epochAtStart = interruptionEpoch.get()
-        startedDrains.incrementAndGet()
+        val interruptedBeforeEntry = stoppedBeforeDrain.getAndSet(false)
         scheduleDrain()
         if (!awaitWriterIdle(epochAtStart)) {
             if (interruptionEpoch.get() != epochAtStart) {
@@ -658,6 +659,11 @@ class CloudAudioPlayer(
                         // reach the submitted count, and that is not a local fault.
                         break
                     }
+                    if (interruptedBeforeEntry) {
+                        // The stop landed after the terminal but before this drain entered:
+                        // the head of a stopped track will never arrive.
+                        break
+                    }
                     kotlinx.coroutines.delay(20L)
                 }
                 submittedAtSubmitTime
@@ -667,7 +673,7 @@ class CloudAudioPlayer(
         }
         stop()
         return when {
-            interruptionEpoch.get() != epochAtStart -> Completion.Interrupted
+            interruptionEpoch.get() != epochAtStart || interruptedBeforeEntry -> Completion.Interrupted
             head != null -> Completion.Consumed
             headWasObservable -> Completion.Unconsumed
             else -> Completion.Unknown
@@ -682,8 +688,13 @@ class CloudAudioPlayer(
      */
     private val interruptionEpoch = java.util.concurrent.atomic.AtomicLong(0)
 
-    /** Drains that have bound their interruption epoch (see [startedDrainsForTest]). */
-    private val startedDrains = java.util.concurrent.atomic.AtomicLong(0)
+    /**
+     * A stop for speech that landed BEFORE the next drain entered: the drain then binds the
+     * already-incremented epoch as its baseline and would wait for a head that was stopped.
+     * The flag carries the interruption across that gap; a new answer's playback run clears it,
+     * so it can only ever describe the answer the drain is about to judge.
+     */
+    private val stoppedBeforeDrain = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * Stop playback as an intentional interruption and tell the drain: a barge-in or server
@@ -693,6 +704,7 @@ class CloudAudioPlayer(
      */
     fun stopForSpeechInterruption() {
         interruptionEpoch.incrementAndGet()
+        stoppedBeforeDrain.set(true)
         stop()
     }
 

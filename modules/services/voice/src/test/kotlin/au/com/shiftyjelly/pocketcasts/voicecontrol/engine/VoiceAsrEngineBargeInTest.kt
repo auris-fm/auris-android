@@ -86,10 +86,12 @@ class VoiceAsrEngineBargeInTest {
      * echoed audio inside the correlator's 50..500 ms default window. [speech] adds the user's
      * own, uncorrelated signal on top of the echo.
      */
-    private fun capturedOnset(reference: FloatArray, speech: FloatArray? = null): ShortArray {
+    private fun capturedOnset(reference: FloatArray, speech: FloatArray? = null, echoGain: Float = 1f): ShortArray {
         val echo = reference.copyOfRange(reference.size - 3_200 - 1_600, reference.size - 3_200)
+        // The 16-bit capture saturates the SUM: scale so echoGain + speech peak stays in range,
+        // keeping the mixture's proportions (normalised correlation is scale-free anyway).
         val mixed = if (speech == null) echo else {
-            FloatArray(echo.size) { i -> 0.25f * echo[i] + speech[i] }
+            FloatArray(echo.size) { i -> (echoGain * echo[i] + speech[i]) / (1f + echoGain) }
         }
         return ShortArray(mixed.size) { i -> (mixed[i] * 32767f).toInt().toShort() }
     }
@@ -225,11 +227,14 @@ class VoiceAsrEngineBargeInTest {
         val reference = playedReference()
         val state = java.util.Random(77L)
         val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
+        // ECHO-DOMINANT mixture: the echo component correlates at ~0.6 with the reference —
+        // above the correlator's bleed bar — so a one-shot correlation verdict would drop the
+        // whole window as bleed. Only a residual judgement keeps the speech.
         val engine = createEngine(
             bargeIn = bargeIn,
             capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
             filter = realUtteranceFilter(),
-            reader = SnapshotReader(capturedOnset(reference, speech)),
+            reader = SnapshotReader(capturedOnset(reference, speech, echoGain = 0.6f)),
         )
         engine.start(
             reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
@@ -237,6 +242,52 @@ class VoiceAsrEngineBargeInTest {
 
         kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
         assertTrue("the user's speech over the answer must stop it", bargeIn.calls >= 1)
+        engine.stop()
+    }
+
+    /**
+     * A reader that serves pure echo for the first [echoReads] snapshots, then the echo mixed
+     * with the user's speech — speech joining a segment the echo already opened.
+     */
+    private class JoiningReader(
+        private val echo: ShortArray,
+        private val mixed: ShortArray,
+        private val echoReads: Int,
+    ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
+        private var reads = 0
+        override fun sampleRateHz(): Int = 16_000
+        override fun readSnapshot(buffer: ShortArray, header: LongArray): Int {
+            val source = if (reads < echoReads) echo else mixed
+            reads += 1
+            System.arraycopy(source, 0, buffer, 0, source.size)
+            header[0] = 1L
+            header[1] = 0L
+            header[2] = source.size.toLong()
+            return source.size
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `speech joining an echo-opened segment stops the answer before the endpoint`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        val reference = playedReference()
+        val state = java.util.Random(31L)
+        val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
+        // Three echo-only windows, then speech joins: the segment must stay eligible and fire
+        // on the residual run, not on the segment's opening verdict.
+        val engine = createEngine(
+            bargeIn = bargeIn,
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            filter = realUtteranceFilter(),
+            reader = JoiningReader(capturedOnset(reference), capturedOnset(reference, speech, echoGain = 0.6f), echoReads = 3),
+        )
+        engine.start(
+            reference = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(reference, 16_000, startPositionMs = null) },
+        )
+
+        kotlinx.coroutines.withTimeout(5_000) { bargeIn.asked.await() }
+        assertTrue("speech that joins an echo-opened segment must stop the answer", bargeIn.calls >= 1)
         engine.stop()
     }
 }

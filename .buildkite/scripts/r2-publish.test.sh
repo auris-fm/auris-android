@@ -151,7 +151,7 @@ export MOCK_BUNDLE_INSTALLED="$WORK/bundle-installed"
 mkdir -p "$MOCK_ARTIFACTS"
 printf 'id' > "$MOCK_SECRETS/R2_APK_ACCESS_KEY_ID"
 printf 'secret' > "$MOCK_SECRETS/R2_APK_SECRET_ACCESS_KEY"
-export PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{}'
+export PLAY_SERVICE_ACCOUNT_JSON='{}'
 # The step passes the job's CA bundle to rclone explicitly (Go ignores SSL_CERT_FILE on macOS)
 # and fails closed without one. These controls are about identity and atomicity, so give the
 # fixture a readable bundle; the CA rule has its own suite.
@@ -385,7 +385,7 @@ rm -f "$MOCK_META/uploaded-version-code"
 # its own file would give 9452, not the carried 9522.
 printf 'versionName=8.20\nversionCode=9452\n' > "$WORK/repo/version.properties"
 rm -f "$WORK/repo/built-version-code.txt"
-(cd "$WORK/repo" && PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
 check "play step succeeds with carried version" 0 "$?"
 check "recorded version is the BUILT one (9522), not checkout base (9452)" 9522 "$(cat "$MOCK_META/uploaded-version-code" 2>/dev/null)"
@@ -424,7 +424,7 @@ for BAD in missing corrupt; do
   else
     printf 'not-a-number\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
   fi
-  (cd "$WORK/repo" && PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+  (cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
     ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
   check "$BAD carried version fails the step" 1 "$?"
   [ ! -f "$MOCK_FASTLANE_RAN" ] \
@@ -441,21 +441,48 @@ printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
 rm -f "$MOCK_FASTLANE_RAN" "$WORK/repo/built-version-code.txt"
 printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
 rm -f "$MOCK_META/uploaded-version-code"
-(cd "$WORK/repo" && PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   MOCK_META_SET_FAILS=1 ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
 check "meta-data write failure fails the step" 1 "$?"
 [ ! -f "$MOCK_FASTLANE_RAN" ] \
   && { PASS=$((PASS+1)); echo "ok: meta-data failure happens BEFORE any upload (release not stranded)"; } \
   || { FAIL=$((FAIL+1)); echo "FAIL: uploaded to Play then failed to record the version -- unrecoverable"; }
 
-# 8. A buildkite-agent failure must FAIL the step, not be walked past: a dropped
+# 9. Auto-upload on main: a plain run takes the upload path end to end --
+# records the version, reaches fastlane. This pins the default:
+rm -f "$MOCK_FASTLANE_RAN" "$MOCK_META/uploaded-version-code" "$WORK/repo/built-version-code.txt"
+printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+  ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
+check "flagless play step uploads" 0 "$?"
+[ -f "$MOCK_FASTLANE_RAN" ] \
+  && { PASS=$((PASS+1)); echo "ok: flagless play step reaches fastlane"; } \
+  || { FAIL=$((FAIL+1)); echo "FAIL: flagless play step dry-ran (no fastlane)"; }
+check "flagless play step records the version" 9522 "$(cat "$MOCK_META/uploaded-version-code" 2>/dev/null)"
+
+# 9b. The R2 publish likewise publishes (versioned object + aliases) on
+# a plain run, no flag needed. Exit 0 alone is not evidence: the old
+# no-op path also exited 0 without a flag. Assert the objects.
+rm -f "$MOCK_ARTIFACTS"/*.apk 2>/dev/null
+rm -rf "$MOCK_STORE/auris-download"
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+  ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1)
+check "flagless R2 publish publishes" 0 "$?"
+[ -f "$MOCK_STORE/auris-download/apk/auris-8.20-9522.apk" ] && r=ok || r=missing
+check "flagless R2 versioned object created" ok "$r"
+grep -q '"versionCode": 9522' "$MOCK_STORE/auris-download/apk/latest.json" && r=ok || r=missing
+check "flagless R2 latest.json at 9522" ok "$r"
+[ -f "$MOCK_STORE/auris-download/apk/latest.apk" ] && r=ok || r=missing
+check "flagless R2 latest.apk published" ok "$r"
+
+# 10. A buildkite-agent failure must FAIL the step, not be walked past: a dropped
 # artifact strands the NEXT step just as a dropped meta-data write strands this
 # one. The scripts rely on their `#!/bin/bash -eu` shebang for this, which is why
 # every invocation here runs them as EXECUTABLES -- `bash script` drops those
 # flags and would test a laxer script than Buildkite runs.
 rm -f "$MOCK_FASTLANE_RAN" "$WORK/repo/built-version-code.txt"
 printf '9522\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
-(cd "$WORK/repo" && PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
   MOCK_DOWNLOAD_FAILS=1 ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
 check "artifact download failure fails the Play step" 1 "$?"
 [ ! -f "$MOCK_FASTLANE_RAN" ] \

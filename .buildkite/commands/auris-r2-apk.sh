@@ -2,10 +2,9 @@
 set -euo pipefail
 
 # Publish Play's signed universal APK to R2 (auris-download/apk/) for manual
-# download. Runs ONLY after a successful Play upload on main with
-# PLAY_UPLOAD=1; anything else is a no-op dry run. The APK comes from Play
-# (generatedapks), so it carries Google's app-signing key and updates in place
-# over a Play install -- never our upload-key-signed bundle.
+# download. Runs ONLY after a successful Play upload on main; the APK comes
+# from Play (generatedapks), so it carries Google's app-signing key and
+# updates in place over a Play install -- never our upload-key-signed bundle.
 #
 # Inputs (Buildkite pipeline secrets, fetched in THIS step only):
 #   R2_APK_ACCESS_KEY_ID / R2_APK_SECRET_ACCESS_KEY  (object R/W on auris-download)
@@ -36,11 +35,6 @@ R2_ENDPOINT="https://f8823ef2e78cfe210b4554177000e4da.r2.cloudflarestorage.com"
 R2_BUCKET="auris-download"
 PUBLIC_BASE="https://download.auris.fm"
 
-if [ "${PLAY_UPLOAD:-0}" != "1" ]; then
-  echo "--- PLAY_UPLOAD not 1: no Play upload happened, nothing to publish (dry run)"
-  exit 0
-fi
-
 cleanup() {
   rm -f google-upload-credentials.json play-universal.apk play-universal.apk.part r2-apk.env
 }
@@ -50,7 +44,7 @@ umask 077
 UPLOADED_VERSION_CODE="$(buildkite-agent meta-data get uploaded-version-code 2>/dev/null || true)"
 for VAR in PLAY_SERVICE_ACCOUNT_JSON AURIS_PLAY_APP_SIGNING_SHA256 UPLOADED_VERSION_CODE; do
   if [ -z "${!VAR:-}" ]; then
-    echo "--- PLAY_UPLOAD=1 but $VAR missing: cannot publish" >&2
+    echo "--- $VAR missing: cannot publish" >&2
     exit 1
   fi
 done

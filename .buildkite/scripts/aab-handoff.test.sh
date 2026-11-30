@@ -231,7 +231,6 @@ exit 0
 STUB
 chmod +x bin/buildkite-agent
 export PATH="$WORK/play/pin-bin:$WORK/play/bin:$PATH"
-export PLAY_UPLOAD=1
 export PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
 export BUILDKITE_BUILD_PATH="$HANDOFF_ROOT"
 export BUILDKITE_BUILD_ID="$BUILD_ID"
@@ -299,7 +298,7 @@ cp -R "$WORK/play/pin-bin" .
 cp -R "$WORK/play/bin" .
 chmod +x pin-bin/* bin/*
 (env -u BUILDKITE_BUILD_PATH -u BUILDKITE_BUILD_ID PATH="$PWD/pin-bin:$PWD/bin:$PATH" \
-   PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+   PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
    ./.buildkite/commands/auris-play-upload.sh > "$WORK/play-noenv.log" 2>&1)
 check "a play step without BUILDKITE_* env still succeeds (download fallback)" 0 "$?"
 has "it says it is downloading" "$WORK/play-noenv.log" "No local AAB copy"
@@ -321,7 +320,7 @@ STUB
 chmod +x bin/rm
 cp "$WORK/artifact-store/built-version-code.txt" . 2>/dev/null
 (PATH="$PWD/pin-bin:$PWD/bin:$PATH" \
-   PLAY_UPLOAD=1 PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
+   PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
    BUILDKITE_BUILD_PATH="$HANDOFF_ROOT" BUILDKITE_BUILD_ID="$BUILD_ID" \
    ./.buildkite/commands/auris-play-upload.sh > "$WORK/play-rmfails.log" 2>&1)
 check "a failing cleanup rm does not fail the step" 0 "$?"

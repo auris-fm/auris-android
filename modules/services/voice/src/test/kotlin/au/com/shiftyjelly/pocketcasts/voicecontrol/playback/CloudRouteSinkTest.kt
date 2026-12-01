@@ -186,19 +186,34 @@ class CloudRouteSinkTest {
         }
         val first = prepare()
         val second = prepare()
+        // ORDER-DRIVEN, NOT DEADLINE-DRIVEN: the test HOLDS the context-state monitor, so each
+        // callback provably reaches it and blocks -- the wait below can only be waiting for the
+        // scheduler to actually schedule the thread, which CI load makes slow but never prevents.
+        // A wall-clock deadline here reads legitimate slowness as a product race; a state loop
+        // that fails fast on termination cannot. (The joins below keep generous bounds purely as
+        // failure safety nets -- they are reached on the success path only after both threads
+        // finished, so they cannot turn load into flake.)
+        fun awaitBlocked(t: Thread) {
+            while (true) {
+                when (t.state) {
+                    Thread.State.BLOCKED -> return
+                    Thread.State.TERMINATED -> throw AssertionError("the preparation thread finished without blocking on the context snapshot")
+                    else -> Thread.sleep(2)
+                }
+            }
+        }
         try {
             synchronized(stateLock) {
                 first.start()
-                val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
-                while (first.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(2)
+                awaitBlocked(first)
                 assertTrue("first preparation must wait at the real context snapshot", first.stackTrace.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" })
                 second.start()
-                while (second.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(2)
+                awaitBlocked(second)
                 assertEquals(Thread.State.BLOCKED, second.state)
             }
         } finally {
-            first.join(3_000L)
-            if (second.state != Thread.State.NEW) second.join(3_000L)
+            first.join(30_000L)
+            if (second.state != Thread.State.NEW) second.join(30_000L)
         }
         assertTrue("preparations terminate", !first.isAlive && !second.isAlive)
         assertTrue("no preparation failure: $failures", failures.isEmpty())

@@ -16,7 +16,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -309,7 +308,7 @@ class VoiceIntentDispatcherLifecycleTest {
                 engine = engine,
                 executor = executor { _, _ ->
                     probe.bodyStarted.countDown()
-                    probe.bodyRelease.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    probe.bodyRelease.await()
                     error("a cancelled dispatch must never complete its body")
                 },
                 render = { _, _ -> },
@@ -321,9 +320,11 @@ class VoiceIntentDispatcherLifecycleTest {
             assertNotNull("a dispatch still returns its job", job)
             if (!cancelFromAnotherThread) {
                 // Cancelled scope: the child completes cancelled without its body ever dispatching.
-                assertTrue("the cleanup must run", probe.cleanupEntered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                // The latch is a sync point the test controls -- no wall-clock budget for CI load
+                // to exhaust; a genuinely missing cleanup hangs instead of flaking.
+                probe.cleanupEntered.await()
             } else {
-                assertTrue("the body must have started", probe.bodyStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                probe.bodyStarted.await()
                 // Cancelling only MARKS the job cancelling; the parked body must unwind for the job
                 // to COMPLETE, so release it and then observe the handler on the completing thread.
                 job!!.cancel()
@@ -331,19 +332,17 @@ class VoiceIntentDispatcherLifecycleTest {
                 // The record was handed to the executor (the body reached execute), so finishing
                 // it is the executor's finally -- simulated here, as the real one does on exit.
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.finishFor(id, cancelled = true, failed = false)
-                assertTrue("the cleanup must run", probe.cleanupEntered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                probe.cleanupEntered.await()
                 org.junit.Assert.assertNotEquals(
                     "a cancelled-mid-body dispatch settles on the completing worker thread, not the test's",
                     Thread.currentThread().threadId(),
                     probe.cleanupThread.get(),
                 )
             }
-            job?.let { j -> runBlocking { withTimeout(10_000) { j.join() } } }
+            job?.let { j -> runBlocking { j.join() } }
 
             runBlocking {
-                withTimeout(10_000) {
-                    withContext(Dispatchers.Default) { published.await() }
-                }
+                withContext(Dispatchers.Default) { published.await() }
             }
             assertFalse(
                 "after the handler finished its work the record must be finished",

@@ -331,8 +331,9 @@ class VoiceIntentDispatcherLifecycleTest {
             assertNotNull("a dispatch still returns its job", job)
             if (!cancelFromAnotherThread) {
                 // Cancelled scope: the child completes cancelled without its body ever dispatching.
-                // The latch is a sync point the test controls -- no wall-clock budget for CI load
-                // to exhaust; a genuinely missing cleanup hangs instead of flaking.
+                // The latch is a sync point the test controls; the 60-second bound is purely a
+                // safety net: far above anything CI load produces, so load cannot turn slowness
+                // into a false failure, and only a genuinely missing cleanup trips it.
                 assertTrue(
                     "the cleanup never ran within the safety bound",
                     probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),

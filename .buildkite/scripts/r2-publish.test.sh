@@ -360,6 +360,34 @@ sentryAndroidProject=dummy-project" \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
+
+# A whitespace-only value is EMPTY to Java Properties: the release lane's
+# Sentry gate must abort on it, or a secrets hook emitting "sentryAuthToken=   "
+# silently disables the mapping upload again. Rerun the producer in the SAME
+# fixture repo with the token blanked to whitespace and require exit 1.
+(
+  cd "$WORK/repo"
+  # The token must arrive IN the secrets payload as whitespace-only: the gate
+  # reads what the hook delivered, and Java Properties will parse that value
+  # as empty.
+  PATH="$WORK/repo/pin-bin:$PATH" \
+  JAVA_HOME="$PAIR_JAVA_HOME" \
+  ANDROID_UPLOAD_KEYSTORE_B64="$(openssl base64 -A < producer.keystore)" \
+  ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass \
+  ANDROID_UPLOAD_KEY_ALIAS=upload \
+  ANDROID_UPLOAD_KEY_PASSWORD=testpass \
+  AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
+  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
+sentryAuthToken=   " \
+  BUILDKITE_BUILD_NUMBER=8522 \
+    ./.buildkite/commands/auris-release-aab.sh > "$WORK/ws.out" 2>&1
+)
+# Exit 1 alone is not the evidence: any later failure would give the same code.
+# The lane must have aborted AT THE GATE, saying which key was unusable.
+WS_RC=$?
+grep -q "no usable sentryAuthToken" "$WORK/ws.out" && [ "$WS_RC" = 1 ]
+check "a whitespace-only Sentry token aborts the lane at the gate" 0 "$?"
+grep "no usable sentryAuthToken" "$WORK/ws.out" | sed "s/^/    /"
 # The release build must UPLOAD the ProGuard mapping: the Sentry gradle plugin
 # uploads when CI=true and the token/org/project properties are present, and
 # the release secrets carry them. An explicit skip flag (added when the

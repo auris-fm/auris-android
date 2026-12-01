@@ -83,8 +83,12 @@ printf '%s\n' "${AURIS_SECRET_PROPERTIES:-}" > secret.properties
 # if the keys were present; a blank key here is a secrets-hook defect, not a
 # deliberate skip, and it must abort the lane before the build, not after it.
 for SENTRY_KEY in sentryAuthToken sentryOrg sentryAndroidProject; do
-  grep -q "^${SENTRY_KEY}=..*" secret.properties || {
-    echo "--- FAIL: secret.properties has no ${SENTRY_KEY}; the Sentry mapping upload would silently not happen" >&2
+  # Java Properties reads a whitespace-only value as EMPTY, so "key=   " is
+  # exactly the silent-skip case this gate exists for: the value must carry at
+  # least one non-whitespace character.
+  SENTRY_VALUE="$(sed -n "s/^${SENTRY_KEY}=//p" secret.properties | head -1)"
+  [ -n "$(printf '%s' "$SENTRY_VALUE" | tr -d '[:space:]')" ] || {
+    echo "--- FAIL: secret.properties has no usable ${SENTRY_KEY}; the Sentry mapping upload would silently not happen" >&2
     exit 1
   }
 done

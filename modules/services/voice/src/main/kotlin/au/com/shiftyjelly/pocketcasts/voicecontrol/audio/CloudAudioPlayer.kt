@@ -58,6 +58,12 @@ class CloudAudioPlayer(
     // The most audio that may wait to be written. Reaching it fails the answer explicitly rather than
     // dropping frames silently or blocking the receive path.
     private val maxQueuedBytes: Int = MAX_QUEUED_BYTES,
+    // Reads the track's playback head in frames. Null in production, where the track's own
+    // playbackHeadPosition IS the authoritative head. A test supplies this collaborator to pin
+    // or hide the head; its null result then means "not observable", and every reader treats
+    // that as authoritative — no fallback to the platform head fabricates an observation the
+    // supplier said does not exist.
+    private val playbackHeadReader: ((AudioTrack) -> Long?)? = null,
 ) {
     /**
      * This stream's claim on the routed observation, taken when playback starts.
@@ -583,8 +589,6 @@ class CloudAudioPlayer(
      * Reads the track's playback head in TRACK frames, or null when it cannot be observed. Test seam
      * mirrors [readAudioTimestamp]; the default is the platform's own head position.
      */
-    var readPlaybackHeadFrames: ((track: AudioTrack) -> Long?)? = null
-
     /** The frames handed to the current track so far. Exposed for tests that drive the head seam. */
     fun trackFramesForTest(): Long = trackFrames
 
@@ -597,7 +601,14 @@ class CloudAudioPlayer(
      */
     fun playbackPositionMs(): Long? {
         val t = audioTrack ?: return null
-        val headFrames = readPlaybackHeadFrames?.invoke(t) ?: t.playbackHeadPosition.toLong()
+        // The injected reader is authoritative when present: its null means the head is not
+        // observable and the position is OMITTED, not replaced by the platform's reading — a
+        // stale or silenced track would otherwise report a position nothing observed.
+        val headFrames = if (playbackHeadReader != null) {
+            playbackHeadReader.invoke(t) ?: return null
+        } else {
+            t.playbackHeadPosition.toLong()
+        }
         val sampleRate = t.sampleRate
         if (sampleRate <= 0) return null
         return headFrames * 1000L / sampleRate
@@ -653,7 +664,7 @@ class CloudAudioPlayer(
                     // not fall through to the real head, which would fabricate an observation the
                     // test explicitly said does not exist.
                     val observed: Long? = when {
-                        readPlaybackHeadFrames != null -> t?.let { readPlaybackHeadFrames!!.invoke(it) }
+                        playbackHeadReader != null -> t?.let { playbackHeadReader.invoke(it) }
                         t != null -> t.playbackHeadPosition.toLong()
                         else -> null
                     }

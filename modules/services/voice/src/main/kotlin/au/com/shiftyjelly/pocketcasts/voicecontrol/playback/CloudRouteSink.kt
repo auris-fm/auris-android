@@ -239,6 +239,11 @@ class CloudRouteSink internal constructor(
      * only travel as a pending report (path 2).
      */
     private val activeTransport = AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport?>(null)
+    // This turn's OWN transport, keyed by request id: a terminal must clear only the transport it
+    // belongs to, never whatever happens to be current when it runs — a successor may have
+    // registered its live socket in between, and clearing that would send its onsets down the
+    // pending-report path while a perfectly good socket exists.
+    private val transportByRequestId = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport>()
 
     /**
      * The answer interrupted after its socket had closed, keyed by conversation, waiting to ride
@@ -568,6 +573,7 @@ class CloudRouteSink internal constructor(
             turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             if (outcome != SettlementOutcome.SETTLED) {
                 activeTransport.getAndSet(null)?.terminate()
+                transportByRequestId.clear()
                 Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
                 return CloudTurnResult(
                     feedback = VoiceResponse.Earcon(EarconId.ERROR),
@@ -928,8 +934,10 @@ class CloudRouteSink internal constructor(
                         // more. From here a speech onset during buffered playback is the
                         // pending-report path — the exchange teardown would close the socket
                         // shortly anyway, but the terminal is the moment the CONTRACT changes.
-                        activeTransport.get()?.let { current ->
-                            activeTransport.compareAndSet(current, null)
+                        transportByRequestId.remove(turn.requestId)?.let { own ->
+                            // Clear only THIS turn's transport: a successor may have registered
+                            // between our set and here, and its live socket is not ours to take.
+                            activeTransport.compareAndSet(own, null)
                         }
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
@@ -1290,6 +1298,7 @@ class CloudRouteSink internal constructor(
                 transportObserver,
             )
         activeTransport.set(transport)
+        transportByRequestId[turn.requestId] = transport
         return CloudTurnRoute(
             resolveBaseUrl(),
             tokenProvider,
@@ -1300,9 +1309,14 @@ class CloudRouteSink internal constructor(
             // Path 2 of the interruption contract: answers interrupted after their sockets closed
             // ride this turn's auth frame, and only this conversation's — anything keyed to a
             // conversation the user has moved on from is dropped here as abandoned.
-            pendingInterrupts = takePendingInterrupts(turn.conversationId),
+            // Supplied as a PROVIDER, read when the route builds the auth frame — after its
+            // fail-closed token check. Taking the report eagerly would hand it to a turn that
+            // then fails closed with no auth frame at all, losing it; leaving it pending keeps
+            // the report for the next turn that actually authenticates.
+            pendingInterrupts = { takePendingInterrupts(turn.conversationId) },
         ).route(turn)
             .onCompletion {
+                transportByRequestId.remove(turn.requestId)
                 activeTransport.compareAndSet(transport, null)
                 // If THIS turn was the one interrupted on its live socket, its exchange has now
                 // ended. A terminal `done` settles it (a racing completed `done` counts too);

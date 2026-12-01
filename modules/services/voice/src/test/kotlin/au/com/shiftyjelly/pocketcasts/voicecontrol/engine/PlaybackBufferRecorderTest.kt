@@ -1238,6 +1238,46 @@ class PlaybackBufferRecorderTest {
     }
 
     @Test
+    fun `queued blocks beyond the playhead do not displace the rendered reference`() {
+        // Three 12,000-sample blocks on the track's index; the ring holds 32,000, so writing all
+        // three WRAPS it and block 0's first 4,000 samples are gone. The observation names a frame
+        // inside block 2, so block 1 is the newest fully rendered block and block 2 is QUEUED. The
+        // window is the contiguous retained audio ending at block 1's end -- absolute samples
+        // 4,000..24,000: the kept part of block 0, then all of block 1. It must NOT be the newest
+        // written samples (block 2) with block 1's timestamps, and the span must reach back through
+        // the contiguous predecessor even though the walk cannot start at the newest write.
+        val recorder = PlaybackBufferRecorder(FingerprintPcmTap())
+        val blockSamples = 12_000
+        val framesPerBlock = 36_000L // 12,000 samples at 16k expressed at the track's 48k
+        for (k in 0 until 3) {
+            recorder.write(
+                FloatArray(blockSamples) { k.toFloat() },
+                positionMs = null,
+                axis = null,
+                trackStartFrame = k * framesPerBlock,
+                trackEndFrame = (k + 1) * framesPerBlock,
+                admission = admFor(recorder, 601L),
+            )
+        }
+
+        // Frame 72,000 sounded: exactly block 1's end (block 1 spans frames 36,000..72,000). Block 2
+        // (absolute 24,000..36,000) is QUEUED beyond the playhead.
+        recorder.onRenderObservation(frameOnTrack = 72_000L, timeMs = 5_000_000L, trackRateHz = 48_000, trackGeneration = 0L, admission = admFor(recorder, 601L))
+
+        val rendered = recorder.renderedReference()
+        assertNotNull("block 1 is fully rendered and retained", rendered)
+        // oldestAlive = 36,000 - 32,000 = 4,000, so the window spans absolute 4,000..24,000.
+        assertEquals("the span reaches back through the contiguous predecessor", 20_000, rendered!!.samples.size)
+        assertEquals("the window starts with block 0's kept samples", 0f, rendered.samples[0])
+        assertEquals("the kept tail of block 0 runs to the block boundary", 0f, rendered.samples[7_999])
+        assertEquals("block 1 begins at absolute sample 12,000", 1f, rendered.samples[8_000])
+        assertEquals("the window ENDS at block 1, not at the newest write", 1f, rendered.samples[19_999])
+        // Block 1's end sounded at the observation instant (no frame gap to translate).
+        val startMs = 5_000_000L - 20_000 * 1_000L / PlaybackBufferRecorder.SAMPLE_RATE
+        assertEquals("the start instant matches the window's actual span", startMs, rendered.startPositionMs!!)
+    }
+
+    @Test
     fun `timing metadata retires with its samples`() {
         // The per-window recovery condition: when the ring drops samples, the records naming them go
         // too, so an old observation can no longer select a block whose audio is gone. Without this,

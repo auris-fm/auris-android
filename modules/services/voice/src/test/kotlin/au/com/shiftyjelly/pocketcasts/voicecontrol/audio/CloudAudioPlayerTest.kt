@@ -62,16 +62,21 @@ class CloudAudioPlayerTest {
     fun `an intentional interruption completes the drain promptly as Interrupted, not a local failure`() = kotlinx.coroutines.runBlocking {
         // Hold the observed head BELOW the submitted count: the drain must be mid-wait when the
         // interruption lands, so its prompt Interrupted outcome is what the test proves.
-        player.readPlaybackHeadFrames = { _ -> 0L }
-        player.submitFrame(ByteArray(3200))
-        player.play()
+        val pinned = CloudAudioPlayer(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            sampleRateHz = 16000,
+            writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+            playbackHeadReader = { _ -> 0L },
+        )
+        pinned.submitFrame(ByteArray(3200))
+        pinned.play()
         val start = android.os.SystemClock.elapsedRealtime()
         var drained: CloudAudioPlayer.Completion? = null
         val job = launch(kotlinx.coroutines.Dispatchers.Default) {
-            drained = player.drainAndAwaitCompletion(timeoutMs = 10_000)
+            drained = pinned.drainAndAwaitCompletion(timeoutMs = 10_000)
         }
         kotlinx.coroutines.delay(200)
-        player.stopForSpeechInterruption()
+        pinned.stopForSpeechInterruption()
         kotlinx.coroutines.withTimeout(5_000) { job.join() }
         org.junit.Assert.assertEquals(
             "an intentional interruption is the drain's outcome, not a timeout against a silenced head",
@@ -83,29 +88,42 @@ class CloudAudioPlayerTest {
             "the interruption must end the drain promptly, not at the timeout (took ${elapsed} ms)",
             elapsed < 5_000,
         )
+        pinned.release()
     }
 
     @Test
     fun `a normal answer after an interruption is not marked interrupted`() = kotlinx.coroutines.runBlocking {
         // First answer interrupted mid-drain (head pinned below the submitted count).
-        player.readPlaybackHeadFrames = { _ -> 0L }
-        player.submitFrame(ByteArray(3200))
-        player.play()
+        val pinned = CloudAudioPlayer(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            sampleRateHz = 16000,
+            writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+            playbackHeadReader = { _ -> 0L },
+        )
+        pinned.submitFrame(ByteArray(3200))
+        pinned.play()
         var first: CloudAudioPlayer.Completion? = null
-        val job = launch(kotlinx.coroutines.Dispatchers.Default) { first = player.drainAndAwaitCompletion(timeoutMs = 10_000) }
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { first = pinned.drainAndAwaitCompletion(timeoutMs = 10_000) }
         kotlinx.coroutines.delay(200)
-        player.stopForSpeechInterruption()
+        pinned.stopForSpeechInterruption()
         kotlinx.coroutines.withTimeout(5_000) { job.join() }
         org.junit.Assert.assertEquals(CloudAudioPlayer.Completion.Interrupted, first)
-        // The SAME player then serves a normal answer: the previous interruption must not mark it.
-        player.readPlaybackHeadFrames = null
-        player.submitFrame(ByteArray(3200))
-        player.play()
+        pinned.release()
+        // A player with no head reader then serves a normal answer: the previous interruption
+        // must not mark it.
+        val fresh = CloudAudioPlayer(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            sampleRateHz = 16000,
+            writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+        )
+        fresh.submitFrame(ByteArray(3200))
+        fresh.play()
         org.junit.Assert.assertEquals(
             "the next answer drains on its own terms, not under the previous interruption",
             CloudAudioPlayer.Completion.Consumed,
-            player.drainAndAwaitCompletion(timeoutMs = 10_000),
+            fresh.drainAndAwaitCompletion(timeoutMs = 10_000),
         )
+        fresh.release()
     }
 
     @Test
@@ -130,12 +148,12 @@ class CloudAudioPlayerTest {
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             sampleRateHz = 16000,
             writerExecutor = owned,
+                    playbackHeadReader = { _ -> 0L },
         )
         try {
             // The first write blocks on a latch: the drain is waiting on the WRITER, not the head.
             val writeEntered = java.util.concurrent.CountDownLatch(1)
             val writeGate = java.util.concurrent.CountDownLatch(1)
-            stalledPlayer.readPlaybackHeadFrames = { _ -> 0L }
             stalledPlayer.writeToSink = { _, _, _, count ->
                 writeEntered.countDown()
                 writeGate.await(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -190,7 +208,6 @@ class CloudAudioPlayerTest {
             writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
         )
         try {
-            stalledPlayer.readPlaybackHeadFrames = { _ -> 0L }
             stalledPlayer.submitFrame(ByteArray(3200))
             stalledPlayer.play()
             // The terminal has arrived (nothing else is awaited here); the stop lands now,
@@ -232,7 +249,6 @@ class CloudAudioPlayerTest {
         try {
             val writeEntered = java.util.concurrent.CountDownLatch(1)
             val writeGate = java.util.concurrent.CountDownLatch(1)
-            stalledPlayer.readPlaybackHeadFrames = { _ -> 0L }
             stalledPlayer.writeToSink = { _, _, _, count ->
                 writeEntered.countDown()
                 writeGate.await(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -1668,15 +1684,17 @@ class CloudAudioPlayerTest {
     fun `completion is consumed when the playback head reaches what was submitted`() {
         // @spec's ruling: frames handed to the track are SUBMITTED, not played. This case lets the
         // head reach the submitted count, so the player must report the audio as actually consumed.
+        // The head tracks what was submitted: it reads the player's own submitted-frame count, so
+        // the poll loop's first observation already satisfies the completion condition.
+        var headFn: ((android.media.AudioTrack) -> Long?)? = null
         val wired = CloudAudioPlayer(
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             sampleRateHz = 16_000,
             writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+            playbackHeadReader = { headFn?.invoke(it) },
         )
+        headFn = { _ -> wired.trackFramesForTest() }
         wired.setCodec("pcm@16k")
-        // The head tracks what was submitted: it reads the player's own submitted-frame count, so
-        // the poll loop's first observation already satisfies the completion condition.
-        wired.readPlaybackHeadFrames = { _ -> wired.trackFramesForTest() }
         wired.submitFrame(ByteArray(3_200))
         wired.writeToSink = { _, _, _, count -> count }
         wired.play()
@@ -1700,9 +1718,9 @@ class CloudAudioPlayerTest {
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             sampleRateHz = 16_000,
             writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+            playbackHeadReader = { _ -> 0L },
         )
         wired.setCodec("pcm@16k")
-        wired.readPlaybackHeadFrames = { _ -> 0L }
         wired.submitFrame(ByteArray(3_200))
         wired.writeToSink = { _, _, _, count -> count }
         wired.play()
@@ -1726,9 +1744,9 @@ class CloudAudioPlayerTest {
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             sampleRateHz = 16_000,
             writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD,
+            playbackHeadReader = { _ -> null },
         )
         wired.setCodec("pcm@16k")
-        wired.readPlaybackHeadFrames = { _ -> null }
         wired.submitFrame(ByteArray(3_200))
         wired.writeToSink = { _, _, _, count -> count }
         wired.play()

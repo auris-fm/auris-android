@@ -249,6 +249,134 @@ internal class CloudRouteSinkBargeInTest {
         )
     }
 
+    /**
+     * The predecessor's terminal must clear only the predecessor's OWN transport: a successor
+     * that has already registered its live socket stays live, and a later onset during ITS
+     * buffered playback still rides THAT socket.
+     */
+    @Test
+    fun `a successor's live transport survives the predecessor's late done`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(900L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        // Each turn's request id gets its own live stream: A's terminal arrives late, after B
+        // has already registered its socket.
+        val streamA = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        val streamB = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        streamA.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        streamA.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        streamB.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        streamB.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(5, 6)))
+        val streamsByRequest = mapOf(FIRST_WIRE_ID to streamA, SECOND_WIRE_ID to streamB)
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = flowOf(), interruptAccepted = true)
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            object : CloudTurnTransport {
+                override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                    val auth = frame as CloudTurnFrame.Authenticate
+                    order.add("auth:${auth.requestId}")
+                    authFrames.add(auth)
+                    streamsByRequest.getValue(auth.requestId).collect { emit(it) }
+                }
+                override fun terminate() { order.add("terminate") }
+                override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
+                    order.add("interrupt:$requestId")
+                    interrupts.add(requestId to playbackPositionMs)
+                    return true
+                }
+            }
+        }
+
+        val turnA = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        // The successor takes ownership — its socket registers — while A is still collecting.
+        val turnB = launch(Dispatchers.Default) {
+            sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        }
+        withTimeout(5_000) {
+            while ("auth:$SECOND_WIRE_ID" !in order) delay(10)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000).times(2)).play()
+
+        // A's terminal arrives only now — AFTER B's transport is the live one.
+        streamA.tryEmit(CloudRouteEvent.Done(3, 4))
+        withTimeout(5_000) { turnA.join() }
+
+        // The user speaks during B's buffered playback: the interrupt must ride B's LIVE socket.
+        assertTrue("B's answer is playing — the onset must count as barge-in", sink.stopForSpeechOnset())
+        assertEquals(
+            "the predecessor's done must not have cleared the successor's live transport",
+            listOf(SECOND_WIRE_ID to 900L),
+            interrupts,
+        )
+        // Clean up: B's collector is done with what the assertions needed.
+        turnB.cancel()
+        withTimeout(5_000) { turnB.join() }
+    }
+
+    /**
+     * A turn that fails closed — no token, no auth frame sent — must leave the pending report
+     * PENDING: the next turn that actually authenticates carries it.
+     */
+    @Test
+    fun `a fail-closed turn does not lose the pending report`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(750L)
+        val drainOpened = CompletableDeferred<Unit>()
+        val drainGate = CompletableDeferred<Unit>()
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            kotlinx.coroutines.runBlocking {
+                drainOpened.complete(Unit)
+                drainGate.await()
+            }
+            Completion.Consumed
+        }
+        whenever(player.stopForSpeechInterruption()).thenAnswer {
+            drainGate.complete(Unit)
+            kotlin.Unit
+        }
+        val answerEvents = flowOf(
+            CloudRouteEvent.Connected("pcm_s16le@24k"),
+            CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+            CloudRouteEvent.Done(3, 4),
+        )
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        var token: String? = "user_test"
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = answerEvents, tokenForTurn = { token })
+        val sink = deps.sink(authFrames, interrupts)
+
+        val turnJob = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        withTimeout(5_000) { drainOpened.await() }
+        assertTrue(sink.stopForSpeechOnset())
+        withTimeout(5_000) { turnJob.join() }
+
+        // The next turn fails closed: no token, so no auth frame is ever sent. The report was
+        // prepared for it — and under the eager take it is consumed into a frame that never goes out.
+        token = null
+        sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(
+            "the fail-closed turn sent no auth frame",
+            1,
+            authFrames.size,
+        )
+
+        // The credential is back: the next turn that ACTUALLY authenticates carries the report.
+        token = "user_test"
+        sink.routeToCloud("follow-up two", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(
+            "the report survives the fail-closed turn and rides the next successful auth frame",
+            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L),
+            authFrames.last().interrupts,
+        )
+    }
+
     /** Nothing is playing: the onset is not barge-in, and nothing is stopped or sent. */
     @Test
     fun `a speech onset with no playing answer changes nothing`() = runBlocking {
@@ -634,6 +762,8 @@ private class CloudRouteSinkBargeInDeps(
     private val audioPlayer: CloudAudioPlayer?,
     private val events: Flow<CloudRouteEvent>,
     private val interruptAccepted: Boolean = false,
+    /** Read per turn, so a case can fail a turn closed and restore the credential after. */
+    val tokenForTurn: () -> String? = { "user_test" },
 ) {
     val conversationAdmission = CloudConversationAdmission()
 
@@ -647,12 +777,12 @@ private class CloudRouteSinkBargeInDeps(
         return sinkWithFactory(factory)
     }
 
-    private fun sinkWithFactory(
+    fun sinkWithFactory(
         factory: (String, okhttp3.OkHttpClient, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver?) -> au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport,
     ): CloudRouteSink = CloudRouteSink(
         resolveBaseUrl = { "https://cloud.example.com" },
         tokenProvider = object : CloudTokenProviding {
-            override suspend fun currentToken(): String? = "user_test"
+            override suspend fun currentToken(): String? = tokenForTurn()
         },
         playbackSink = mock<VoicePlaybackSink>(),
         fingerprintTimingManager = mock<FingerprintTimingManager>(),

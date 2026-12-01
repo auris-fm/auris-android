@@ -52,9 +52,10 @@ class CloudTurnRoute(
     /**
      * Answers the user interrupted after their sockets had closed, reported with this turn's
      * authentication frame (path 2 of the interruption contract). The caller owns the store and
-     * the drop rule; the route only carries what it is given.
+     * the drop rule; the route reads the supplier ONLY when it builds the auth frame — after the
+     * fail-closed token check — so a turn that fails before sending leaves the report pending.
      */
-    private val pendingInterrupts: CloudTurnFrame.InterruptReport? = null,
+    private val pendingInterrupts: (() -> CloudTurnFrame.InterruptReport?)? = null,
 ) {
     fun route(turn: CloudRouteTurn): Flow<CloudRouteEvent> = flow {
         // Fail closed, and fail loudly: no token means no request is attempted.
@@ -81,7 +82,7 @@ class CloudTurnRoute(
             // whichever handle happened to be current.
             conversationId = turn.conversationId,
             conversationMode = turn.conversationMode,
-            interrupts = pendingInterrupts,
+            interrupts = pendingInterrupts?.invoke(),
         )
         // Adopt the connection opened for THIS utterance, if one is still held and usable.
         //

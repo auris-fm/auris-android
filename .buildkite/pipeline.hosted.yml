@@ -51,6 +51,16 @@ steps:
           image: "eclipse-temurin:21"
           workdir: /app
 
+  - label: "lint errors (app + dependencies)"
+    key: lint
+    command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug"
+    plugins:
+      - docker#v5.12.0:
+          image: "eclipse-temurin:21"
+          workdir: /app
+    artifact_paths:
+      - "app/build/reports/lint-results-debug.html"
+
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,

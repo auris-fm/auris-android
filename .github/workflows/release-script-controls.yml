@@ -99,6 +99,10 @@ jobs:
         run: bash .github/scripts/robolectric-cache.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Lint gate control
+        run: bash .github/scripts/lint-gate.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: R2 publish control
         run: bash .buildkite/scripts/r2-publish.test.sh
 

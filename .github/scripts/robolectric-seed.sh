@@ -24,6 +24,26 @@ fail() {
   exit 1
 }
 
+# Require the digest tool UP FRONT, before any download: discovering it missing after four
+# retries wastes the fetches and reads as a network problem.
+if ! command -v shasum >/dev/null 2>&1 && ! command -v sha512sum >/dev/null 2>&1; then
+  fail "no SHA-512 digest tool available: install either 'shasum' or 'sha512sum'"
+fi
+
+# The digest tool is NOT assumed: macOS ships Perl's `shasum`, Ubuntu-based Linux images ship
+# coreutils' `sha512sum` and often not the former (the hosted Linux image is the case in point).
+# Require one up front with a clear error -- a bare "command not found" from inside the verify
+# loop reads as a network problem and sends the wrong debug down the wrong lane.
+sha512_line() { # sha512_line <file> -> "<hex>  <file>" on stdout; fails closed if no tool exists
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 512 "$@"
+  elif command -v sha512sum >/dev/null 2>&1; then
+    sha512sum "$@"
+  else
+    fail "no SHA-512 digest tool available: install either 'shasum' or 'sha512sum'"
+  fi
+}
+
 # Tell the workflow whether the cache is worth saving. `hashFiles` only sees files under
 # GITHUB_WORKSPACE, so a gate written against ~/.m2 is always empty and the save never runs -- which
 # is silent, and is how the jar stayed uncached. This output is the readable signal.
@@ -46,7 +66,7 @@ fetch() {
          -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
       local want got
       want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
-      got="$(shasum -a 512 "$dest/$stem.$ext" | awk '{print $1}')"
+      got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
       if [ "$want" = "$got" ]; then
         return 0
       fi
@@ -77,7 +97,7 @@ if [ -d "$M2_REPO" ]; then
     # the comparison below is the guard. The POM is Maven metadata and is not needed to load classes.
     if [ -s "$vdir/$base.jar" ] && [ -s "$vdir/$base.jar.sha512" ]; then
       want="$(tr -d ' \t\r\n' < "$vdir/$base.jar.sha512")"
-      got="$(shasum -a 512 "$vdir/$base.jar" | awk '{print $1}')"
+      got="$(sha512_line "$vdir/$base.jar" | awk '{print $1}')"
       if [ "$want" = "$got" ]; then
         echo "--- already present, nothing to fetch"
         report_present yes

@@ -4,6 +4,12 @@
 // the mirror serves the same artifacts and is exempt from that limit. Repository URLs are
 // rewritten in place, so declaration order and everything else stay as the build defines them.
 // Laptops never load this script.
+// Proof for the queue's memory budget: `--info` does not print the daemon's JVM arguments, so
+// the log had no line showing the -Xmx4g override was live. Print the running JVM's own
+// arguments once per build, at configuration start.
+def jvmInputArgs = java.lang.management.ManagementFactory.runtimeMXBean.inputArguments
+println "--- build JVM input arguments: ${jvmInputArgs.join(' ')}"
+
 def CENTRAL = 'https://repo.maven.apache.org/maven2/'
 def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
 

@@ -242,6 +242,14 @@ grep -Eo -- '--init-script [^ ]+' "$HG" | grep -q "hosted-mirror-init.gradle"
 rc_mirror_pass=$?
 check "hosted-gradle.sh passes the mirror init script" 0 $rc_mirror_pass
 
+# 5d. THE BUILD JVM PRINTS ITS OWN HEAP ARGUMENTS. `--info` does not print the daemon's JVM
+#     arguments, so the log had no line proving the -Xmx4g override was live. The init script
+#     logs the running JVM's input arguments once, at configuration start, on every build.
+grep -q "ManagementFactory.runtimeMXBean.inputArguments" "$DIR/.buildkite/commands/hosted-mirror-init.gradle" \
+  && grep -q "inputArguments" "$DIR/.buildkite/commands/hosted-mirror-init.gradle"
+rc_jvm_log=$?
+check "the init script logs the build JVM's input arguments" 0 $rc_jvm_log
+
 # 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
 #    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build

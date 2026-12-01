@@ -3,18 +3,22 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 import android.content.Context
 import android.media.AudioManager
 import app.cash.turbine.test
+import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -34,11 +38,15 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TurnTimingWiringTest {
 
     private val published = mutableListOf<String>()
     private val original = TurnTimingRecord.sink
     private val originalClock = TurnTimingRecord.clockNanos
+
+    @get:Rule
+    val mainCoroutineRule = MainCoroutineRule()
 
     @Before
     fun clearRegistry() {
@@ -476,6 +484,252 @@ class TurnTimingWiringTest {
         assertTrue(
             "absent accounting must leave the acoustic end absent, not stamped with now: $text",
             !text.contains("stage=acoustic_end"),
+        )
+    }
+
+    @Test
+    fun `a deadline firing during recognition defers and the escalation dispatches under the window`() = runTest {
+        var endedAt = -1L
+        // #28 round 2, RED-FIRST: the expiry recheck counts an utterance in recognition as work
+        // and DEFERS instead of closing. A 100 ms window whose deadline fires while the local
+        // router is still recognising must NOT close: the escalation dispatches under window N.
+        TurnTimingRecord.sink = { _, message -> synchronized(published) { published += message } }
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor>()
+        val utteranceFilter = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        // A REAL signal: the deferral is the timer's own recheck, so a mock cannot prove it.
+        val gracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        // A real recognizer STUB, not a mock: recognition must genuinely SUSPEND across the
+        // deadline (Mockito answers cannot suspend).
+        val recognizer = object : au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput,
+                context: au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult {
+                delay(200L) // the deadline (100 ms) fires WHILE this is in flight
+                return au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult(
+                    intent = null,
+                    diagnostic = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic(
+                        modelRelease = null, quant = null, inputFormat = null,
+                        sourceLanguage = "en", translationKind = "none",
+                        classifierLabel = null,
+                        finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
+                        failedStage = "mapper_dialog",
+                        reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_MAPPER_OR_DIALOG_FAILED,
+                        stageLatencyMs = emptyMap(),
+                        totalLatencyMs = 200,
+                        requestId = "test-request",
+                    ),
+                )
+            }
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+                    speechOnsetSample = 0,
+                    speechEndSample = 48_000,
+                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+                    segmentEndStreamPosition = 48_000,
+                ),
+            ),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult(
+                text = "Can you suggest some reading.",
+                detectedLanguage = "en",
+            ),
+        )
+
+        gracePeriodSignal.onWindowEnded = { endedAt = testScheduler.currentTime }
+        gracePeriodSignal.onWakeWordDetected()
+        val window = gracePeriodSignal.currentGeneration
+
+        var dispatchedId: String? = null
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Speaker,
+            listeningMode = au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure.Exposed },
+            onIntent = { _, _, admittedId -> dispatchedId = admittedId },
+        )
+        testScheduler.advanceUntilIdle()
+
+        val id = dispatchedId
+        assertNotNull(
+            "the escalation must still dispatch: recognition outlived the deadline, and the " +
+                "deferral keeps the window open for it (dispatched=$id)",
+            id,
+        )
+        // THE DISCRIMINATOR: without the deferral the deadline closes the window at 100 ms, mid-
+        // recognition, and the escalation guard refuses (dispatchedId stays null). With it, the
+        // close can only happen at the re-armed deadline AFTER recognition settled with nothing:
+        // the dispatch lands under the ORIGINAL window, and the end lands after recognition.
+        assertEquals(
+            "the window ended at the RE-ARMED deadline (after recognition), not the original one",
+            200L,
+            endedAt,
+        )
+    }
+
+    @Test
+    fun `a deadline firing during ASR also defers and the escalation dispatches`() = runTest {
+        var endedAt = -1L
+        // Regression test for the round-3 review: the work marker must cover ASR AND translation,
+        // not only routing. Here the ROUTER answers instantly and it is backend.transcribe that
+        // suspends across the deadline - a marker placed only at routing would let the window
+        // close and the escalation refuse, failing this test.
+        TurnTimingRecord.sink = { _, message -> synchronized(published) { published += message } }
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor>()
+        val utteranceFilter = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        // A REAL signal: the deferral is the timer's own recheck, so a mock cannot prove it.
+        val gracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult {
+                delay(200L) // the deadline (100 ms) fires WHILE ASR is in flight
+                return au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult(
+                    text = "Can you suggest some reading.",
+                    detectedLanguage = "en",
+                )
+            }
+            override val requiredModel = au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec(emptyList(), "")
+            override val capabilities = au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en"))
+            override fun release() {}
+        }
+        // A real recognizer STUB, not a mock: recognition must genuinely SUSPEND across the
+        // deadline (Mockito answers cannot suspend).
+        val recognizer = object : au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput,
+                context: au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult {
+                // instant: the suspension under test is in transcribe, not here
+                return au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult(
+                    intent = null,
+                    diagnostic = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic(
+                        modelRelease = null, quant = null, inputFormat = null,
+                        sourceLanguage = "en", translationKind = "none",
+                        classifierLabel = null,
+                        finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
+                        failedStage = "mapper_dialog",
+                        reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_MAPPER_OR_DIALOG_FAILED,
+                        stageLatencyMs = emptyMap(),
+                        totalLatencyMs = 200,
+                        requestId = "test-request",
+                    ),
+                )
+            }
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+                    speechOnsetSample = 0,
+                    speechEndSample = 48_000,
+                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+                    segmentEndStreamPosition = 48_000,
+                ),
+            ),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+
+        gracePeriodSignal.onWindowEnded = { endedAt = testScheduler.currentTime }
+        gracePeriodSignal.onWakeWordDetected()
+        val window = gracePeriodSignal.currentGeneration
+
+        var dispatchedId: String? = null
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = org.mockito.kotlin.mock(),
+            segmentObserver = org.mockito.kotlin.mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Speaker,
+            listeningMode = au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure.Exposed },
+            onIntent = { _, _, admittedId -> dispatchedId = admittedId },
+        )
+        testScheduler.advanceUntilIdle()
+
+        val id = dispatchedId
+        assertNotNull(
+            "the escalation must still dispatch: recognition outlived the deadline, and the " +
+                "deferral keeps the window open for it (dispatched=$id)",
+            id,
+        )
+        // THE DISCRIMINATOR: without the deferral the deadline closes the window at 100 ms, mid-
+        // recognition, and the escalation guard refuses (dispatchedId stays null). With it, the
+        // close can only happen at the re-armed deadline AFTER recognition settled with nothing:
+        // the dispatch lands under the ORIGINAL window, and the end lands after recognition.
+        assertEquals(
+            "the window ended at the RE-ARMED deadline (after recognition), not the original one",
+            200L,
+            endedAt,
         )
     }
 }

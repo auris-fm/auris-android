@@ -188,6 +188,42 @@ class GracePeriodSignal @Inject constructor() {
     }
 
     private var timerJob: Job? = null
+
+    /**
+     * Utterances captured under THIS window and currently in recognition. The expiry recheck
+     * counts them as work-in-progress (#28): a deadline that fires while the user's speech is
+     * being recognised must NOT close the window — refusing those dropped speech the user spoke
+     * in time. Reset by every close and every open, so it never leaks across windows.
+     */
+    private var utterancesInFlight = 0
+
+    /**
+     * Marks an utterance as entered recognition under the CURRENT window (spec #28 round 2).
+     * Returns the window generation the utterance was marked under; a caller that observes a
+     * different generation at settle simply calls [noteUtteranceSettled] regardless — the
+     * counter is scoped to the window that owned the recognition.
+     */
+    fun noteUtteranceInRecognition() = synchronized(windowLock) {
+        utterancesInFlight++
+        generation
+    }
+
+    /**
+     * Marks an utterance's recognition settled. If the window is still open with no holds and
+     * no timer (the deferred-expiry case), a fresh timer is armed: recognition was the last
+     * work the window had, and the follow-up window survives until it truly goes quiet.
+     */
+    fun noteUtteranceSettled() {
+        val rearm = synchronized(windowLock) {
+            if (utterancesInFlight > 0) utterancesInFlight--
+            if (utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
+                generation
+            } else {
+                null
+            }
+        }
+        if (rearm != null) armTimerForLocked(rearm)
+    }
     private val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     /**
@@ -425,6 +461,10 @@ class GracePeriodSignal @Inject constructor() {
         val wasActive = _isActive.value
         val held = cloudTurns.size
         cloudTurns.clear()
+        // The WIP counter is scoped to the window it marked: every open starts a window with
+        // zero in-flight utterances (the KDoc on the counter promises this for EVERY open,
+        // including onCommandRecognized — which is why the reset lives here, not at one caller).
+        utterancesInFlight = 0
         generation += 1
         _isActive.value = true
         armTimerForLocked(ownedGeneration = generation)
@@ -498,6 +538,14 @@ class GracePeriodSignal @Inject constructor() {
             if (ownedGeneration != generation) return@synchronized null
             if (timerJob !== thisTimer) return@synchronized null
             if (cloudTurns.isNotEmpty()) return@synchronized null
+            // An utterance in recognition is WORK on this window: the expiry recheck counts it
+            // as work-in-progress and DEFERS instead of closing (#28). The utterance's own paths
+            // re-arm the timer — the grace reset at recognition, a hold at dispatch — and its
+            // settle re-arms too; this re-arm is the safety net for the path where neither fires.
+            if (utterancesInFlight > 0) {
+                timerJob = null
+                return@synchronized -1L
+            }
             Trace.record(
                 Event(
                     Kind.Window,
@@ -513,6 +561,11 @@ class GracePeriodSignal @Inject constructor() {
             _isActive.value = false
             ownedGeneration
         } ?: return@launch
+        if (ended == -1L) {
+            // DEFERRED, not ended: re-arm this window's timer under the ownership guard.
+            armTimerForLocked(ownedGeneration)
+            return@launch
+        }
         // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
         // deadlock against a component that calls back in.
         onWindowEnded?.invoke(ended)
@@ -571,6 +624,7 @@ class GracePeriodSignal @Inject constructor() {
             timerJob?.cancel()
             cloudTurns.clear()
             closedByPrivacy = true
+            utterancesInFlight = 0
             _isActive.value = false
             generation
         } ?: return

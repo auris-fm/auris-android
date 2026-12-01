@@ -88,7 +88,7 @@ class VoiceLifecycleWiringTest {
                     templateResolver = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver(emptyMap()),
                     currentLocale = { java.util.Locale.ENGLISH }, playbackContextMonitor = monitor,
                     audioPlayer = null, gracePeriodSignal = signal,
-                                    )
+                )
                 val prepared = sink.prepareTurn(
                     request = "PRIVATE UTTERANCE", context = PlaybackContext(),
                     isLiveGraceTurn = true, capturedOrigin = signal.currentGeneration, isWakeOriginated = true,
@@ -161,27 +161,28 @@ class VoiceLifecycleWiringTest {
     }
 
     @Test
-    fun `the foreground monitor records its actual background transition`() = runTest {
+    fun `the foreground monitor only publishes the transition and never closes grace`() = runTest {
+        // spec #28 round 2: the backgrounded close keys on the gate's own result, observed by the
+        // service's Off observer (onCaptureDisallowed). The monitor is a publisher: closing grace
+        // from a separate collector raced the gate's observation of the same flow. Its transition
+        // is visible in the published foreground flow, and grace is untouched.
         LifecycleLogCapture().use { log ->
             val visibility = MutableStateFlow(true)
             val lifecycle = mock<au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider>()
             whenever(lifecycle.isInForeground).thenReturn(visibility)
             val signal = GracePeriodSignal()
-            au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, backgroundScope, signal)
+            val monitor = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, backgroundScope)
             runCurrent()
             signal.onWakeWordDetected()
+            assertTrue("the wake opens a window", signal.isActive.value)
             visibility.value = false
             runCurrent()
-            assertTrue(log.lines().any { it.contains("reason=Backgrounded source=Foreground") && it.contains("prior_active=true active=false") })
-            visibility.value = true
-            runCurrent()
-            signal.onWakeWordDetected()
-            val hold = signal.holdCloudTurn()!!
-            visibility.value = false
-            runCurrent()
-            assertTrue(signal.isActive.value)
-            assertTrue(log.lines().any { it.contains("reason=BackgroundHoldPreserved source=Foreground") && it.contains("prior_active=true active=true holds_before=1 holds_after=1") })
-            signal.finishCloudTurn(hold)
+            assertTrue("backgrounding must not close grace from the monitor", signal.isActive.value)
+            assertFalse("the monitor still publishes the foreground state", monitor.isInForeground.value)
+            assertTrue(
+                "no grace event may carry the monitor's foreground source",
+                log.lines().none { it.contains("source=Foreground") },
+            )
         }
     }
 
@@ -203,7 +204,7 @@ class VoiceLifecycleWiringTest {
                 val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                     override val isInForeground = visibility
                 }
-                val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, scope, signal)
+                val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, scope)
                 val playbackState = MutableStateFlow(
                     au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
                         state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED,
@@ -252,7 +253,7 @@ class VoiceLifecycleWiringTest {
                     templateResolver = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver(emptyMap()),
                     currentLocale = { java.util.Locale.ENGLISH }, playbackContextMonitor = playbackMonitor,
                     audioPlayer = null, gracePeriodSignal = signal,
-                                                    )
+                )
                 val executor = au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor(
                     playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                     chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = cloudSink,
@@ -433,7 +434,7 @@ class VoiceLifecycleWiringTest {
                 val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                     override val isInForeground = visibility
                 }
-                val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, scope, signal)
+                val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycle, scope)
                 val playbackState = MutableStateFlow(
                     au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
                         state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED,

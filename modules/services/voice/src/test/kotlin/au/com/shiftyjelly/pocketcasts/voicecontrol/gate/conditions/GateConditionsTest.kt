@@ -143,7 +143,6 @@ class GateConditionsTest {
                 override val isInForeground = MutableStateFlow(isForeground)
             },
             scope = scope,
-            gracePeriodSignal = GracePeriodSignal(),
         )
     }
 }

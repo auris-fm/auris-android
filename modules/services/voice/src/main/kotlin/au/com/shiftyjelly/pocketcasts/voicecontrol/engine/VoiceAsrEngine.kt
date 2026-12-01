@@ -1044,6 +1044,11 @@ class VoiceAsrEngine @Inject constructor(
         // handler, router unavailable, bleed drop, ASR failure or empty/non-content transcript —
         // would leave the registry holding one live entry forever, so the finally finishes any
         // record that is still registered when segment processing ends without a dispatch.
+        // THE WORK MARKER COVERS ALL OF RECOGNITION, NOT JUST ROUTING (review, PR 153 round 2):
+        // admission is the earliest point this utterance is pipeline work — ASR and translation
+        // run inside the body — so the expiry recheck defers from here, and the matching finally
+        // settles. Marking only at routing still let the deadline fire during ASR/translation.
+        gracePeriodSignal.noteUtteranceInRecognition()
         var dispatched = false
         var cancelled = false
         try {
@@ -1052,6 +1057,7 @@ class VoiceAsrEngine @Inject constructor(
             cancelled = true
             throw ce
         } finally {
+            gracePeriodSignal.noteUtteranceSettled()
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }

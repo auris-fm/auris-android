@@ -486,26 +486,27 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `a privacy-closed window is not current even at a matching generation`() = runTest {
-        // third correction: currentness must reject a closed window, not just compare numbers.
-        // A privacy close means nothing keeps listening, so a request whose window was closed must not
-        // be admitted simply because its generation still matches.
+    fun `a capture-disallowed window is not current even at a matching generation`() = runTest {
+        // Currentness rejects a closed window. The only closes that admit an in-flight retry are
+        // the ones that never happen: with capture still allowed (backgrounded, screen off) the
+        // foreground monitor no longer closes the window at all, so any close the executor sees
+        // here had capture go disallowed. The test is pinned on the capture-disallowed close.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
         val executor = sinks.executor(signal)
 
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
-        signal.onAppBackgrounded() // the privacy close invalidates the window
+        signal.onCaptureDisallowed() // capture disallowed invalidates the window
 
         assertFalse(
-            "a closed window must not read as current",
+            "a capture-disallowed window must not read as current",
             signal.isCurrent(window),
         )
 
         executor.execute(
             VoiceIntent.CloudRoute(
-                request = "after backgrounding",
+                request = "after capture disallowed",
                 tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
@@ -947,9 +948,10 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `a prepared retry whose window was closed by privacy is refused before dispatch`() = runTest {
-        // The privacy half belongs to the caller: the sink cannot observe the grace signal, so the
-        // executor refuses a closed window for a retry exactly as it does for a first attempt.
+    fun `a prepared retry whose window was closed by capture disallowed is refused before dispatch`() = runTest {
+        // The refusal half belongs to the caller: the sink cannot observe the grace signal, so the
+        // executor refuses a window closed by CAPTURE BECOMING DISALLOWED exactly as it does for a
+        // first attempt. A backgrounded close is NOT this case -- see the test after this one.
         val sinks = FakeSinks()
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()
         val executor = sinks.executor(signal)
@@ -964,7 +966,7 @@ class VoicePlaybackIntentExecutorTest {
             conversationMode = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudConversationMode.Create,
             capturedOrigin = window,
         )
-        signal.onAppBackgrounded() // the privacy close invalidates the window
+        signal.onCaptureDisallowed() // capture disallowed invalidates the window
 
         executor.execute(
             VoiceIntent.CloudRoute(
@@ -976,7 +978,7 @@ class VoicePlaybackIntentExecutorTest {
         )
 
         assertTrue(
-            "a retry under a closed window must not reach the sink " +
+            "a retry under a capture-disallowed window must not reach the sink " +
                 "(dispatches=${sinks.fakeCloudRoute.preparedDispatches})",
             sinks.fakeCloudRoute.preparedDispatches.isEmpty(),
         )

@@ -78,6 +78,44 @@ check('PR controls run when the release scripts change') do
   paths.include?('.buildkite/**')
 end
 
+# The Sentry-mapping warning must not fire when the upload WILL happen. The lane
+# exports SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT and both the plugin and
+# sentry-cli read those, but the warning checked only the Gradle property
+# `sentryAndroidProject` -- so build 117 printed it while the uploads ran
+# (they failed on DNS, which is a different defect). The println lives in the
+# app, automotive and wear scripts; every one of them must check the
+# environment FIRST and only warn when neither source is present.
+# Each module's warning must be a GUARDED println matching the upload's own
+# decision. The upload runs only when shouldUploadDebugFiles is true, which
+# requires CI -- so the guard must read the SAME condition (root publishes it
+# as project.extra["aurisSentryUpload"] from applyCommonSentryConfiguration,
+# applied before module scripts run), plus all three SENTRY_* inputs. One
+# regex per module over the guarded println: moving the println outside the
+# guard, dropping an env input, or dropping the CI term fails by name.
+MODULE_PROPERTIES = {
+  'app' => 'sentryAndroidProject',
+  'automotive' => 'sentryAutomotiveProject',
+  'wear' => 'sentryWearProject',
+}.freeze
+root_body = File.read(File.join(ROOT, 'build.gradle.kts'))
+check('root publishes aurisSentryUpload from shouldUploadDebugFiles (CI-gated)') do
+  !root_body.match(/val shouldUploadDebugFiles = System\.getenv\(\)\["CI"\]\.toBoolean\(\)[\s\S]*?project\.extra\["aurisSentryUpload"\] = shouldUploadDebugFiles/).nil?
+end
+MODULE_PROPERTIES.each do |mod, prop|
+  body = File.read(File.join(ROOT, mod, 'build.gradle.kts'))
+  guarded = %r{val sentryWired = project\.extra\["aurisSentryUpload"\] == true &&\n\s*!System\.getenv\("SENTRY_AUTH_TOKEN"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_ORG"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_PROJECT"\)\.isNullOrBlank\(\)\n\s*if \(!sentryWired && project\.findProperty\("#{prop}"\)\?\.toString\(\)\.isNullOrBlank\(\)\) \{\n\s*println\("WARNING: Sentry configuration not found\.}
+  check("#{mod}: the Sentry warning is guarded by the upload condition (CI + env triple) for #{prop}") do
+    !guarded.match(body).nil?
+  end
+end
+check('PR controls run when a Gradle script changes') do
+  Array(pr.dig(true, 'pull_request', 'paths')).include?('**/build.gradle.kts')
+end
+check('queue path rule includes Gradle scripts') do
+  # The queue scope regex escapes its dots, so look for the escaped form.
+  File.read(File.join(WF, 'release-script-controls.yml')).include?('build\\.gradle\\.kts$')
+end
+
 # The trigger itself must not depend on a job that does not exist: a typo there
 # makes GitHub fail the whole workflow rather than run it.
 dangling = needs - jobs.keys

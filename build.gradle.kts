@@ -489,6 +489,11 @@ fun Project.applyCommonSentryConfiguration() {
 
         val shouldUploadDebugFiles = System.getenv()["CI"].toBoolean() &&
             !project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+        // The module warning guards must read THIS decision, not re-derive it
+        // (root's subprojects{} applies the plugin config before module scripts
+        // run, so the extra property is set by then). If the two drift, a
+        // skipped upload can go un-warned.
+        project.extra["aurisSentryUpload"] = shouldUploadDebugFiles
         includeProguardMapping = shouldUploadDebugFiles
         includeSourceContext = shouldUploadDebugFiles
 

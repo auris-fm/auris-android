@@ -55,7 +55,18 @@ android {
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            if (project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()) {
+            // The lane exports SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT and the
+            // plugin and sentry-cli read those; the Gradle property is the
+            // laptop path. Warn only when NEITHER source is present, so a
+            // fully wired build never prints a false alarm.
+            // Same decision the upload makes (see root build.gradle.kts): the plugin
+            // uploads only when CI is set and the skip flag is off, so without
+            // CI even a fully credentialed shell would skip silently.
+            val sentryWired = project.extra["aurisSentryUpload"] == true &&
+                !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
+                !System.getenv("SENTRY_ORG").isNullOrBlank() &&
+                !System.getenv("SENTRY_PROJECT").isNullOrBlank()
+            if (!sentryWired && project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()) {
                 println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
             }
         }

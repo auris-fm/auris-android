@@ -24,6 +24,12 @@ fail() {
   exit 1
 }
 
+# Require the digest tool UP FRONT, before any download: discovering it missing after four
+# retries wastes the fetches and reads as a network problem.
+if ! command -v shasum >/dev/null 2>&1 && ! command -v sha512sum >/dev/null 2>&1; then
+  fail "no SHA-512 digest tool available: install either 'shasum' or 'sha512sum'"
+fi
+
 # The digest tool is NOT assumed: macOS ships Perl's `shasum`, Ubuntu-based Linux images ship
 # coreutils' `sha512sum` and often not the former (the hosted Linux image is the case in point).
 # Require one up front with a clear error -- a bare "command not found" from inside the verify

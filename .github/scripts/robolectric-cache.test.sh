@@ -20,7 +20,9 @@ DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # file here is how the release workflow's copy went uncached in the first place.
 WFS="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.github/workflows" | sort)"
 # And every Buildkite pipeline that does.
-BK="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.buildkite" --include='*.yml' --include='*.yaml' | sort)"
+# The suite can live inline in the YAML or in a step script it calls (hosted-voice-tests.sh):
+# a pipeline that only calls the script still carries the voice gate.
+BK="$(grep -rlE ':modules:services:voice:testDebugUnitTest|hosted-voice-tests\.sh' "$DIR/.buildkite" --include='*.yml' --include='*.yaml' | sort)"
 if [ -z "$WFS" ] && [ -z "$BK" ]; then echo "FAIL: nothing runs the voice suite"; exit 1; fi
 PASS=0; FAIL=0
 check() {
@@ -57,7 +59,9 @@ cat > /tmp/rc-key.rb <<'RUBY'
 RUBY
 for wf in $WFS; do
   ruby -ryaml -rdigest /tmp/rc-key.rb "$wf" "$DIR" > /tmp/rc-key.out 2>&1
-  check "the cache key changes when either input changes ($(basename "$wf"))" 0 $?
+  # NB: capture the exit FIRST — $(basename) in the message would clobber $?
+  rc=$?
+  check "the cache key changes when either input changes ($(basename "$wf"))" 0 $rc
   sed 's/^/    /' /tmp/rc-key.out
 done
 
@@ -77,7 +81,8 @@ cat > /tmp/rc-path.rb <<'RUBY'
 RUBY
 for wf in $WFS; do
   ruby -ryaml /tmp/rc-path.rb "$wf" > /tmp/rc-path.out 2>&1
-  check "the cached path is Robolectric's Maven local repository ($(basename "$wf"))" 0 $?
+  rc=$?
+  check "the cached path is Robolectric's Maven local repository ($(basename "$wf"))" 0 $rc
   sed 's/^/    /' /tmp/rc-path.out
 done
 
@@ -111,7 +116,8 @@ cat > /tmp/rc-noprefetch.rb <<'RUBY'
 RUBY
 for wf in $WFS; do
   ruby -ryaml /tmp/rc-noprefetch.rb "$wf" > /tmp/rc-noprefetch.out 2>&1
-  check "the seed script is the only fetch, and the plain-JUnit job has no cache ($(basename "$wf"))" 0 $?
+  rc=$?
+  check "the seed script is the only fetch, and the plain-JUnit job has no cache ($(basename "$wf"))" 0 $rc
   sed 's/^/    /' /tmp/rc-noprefetch.out
 done
 
@@ -144,7 +150,7 @@ sed 's/^/    /' /tmp/rc-coverage.out
 #    carries no seed at all. Ephemeral hosted agents have no cross-run cache, so the seed
 #    before the suite IS the cache claim there; a step that reorders (suite first) would
 #    turn a Maven outage into a red suite instead of a red seed.
-cat > /tmp/rc-bk.rb <<'RUBY'
+cat > /tmp/rc-bk.rb <<'BK'
   pipe = YAML.load_file(ARGV[0])
   steps = pipe.is_a?(Hash) && pipe["steps"] ? pipe["steps"] : pipe
   voices = []
@@ -152,10 +158,14 @@ cat > /tmp/rc-bk.rb <<'RUBY'
   steps.each do |s|
     cmd = s.is_a?(Hash) ? s["command"].to_s : s.to_s
     label = s.is_a?(Hash) ? (s["label"] || "?").to_s : "?"
-    if cmd.include?(":modules:services:voice:testDebugUnitTest")
+    if cmd.include?(":modules:services:voice:testDebugUnitTest") || cmd.include?("hosted-voice-tests.sh")
       voices << label
-      abort "#{label}: no robolectric-seed.sh before the suite" unless cmd.include?("robolectric-seed.sh") && cmd.index("robolectric-seed.sh") < cmd.index(":modules:services:voice:testDebugUnitTest")
-      abort "#{label}: fetches android-all outside the seed script" if cmd.include?("repo1.maven.org")
+      # The seed runs before the suite — inline (task string in the command) or via the step
+      # script, which must both seed and run the suite (checked in the script itself below).
+      unless cmd.include?("hosted-voice-tests.sh")
+        abort "#{label}: no robolectric-seed.sh before the suite" unless cmd.include?("robolectric-seed.sh") && cmd.index("robolectric-seed.sh") < cmd.index(":modules:services:voice:testDebugUnitTest")
+        abort "#{label}: fetches android-all outside the seed script" if cmd.include?("repo1.maven.org")
+      end
     elsif cmd.include?(":modules:services:repositories:testDebugUnitTest")
       plains << label
       abort "#{label}: plain-JUnit step must not seed or fetch android-all" if cmd.include?("robolectric-seed.sh") || cmd.include?("android-all") || cmd.include?("repo1.maven.org")
@@ -163,10 +173,23 @@ cat > /tmp/rc-bk.rb <<'RUBY'
   end
   abort "no Buildkite step runs the voice suite" if voices.empty?
   puts "Buildkite: #{voices.size} voice step(s) seed before running, #{plains.size} plain-JUnit step(s) carry no seed"
-RUBY
+
+  # 4b. NO INLINE SHELL IN ANY STEP COMMAND. The docker plugin runs step commands with
+  #     /bin/sh -e -c, which is dash on Debian/Ubuntu: bash-only syntax (pipefail, set -o,
+  #     pipes) either dies at once or behaves differently. Every command is a single call
+  #     of a script under .buildkite/commands/, which carries its own bash shebang.
+  steps.each do |s|
+    cmd = s.is_a?(Hash) ? s["command"].to_s : s.to_s
+    label = s.is_a?(Hash) ? (s["label"] || "?").to_s : "?"
+    abort "#{label}: inline shell (pipe/set -o/newline) — move it into a .buildkite/commands/*.sh" if cmd.match?(/pipefail|set -o|\||&&|;|\n/)
+    abort "#{label}: command is not a single .buildkite/commands/*.sh call: #{cmd[0,60]}" unless cmd.match?(%r{\A\.buildkite/commands/[A-Za-z0-9._-]+\.sh( |\z)})
+  end
+  puts "Buildkite: every step command is a single .buildkite/commands/*.sh call"
+BK
 for pipe in $BK; do
   ruby -ryaml /tmp/rc-bk.rb "$pipe" > /tmp/rc-bk.out 2>&1
-  check "every Buildkite voice step seeds before the suite; plain-JUnit steps carry none ($(basename "$pipe"))" 0 $?
+  rc=$?
+  check "every Buildkite voice step seeds before the suite; plain-JUnit steps carry none ($(basename "$pipe"))" 0 $rc
   sed 's/^/    /' /tmp/rc-bk.out
 done
 

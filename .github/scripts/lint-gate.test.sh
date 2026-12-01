@@ -25,10 +25,19 @@ ruby -ryaml "$DIR/.github/scripts/lint-gate-pipeline.rb" "$PIPE" > /tmp/lg.out 2
 check "pipeline.hosted.yml runs :app:lintDebug under the old check name" 0 $?
 sed 's/^/    /' /tmp/lg.out
 
-# 3. the gate's premise: abortOnError and the baselines
-grep -q "abortOnError = true" "$DIR/build.gradle.kts" 2>/dev/null || \
-  grep -rq "abortOnError" "$DIR/build.gradle.kts"
-check "the root build keeps abortOnError" 0 $?
+# 3. the gate's premise: abortOnError and the baselines. The assertion is fixture-driven so the
+#    control itself is falsifiable: a root build that sets abortOnError = false (or drops it) must
+#    FAIL this control, not pass via a fallback that greps the string alone.
+W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+root_gate_ok() { grep -q "abortOnError = true" "$1" 2>/dev/null; }
+printf 'lint {\n        abortOnError = true\n}\n' > "$W/true.gradle"
+printf 'lint {\n        abortOnError = false\n}\n' > "$W/false.gradle"
+printf 'lint {\n}\n' > "$W/absent.gradle"
+root_gate_ok "$W/true.gradle"; check "fixture with abortOnError = true passes" 0 $? # sanity
+if root_gate_ok "$W/false.gradle"; then FAIL=$((FAIL+1)); echo "FAIL: abortOnError = false passes the gate premise"; else PASS=$((PASS+1)); echo "ok: abortOnError = false fails the gate premise"; fi
+if root_gate_ok "$W/absent.gradle"; then FAIL=$((FAIL+1)); echo "FAIL: a missing abortOnError passes the gate premise"; else PASS=$((PASS+1)); echo "ok: a missing abortOnError fails the gate premise"; fi
+root_gate_ok "$DIR/build.gradle.kts"
+check "the root build keeps abortOnError = true" 0 $?
 BASELINES="$(find "$DIR" -name 'lint-baseline.xml' -not -path '*/build/*' | wc -l | tr -d ' ')"
 [ "$BASELINES" -gt 0 ]
 check "per-module lint baselines still exist ($BASELINES found)" 0 $?

@@ -330,6 +330,9 @@ cat > "$WORK/scope.rb" <<'RUBY'
   pins.each do |p|
     abort "PR path filter misses #{p}" unless paths.include?(p)
   end
+  # A change to the hosted pipeline itself must run the controls too — a YAML-only edit that
+  # skips the controls ships an unguarded pipeline change.
+  abort "PR path filter misses .buildkite/**" unless paths.include?(".buildkite/**")
   # The in-job scope decides for merge_group, where there is no path filter at all.
   scope = wf["jobs"]["controls"]["steps"].map { |s| s["run"].to_s }.find { |r| r.include?("run=true") }
   abort "no in-job scope decision found" unless scope
@@ -337,6 +340,7 @@ cat > "$WORK/scope.rb" <<'RUBY'
   abort "cannot read the scope regex" unless regex
   re = Regexp.new(regex)
   pins.each { |p| abort "queue scope misses #{p}" unless re.match?(p) }
+  abort "queue scope misses the hosted pipeline (.buildkite/pipeline.hosted.yml)" unless re.match?(".buildkite/pipeline.hosted.yml")
   puts "both pins trigger the controls, on PRs and in the queue"
 RUBY
 ruby -ryaml "$WORK/scope.rb" "$DIR/.github/workflows/release-script-controls.yml" > "$WORK/scope.out" 2>&1
@@ -376,6 +380,7 @@ M2_B="$WORK/m2-notools"
 ROBOLECTRIC_M2_DIR="$M2_B" ROBOLECTRIC_MAVEN_REPO="file://$REPO" PATH="$BIN_B" bash "$SEED" > "$WORK/notools.out" 2>&1
 check_nonzero "with neither digest tool the seed fails closed" $?
 grep -qi "digest" "$WORK/notools.out" && ok "the no-tool failure names the digest requirement" || bad "no-tool failure is not diagnosable: $(tail -1 "$WORK/notools.out")"
+grep -q "attempt 1/" "$WORK/notools.out" && bad "the no-tool run downloaded before discovering the missing tool" || ok "the no-tool run fails before any download"
 [ -e "$M2_B/$REL.jar" ] && bad "the no-tool run left a jar behind" || ok "the no-tool run installs nothing"
 
 echo "$PASS passed, $FAIL failed"

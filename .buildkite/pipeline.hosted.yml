@@ -32,14 +32,9 @@ env:
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
-    command: |
-      set -o pipefail
-      bash .github/scripts/robolectric-seed.sh
-      bash .buildkite/commands/hosted-gradle.sh :modules:services:voice:testDebugUnitTest --info 2>&1 | tee voice-test-output.log
-      echo "--- android-all files present under the local Maven repository ---"
-      find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true
-      echo "--- resolver lines from the test log ---"
-      grep -iE "android-all|robolectric.*\.m2" voice-test-output.log | head -20 || true
+    # Inline only via the script: the docker plugin runs commands with /bin/sh (dash, no
+    # pipefail — build #12 died on `set -o pipefail` before Gradle started).
+    command: ".buildkite/commands/hosted-voice-tests.sh"
     plugins:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"

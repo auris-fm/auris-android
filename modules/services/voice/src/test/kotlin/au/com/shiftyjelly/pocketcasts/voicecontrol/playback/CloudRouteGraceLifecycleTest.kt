@@ -80,10 +80,9 @@ class CloudRouteGraceLifecycleTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         signal.onWakeWordDetected()
         val origin = signal.currentGeneration
-        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD)
-        player.writeToSink = { _, _, _, count -> count }
         var head = 0L
-        player.readPlaybackHeadFrames = { head }
+        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD, playbackHeadReader = { head })
+        player.writeToSink = { _, _, _, count -> count }
         val terminal = CompletableDeferred<Unit>()
         val sink = sink(signal, origin, player) {
             flow {
@@ -191,9 +190,8 @@ class CloudRouteGraceLifecycleTest {
         val signal = GracePeriodSignal(timeoutMs = 100L)
         signal.onWakeWordDetected()
         val origin = signal.currentGeneration
-        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD)
+        val player = CloudAudioPlayer(RuntimeEnvironment.getApplication(), writerExecutor = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.CALLER_THREAD, playbackHeadReader = { 0L })
         player.writeToSink = { _, _, _, count -> count }
-        player.readPlaybackHeadFrames = { 0L }
         val playing = CompletableDeferred<Unit>()
         val sink = sink(signal, origin, player) {
             flow {

@@ -416,6 +416,54 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeGetInPro
     return static_cast<jint>(copied);
 }
 
+// The ABSOLUTE stream frame of the active utterance's retained-buffer sample 0, for the
+// generation the caller carries from its snapshot. Zeros when inactive, stale or unaccounted.
+extern "C" JNIEXPORT void JNICALL
+Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeGetInProgressOrigin(
+    JNIEnv* env,
+    jclass /*clazz*/,
+    jlong generation,
+    jlongArray jOut)
+{
+    int64_t out[2] = {0, 0};
+    auto* processor = gVadProcessor.acquire();
+    if (processor != nullptr) {
+        processor->getInProgressOrigin(generation, out);
+        gVadProcessor.release();
+    }
+    jlong header[2] = {out[0], out[1]};
+    env->SetLongArrayRegion(jOut, 0, 2, header);
+}
+
+// A cursor read of the ACTIVE utterance's retained PCM, for the generation the caller carries.
+// Returns the number of samples copied; 0 when inactive, stale or out of range.
+extern "C" JNIEXPORT jint JNICALL
+Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeGetInProgressRange(
+    JNIEnv* env,
+    jclass /*clazz*/,
+    jlong generation,
+    jint fromSample,
+    jshortArray jOut)
+{
+    jsize capacity = env->GetArrayLength(jOut);
+    jshort* elements = env->GetShortArrayElements(jOut, nullptr);
+    if (elements == nullptr) {
+        return 0;
+    }
+    auto* processor = gVadProcessor.acquire();
+    jint copied = 0;
+    if (processor != nullptr) {
+        copied = static_cast<jint>(processor->getInProgressRange(
+            generation,
+            static_cast<int32_t>(fromSample),
+            reinterpret_cast<int16_t*>(elements),
+            static_cast<int32_t>(capacity)));
+        gVadProcessor.release();
+    }
+    env->ReleaseShortArrayElements(jOut, elements, 0); // copy back
+    return copied;
+}
+
 // Frames the VAD has consumed from capture since start. Exposed so a test can assert captured audio
 // reaches the VAD, which a liveness check alone cannot show while no speech event fires.
 extern "C" JNIEXPORT jlong JNICALL

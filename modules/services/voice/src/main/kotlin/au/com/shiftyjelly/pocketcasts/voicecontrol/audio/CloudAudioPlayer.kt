@@ -58,6 +58,12 @@ class CloudAudioPlayer(
     // The most audio that may wait to be written. Reaching it fails the answer explicitly rather than
     // dropping frames silently or blocking the receive path.
     private val maxQueuedBytes: Int = MAX_QUEUED_BYTES,
+    // Reads the track's playback head in frames. Null in production, where the track's own
+    // playbackHeadPosition IS the authoritative head. A test supplies this collaborator to pin
+    // or hide the head; its null result then means "not observable", and every reader treats
+    // that as authoritative — no fallback to the platform head fabricates an observation the
+    // supplier said does not exist.
+    private val playbackHeadReader: ((AudioTrack) -> Long?)? = null,
 ) {
     /**
      * This stream's claim on the routed observation, taken when playback starts.
@@ -420,7 +426,7 @@ class CloudAudioPlayer(
         }
     }
 
-    private suspend fun awaitProgress(stallMs: Long, done: () -> Boolean): Boolean {
+    private suspend fun awaitProgress(stallMs: Long, done: () -> Boolean, aborted: (() -> Boolean)? = null): Boolean {
         val progress = writerProgress
         val before: Int
         synchronized(progress) { before = progress.units }
@@ -429,6 +435,9 @@ class CloudAudioPlayer(
             synchronized(progress) {
                 if (done() || progress.units != before) return true
             }
+            // An abort (an intentional interruption of THIS answer) ends the wait before the
+            // stall timeout — the stop is the answer's end, not a writer fault.
+            if (aborted?.invoke() == true) return false
             if (System.nanoTime() >= deadline) {
                 Timber.w("[CloudAudio] writer made no progress in %d ms", stallMs)
                 return false
@@ -448,7 +457,7 @@ class CloudAudioPlayer(
      * "still working" from "never coming back". Completion is checked on every poll too, so an
      * already-empty queue ends the wait at once instead of sitting out a window.
      */
-    private suspend fun awaitWriterIdle(): Boolean {
+    private suspend fun awaitWriterIdle(epochAtStart: Long): Boolean {
         val idle = kotlinx.coroutines.CompletableDeferred<Unit>()
         try {
             writerExecutor.execute { idle.complete(Unit) }
@@ -456,7 +465,9 @@ class CloudAudioPlayer(
             return true
         }
         while (!idle.isCompleted) {
-            if (!awaitProgress(writerStallTimeoutMs, done = { idle.isCompleted })) {
+            // An intentional interruption while the writer is still working ends the wait now:
+            // the head would never reach the submitted count, and that is not a local fault.
+            if (!awaitProgress(writerStallTimeoutMs, done = { idle.isCompleted }, aborted = { interruptionEpoch.get() != epochAtStart })) {
                 return false
             }
         }
@@ -496,6 +507,8 @@ class CloudAudioPlayer(
     private fun startPlaybackRun() {
         trackGeneration += 1L
         trackFrames = 0L
+        // A fresh answer invalidates any stop that landed before its drain ever ran.
+        stoppedBeforeDrain.set(false)
         submittedSamples = 0L
         audioWritten = false
         // The failure flag is owned by THIS playback run (reviewer 4356625874): play() is called for
@@ -570,16 +583,36 @@ class CloudAudioPlayer(
     }
 
     /** Whether the output is observed to have consumed everything submitted to it. */
-    enum class Completion { Consumed, Unconsumed, Unknown }
+    enum class Completion { Consumed, Unconsumed, Unknown, Interrupted }
 
     /**
      * Reads the track's playback head in TRACK frames, or null when it cannot be observed. Test seam
      * mirrors [readAudioTimestamp]; the default is the platform's own head position.
      */
-    var readPlaybackHeadFrames: ((track: AudioTrack) -> Long?)? = null
-
     /** The frames handed to the current track so far. Exposed for tests that drive the head seam. */
     fun trackFramesForTest(): Long = trackFrames
+
+
+
+    /**
+     * How far into the answer's playback the user has actually heard, in milliseconds: the
+     * track's playback head in its own sample rate. Null when the head cannot be observed —
+     * the interruption report then omits the position rather than claiming one.
+     */
+    fun playbackPositionMs(): Long? {
+        val t = audioTrack ?: return null
+        // The injected reader is authoritative when present: its null means the head is not
+        // observable and the position is OMITTED, not replaced by the platform's reading — a
+        // stale or silenced track would otherwise report a position nothing observed.
+        val headFrames = if (playbackHeadReader != null) {
+            playbackHeadReader.invoke(t) ?: return null
+        } else {
+            t.playbackHeadPosition.toLong()
+        }
+        val sampleRate = t.sampleRate
+        if (sampleRate <= 0) return null
+        return headFrames * 1000L / sampleRate
+    }
 
     /**
      * Drains the queued frames and then WAITS until the output is observed to have played them, per
@@ -594,8 +627,25 @@ class CloudAudioPlayer(
      */
     suspend fun drainAndAwaitCompletion(timeoutMs: Long = 10_000L): Completion {
         if (released) return Completion.Unknown
+        // The epoch is bound FIRST: a stop that lands while this drain is still waiting for the
+        // writer — before any frame count is read, before the head is polled — belongs to this
+        // answer too, not only one that arrives during the head polling below.
+        val epochAtStart = interruptionEpoch.get()
+        val interruptedBeforeEntry = stoppedBeforeDrain.getAndSet(false)
+        if (interruptedBeforeEntry) {
+            // The stop landed before this drain entered: the answer is already silenced, so
+            // waiting on the writer — or on a head that will never move — is futile. This IS
+            // the interruption, not a stalled write.
+            stop()
+            return Completion.Interrupted
+        }
         scheduleDrain()
-        if (!awaitWriterIdle()) {
+        if (!awaitWriterIdle(epochAtStart)) {
+            if (interruptionEpoch.get() != epochAtStart) {
+                // The interruption landed while the writer was still working.
+                stop()
+                return Completion.Interrupted
+            }
             // A stalled write: what was queued behind it is not written, so the answer is cut short.
             stop()
             return Completion.Unconsumed
@@ -614,13 +664,23 @@ class CloudAudioPlayer(
                     // not fall through to the real head, which would fabricate an observation the
                     // test explicitly said does not exist.
                     val observed: Long? = when {
-                        readPlaybackHeadFrames != null -> t?.let { readPlaybackHeadFrames!!.invoke(it) }
+                        playbackHeadReader != null -> t?.let { playbackHeadReader.invoke(it) }
                         t != null -> t.playbackHeadPosition.toLong()
                         else -> null
                     }
                     if (observed != null) {
                         headWasObservable = true
                         if (observed >= submittedAtSubmitTime) break
+                    }
+                    if (interruptionEpoch.get() != epochAtStart) {
+                        // An intentional interruption silenced the track: the head will never
+                        // reach the submitted count, and that is not a local fault.
+                        break
+                    }
+                    if (interruptedBeforeEntry) {
+                        // The stop landed after the terminal but before this drain entered:
+                        // the head of a stopped track will never arrive.
+                        break
                     }
                     kotlinx.coroutines.delay(20L)
                 }
@@ -631,10 +691,39 @@ class CloudAudioPlayer(
         }
         stop()
         return when {
+            interruptionEpoch.get() != epochAtStart || interruptedBeforeEntry -> Completion.Interrupted
             head != null -> Completion.Consumed
             headWasObservable -> Completion.Unconsumed
             else -> Completion.Unknown
         }
+    }
+
+    /**
+     * Bumped by every INTENTIONAL interruption (barge-in or a server interrupt). A drain in
+     * flight recognises a cut that lands DURING its own wait by the epoch moving past the value
+     * it recorded at its start — so a stop belongs to the answer being drained, and the next
+     * answer on this same player can never inherit the previous answer's interruption.
+     */
+    private val interruptionEpoch = java.util.concurrent.atomic.AtomicLong(0)
+
+    /**
+     * A stop for speech that landed BEFORE the next drain entered: the drain then binds the
+     * already-incremented epoch as its baseline and would wait for a head that was stopped.
+     * The flag carries the interruption across that gap; a new answer's playback run clears it,
+     * so it can only ever describe the answer the drain is about to judge.
+     */
+    private val stoppedBeforeDrain = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Stop playback as an intentional interruption and tell the drain: a barge-in or server
+     * interrupt cuts buffered audio on purpose, so [drainAndAwaitCompletion] returns promptly
+     * with [Completion.Interrupted] instead of polling a silenced track to its timeout and
+     * reporting the answer as locally cut short.
+     */
+    fun stopForSpeechInterruption() {
+        interruptionEpoch.incrementAndGet()
+        stoppedBeforeDrain.set(true)
+        stop()
     }
 
     /**

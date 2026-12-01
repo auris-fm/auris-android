@@ -350,7 +350,10 @@ PRODSTUB
   ANDROID_UPLOAD_KEY_ALIAS=upload \
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
-  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false" \
+  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
+sentryAuthToken=dummy-token-for-fixture
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
   https_proxy=http://localhost:7897 \
   BUILDKITE_BUILD_NUMBER=8522 \
@@ -361,7 +364,13 @@ check "producer runs and carries its built version" 0 "$?"
 # uploads when CI=true and the token/org/project properties are present, and
 # the release secrets carry them. An explicit skip flag (added when the
 # secrets had no token) silently turns crash reports into unsymbolicated
-# stack traces, so its presence fails this row.
+# stack traces, so its presence fails this row. But a skip-flag scan of a
+# MISSING or WRONG args file would fail to read as evidence: if the stub
+# stopped recording, this row would pass on absence. So the row first
+# requires the file to exist and to carry the release task itself.
+[ -s "$WORK/repo/gradlew-args.txt" ] \
+  && grep -q ':app:bundleRelease' "$WORK/repo/gradlew-args.txt" \
+  || { FAIL=$((FAIL+1)); echo "FAIL: gradlew-args.txt missing or does not name :app:bundleRelease (stub stopped recording the invocation?)"; }
 grep -q 'skipSentryProguardMappingUpload' "$WORK/repo/gradlew-args.txt" \
   && { FAIL=$((FAIL+1)); echo "FAIL: release build skips the Sentry mapping upload"; } \
   || { PASS=$((PASS+1)); echo "ok: release build uploads the Sentry mapping (no skip flag)"; }

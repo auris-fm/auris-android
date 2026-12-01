@@ -75,6 +75,20 @@ else
 fi
 printf '%s\n' "${AURIS_SECRET_PROPERTIES:-}" > secret.properties
 
+# Fail fast, next to the google-services and keystore gates: without the Sentry
+# credentials the build still succeeds -- the gradle plugin gets a null auth token
+# and silently skips the mapping upload (skipSentryProguardMappingUpload stays
+# unset by design) -- and the first symptom is unsymbolicated crash reports in
+# production, days later. CI=true is set on the agent, so the plugin WOULD upload
+# if the keys were present; a blank key here is a secrets-hook defect, not a
+# deliberate skip, and it must abort the lane before the build, not after it.
+for SENTRY_KEY in sentryAuthToken sentryOrg sentryAndroidProject; do
+  grep -q "^${SENTRY_KEY}=..*" secret.properties || {
+    echo "--- FAIL: secret.properties has no ${SENTRY_KEY}; the Sentry mapping upload would silently not happen" >&2
+    exit 1
+  }
+done
+
 # Signing is UNCONDITIONAL in this pipeline: one naming scheme,
 # ANDROID_UPLOAD_KEYSTORE_B64 (+ _PASSWORD/_ALIAS/_KEY_PASSWORD), exactly
 # what the mini's hook exports. #69 went green

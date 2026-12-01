@@ -111,7 +111,12 @@ make_bundle "$WORK/bundle-old" "1.17.2"
 make_bundle "$WORK/bundle-good" "$BUNDLER_PIN"
 
 export AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)"
-export AURIS_SECRET_PROPERTIES=""
+# The release lane fail-fasts on blank Sentry credentials, so the fixture
+# carries dummy values; this control targets the interpreter gate and stubs
+# everything downstream.
+export AURIS_SECRET_PROPERTIES="sentryAuthToken=dummy-token-for-fixture
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project"
 export ANDROID_UPLOAD_KEYSTORE_B64="$GOOD_B64"
 export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload

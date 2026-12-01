@@ -174,7 +174,7 @@ class CloudRouteSinkTest {
         val stateLock = checkNotNull(CloudPlaybackContextState::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(deps.cloudPlaybackContextState))
         val turns = java.util.concurrent.CopyOnWriteArrayList<CloudRouteTurn>()
         val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
-        fun prepare() = Thread {
+        fun prepare(what: String) = java.lang.Thread({
             try {
                 val turn = kotlinx.coroutines.runBlocking {
                     sink.prepareTurn("question", playbackContext, capturedOrigin = 1, isWakeOriginated = true, logicalRequestId = "one-utterance")
@@ -183,22 +183,52 @@ class CloudRouteSinkTest {
             } catch (t: Throwable) {
                 failures += t
             }
+        }, what).apply { isDaemon = true } // a stuck preparation must never keep the JVM alive
+        val first = prepare("first retained wire identity")
+        val second = prepare("second retained wire identity")
+        // ORDER-DRIVEN, NOT DEADLINE-DRIVEN: the test HOLDS the context-state monitor, so each
+        // callback provably reaches it and blocks -- the wait below can only be waiting for the
+        // scheduler to actually schedule the thread, which CI load makes slow but never prevents.
+        // A wall-clock deadline here reads legitimate slowness as a product race; a state loop
+        // that fails fast on termination cannot. (The joins below keep generous bounds purely as
+        // failure safety nets -- they are reached on the success path only after both threads
+        // finished, so they cannot turn load into flake.)
+        fun awaitBlocked(t: Thread, what: String) {
+            // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
+            // (a thread that never blocks) with a message naming what never happened -- it is
+            // far above anything CI load produces, so load can never trip it.
+            val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
+            while (true) {
+                when (t.state) {
+                    Thread.State.BLOCKED -> return
+                    Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
+                    else -> {
+                        if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")
+                        Thread.sleep(2)
+                    }
+                }
+            }
         }
-        val first = prepare()
-        val second = prepare()
         try {
             synchronized(stateLock) {
                 first.start()
-                val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
-                while (first.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(2)
+                awaitBlocked(first, "the first preparation")
                 assertTrue("first preparation must wait at the real context snapshot", first.stackTrace.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" })
                 second.start()
-                while (second.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.sleep(2)
+                awaitBlocked(second, "the second preparation")
                 assertEquals(Thread.State.BLOCKED, second.state)
             }
         } finally {
-            first.join(3_000L)
-            if (second.state != Thread.State.NEW) second.join(3_000L)
+            first.join(30_000L)
+            if (first.isAlive) {
+                throw AssertionError("the first retained wire identity's preparation never finished -- it stayed blocked or parked past the safety bound")
+            }
+            if (second.state != Thread.State.NEW) {
+                second.join(30_000L)
+                if (second.isAlive) {
+                    throw AssertionError("the second retained wire identity's preparation never finished -- it stayed blocked or parked past the safety bound")
+                }
+            }
         }
         assertTrue("preparations terminate", !first.isAlive && !second.isAlive)
         assertTrue("no preparation failure: $failures", failures.isEmpty())

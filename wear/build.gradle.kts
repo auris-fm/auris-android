@@ -35,7 +35,13 @@ android {
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            if (project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) {
+            // Same sources the upload actually uses (see app/build.gradle.kts):
+            // environment first, then the module's Gradle property. Warn only
+            // when neither is present.
+            val sentryWired = !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
+                !System.getenv("SENTRY_ORG").isNullOrBlank() &&
+                !System.getenv("SENTRY_PROJECT").isNullOrBlank()
+            if (!sentryWired && project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) {
                 println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
             }
         }

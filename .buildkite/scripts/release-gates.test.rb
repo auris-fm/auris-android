@@ -77,6 +77,28 @@ check('PR controls run when the release scripts change') do
   paths.include?('.buildkite/scripts/**') && paths.include?('.buildkite/commands/**')
 end
 
+# The Sentry-mapping warning must not fire when the upload WILL happen. The lane
+# exports SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT and both the plugin and
+# sentry-cli read those, but the warning checked only the Gradle property
+# `sentryAndroidProject` -- so build 117 printed it while the uploads ran
+# (they failed on DNS, which is a different defect). The println lives in the
+# app, automotive and wear scripts; every one of them must check the
+# environment FIRST and only warn when neither source is present.
+Dir[File.join(ROOT, '{app,automotive,wear}/build.gradle.kts')].each do |kts|
+  body = File.read(kts)
+  next unless body.include?('Sentry configuration not found')
+  mod = File.basename(File.dirname(kts))
+  check("#{mod}: the Sentry warning checks the environment before warning") do
+    guard = body.index('System.getenv("SENTRY_AUTH_TOKEN")')
+    warn_at = body.index('Sentry configuration not found')
+    !guard.nil? && !warn_at.nil? && guard < warn_at
+  end
+  check("#{mod}: the warning still honors the module's sentry project property") do
+    # app uses sentryAndroidProject; automotive and wear have their own names.
+    body.match?(/findProperty\("sentry\w*Project"\)/)
+  end
+end
+
 # The trigger itself must not depend on a job that does not exist: a typo there
 # makes GitHub fail the whole workflow rather than run it.
 dangling = needs - jobs.keys

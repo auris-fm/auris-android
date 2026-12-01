@@ -430,7 +430,6 @@ class GracePeriodSignal @Inject constructor() {
         // captured under it prepares CREATE even if an older conversation handle exists.
         val ended = synchronized(windowLock) {
             closedByPrivacy = false
-            utterancesInFlight = 0
             val previous = openWindowLocked(Reason.Wake)
             wakeGeneration = generation
             previous

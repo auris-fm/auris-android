@@ -240,15 +240,25 @@ HG="$DIR/.buildkite/commands/hosted-gradle.sh"
 GRAD_XMX="$(grep -Eo 'org.gradle.jvmargs=-Xmx[0-9]+g' "$HG" | head -1 | grep -Eo '[0-9]+')"
 KOTLIN_XMX="$(grep -Eo 'kotlin.daemon.jvmargs=-Xmx[0-9]+m' "$HG" | head -1 | grep -Eo '[0-9]+')"
 WORKERS="$(grep -Eo -- '--max-workers=[0-9]+' "$HG" | head -1 | grep -Eo '[0-9]+')"
+# Test-JVM forks count toward the cap too. No build script sets maxHeapSize/maxParallelForks,
+# so the Gradle defaults apply: 512m per fork, 1 fork per test task — bounded by the worker
+# count. If someone later raises them in a build script, this control must see it.
+TEST_XMX_MB=512; FORKS=1
+if grep -rn "maxParallelForks" "$DIR" --include='*.gradle.kts' --include='*.kts' 2>/dev/null | grep -v '/build/' | grep -q .; then
+  FAIL=$((FAIL+1)); echo "FAIL: a build script sets maxParallelForks — re-account the fork budget in this control"
+fi
+if grep -rn "maxHeapSize" "$DIR" --include='*.gradle.kts' --include='*.kts' 2>/dev/null | grep -v '/build/' | grep -q .; then
+  FAIL=$((FAIL+1)); echo "FAIL: a build script sets maxHeapSize — re-account the fork budget in this control"
+fi
 if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ] && [ -n "$WORKERS" ]; then
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh overrides heaps and workers (gradle ${GRAD_XMX}g, kotlin $((KOTLIN_XMX/1000))g, $WORKERS workers)"
 else
   FAIL=$((FAIL+1)); echo "FAIL: hosted-gradle.sh does not size the heaps/workers for the queue (gradle=$GRAD_XMX kotlin=$KOTLIN_XMX workers=$WORKERS)"
 fi
 if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ]; then
-  TOTAL_GB=$((GRAD_XMX + KOTLIN_XMX / 1000 + 1)) # +1: metaspace and overhead
+  TOTAL_GB=$((GRAD_XMX + KOTLIN_XMX / 1000 + WORKERS * TEST_XMX_MB / 1000 * FORKS + 1)) # +1: metaspace and overhead
   if [ "$TOTAL_GB" -lt "$QUEUE_GB" ]; then
-    PASS=$((PASS+1)); echo "ok: hosted heaps ($TOTAL_GB GB incl. overhead) fit the ${QUEUE_GB} GB queue"
+    PASS=$((PASS+1)); echo "ok: hosted heaps ($TOTAL_GB GB incl. test forks and overhead) fit the ${QUEUE_GB} GB queue"
   else
     FAIL=$((FAIL+1)); echo "FAIL: hosted heaps ($TOTAL_GB GB incl. overhead) do not fit the ${QUEUE_GB} GB queue"
   fi

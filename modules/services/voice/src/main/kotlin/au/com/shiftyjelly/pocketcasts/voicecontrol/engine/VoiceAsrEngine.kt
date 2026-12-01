@@ -117,6 +117,23 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val inProgressUtterance: InProgressUtteranceReader? = null,
     /**
+     * The current route's reported output latency in ms (the barge-in onset gate anchors its
+     * delay search on it, re-reading on every route change). Null when the route reports none.
+     */
+    private val routeOutputLatencyMs: RouteOutputLatencyMs? = null,
+    /**
+     * The RENDERED reference the barge-in onset gate judges against — the audio that has
+     * actually sounded, per the player's render timestamp. Null falls back to the submitted
+     * playback provider, which is what the endpoint filtering keeps using.
+     */
+    injectedOnsetReferenceProvider: OnsetReferenceProvider? = null,
+    /**
+     * Places an in-progress utterance's sample on the monotonic clock the reference positions
+     * use, so the onset gate anchors each window's lag on its OWN capture instant. Null keeps
+     * the tail-anchored fallback.
+     */
+    injectedUtteranceCaptureInstantMs: UtteranceCaptureInstantMs? = null,
+    /**
      * The jobs this engine is still waiting on at teardown. A control substitutes a list that
      * forces the completion interleaving; production gets a fresh one per engine from
      * VoiceControlModule.provideUnfinishedProcessingJobList -- Dagger supplies every constructor
@@ -125,6 +142,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val unfinished: java.util.concurrent.CopyOnWriteArrayList<Job> =
         java.util.concurrent.CopyOnWriteArrayList(),
+    /**
+     * The barge-in contract's client side: genuine speech onset during a playing cloud answer
+     * stops that answer (interruption section, cloud-assistant.md). Null when no sink binding
+     * exists — the engine asks, the SINK decides whether anything is actually playing.
+     */
+    private val cloudAnswerBargeIn: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -200,6 +223,19 @@ class VoiceAsrEngine @Inject constructor(
 
     private var playbackBufferProvider: (() -> PlaybackReference)? = null
 
+    /**
+     * The RENDERED reference the barge-in onset gate judges against — the audio that has
+     * actually sounded, per the player's render timestamp. Null falls back to the submitted
+     * playback provider, which the endpoint filtering keeps using.
+     */
+    private var onsetReferenceProvider: OnsetReferenceProvider? = injectedOnsetReferenceProvider
+
+    /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
+    private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
+
+    /** The running onset gate for the current segment; cancelled at the segment's end. */
+    private var bargeInGateJob: kotlinx.coroutines.Job? = null
+
     private var backend: AsrBackend? = null
 
     /** Hands an intent to the executor, with the invocation token for its result attribution
@@ -252,6 +288,7 @@ class VoiceAsrEngine @Inject constructor(
         audioRoute: AudioRoute,
         listeningMode: ListeningMode,
         playbackBufferProvider: () -> PlaybackReference,
+        onsetReferenceProvider: OnsetReferenceProvider? = null,
         micExposureProvider: () -> MicExposure,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
@@ -274,6 +311,9 @@ class VoiceAsrEngine @Inject constructor(
         this.currentRouteClass = audioRoute::class.simpleName ?: AudioRoute.Unknown::class.simpleName!!
         captureSessionIncarnation += 1
         this.playbackBufferProvider = playbackBufferProvider
+        // Only an explicitly supplied rendered provider overrides the constructor binding; a
+        // caller that omits it keeps the injected one rather than losing it.
+        if (onsetReferenceProvider != null) this.onsetReferenceProvider = onsetReferenceProvider
         this.micExposureProvider = micExposureProvider
         utteranceFilter.reset()
 
@@ -320,6 +360,54 @@ class VoiceAsrEngine @Inject constructor(
                 voiceAudioProcessor.startProcessing().collect { result ->
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
+                            // BARGE-IN (interruption contract): the user's genuine speech stops a
+                            // playing cloud answer before anything else about this utterance is
+                            // decided. The SINK decides whether an answer is actually playing; the
+                            // result changes nothing about how this utterance is recognised or
+                            // routed.
+                            cloudAnswerBargeIn?.let { bargeIn ->
+                                // Tracked like every job the engine waits on at teardown, so
+                                // stop() cannot release the backend under a barge-in in flight.
+                                // SIGNAL FILTER (recognition-pipeline.md > Signal Filter): this
+                                // segmenter onset is RAW VAD output and the echo from the device's
+                                // own answer can raise it. The gate judges the WHOLE segment,
+                                // window by window, on the residual after subtracting the
+                                // aligned, gain-fitted played reference — echo alone never
+                                // stops the answer, speech mixed with it or joining later
+                                // does. The decision runs INSIDE the launched job so the
+                                // collection loop is never blocked; the job is cancelled at
+                                // the segment's end, so a segment stays eligible only while
+                                // it runs.
+                                val reader = inProgressUtterance
+                                if (reader == null) {
+                                    // No capture reader to judge: nothing to subtract, the
+                                    // onset fires as before. With a reader the gate runs on
+                                    // EVERY route — wired, Bluetooth and USB routes carry echo
+                                    // too; only the anchored delay window differs (the route's
+                                    // reported output latency, re-read every window).
+                                    val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
+                                    unfinished.add(bargeInJob)
+                                    bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
+                                } else {
+                                    val gate = BargeInOnsetGate(
+                                        inProgressUtterance = reader,
+                                        playbackBufferProvider = {
+                                            // The property, not start()'s (nullable) parameter:
+                                            // the pipeline lambda captures that parameter otherwise.
+                                            this@VoiceAsrEngine.onsetReferenceProvider?.reference()
+                                                ?: playbackBufferProvider.invoke()
+                                        },
+                                        captureInstantMs = this@VoiceAsrEngine.utteranceCaptureInstantMs,
+                                        outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
+                                    )
+                                    val bargeInJob = scope.launch {
+                                        if (gate.isAcceptedSpeech()) bargeIn.stopForSpeechOnset()
+                                    }
+                                    unfinished.add(bargeInJob)
+                                    bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
+                                    bargeInGateJob = bargeInJob
+                                }
+                            }
                             // A new utterance must not inherit a verdict or an identity scored for
                             // the last one. Both live across the endpoint (SpeechEnded), where the
                             // endpoint path still needs them: the turn must carry the SAME id the
@@ -417,6 +505,11 @@ class VoiceAsrEngine @Inject constructor(
                         }
 
                         is VoiceSegmenterResult.SpeechEnded -> {
+                            // The segment is over: its onset gate loses eligibility. Cancelling
+                            // ends the gate's wait promptly; a verdict it never reached stays
+                            // unfired, exactly as an echo-only segment should.
+                            bargeInGateJob?.cancel()
+                            bargeInGateJob = null
                             // This utterance is over. Its identity is NOT cleared here: the
                             // endpoint path below mints, opens and transcribes under this id, and
                             // the next SpeechStarted clears it for the next utterance.
@@ -1637,6 +1730,10 @@ class VoiceAsrEngine @Inject constructor(
     private fun VoiceIntent.stampedForWindow(generation: Long): VoiceIntent = if (this is VoiceIntent.CloudRoute) copy(windowGeneration = generation) else this
 
     companion object {
+        /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
+        private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
+        private const val ONSET_DECISION_BOUND_MS = 300L
+
         /**
          * Marks a tracked job that finished with no cause, so the outcome map never stores null
          * (ConcurrentHashMap rejects null values).

@@ -28,10 +28,11 @@ class CloudAudioPlayerWriterThreadTest {
 
     private val players = mutableListOf<CloudAudioPlayer>()
 
-    private fun newPlayer(maxQueuedBytes: Int = CloudAudioPlayer.MAX_QUEUED_BYTES): CloudAudioPlayer = CloudAudioPlayer(
+    private fun newPlayer(maxQueuedBytes: Int = CloudAudioPlayer.MAX_QUEUED_BYTES, playbackHeadReader: ((android.media.AudioTrack) -> Long?)? = null): CloudAudioPlayer = CloudAudioPlayer(
         context = RuntimeEnvironment.getApplication(),
         sampleRateHz = 16000,
         maxQueuedBytes = maxQueuedBytes,
+        playbackHeadReader = playbackHeadReader,
     ).also { players += it }
 
     @After
@@ -149,7 +150,7 @@ class CloudAudioPlayerWriterThreadTest {
 
     @Test
     fun `drainAndAwaitCompletion waits for frames queued behind a blocked write`() = kotlinx.coroutines.runBlocking {
-        val player = newPlayer()
+        val player = newPlayer(playbackHeadReader = { Long.MAX_VALUE })
         val gate = CountDownLatch(1)
         val entered = CountDownLatch(1)
         val written = CopyOnWriteArrayList<Int>()
@@ -159,7 +160,6 @@ class CloudAudioPlayerWriterThreadTest {
             written += bytes[0].toInt()
             count
         }
-        player.readPlaybackHeadFrames = { Long.MAX_VALUE }
         player.submitFrame(frame(0))
         player.play()
         (1..3).forEach { player.submitFrame(frame(it)) }
@@ -217,13 +217,12 @@ class CloudAudioPlayerWriterThreadTest {
         // on a new write sits out its whole stall window, reports the answer as cut short, and the
         // user hears the error tone over an answer that was delivered perfectly. Completion has to be
         // checked on every poll, not only between windows.
-        val player = newPlayer()
+        val player = newPlayer(playbackHeadReader = { Long.MAX_VALUE })
         val written = CopyOnWriteArrayList<Int>()
         player.writeToSink = { _, bytes, _, count ->
             written += bytes[0].toInt()
             count
         }
-        player.readPlaybackHeadFrames = { Long.MAX_VALUE }
         player.writerStallTimeoutMs = 2_000
         player.submitFrame(frame(0))
         player.play()
@@ -313,7 +312,7 @@ class CloudAudioPlayerWriterThreadTest {
 
     @Test
     fun `drainAndAwaitCompletion reports the answer as cut short when the writer is stuck`() = kotlinx.coroutines.runBlocking {
-        val player = newPlayer()
+        val player = newPlayer(playbackHeadReader = { Long.MAX_VALUE })
         val gate = CountDownLatch(1)
         val entered = CountDownLatch(1)
         player.writeToSink = { _, _, _, count ->
@@ -321,7 +320,6 @@ class CloudAudioPlayerWriterThreadTest {
             gate.await(10, TimeUnit.SECONDS)
             count
         }
-        player.readPlaybackHeadFrames = { Long.MAX_VALUE }
         player.writerStallTimeoutMs = 200
         player.submitFrame(frame(0))
         player.play()

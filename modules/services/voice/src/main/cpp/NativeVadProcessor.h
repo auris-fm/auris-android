@@ -68,6 +68,18 @@ public:
      */
     int32_t getInProgressSnapshot(int16_t* outBuffer, int32_t maxSamples, int64_t header[3]);
 
+    // The ABSOLUTE stream frame of the ACTIVE utterance's retained-buffer sample 0 (pre-roll
+    // included), when the caller's generation still names the utterance in progress and the
+    // capture accounting is continuous. Zeros when inactive, stale (a generation that names a
+    // completed utterance), or unaccounted -- never an approximate origin.
+    void getInProgressOrigin(int64_t utteranceGeneration, int64_t out[2]);
+
+    // Copies the ACTIVE utterance's retained PCM starting at [fromSample] into [out], under the
+    // same lock as the snapshot, for the caller's generation. A cursor read: the caller decides
+    // what it has already processed, so no fixed prefix can freeze under a long utterance.
+    // Returns the number of samples copied; 0 when inactive, stale, or out of range.
+    int32_t getInProgressRange(int64_t utteranceGeneration, int32_t fromSample, int16_t* out, int32_t maxSamples);
+
     /**
      * The speech onset inside the utterance STILL IN PROGRESS, in samples from its start.
      * Taken under the same lock as the in-progress reads, so a reader can place the early-score
@@ -194,6 +206,9 @@ private:
     std::vector<int16_t> mSpeechBuffer;
     int32_t mSpeechFrames = 0;
     int32_t mSpeechOnsetSample = 0;
+    // Absolute stream frame of mSpeechBuffer sample 0, recorded at onset from the ring's
+    // read accounting; 0 when the accounting is not continuous. Guarded by mSpeechMutex.
+    int64_t mSpeechStartStreamPosition = 0;
     int32_t mSpeechEndSample = 0;
     bool mSpeechActive = false;
     bool mFaultLatched = false; // set when the stuck guard published the fault

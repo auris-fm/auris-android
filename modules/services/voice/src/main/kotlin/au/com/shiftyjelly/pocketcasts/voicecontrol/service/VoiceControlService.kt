@@ -970,6 +970,15 @@ class VoiceControlService : Service() {
                         audioRoute = audioRouteMonitor.route.value,
                         listeningMode = mode,
                         playbackBufferProvider = playbackBufferRecorder::reference,
+                        // The onset gate judges RENDERED audio: what has sounded, per the
+                        // render timestamp — never queued PCM. Before the first valid
+                        // timestamp (or when nothing can be said) the unpositioned window is
+                        // the honest fallback: samples for offset matching, no claimed time.
+                        onsetReferenceProvider =
+                            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+                                playbackBufferRecorder.renderedReference()
+                                    ?: playbackBufferRecorder.window()
+                            },
                         micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
                         onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
                         onTerminated = {

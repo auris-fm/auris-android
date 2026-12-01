@@ -84,28 +84,31 @@ end
 # (they failed on DNS, which is a different defect). The println lives in the
 # app, automotive and wear scripts; every one of them must check the
 # environment FIRST and only warn when neither source is present.
-EXPECTED_MODULES = %w[app automotive wear].freeze
-EXPECTED_MODULES.each do |mod|
-  kts = File.join(ROOT, mod, 'build.gradle.kts')
-  body = File.read(kts)
-  # No `next unless`: a future edit that drops the warning println must FAIL
-  # here, not silently skip the module it belonged to.
-  check("#{mod}: the Sentry warning println is present") do
-    warn_at = body.index('Sentry configuration not found')
-    check("#{mod}: the Sentry warning checks the environment before warning") do
-      guard = body.index('System.getenv("SENTRY_AUTH_TOKEN")')
-      !guard.nil? && !warn_at.nil? && guard < warn_at
-    end
-    # Match the WARNING CONDITION itself, not any findProperty in the file:
-    # the Sentry DSL block also calls findProperty, and a regex over the whole
-    # body would stay green even if the warning lost its property fallback.
-    !body.match(/if \(!sentryWired && project\.findProperty\("sentry\w+Project"\)/).nil?
+# Each module's warning must be a GUARDED println matching THIS module's own
+# property, with all three environment inputs checked -- matched as ONE regex
+# over the whole condition, so moving the println outside the guard or dropping
+# an env input fails by name. The property names differ per module (app uses
+# sentryAndroidProject; automotive and wear have their own).
+MODULE_PROPERTIES = {
+  'app' => 'sentryAndroidProject',
+  'automotive' => 'sentryAutomotiveProject',
+  'wear' => 'sentryWearProject',
+}.freeze
+MODULE_PROPERTIES.each do |mod, prop|
+  body = File.read(File.join(ROOT, mod, 'build.gradle.kts'))
+  # ONE regex over the guarded println: env-first guard naming this module's
+  # own property, with the println immediately inside the braces -- so moving
+  # the warning outside the guard, dropping an env input, or losing the
+  # property fallback each fails this check by name.
+  guarded = %r{if \(!sentryWired && project\.findProperty\("#{prop}"\)\?\.toString\(\)\.isNullOrBlank\(\)\) \{\n\s*println\("WARNING: Sentry configuration not found\.}
+  check("#{mod}: the Sentry warning is the env-guarded println for #{prop} with all three inputs") do
+    !guarded.match(body).nil? &&
+      %w[SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT].all? { |v| body.include?("System.getenv(\"#{v}\")") }
   end
 end
 check('PR controls run when a Gradle script changes') do
   Array(pr.dig(true, 'pull_request', 'paths')).include?('**/build.gradle.kts')
 end
-queue_scope = release.fetch('jobs').fetch('release-script-controls')&.dig('steps') rescue nil
 check('queue path rule includes Gradle scripts') do
   # The queue scope regex escapes its dots, so look for the escaped form.
   File.read(File.join(WF, 'release-script-controls.yml')).include?('build\\.gradle\\.kts$')

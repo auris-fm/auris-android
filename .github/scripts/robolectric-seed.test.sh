@@ -10,7 +10,6 @@
 #   4. An interrupted download leaves no partial jar behind.
 #   5. Retries happen, and exhaustion fails closed.
 #   6. A present jar means no fetch at all.
-#   7. Every workflow job that runs the suite seeds AND saves under if: always().
 set -u
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 SEED="$DIR/.github/scripts/robolectric-seed.sh"

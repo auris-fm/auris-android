@@ -1,11 +1,8 @@
 #!/bin/bash
-# Controls for the Robolectric android-all cache. Two claims, one control each:
-#
-#   1. The key changes when either input that decides WHICH jar is needed changes.
-#   2. The cached directory is the one Robolectric actually reads.
-#   3. EVERY job that runs the voice suite -- Buildkite pipeline, which since PR 155 is the
-#      only runner -- seeds before the suite, so no copy of the suite runs unseeded and a
-#      Maven outage fails it.
+# Controls for the Robolectric android-all seed coverage:
+# EVERY job that runs the voice suite -- Buildkite pipeline, which since PR 155 is the
+# only runner -- seeds before the suite, so no copy of the suite runs unseeded and a
+# Maven outage fails it.
 #
 # The PR-test pipeline lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
 # where agents are ephemeral: there is no cross-run cache to key, so the hosted equivalent

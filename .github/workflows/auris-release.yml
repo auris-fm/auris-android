@@ -7,8 +7,8 @@ name: "Auris Android release"
 # duplicated Actions jobs. trigger-release therefore needs only the two control
 # jobs (trigger-script-controls, play-api-surface); release-gates.test.rb pins
 # that needs list. Until BUILDKITE_API_TOKEN exists
-# as a secret, the trigger step is skipped: the tests still run, the release
-# does not. The release pipeline itself also stops at the signed AAB until its
+# as a secret, the trigger step is skipped: the two control jobs still run, the
+# release does not. The release pipeline itself also stops at the signed AAB until its
 # store secrets exist, so this workflow never ships anything unexpected. The
 # trigger job only runs on refs/heads/main: a workflow_dispatch on any other
 # ref runs the checks but never labels a commit as main for Buildkite. The

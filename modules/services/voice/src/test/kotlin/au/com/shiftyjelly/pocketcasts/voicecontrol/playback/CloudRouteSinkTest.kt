@@ -174,7 +174,7 @@ class CloudRouteSinkTest {
         val stateLock = checkNotNull(CloudPlaybackContextState::class.java.getDeclaredField("lock").apply { isAccessible = true }.get(deps.cloudPlaybackContextState))
         val turns = java.util.concurrent.CopyOnWriteArrayList<CloudRouteTurn>()
         val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
-        fun prepare() = Thread {
+        fun prepare(what: String) = java.lang.Thread({
             try {
                 val turn = kotlinx.coroutines.runBlocking {
                     sink.prepareTurn("question", playbackContext, capturedOrigin = 1, isWakeOriginated = true, logicalRequestId = "one-utterance")
@@ -183,9 +183,9 @@ class CloudRouteSinkTest {
             } catch (t: Throwable) {
                 failures += t
             }
-        }
-        val first = prepare()
-        val second = prepare()
+        }, what).apply { isDaemon = true } // a stuck preparation must never keep the JVM alive
+        val first = prepare("first retained wire identity")
+        val second = prepare("second retained wire identity")
         // ORDER-DRIVEN, NOT DEADLINE-DRIVEN: the test HOLDS the context-state monitor, so each
         // callback provably reaches it and blocks -- the wait below can only be waiting for the
         // scheduler to actually schedule the thread, which CI load makes slow but never prevents.
@@ -220,7 +220,15 @@ class CloudRouteSinkTest {
             }
         } finally {
             first.join(30_000L)
-            if (second.state != Thread.State.NEW) second.join(30_000L)
+            if (first.isAlive) {
+                throw AssertionError("the first retained wire identity's preparation never finished -- it stayed blocked or parked past the safety bound")
+            }
+            if (second.state != Thread.State.NEW) {
+                second.join(30_000L)
+                if (second.isAlive) {
+                    throw AssertionError("the second retained wire identity's preparation never finished -- it stayed blocked or parked past the safety bound")
+                }
+            }
         }
         assertTrue("preparations terminate", !first.isAlive && !second.isAlive)
         assertTrue("no preparation failure: $failures", failures.isEmpty())

@@ -256,6 +256,9 @@ class VoiceIntentDispatcherLifecycleTest {
         val settleCalls = java.util.concurrent.atomic.AtomicInteger(0)
         val cleanupThread = java.util.concurrent.atomic.AtomicLong(0)
 
+        /** Set on the WORKER if the body's release wait ever exceeded the safety bound. */
+        val bodyWaitTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+
         fun answer(): Boolean {
             settleCalls.incrementAndGet()
             cleanupThread.set(Thread.currentThread().threadId())
@@ -308,7 +311,15 @@ class VoiceIntentDispatcherLifecycleTest {
                 engine = engine,
                 executor = executor { _, _ ->
                     probe.bodyStarted.countDown()
-                    probe.bodyRelease.await()
+                    // The worker's errors are swallowed by the coroutine exception handler, so
+                    // a bound-exceeded wait must surface on the TEST thread: it parks here until
+                    // the test releases the body. A hung body (a dispatch regression to inline
+                    // running) fails the test's release-side await with its own message instead.
+                    if (!probe.bodyRelease.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                        // Worker errors are swallowed by the coroutine exception handler, so the
+                        // flag -- not the timeout itself -- carries the fact to the test thread.
+                        probe.bodyWaitTimedOut.set(true)
+                    }
                     error("a cancelled dispatch must never complete its body")
                 },
                 render = { _, _ -> },
@@ -372,6 +383,10 @@ class VoiceIntentDispatcherLifecycleTest {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id),
             )
             assertEquals("the invocation must settle exactly once", 1, probe.settleCalls.get())
+            assertFalse(
+                "the body's release wait exceeded the safety bound -- dispatch ran or parked the body wrongly",
+                probe.bodyWaitTimedOut.get(),
+            )
         } finally {
             probe.bodyRelease.countDown()
             au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.sink = previousSink

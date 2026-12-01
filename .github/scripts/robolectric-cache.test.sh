@@ -3,9 +3,9 @@
 #
 #   1. The key changes when either input that decides WHICH jar is needed changes.
 #   2. The cached directory is the one Robolectric actually reads.
-#   3. EVERY job that runs the voice suite -- Actions workflow or Buildkite pipeline --
-#      carries that cache or its hosted equivalent (the seed script), so no copy of the
-#      suite runs unseeded and a Maven outage fails it.
+#   3. EVERY job that runs the voice suite -- Buildkite pipeline now that Actions no longer
+#      does (PR 159) -- carries the seed script, so no copy of the suite runs unseeded and a
+#      Maven outage fails it.
 #
 # The PR-test pipeline now lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
 # where agents are ephemeral: there is no cross-run cache to key, so the hosted equivalent
@@ -128,29 +128,6 @@ for wf in $WFS; do
   check "the seed script is the only fetch, and the plain-JUnit job has no cache ($(basename "$wf"))" 0 $rc
   sed 's/^/    /' /tmp/rc-noprefetch.out
 done
-
-# 3b. ACTIONS COVERAGE: every workflow job that runs the suite carries the cache.
-cat > /tmp/rc-coverage.rb <<'RUBY'
-  keys = {}
-  ARGV.each do |path|
-    wf = YAML.load_file(path)
-    wf["jobs"].each do |name, job|
-      steps = job["steps"] || []
-      runs_suite = steps.any? { |s| s["run"].to_s.include?(":modules:services:voice:testDebugUnitTest") }
-      next unless runs_suite
-      cache = steps.select { |s| (s["uses"] || "").include?("actions/cache") }
-      abort "#{File.basename(path)}:#{name} runs the voice suite with NO android-all cache" if cache.empty?
-      keys["#{File.basename(path)}:#{name}"] = cache.map { |s| s["with"]["key"].to_s }.uniq
-    end
-  end
-  abort "no job found running the voice suite" if keys.empty?
-  abort "cache keys disagree across jobs: #{keys.inspect}" if keys.values.flatten.uniq.size != 1
-  abort "a job uses different keys for restore and save: #{keys.inspect}" if keys.values.any? { |v| v.size != 1 }
-  puts "#{keys.size} Actions job(s) run the suite, all cached with the same key"
-RUBY
-ruby -ryaml /tmp/rc-coverage.rb $WFS > /tmp/rc-coverage.out 2>&1
-check "every Actions job that runs the voice suite caches android-all, with one key" 0 $?
-sed 's/^/    /' /tmp/rc-coverage.out
 
 # ---- BUILDKITE PIPELINE: hosted equivalents of the same claims ----
 

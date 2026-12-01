@@ -1,8 +1,12 @@
 name: "Auris Android release"
 
-# On main, run the same checks the PR workflows run, and once they are green,
-# trigger the Android release pipeline on the Buildkite agent (the signed-AAB
-# build and the Play internal-track upload). Until BUILDKITE_API_TOKEN exists
+# On main, run the release CONTROLS, and once they are green, trigger the Android
+# release pipeline on the Buildkite agent (the signed-AAB build and the Play
+# internal-track upload). The compile/test suites are NOT here: since PR 155 they
+# run on the Buildkite hosted pipeline on every main push, and PR 159 deleted the
+# duplicated Actions jobs. trigger-release therefore needs only the two control
+# jobs (trigger-script-controls, play-api-surface); release-gates.test.rb pins
+# that needs list. Until BUILDKITE_API_TOKEN exists
 # as a secret, the trigger step is skipped: the tests still run, the release
 # does not. The release pipeline itself also stops at the signed AAB until its
 # store secrets exist, so this workflow never ships anything unexpected. The

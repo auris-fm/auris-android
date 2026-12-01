@@ -120,6 +120,14 @@ end
 # makes GitHub fail the whole workflow rather than run it.
 dangling = needs - jobs.keys
 check('every needs entry names a real job') { dangling.empty? }
+
+# The release trigger depends only on the CONTROL jobs: the compile/test jobs it used to
+# need moved to Buildkite hosted (PR 155 runs them on main pushes), and re-running them
+# on Actions would be duplicate billing for the same commit. If a future control job is
+# added it belongs in BOTH the needs list and this expectation.
+check('release trigger needs exactly the control jobs') do
+  needs.sort == %w[play-api-surface trigger-script-controls]
+end
 puts "      dangling: #{dangling.join(', ')}" unless dangling.empty?
 
 puts "#{PASS[0]} passed, #{FAIL[0]} failed"

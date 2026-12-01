@@ -10,11 +10,15 @@
 # queued PR would hang without its status. "Skip/cancel superseded builds" is configured
 # on the pipeline (Buildkite, not here) and MUST exclude queue branches, per spec.
 #
-# Ephemeral agents: each job starts from a bare image (no Android SDK), so the setup in
-# hosted-gradle.sh runs per job. Gradle's local build cache helps within a job only; the
-# Robolectric jar is seeded per run by the shared script. Persistent Gradle/Robolectric
-# caching across hosted jobs needs a cache backend (Buildkite cache plugin + bucket) — a
-# deliberate follow-up, not silently skipped.
+# Ephemeral agents: each job starts fresh, so the container image carries the whole
+# environment. The stock eclipse-temurin:21 base lacked the tools the setup calls (no unzip,
+# no shasum), so every step died before Gradle ran; we now use a maintained Android SDK image
+# (ghcr.io/cirruslabs/android-sdk:36: Ubuntu 24.04, OpenJDK 21, platform 36 + build-tools
+# 36.0.0, licenses pre-accepted, unzip/curl present) PINNED BY DIGEST — a floating tag would
+# move the CI environment under us. compileSdk 37 is not preinstalled: AGP installs it on
+# first use because the image's licenses are accepted. Persistent Gradle/Robolectric caching
+# across hosted jobs needs a cache backend (Buildkite cache plugin + bucket) — a deliberate
+# follow-up, not silently skipped.
 agents:
   # linux-medium, not linux-small: linux-small has 4 GB, and :app:lintDebug's heap plus the
   # Robolectric suite exceed that comfortably. Step times on the first green run decide
@@ -22,9 +26,8 @@ agents:
   queue: linux-medium
 
 env:
-  # The docker image ships only a JDK; the SDK lives here (installed per job by
-  # hosted-gradle.sh).
-  ANDROID_HOME: /opt/android-sdk
+  # The SDK lives in the image (see the image note above); hosted-gradle.sh guards on it.
+  ANDROID_HOME: /opt/android-sdk-linux
 
 steps:
   - label: "voice:testDebugUnitTest"
@@ -39,12 +42,12 @@ steps:
       grep -iE "android-all|robolectric.*\.m2" voice-test-output.log | head -20 || true
     plugins:
       - docker#v5.12.0:
-          image: "eclipse-temurin:21"
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
-            - "ANDROID_HOME=/opt/android-sdk"
+            - "ANDROID_HOME=/opt/android-sdk-linux"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"
@@ -55,24 +58,24 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
     plugins:
       - docker#v5.12.0:
-          image: "eclipse-temurin:21"
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
-            - "ANDROID_HOME=/opt/android-sdk"
+            - "ANDROID_HOME=/opt/android-sdk-linux"
 
   - label: "lint errors (app + dependencies)"
     key: lint
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug"
     plugins:
       - docker#v5.12.0:
-          image: "eclipse-temurin:21"
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
-            - "ANDROID_HOME=/opt/android-sdk"
+            - "ANDROID_HOME=/opt/android-sdk-linux"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
 
@@ -84,9 +87,9 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
     plugins:
       - docker#v5.12.0:
-          image: "eclipse-temurin:21"
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
-            - "ANDROID_HOME=/opt/android-sdk"
+            - "ANDROID_HOME=/opt/android-sdk-linux"

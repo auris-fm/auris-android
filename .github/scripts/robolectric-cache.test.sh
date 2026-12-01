@@ -171,17 +171,31 @@ for pipe in $BK; do
 done
 
 # 5. NO BUILDKITE STEP REDIRECTS MAVEN.LOCAL, and the gradle setup helper does not fetch
-#    from Maven either (its only download is the SDK commandline-tools from Google).
+#    anything: the SDK comes from the pinned image, not a per-job download. The stock JDK
+#    image lacked unzip/shasum and made every step die before Gradle — the image must carry
+#    the whole toolchain, and it must be pinned by digest, not by a floating tag.
 if grep -rn "maven.repo.local" $BK "$DIR/.buildkite/commands/hosted-gradle.sh" 2>/dev/null | grep -q .; then
   FAIL=$((FAIL+1)); echo "FAIL: the Buildkite pipeline redirects maven.repo.local"
 else
   PASS=$((PASS+1)); echo "ok: the Buildkite pipeline does not redirect maven.repo.local"
 fi
-if grep -E "curl|wget" "$DIR/.buildkite/commands/hosted-gradle.sh" | grep -vE "dl\.google\.com" | grep -q .; then
-  FAIL=$((FAIL+1)); echo "FAIL: hosted-gradle.sh downloads something other than the SDK tools"
+if grep -E "curl|wget" "$DIR/.buildkite/commands/hosted-gradle.sh" | grep -q .; then
+  FAIL=$((FAIL+1)); echo "FAIL: hosted-gradle.sh downloads anything (the image carries the SDK)"
 else
-  PASS=$((PASS+1)); echo "ok: hosted-gradle.sh only downloads the SDK commandline-tools"
+  PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
+for pipe in $BK; do
+  if grep -E 'image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
+    PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by digest"
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
+  fi
+  if grep -E 'image:' "$pipe" | grep -v '@sha256:' | grep -q .; then
+    FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an image without a digest"
+  else
+    PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no digest-less image"
+  fi
+done
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

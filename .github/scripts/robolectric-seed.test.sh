@@ -343,5 +343,40 @@ ruby -ryaml "$WORK/scope.rb" "$DIR/.github/workflows/release-script-controls.yml
 check_zero "a pin bump runs the seed control on PRs and in the merge queue" $?
 sed 's/^/    /' "$WORK/scope.out"
 
+# 9. THE DIGEST TOOL IS NOT ASSUMED. The hosted Linux image (see .buildkite/pipeline.hosted.yml)
+#    has coreutils' `sha512sum` but no Perl `shasum`; macOS runners have the opposite. The seed
+#    must verify with whichever exists and must fail with a CLEAR error when neither does — a
+#    bare "command not found" from inside the retry loop reads as a network problem.
+fakebin() { # fakebin <dest> [tool...]; excludes shasum unless named
+  local d="$1"; shift; mkdir -p "$d"
+  local t src
+  for t in bash curl tr awk sed find wc sort head tail grep unzip mkdir rm cp mv sleep cat openssl shasum sha512sum dirname basename uname mktemp readlink javap java "$@"; do
+    src="$(command -v "$t" 2>/dev/null)" || continue
+    ln -sf "$src" "$d/$t"
+  done
+  rm -f "$d/shasum"
+}
+sha512sum_shim() { # a minimal coreutils-style sha512sum, via openssl (macOS has no sha512sum)
+  rm -f "$1"
+  cat > "$1" <<'SHIM'
+#!/bin/bash
+exec "$(command -v openssl)" dgst -r -sha512 "$@"
+SHIM
+  chmod +x "$1"
+}
+# Case A: shasum ABSENT, a real sha512sum present -> the seed still verifies and installs.
+BIN_A="$WORK/bin-noshasum"; fakebin "$BIN_A"; sha512sum_shim "$BIN_A/sha512sum"
+M2_A="$WORK/m2-noshasum"
+ROBOLECTRIC_M2_DIR="$M2_A" ROBOLECTRIC_MAVEN_REPO="file://$REPO" PATH="$BIN_A" bash "$SEED" > "$WORK/noshasum.out" 2>&1
+check_zero "a shasum-less environment still seeds (sha512sum accepted)" $?
+[ -s "$M2_A/$REL.jar" ] && ok "the shasum-less seed installs the digest-verified jar" || bad "shasum-less seed installed nothing"
+# Case B: NEITHER tool -> fail closed with an error naming the requirement, not mid-retry.
+BIN_B="$WORK/bin-notools"; fakebin "$BIN_B"; rm -f "$BIN_B/sha512sum"
+M2_B="$WORK/m2-notools"
+ROBOLECTRIC_M2_DIR="$M2_B" ROBOLECTRIC_MAVEN_REPO="file://$REPO" PATH="$BIN_B" bash "$SEED" > "$WORK/notools.out" 2>&1
+check_nonzero "with neither digest tool the seed fails closed" $?
+grep -qi "digest" "$WORK/notools.out" && ok "the no-tool failure names the digest requirement" || bad "no-tool failure is not diagnosable: $(tail -1 "$WORK/notools.out")"
+[ -e "$M2_B/$REL.jar" ] && bad "the no-tool run left a jar behind" || ok "the no-tool run installs nothing"
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

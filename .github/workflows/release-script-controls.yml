@@ -24,6 +24,10 @@ on:
       - ".github/workflows/**"
       # The seed control derives its coordinate from these two pins, so a bump has to run it.
       - "gradle/libs.versions.toml"
+      # Any Gradle script can carry release-lane behavior the controls assert
+      # (the Sentry warning guard lives in app/automotive/wear), so a
+      # Gradle-script-only change has to run them too.
+      - "**/build.gradle.kts"
       - "modules/services/voice/src/test/resources/robolectric.properties"
       # The Play-API control reads its pin from the lock, so a gem bump must run
       # it: otherwise a renamed or removed API is first discovered after merge.
@@ -69,7 +73,7 @@ jobs:
           echo "Files the queued change touches:"
           printf '%s\n' "$changed" | sed '/^$/d'
           if printf '%s\n' "$changed" | grep -qE \
-              '^\.buildkite/(scripts|commands)/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$'; then
+              '^\.buildkite/(scripts|commands)/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$|build\.gradle\.kts$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"

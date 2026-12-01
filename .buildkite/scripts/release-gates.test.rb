@@ -84,19 +84,31 @@ end
 # (they failed on DNS, which is a different defect). The println lives in the
 # app, automotive and wear scripts; every one of them must check the
 # environment FIRST and only warn when neither source is present.
-Dir[File.join(ROOT, '{app,automotive,wear}/build.gradle.kts')].each do |kts|
+EXPECTED_MODULES = %w[app automotive wear].freeze
+EXPECTED_MODULES.each do |mod|
+  kts = File.join(ROOT, mod, 'build.gradle.kts')
   body = File.read(kts)
-  next unless body.include?('Sentry configuration not found')
-  mod = File.basename(File.dirname(kts))
-  check("#{mod}: the Sentry warning checks the environment before warning") do
-    guard = body.index('System.getenv("SENTRY_AUTH_TOKEN")')
+  # No `next unless`: a future edit that drops the warning println must FAIL
+  # here, not silently skip the module it belonged to.
+  check("#{mod}: the Sentry warning println is present") do
     warn_at = body.index('Sentry configuration not found')
-    !guard.nil? && !warn_at.nil? && guard < warn_at
+    check("#{mod}: the Sentry warning checks the environment before warning") do
+      guard = body.index('System.getenv("SENTRY_AUTH_TOKEN")')
+      !guard.nil? && !warn_at.nil? && guard < warn_at
+    end
+    # Match the WARNING CONDITION itself, not any findProperty in the file:
+    # the Sentry DSL block also calls findProperty, and a regex over the whole
+    # body would stay green even if the warning lost its property fallback.
+    !body.match(/if \(!sentryWired && project\.findProperty\("sentry\w+Project"\)/).nil?
   end
-  check("#{mod}: the warning still honors the module's sentry project property") do
-    # app uses sentryAndroidProject; automotive and wear have their own names.
-    body.match?(/findProperty\("sentry\w*Project"\)/)
-  end
+end
+check('PR controls run when a Gradle script changes') do
+  Array(pr.dig(true, 'pull_request', 'paths')).include?('**/build.gradle.kts')
+end
+queue_scope = release.fetch('jobs').fetch('release-script-controls')&.dig('steps') rescue nil
+check('queue path rule includes Gradle scripts') do
+  # The queue scope regex escapes its dots, so look for the escaped form.
+  File.read(File.join(WF, 'release-script-controls.yml')).include?('build\\.gradle\\.kts$')
 end
 
 # The trigger itself must not depend on a job that does not exist: a typo there

@@ -190,9 +190,10 @@ class CloudRouteSinkTest {
         // callback provably reaches it and blocks -- the wait below can only be waiting for the
         // scheduler to actually schedule the thread, which CI load makes slow but never prevents.
         // A wall-clock deadline here reads legitimate slowness as a product race; a state loop
-        // that fails fast on termination cannot. (The joins below keep generous bounds purely as
-        // failure safety nets -- they are reached on the success path only after both threads
-        // finished, so they cannot turn load into flake.)
+        // that fails fast on termination cannot. (The joins in the finally below keep generous
+        // bounds purely as safety nets: they run whether the threads finished or stayed blocked
+        // on release, and on either path a live thread trips the bound and names it rather than
+        // load being able to.)
         fun awaitBlocked(t: Thread, what: String) {
             // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
             // (a thread that never blocks) with a message naming what never happened -- it is

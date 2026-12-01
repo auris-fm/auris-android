@@ -1236,6 +1236,10 @@ class CloudRouteSink internal constructor(
     }
 
     private fun openRoute(turn: CloudRouteTurn): Flow<CloudRouteEvent> {
+        // The report this turn's auth frame carries, noted at build. It is removed from the
+        // pending store only when the transport ACCEPTS the send — a rejected or failed send has
+        // reported nothing, and the report stays pending for the next turn.
+        val authFrameReport = java.util.concurrent.atomic.AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport?>(null)
         // Production runs over the WebSocket only (cloud-assistant.md, owner's ruling): a refused
         // upgrade fails the turn visibly rather than falling back, so a completed turn is evidence
         // the negotiated path served it. The choice lives in one place rather than beside a second
@@ -1266,6 +1270,15 @@ class CloudRouteSink internal constructor(
                 outcome: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome,
             ) {
                 Trace.record(Event(Kind.Turn, Reason.TurnSocketSendComplete, Source.Cloud, requestId = requestId, errorCode = outcome.name))
+                if (outcome == au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome.ACCEPTED) {
+                    // The send is accepted: the report this frame carried is REPORTED. Remove it
+                    // by VALUE, so a newer report recorded for the same conversation after this
+                    // frame was built survives for the turn after this one.
+                    authFrameReport.get()?.let { report ->
+                        pendingInterrupts.remove(turn.conversationId, report)
+                        authFrameReport.set(null)
+                    }
+                }
             }
             override fun onTerminalReceived(
                 requestId: String,
@@ -1310,10 +1323,13 @@ class CloudRouteSink internal constructor(
             // ride this turn's auth frame, and only this conversation's — anything keyed to a
             // conversation the user has moved on from is dropped here as abandoned.
             // Supplied as a PROVIDER, read when the route builds the auth frame — after its
-            // fail-closed token check. Taking the report eagerly would hand it to a turn that
-            // then fails closed with no auth frame at all, losing it; leaving it pending keeps
-            // the report for the next turn that actually authenticates.
-            pendingInterrupts = { takePendingInterrupts(turn.conversationId) },
+            // fail-closed token check. It PEEKS: the report is cleared only when the send is
+            // ACCEPTED ([onSendResult] above), so a fail-closed turn, a rejected send or a
+            // connection loss all leave the report pending, and a report recorded after this
+            // frame was built survives the value-keyed clear.
+            pendingInterrupts = {
+                peekPendingInterrupts(turn.conversationId).also { authFrameReport.set(it) }
+            },
         ).route(turn)
             .onCompletion {
                 transportByRequestId.remove(turn.requestId)
@@ -1342,13 +1358,14 @@ class CloudRouteSink internal constructor(
      * user has left. Resuming the SAME conversation keeps its report — including across any
      * number of locally handled requests in between, which never reach this sink.
      */
-    private fun takePendingInterrupts(conversationId: String): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport? {
+    private fun peekPendingInterrupts(conversationId: String): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport? {
         // Not the isolation mechanism — take-by-id below already scopes the report to its own
         // conversation, and admission never mints the same id twice, so a foreign report can
         // never reach another turn's frame. This bound keeps the map from growing without end
         // across abandoned conversations in a long session.
         pendingInterrupts.keys.retainAll { it == conversationId }
-        return pendingInterrupts.remove(conversationId)
+        // PEEK, not remove: removal happens by value when the transport accepts the send.
+        return pendingInterrupts[conversationId]
     }
 
     /**

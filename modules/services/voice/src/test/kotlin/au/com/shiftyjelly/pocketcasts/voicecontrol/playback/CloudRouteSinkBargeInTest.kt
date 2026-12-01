@@ -319,6 +319,79 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
+     * A valid-token turn whose auth send is REJECTED has not reported anything: the pending
+     * report must stay pending, and the next turn — whose send is accepted — carries it.
+     */
+    @Test
+    fun `a rejected auth send leaves the pending report for the next turn`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(750L)
+        val drainOpened = CompletableDeferred<Unit>()
+        val drainGate = CompletableDeferred<Unit>()
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            kotlinx.coroutines.runBlocking {
+                drainOpened.complete(Unit)
+                drainGate.await()
+            }
+            Completion.Consumed
+        }
+        whenever(player.stopForSpeechInterruption()).thenAnswer {
+            drainGate.complete(Unit)
+            kotlin.Unit
+        }
+        val answerEvents = flowOf(
+            CloudRouteEvent.Connected("pcm_s16le@24k"),
+            CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+            CloudRouteEvent.Done(3, 4),
+        )
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = answerEvents)
+        var dial = 0
+        val sink = deps.sinkWithFactory { _, _, observer ->
+            object : CloudTurnTransport {
+                override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                    val auth = frame as CloudTurnFrame.Authenticate
+                    authFrames.add(auth)
+                    dial += 1
+                    if (dial == 2) {
+                        // The second dial's send is REJECTED: nothing was reported.
+                        observer?.onSendResult(auth.requestId, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome.REJECTED)
+                        emit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
+                    } else if (dial > 2) {
+                        emit(CloudRouteEvent.Done(0, 0))
+                    } else {
+                        answerEvents.collect { emit(it) }
+                    }
+                }
+                override fun terminate() {}
+                override fun sendInterrupt(requestId: String, playbackPositionMs: Long?) = false
+            }
+        }
+
+        val turnJob = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+        withTimeout(5_000) { drainOpened.await() }
+        assertTrue(sink.stopForSpeechOnset())
+        withTimeout(5_000) { turnJob.join() }
+
+        // Dial 2: a valid token, but the auth send is rejected — the report must survive.
+        sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(2, authFrames.size)
+        assertEquals("the rejected dial must not have consumed the report", CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L), authFrames[1].interrupts)
+
+        // Dial 3: the send is accepted — this frame carries the report.
+        sink.routeToCloud("follow-up two", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(3, authFrames.size)
+        assertEquals(
+            "the next accepted send carries the report",
+            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L),
+            authFrames.last().interrupts,
+        )
+    }
+
+    /**
      * The terminal's clear must name its OWN transport. Driven deterministically: a fake
      * analytics parks the predecessor's Done handler BEFORE its clear, the successor registers
      * its socket inside that window, and the resumed handler must still clear only the

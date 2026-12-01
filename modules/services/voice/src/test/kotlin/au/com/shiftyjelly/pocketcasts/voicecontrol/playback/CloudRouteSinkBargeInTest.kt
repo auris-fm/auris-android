@@ -361,6 +361,8 @@ internal class CloudRouteSinkBargeInTest {
                         observer?.onSendResult(auth.requestId, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome.REJECTED)
                         emit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
                     } else if (dial > 2) {
+                        // Dials 3+ are accepted sends.
+                        observer?.onSendResult(auth.requestId, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome.ACCEPTED)
                         emit(CloudRouteEvent.Done(0, 0))
                     } else {
                         answerEvents.collect { emit(it) }
@@ -387,6 +389,16 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals(
             "the next accepted send carries the report",
             CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 750L),
+            authFrames.last().interrupts,
+        )
+
+        // Dial 4: the accepted send REPORTED the report — nothing is pending, so this frame
+        // carries none. Both halves of the same rule, pinned.
+        sink.routeToCloud("follow-up three", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(4, authFrames.size)
+        assertEquals(
+            "an accepted send leaves nothing pending for the turn after it",
+            null,
             authFrames.last().interrupts,
         )
     }

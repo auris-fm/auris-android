@@ -3,19 +3,25 @@
 #
 #   1. The key changes when either input that decides WHICH jar is needed changes.
 #   2. The cached directory is the one Robolectric actually reads.
-#   3. EVERY workflow job that runs the voice suite carries that cache -- the release
-#      workflow has its own copy of the job and gates the release trigger, so a job
-#      without the cache holds releases back while the other workflow stays green.
+#   3. EVERY job that runs the voice suite -- Actions workflow or Buildkite pipeline --
+#      carries that cache or its hosted equivalent (the seed script), so no copy of the
+#      suite runs unseeded and a Maven outage fails it.
+#
+# The PR-test pipeline now lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
+# where agents are ephemeral: there is no cross-run cache to key, so the hosted equivalent
+# of "the cache is in place" is "the seed script runs before the suite, every time". The
+# release workflow keeps its Actions cache and is still held to the ORIGINAL controls.
 #
 # The seed step and its save-on-failure behaviour are controlled by robolectric-seed.test.sh;
-# this file owns the KEY, the PATH and the COVERAGE, which both designs share.
+# this file owns the KEY, the PATH and the COVERAGE.
 set -u
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-WF="$DIR/.github/workflows/voice-unit-tests.yml"
-# Every workflow with a job that runs the voice suite, found from disk: naming one file here
-# is how the release workflow's copy went uncached in the first place.
+# Every Actions workflow with a job that runs the voice suite, found from disk: naming one
+# file here is how the release workflow's copy went uncached in the first place.
 WFS="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.github/workflows" | sort)"
-[ -n "$WFS" ] || { echo "FAIL: no workflow runs the voice suite"; exit 1; }
+# And every Buildkite pipeline that does.
+BK="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.buildkite" --include='*.yml' --include='*.yaml' | sort)"
+if [ -z "$WFS" ] && [ -z "$BK" ]; then echo "FAIL: nothing runs the voice suite"; exit 1; fi
 PASS=0; FAIL=0
 check() {
   if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok: $1";
@@ -23,6 +29,8 @@ check() {
 }
 
 command -v ruby >/dev/null 2>&1 || { echo "FAIL: ruby required"; exit 1; }
+
+# ---- ACTIONS WORKFLOWS: the original controls (cache key, cached path, single fetch) ----
 
 # 1. THE KEY IS INPUT-DERIVED, and it responds to EACH input separately.
 #    Asserting only "contains hashFiles" would pass for a key that hashes one file and ignores
@@ -37,7 +45,6 @@ cat > /tmp/rc-key.rb <<'RUBY'
   %w[gradle/libs.versions.toml modules/services/voice/src/test/resources/robolectric.properties].each do |f|
     abort "key ignores #{f}" unless files.include?(f)
   end
-  # Evaluate the key the way Actions does: hash of the concatenated file contents.
   render = ->(contents) { key.sub(/\$\{\{[^}]*\}\}/, Digest::SHA256.hexdigest(contents.join)) }
   base = files.map { |f| File.read(File.join(ARGV[1], f)) }
   baseline = render.call(base)
@@ -55,9 +62,6 @@ for wf in $WFS; do
 done
 
 # 2. THE CACHED PATH IS THE ONE ROBOLECTRIC READS.
-#    Robolectric's MavenDependencyResolver defaults to $user.home/.m2/repository (overridable by
-#    maven.repo.local or settings.xml, neither of which this repo sets). Assert the cached path
-#    matches that default, and that the job does not redirect it somewhere else.
 cat > /tmp/rc-path.rb <<'RUBY'
   wf = YAML.load_file(ARGV[0])
   steps = wf["jobs"]["voice-unit-tests"]["steps"]
@@ -65,7 +69,6 @@ cat > /tmp/rc-path.rb <<'RUBY'
   path = cache["with"]["path"].to_s
   abort "cached path is not the Maven local repository: #{path}" unless path.include?(".m2/repository")
   abort "cached path is not scoped to org/robolectric: #{path}" unless path.include?("org/robolectric")
-  # A maven.repo.local override would move the download elsewhere and make the cache useless.
   steps.each do |s|
     run = s["run"].to_s
     abort "job overrides maven.repo.local; the cache would miss" if run.include?("maven.repo.local")
@@ -85,23 +88,21 @@ else
   PASS=$((PASS+1)); echo "ok: the build does not redirect maven.repo.local"
 fi
 
-# 3. THE ONLY FETCH IS THE SHARED SEED SCRIPT. An inline curl in a workflow would duplicate the
-#    coordinate derivation and drift from it; the plain-JUnit job must still carry no cache at all.
+# 3a. ACTIONS: THE ONLY FETCH IS THE SHARED SEED SCRIPT. An inline curl in a workflow would
+#     duplicate the coordinate derivation and drift from it; the plain-JUnit job must still
+#     carry no cache at all.
 cat > /tmp/rc-noprefetch.rb <<'RUBY'
   wf = YAML.load_file(ARGV[0])
   wf["jobs"].each do |name, job|
     (job["steps"] || []).each do |s|
       run = s["run"].to_s
       next if run.include?("robolectric-seed.sh")
-      # A DOWNLOAD is a curl/wget against Maven, not any mention of the artifact: the evidence
-      # step legitimately inspects the cached files and must not be mistaken for a fetch.
       abort "#{name} fetches from Maven outside the seed script" if run.include?("repo1.maven.org")
       if run =~ /(curl|wget)/ && run.include?("android-all")
         abort "#{name} downloads android-all outside the seed script"
       end
     end
   end
-  # And the plain-JUnit job carries no cache at all: it never loads an android-all jar.
   plain = wf["jobs"]["cloud-transport-tests"]
   if plain
     bad = (plain["steps"] || []).select { |s| (s["uses"] || "").include?("actions/cache") }
@@ -114,8 +115,7 @@ for wf in $WFS; do
   sed 's/^/    /' /tmp/rc-noprefetch.out
 done
 
-# 4. THE CACHE IS ON EVERY JOB THAT RUNS THE SUITE, and the keys agree. Two copies of a job
-#    with different keys would restore the outage on whichever copy lost the cache.
+# 3b. ACTIONS COVERAGE: every workflow job that runs the suite carries the cache.
 cat > /tmp/rc-coverage.rb <<'RUBY'
   keys = {}
   ARGV.each do |path|
@@ -132,11 +132,56 @@ cat > /tmp/rc-coverage.rb <<'RUBY'
   abort "no job found running the voice suite" if keys.empty?
   abort "cache keys disagree across jobs: #{keys.inspect}" if keys.values.flatten.uniq.size != 1
   abort "a job uses different keys for restore and save: #{keys.inspect}" if keys.values.any? { |v| v.size != 1 }
-  puts "#{keys.size} job(s) run the suite, all cached with the same key"
+  puts "#{keys.size} Actions job(s) run the suite, all cached with the same key"
 RUBY
 ruby -ryaml /tmp/rc-coverage.rb $WFS > /tmp/rc-coverage.out 2>&1
-check "every job that runs the voice suite caches android-all, with one key" 0 $?
+check "every Actions job that runs the voice suite caches android-all, with one key" 0 $?
 sed 's/^/    /' /tmp/rc-coverage.out
+
+# ---- BUILDKITE PIPELINE: hosted equivalents of the same claims ----
+
+# 4. THE SEED RUNS BEFORE THE SUITE IN EVERY BUILDKITE VOICE STEP, and the plain-JUnit step
+#    carries no seed at all. Ephemeral hosted agents have no cross-run cache, so the seed
+#    before the suite IS the cache claim there; a step that reorders (suite first) would
+#    turn a Maven outage into a red suite instead of a red seed.
+cat > /tmp/rc-bk.rb <<'RUBY'
+  pipe = YAML.load_file(ARGV[0])
+  steps = pipe.is_a?(Hash) && pipe["steps"] ? pipe["steps"] : pipe
+  voices = []
+  plains = []
+  steps.each do |s|
+    cmd = s.is_a?(Hash) ? s["command"].to_s : s.to_s
+    label = s.is_a?(Hash) ? (s["label"] || "?").to_s : "?"
+    if cmd.include?(":modules:services:voice:testDebugUnitTest")
+      voices << label
+      abort "#{label}: no robolectric-seed.sh before the suite" unless cmd.include?("robolectric-seed.sh") && cmd.index("robolectric-seed.sh") < cmd.index(":modules:services:voice:testDebugUnitTest")
+      abort "#{label}: fetches android-all outside the seed script" if cmd.include?("repo1.maven.org")
+    elsif cmd.include?(":modules:services:repositories:testDebugUnitTest")
+      plains << label
+      abort "#{label}: plain-JUnit step must not seed or fetch android-all" if cmd.include?("robolectric-seed.sh") || cmd.include?("android-all") || cmd.include?("repo1.maven.org")
+    end
+  end
+  abort "no Buildkite step runs the voice suite" if voices.empty?
+  puts "Buildkite: #{voices.size} voice step(s) seed before running, #{plains.size} plain-JUnit step(s) carry no seed"
+RUBY
+for pipe in $BK; do
+  ruby -ryaml /tmp/rc-bk.rb "$pipe" > /tmp/rc-bk.out 2>&1
+  check "every Buildkite voice step seeds before the suite; plain-JUnit steps carry none ($(basename "$pipe"))" 0 $?
+  sed 's/^/    /' /tmp/rc-bk.out
+done
+
+# 5. NO BUILDKITE STEP REDIRECTS MAVEN.LOCAL, and the gradle setup helper does not fetch
+#    from Maven either (its only download is the SDK commandline-tools from Google).
+if grep -rn "maven.repo.local" $BK "$DIR/.buildkite/commands/hosted-gradle.sh" 2>/dev/null | grep -q .; then
+  FAIL=$((FAIL+1)); echo "FAIL: the Buildkite pipeline redirects maven.repo.local"
+else
+  PASS=$((PASS+1)); echo "ok: the Buildkite pipeline does not redirect maven.repo.local"
+fi
+if grep -E "curl|wget" "$DIR/.buildkite/commands/hosted-gradle.sh" | grep -vE "dl\.google\.com" | grep -q .; then
+  FAIL=$((FAIL+1)); echo "FAIL: hosted-gradle.sh downloads something other than the SDK tools"
+else
+  PASS=$((PASS+1)); echo "ok: hosted-gradle.sh only downloads the SDK commandline-tools"
+fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

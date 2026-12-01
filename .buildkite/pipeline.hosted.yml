@@ -1,0 +1,63 @@
+# Android's PR-test pipeline on Buildkite HOSTED Linux (agents `queue: linux-small`),
+# mirroring core's CI pipeline (core PR 246). Replaces the two removed Actions workflows
+# (android-test-compile.yml, voice-unit-tests.yml); the step labels mirror those jobs'
+# names, so the Buildkite commit statuses (`buildkite/auris-android/<label-dashed>`) read
+# like the Actions checks they superseded. The merge-queue ruleset points at these
+# statuses; the release workflows move in a later PR.
+#
+# Branches: this file sets NO branch filter. The pipeline builds main, every PR branch and
+# every `gh-readonly-queue/*` merge-queue branch, and posts statuses on all of them — a
+# queued PR would hang without its status. "Skip/cancel superseded builds" is configured
+# on the pipeline (Buildkite, not here) and MUST exclude queue branches, per spec.
+#
+# Ephemeral agents: each job starts from a bare image (no Android SDK), so the setup in
+# hosted-gradle.sh runs per job. Gradle's local build cache helps within a job only; the
+# Robolectric jar is seeded per run by the shared script. Persistent Gradle/Robolectric
+# caching across hosted jobs needs a cache backend (Buildkite cache plugin + bucket) — a
+# deliberate follow-up, not silently skipped.
+agents:
+  queue: linux-small
+
+env:
+  # The docker image ships only a JDK; the SDK lives here (installed per job by
+  # hosted-gradle.sh).
+  ANDROID_HOME: /opt/android-sdk
+
+steps:
+  - label: "voice:testDebugUnitTest"
+    key: voice-tests
+    command: |
+      set -o pipefail
+      bash .github/scripts/robolectric-seed.sh
+      bash .buildkite/commands/hosted-gradle.sh :modules:services:voice:testDebugUnitTest --info 2>&1 | tee voice-test-output.log
+      echo "--- android-all files present under the local Maven repository ---"
+      find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true
+      echo "--- resolver lines from the test log ---"
+      grep -iE "android-all|robolectric.*\.m2" voice-test-output.log | head -20 || true
+    plugins:
+      - docker#v5.12.0:
+          image: "eclipse-temurin:21"
+          workdir: /app
+    artifact_paths:
+      - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
+      - "modules/services/voice/build/test-results/testDebugUnitTest/**"
+      - "voice-test-output.log"
+
+  - label: "androidTest compiles"
+    key: androidtest-compile
+    command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
+    plugins:
+      - docker#v5.12.0:
+          image: "eclipse-temurin:21"
+          workdir: /app
+
+  - label: "repositories:cloud transport tests"
+    key: cloud-transport-tests
+    # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
+    # exactly as the Actions job it replaced. Seeding here would only add a way for this
+    # job to fail on a Maven outage that previously left it green.
+    command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
+    plugins:
+      - docker#v5.12.0:
+          image: "eclipse-temurin:21"
+          workdir: /app

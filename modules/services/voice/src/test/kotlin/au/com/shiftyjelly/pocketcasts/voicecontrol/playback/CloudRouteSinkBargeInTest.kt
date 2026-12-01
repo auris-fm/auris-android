@@ -319,6 +319,79 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
+     * The terminal's clear must name its OWN transport. Driven deterministically: a fake
+     * analytics parks the predecessor's Done handler BEFORE its clear, the successor registers
+     * its socket inside that window, and the resumed handler must still clear only the
+     * predecessor's own transport — so a later onset during the successor's buffered playback
+     * rides the successor's live socket.
+     */
+    @Test
+    fun `a terminal landing inside a successor's registration window clears only its own transport`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val streamA = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        val streamB = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        streamA.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        streamA.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        streamB.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        streamB.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(5, 6)))
+        // The park: A's Done handler blocks here, BEFORE its transport clear.
+        val enteredDone = java.util.concurrent.CountDownLatch(1)
+        val releaseDone = java.util.concurrent.CountDownLatch(1)
+        val parkingAnalytics = object : CloudRouteAnalytics {
+            override fun recordTurn(outcome: String, inputTokens: Int?, outputTokens: Int?) {
+                enteredDone.countDown()
+                releaseDone.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = flowOf(), interruptAccepted = true, analyticsOverride = parkingAnalytics)
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            object : CloudTurnTransport {
+                override fun exchange(frame: CloudTurnFrame): Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                    val auth = frame as CloudTurnFrame.Authenticate
+                    order.add("auth:${auth.requestId}")
+                    authFrames.add(auth)
+                    (if (auth.requestId == FIRST_WIRE_ID) streamA else streamB).collect { emit(it) }
+                }
+                override fun terminate() { order.add("terminate") }
+                override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
+                    order.add("interrupt:$requestId")
+                    interrupts.add(requestId to playbackPositionMs)
+                    return true
+                }
+            }
+        }
+
+        val turnA = launch(Dispatchers.Default) { runCatching { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) } }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        // A's terminal arrives and its handler parks before the clear.
+        streamA.tryEmit(CloudRouteEvent.Done(3, 4))
+        assertTrue("the predecessor's handler must reach its terminal bookkeeping", enteredDone.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // The successor registers its socket INSIDE the parked window.
+        val turnB = launch(Dispatchers.Default) { sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true) }
+        withTimeout(5_000) { while ("auth:$SECOND_WIRE_ID" !in order) delay(10) }
+        org.mockito.kotlin.verify(player, timeout(2_000).times(2)).play()
+        // Release: the resumed clear must not take the successor's transport.
+        releaseDone.countDown()
+        withTimeout(5_000) { turnA.join() }
+        // The user speaks during B's buffered playback: the interrupt rides B's LIVE socket.
+        assertTrue(sink.stopForSpeechOnset())
+        assertEquals(
+            "the successor's live transport survived the predecessor's resumed clear",
+            listOf(SECOND_WIRE_ID to 600L),
+            interrupts,
+        )
+        turnB.cancel()
+        withTimeout(5_000) { turnB.join() }
+    }
+
+    /**
      * A turn that fails closed — no token, no auth frame sent — must leave the pending report
      * PENDING: the next turn that actually authenticates carries it.
      */
@@ -764,6 +837,7 @@ private class CloudRouteSinkBargeInDeps(
     private val interruptAccepted: Boolean = false,
     /** Read per turn, so a case can fail a turn closed and restore the credential after. */
     val tokenForTurn: () -> String? = { "user_test" },
+    private val analyticsOverride: CloudRouteAnalytics? = null,
 ) {
     val conversationAdmission = CloudConversationAdmission()
 
@@ -791,7 +865,7 @@ private class CloudRouteSinkBargeInDeps(
         },
         conversationAdmission = conversationAdmission,
         cloudPlaybackContextState = CloudPlaybackContextState(),
-        analytics = mock<CloudRouteAnalytics>(),
+        analytics = analyticsOverride ?: mock<CloudRouteAnalytics>(),
         templateResolver = SpokenTemplateResolver(emptyMap()),
         currentLocale = { java.util.Locale.ENGLISH },
         isHostPlaying = { true },

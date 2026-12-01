@@ -222,3 +222,34 @@ done
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
+
+# 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
+#    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
+#    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build
+#    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
+#    heaps and the worker count so the total stays under the queue's memory; laptops keep
+#    their gradle.properties untouched.
+QUEUE_GB=0
+case "$(grep -A 6 '^agents:' "$DIR/.buildkite/pipeline.hosted.yml" | grep queue)" in
+  *linux-small*) QUEUE_GB=4 ;;
+  *linux-medium*) QUEUE_GB=8 ;;
+  *linux-large*) QUEUE_GB=16 ;;
+esac
+[ "$QUEUE_GB" -gt 0 ] && PASS=$((PASS+1)) || { FAIL=$((FAIL+1)); echo "FAIL: cannot read the hosted queue from pipeline.hosted.yml"; }
+HG="$DIR/.buildkite/commands/hosted-gradle.sh"
+GRAD_XMX="$(grep -Eo 'org.gradle.jvmargs=-Xmx[0-9]+g' "$HG" | head -1 | grep -Eo '[0-9]+')"
+KOTLIN_XMX="$(grep -Eo 'kotlin.daemon.jvmargs=-Xmx[0-9]+m' "$HG" | head -1 | grep -Eo '[0-9]+')"
+WORKERS="$(grep -Eo -- '--max-workers=[0-9]+' "$HG" | head -1 | grep -Eo '[0-9]+')"
+if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ] && [ -n "$WORKERS" ]; then
+  PASS=$((PASS+1)); echo "ok: hosted-gradle.sh overrides heaps and workers (gradle ${GRAD_XMX}g, kotlin $((KOTLIN_XMX/1000))g, $WORKERS workers)"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: hosted-gradle.sh does not size the heaps/workers for the queue (gradle=$GRAD_XMX kotlin=$KOTLIN_XMX workers=$WORKERS)"
+fi
+if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ]; then
+  TOTAL_GB=$((GRAD_XMX + KOTLIN_XMX / 1000 + 1)) # +1: metaspace and overhead
+  if [ "$TOTAL_GB" -lt "$QUEUE_GB" ]; then
+    PASS=$((PASS+1)); echo "ok: hosted heaps ($TOTAL_GB GB incl. overhead) fit the ${QUEUE_GB} GB queue"
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: hosted heaps ($TOTAL_GB GB incl. overhead) do not fit the ${QUEUE_GB} GB queue"
+  fi
+fi

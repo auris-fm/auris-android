@@ -18,4 +18,11 @@ set -euo pipefail
 [ -n "${ANDROID_HOME:-}" ] || { echo "FAIL: ANDROID_HOME is not set (the pipeline must pass it per container; the docker plugin does not inherit the pipeline env block)" >&2; exit 1; }
 [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ] || { echo "FAIL: no sdkmanager under ANDROID_HOME=$ANDROID_HOME — the pinned SDK image is wrong or was replaced" >&2; exit 1; }
 
-exec ./gradlew --no-daemon --build-cache "$@"
+# MEMORY BUDGET FOR THE QUEUE (see robolectric-cache.test.sh §6): gradle.properties is tuned
+# for laptops — 10 GB Gradle heap, 4 GB Kotlin heap, 8 workers — which is 14 GB of asks on an
+# 8 GB linux-medium container. The daemon then dies mid-build (build #12's lint step, 7m51s).
+# Sized here so laptops keep gradle.properties: Gradle 4g + 1g metaspace, Kotlin 1.5g + 512m
+# metaspace, 2 workers — about 7 GB worst case, under the cap.
+export GRADLE_OPTS='"-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC"'
+
+exec ./gradlew --no-daemon --build-cache --max-workers=2 '-Pkotlin.daemon.jvmargs=-Xmx1500m -XX:MaxMetaspaceSize=512m' "$@"

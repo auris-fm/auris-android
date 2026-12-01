@@ -95,7 +95,13 @@ exit 0
 STUB
 chmod +x .buildkite/commands/auris-verify-bundle-signature.sh
 export AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)"
-export AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false"
+# The release lane fail-fasts on blank Sentry credentials before the keystore
+# check runs, so the fixture carries dummy values; this control targets the
+# keystore gate and stubs everything downstream.
+export AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
+sentryAuthToken=dummy-token-for-fixture
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project"
 export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload
 export ANDROID_UPLOAD_KEY_PASSWORD=testpass

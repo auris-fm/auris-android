@@ -378,7 +378,9 @@ check "producer runs and carries its built version" 0 "$?"
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
   AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
-sentryAuthToken=   " \
+sentryAuthToken=   
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project" \
   BUILDKITE_BUILD_NUMBER=8522 \
     ./.buildkite/commands/auris-release-aab.sh > "$WORK/ws.out" 2>&1
 )

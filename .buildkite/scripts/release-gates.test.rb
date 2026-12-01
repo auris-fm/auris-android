@@ -74,7 +74,8 @@ check('PR controls run when the gem lock changes') do
   paths.include?('Gemfile.lock') && paths.include?('Gemfile')
 end
 check('PR controls run when the release scripts change') do
-  paths.include?('.buildkite/scripts/**') && paths.include?('.buildkite/commands/**')
+  # .buildkite/** covers scripts, commands AND the hosted pipeline itself.
+  paths.include?('.buildkite/**')
 end
 
 # The Sentry-mapping warning must not fire when the upload WILL happen. The lane

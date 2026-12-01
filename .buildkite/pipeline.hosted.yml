@@ -1,0 +1,116 @@
+# Android's PR-test pipeline on Buildkite HOSTED Linux (queue: linux-medium),
+# mirroring core's CI pipeline (core PR 246). Replaces the two removed Actions workflows
+# (android-test-compile.yml, voice-unit-tests.yml); the step labels mirror those jobs'
+# names, so the Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) read
+# like the Actions checks they superseded. The merge-queue ruleset points at these
+# statuses; the release workflows move in a later PR.
+#
+# Branches: this file sets NO branch filter. The pipeline builds main, every PR branch and
+# every `gh-readonly-queue/*` merge-queue branch, and posts statuses on all of them — a
+# queued PR would hang without its status. "Skip/cancel superseded builds" is configured
+# on the pipeline (Buildkite, not here) and MUST exclude queue branches, per spec.
+#
+# Ephemeral agents: each job starts fresh, so the container image carries the whole
+# environment. The stock eclipse-temurin:21 base lacked the tools the setup calls (no unzip,
+# no shasum), so every step died before Gradle ran; we now use a maintained Android SDK image
+# (ghcr.io/cirruslabs/android-sdk:36: Ubuntu 24.04, OpenJDK 21, platform 36 + build-tools
+# 36.0.0, licenses pre-accepted, unzip/curl present) PINNED BY DIGEST — a floating tag would
+# move the CI environment under us. compileSdk 37 is not preinstalled: AGP installs it on
+# first use because the image's licenses are accepted. Persistent Gradle/Maven caching uses
+# a 40 GB pipeline cache volume mounted into every Gradle step; the seed fetches its jars
+# through Google's Maven mirror (see hosted-voice-tests.sh), and hosted-gradle.sh passes the
+# mirror init script so even plugin resolution cannot hit the rate-limited Maven Central.
+agents:
+  # linux-medium, not linux-small: linux-small has 4 GB, and :app:lintDebug's heap plus the
+  # Robolectric suite exceed that comfortably. Step times on the first green run decide
+  # whether this drops back down.
+  queue: linux-medium
+
+env:
+  # The SDK lives in the image (see the image note above); hosted-gradle.sh guards on it.
+  ANDROID_HOME: /opt/android-sdk-linux
+
+# Hosted cache volume (see the docs: a volume per pipeline, linked at these absolute paths on
+# the ephemeral agent, mounted into each container below). Without it every job downloads every
+# dependency over the shared hosted egress IPs, which Maven Central rate-limits — builds #19
+# and #20 died mid-download. One volume carries both stores; the docker plugin mounts the two
+# linked paths into the container at the real HOME locations.
+cache:
+  paths:
+    - "/opt/gradle-cache"
+    - "/opt/m2-cache"
+  size: "40g"
+
+steps:
+  - label: "voice:testDebugUnitTest"
+    key: voice-tests
+    # Inline only via the script: the docker plugin runs commands with /bin/sh (dash, no
+    # pipefail — build #12 died on `set -o pipefail` before Gradle started).
+    command: ".buildkite/commands/hosted-voice-tests.sh"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
+    artifact_paths:
+      - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
+      - "modules/services/voice/build/test-results/testDebugUnitTest/**"
+      - "voice-test-output.log"
+
+  - label: "androidTest compiles"
+    key: androidtest-compile
+    command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
+
+  - label: "lint errors (app + dependencies)"
+    key: lint
+    # --info prints the JVM arguments the build actually started with (the spec's proof that
+    # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
+    command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
+    artifact_paths:
+      - "app/build/reports/lint-results-debug.html"
+
+  - label: "repositories:cloud transport tests"
+    key: cloud-transport-tests
+    # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
+    # exactly as the Actions job it replaced. Seeding here would only add a way for this
+    # job to fail on a Maven outage that previously left it green.
+    command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"

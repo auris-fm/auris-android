@@ -228,6 +228,20 @@ echo "$PASS passed, $FAIL failed"
 #     fails intermittently (build #19's voice step, build #20's transport step). The pipeline
 #     declares a cache volume carrying the Gradle home (dependencies, wrapper dists, build
 #     cache) and the Robolectric ~/.m2 the seed fills, and every docker step mounts them.
+HG="$DIR/.buildkite/commands/hosted-gradle.sh"
+# 5c. THE HOSTED MIRROR INIT SCRIPT IS PASSED. Hosted egress IPs get 429s from Maven Central
+#     (nativeruntime-dist-compat in builds #19-#21); hosted-gradle.sh must pass the init script
+#     that redirects repo.maven.apache.org to Google's mirror, for projects and plugin
+#     resolution, and the init script must actually perform the redirect.
+[ -f "$DIR/.buildkite/commands/hosted-mirror-init.gradle" ] \
+  && grep -q "repo.maven.apache.org" "$DIR/.buildkite/commands/hosted-mirror-init.gradle" \
+  && grep -q "maven-central.storage-download.googleapis.com" "$DIR/.buildkite/commands/hosted-mirror-init.gradle"
+rc_mirror_file=$?
+check "the mirror init script exists and redirects Maven Central" 0 $rc_mirror_file
+grep -Eo -- '--init-script [^ ]+' "$HG" | grep -q "hosted-mirror-init.gradle"
+rc_mirror_pass=$?
+check "hosted-gradle.sh passes the mirror init script" 0 $rc_mirror_pass
+
 # 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
 #    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build

@@ -79,7 +79,9 @@ steps:
 
   - label: "lint errors (app + dependencies)"
     key: lint
-    command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug"
+    # --info prints the JVM arguments the build actually started with (the spec's proof that
+    # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
+    command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
     plugins:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"

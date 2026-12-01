@@ -26,6 +26,11 @@ set -euo pipefail
 # 1.5g + 512m metaspace, 2 workers. Test-JVM forks: no maxHeapSize/maxParallelForks in any
 # build script, so defaults apply — 512m per fork, 1 fork per test task — bounded by 2 workers
 # to ~1 GB. Worst case ≈ 4 + 1.5 + 1 + metaspace ≈ 7 GB, under the 8 GB cap.
+# Mirror init script (CI-only): the shared hosted egress IPs draw 429s from Maven Central;
+# Google's mirror serves the same artifacts. See hosted-mirror-init.gradle.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 exec ./gradlew --no-daemon --build-cache --max-workers=2 \
+  --init-script "$SCRIPT_DIR/hosted-mirror-init.gradle" \
   '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC' \
   '-Pkotlin.daemon.jvmargs=-Xmx1500m -XX:MaxMetaspaceSize=512m' "$@"

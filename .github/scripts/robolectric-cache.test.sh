@@ -5,10 +5,13 @@
 # Maven outage fails it.
 #
 # The PR-test pipeline lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
-# where agents are ephemeral: there is no cross-run cache to key, so the hosted equivalent
-# of "the cache is in place" is "the seed script runs before the suite, every time".
+# Hosted agents are ephemeral processes, but the pipeline mounts a persistent 40 GB cache
+# volume across runs (gradle + maven caches); what there is NO cross-run cache for is the
+# android-all jar specifically -- it is not on the volume, so the hosted equivalent of
+# "the cache is in place" is "the seed script runs before the suite, every time".
 #
-# The seed step and its save-on-failure behaviour are controlled by robolectric-seed.test.sh;
+# The seed step's behaviour (including its jar-present step output) is controlled by
+# robolectric-seed.test.sh;
 # this file owns the COVERAGE. The Actions-era key/path controls are gone (PR 159 deleted
 # the Actions voice runner); re-introducing one fails the guard near the top.
 set -u
@@ -37,9 +40,11 @@ check() {
 
 command -v ruby >/dev/null 2>&1 || { echo "FAIL: ruby required"; exit 1; }
 
-# ---- ACTIONS WORKFLOWS: the original controls (cache key, cached path, single fetch) ----
+# ---- REPOSITORY-WIDE: the build must not redirect the Maven local repository ----
 
-# The repo must not set maven.repo.local anywhere either, or the assertion above is incomplete.
+# The hosted seed installs jars into the default ~/.m2 location; a repo-level
+# maven.repo.local redirect (here or in the voice module) would move Robolectric's
+# repository and every coverage claim above would miss it.
 if grep -rn "maven.repo.local" "$DIR/gradle.properties" "$DIR/modules/services/voice/build.gradle.kts" 2>/dev/null | grep -q .; then
   FAIL=$((FAIL+1)); echo "FAIL: the build redirects maven.repo.local"
 else

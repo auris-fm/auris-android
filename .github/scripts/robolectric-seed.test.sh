@@ -240,7 +240,8 @@ cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" \
   && ok "the unverifiable cached jar was replaced" \
   || bad "an unverifiable cached jar was trusted"
 
-# 6d. THE STEP OUTPUT THE SAVE GATE READS. hashFiles only sees files under GITHUB_WORKSPACE, so a
+# 6d. THE STEP OUTPUT A GATE WOULD READ (the Actions save job is gone; the seed still
+#     reports jar-present, and that contract is what remains). hashFiles only sees files under GITHUB_WORKSPACE, so a
 #     gate written against ~/.m2 is always empty and the save silently never runs. The script must
 #     report presence itself, on every path: yes when a verified jar is in place, no when it failed.
 GHO="$WORK/gho-cold"; : > "$GHO"

@@ -1,7 +1,7 @@
 # Android's PR-test pipeline on Buildkite HOSTED Linux (agents `queue: linux-small`),
 # mirroring core's CI pipeline (core PR 246). Replaces the two removed Actions workflows
 # (android-test-compile.yml, voice-unit-tests.yml); the step labels mirror those jobs'
-# names, so the Buildkite commit statuses (`buildkite/auris-android/<label-dashed>`) read
+# names, so the Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) read
 # like the Actions checks they superseded. The merge-queue ruleset points at these
 # statuses; the release workflows move in a later PR.
 #
@@ -16,7 +16,10 @@
 # caching across hosted jobs needs a cache backend (Buildkite cache plugin + bucket) — a
 # deliberate follow-up, not silently skipped.
 agents:
-  queue: linux-small
+  # linux-medium, not linux-small: linux-small has 4 GB, and :app:lintDebug's heap plus the
+  # Robolectric suite exceed that comfortably. Step times on the first green run decide
+  # whether this drops back down.
+  queue: linux-medium
 
 env:
   # The docker image ships only a JDK; the SDK lives here (installed per job by
@@ -38,6 +41,10 @@ steps:
       - docker#v5.12.0:
           image: "eclipse-temurin:21"
           workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"
@@ -50,6 +57,10 @@ steps:
       - docker#v5.12.0:
           image: "eclipse-temurin:21"
           workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk"
 
   - label: "lint errors (app + dependencies)"
     key: lint
@@ -58,6 +69,10 @@ steps:
       - docker#v5.12.0:
           image: "eclipse-temurin:21"
           workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
 
@@ -71,3 +86,7 @@ steps:
       - docker#v5.12.0:
           image: "eclipse-temurin:21"
           workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk"

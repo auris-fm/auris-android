@@ -271,7 +271,10 @@ check_nonzero "a failed seed fails" $?
 
 # 7. EVERY JOB THAT RUNS THE SUITE SEEDS BEFORE THE TESTS AND SAVES UNDER if: always().
 WFS="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.github/workflows" | sort)"
-[ -n "$WFS" ] || { echo "FAIL: no workflow runs the voice suite"; exit 1; }
+# Since PR 155 the voice suite runs on Buildkite hosted (hosted-voice-tests.sh seeds before
+# the suite; robolectric-cache.test.sh owns that coverage). An Actions workflow running the
+# suite would be a duplicate; the seed/schedule claims below then apply to whatever remains.
+if [ -n "$WFS" ]; then echo "--- Actions voice-suite runners:"; printf '  %s\n' $WFS; fi
 cat > "$WORK/wf.rb" <<'RUBY'
   keys = {}
   ARGV.each do |path|
@@ -315,8 +318,13 @@ cat > "$WORK/wf.rb" <<'RUBY'
   abort "restore/save keys disagree: #{keys.inspect}" if flat.size != 1
   puts "#{keys.size} job(s): restore -> seed -> tests -> save(always, if jar present), one key"
 RUBY
-ruby -ryaml "$WORK/wf.rb" $WFS > "$WORK/wf.out" 2>&1
-check_zero "every voice job restores, seeds before the tests, and saves unconditionally" $?
+if [ -n "$WFS" ]; then
+  ruby -ryaml "$WORK/wf.rb" $WFS > "$WORK/wf.out" 2>&1
+  check_zero "every Actions voice job restores, seeds before the tests, and saves unconditionally" $?
+  sed 's/^/    /' "$WORK/wf.out"
+else
+  PASS=$((PASS+1)); echo "ok: no Actions workflow runs the voice suite (Buildkite hosted only)"
+fi
 sed 's/^/    /' "$WORK/wf.out"
 
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog

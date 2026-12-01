@@ -23,7 +23,15 @@ WFS="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.github/workfl
 # The suite can live inline in the YAML or in a step script it calls (hosted-voice-tests.sh):
 # a pipeline that only calls the script still carries the voice gate.
 BK="$(grep -rlE ':modules:services:voice:testDebugUnitTest|hosted-voice-tests\.sh' "$DIR/.buildkite" --include='*.yml' --include='*.yaml' | sort)"
-if [ -z "$WFS" ] && [ -z "$BK" ]; then echo "FAIL: nothing runs the voice suite"; exit 1; fi
+if [ -z "$BK" ]; then echo "FAIL: nothing runs the voice suite on Buildkite"; exit 1; fi
+# Since PR 155 the PR checks run on Buildkite hosted; the release workflow must NOT
+# re-run the voice suite on Actions -- that would be a duplicate of what the hosted
+# pipeline already runs on the same commit (main push included).
+if [ -n "$WFS" ]; then
+  echo "FAIL: Actions workflows still run the voice suite; it moved to Buildkite hosted:"
+  printf '  %s\n' $WFS
+  exit 1
+fi
 PASS=0; FAIL=0
 check() {
   if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok: $1";

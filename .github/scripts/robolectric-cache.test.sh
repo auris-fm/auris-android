@@ -3,17 +3,17 @@
 #
 #   1. The key changes when either input that decides WHICH jar is needed changes.
 #   2. The cached directory is the one Robolectric actually reads.
-#   3. EVERY job that runs the voice suite -- Buildkite pipeline now that Actions no longer
-#      does (PR 159) -- carries the seed script, so no copy of the suite runs unseeded and a
+#   3. EVERY job that runs the voice suite -- Buildkite pipeline, which since PR 155 is the
+#      only runner -- seeds before the suite, so no copy of the suite runs unseeded and a
 #      Maven outage fails it.
 #
-# The PR-test pipeline now lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
+# The PR-test pipeline lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
 # where agents are ephemeral: there is no cross-run cache to key, so the hosted equivalent
-# of "the cache is in place" is "the seed script runs before the suite, every time". The
-# release workflow keeps its Actions cache and is still held to the ORIGINAL controls.
+# of "the cache is in place" is "the seed script runs before the suite, every time".
 #
 # The seed step and its save-on-failure behaviour are controlled by robolectric-seed.test.sh;
-# this file owns the KEY, the PATH and the COVERAGE.
+# this file owns the COVERAGE. The Actions-era key/path controls are gone (PR 159 deleted
+# the Actions voice runner); re-introducing one fails the guard near the top.
 set -u
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # Every Actions workflow with a job that runs the voice suite, found from disk: naming one

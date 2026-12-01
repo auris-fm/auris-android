@@ -269,63 +269,6 @@ check_nonzero "a failed seed fails" $?
   && ok "a failed seed reports jar-present=no, so nothing empty is cached" \
   || bad "failed seed reported '$(output_of "$GHO")' instead of no"
 
-# 7. EVERY JOB THAT RUNS THE SUITE SEEDS BEFORE THE TESTS AND SAVES UNDER if: always().
-WFS="$(grep -rl ':modules:services:voice:testDebugUnitTest' "$DIR/.github/workflows" | sort)"
-# Since PR 155 the voice suite runs on Buildkite hosted (hosted-voice-tests.sh seeds before
-# the suite; robolectric-cache.test.sh owns that coverage). An Actions workflow running the
-# suite would be a duplicate; the seed/schedule claims below then apply to whatever remains.
-if [ -n "$WFS" ]; then echo "--- Actions voice-suite runners:"; printf '  %s\n' $WFS; fi
-cat > "$WORK/wf.rb" <<'RUBY'
-  keys = {}
-  ARGV.each do |path|
-    wf = YAML.load_file(path)
-    wf["jobs"].each do |name, job|
-      steps = job["steps"] || []
-      ti = steps.index { |s| s["run"].to_s.include?(":modules:services:voice:testDebugUnitTest") }
-      next unless ti
-      si = steps.index { |s| s["run"].to_s.include?("robolectric-seed.sh") }
-      abort "#{File.basename(path)}:#{name} runs the suite with NO seed step" unless si
-      abort "#{File.basename(path)}:#{name} seeds AFTER the tests" unless si < ti
-      save = steps.find { |s| (s["uses"] || "").include?("actions/cache/save") }
-      abort "#{File.basename(path)}:#{name} has no actions/cache/save" unless save
-      abort "#{File.basename(path)}:#{name} saves only on success" unless save["if"].to_s.include?("always()")
-      gate = save["if"].to_s
-      # hashFiles is WORKSPACE-relative: a pattern under ~ can never match, so such a gate is
-      # always false and the save silently never runs. Reject it outright rather than reading it
-      # as a presence check.
-      if gate.include?("hashFiles") && gate =~ /hashFiles\(\s*['"]~/
-        abort "#{File.basename(path)}:#{name} gates the save on hashFiles of a home path, which is always empty"
-      end
-      # The gate must read the seed step's own output, and that step must declare the matching id.
-      m = gate.match(/steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)/)
-      abort "#{File.basename(path)}:#{name} save is not gated on a step output" unless m
-      seed_step = steps[si]
-      abort "#{File.basename(path)}:#{name} seed step has no id" unless seed_step["id"]
-      abort "#{File.basename(path)}:#{name} gate reads '#{m[1]}' but the seed step is '#{seed_step["id"]}'" unless m[1] == seed_step["id"]
-      abort "#{File.basename(path)}:#{name} gate reads '#{m[2]}', not jar-present" unless m[2] == "jar-present"
-      abort "#{File.basename(path)}:#{name} gate does not require 'yes'" unless gate.include?("'yes'") || gate.include?('"yes"')
-      # The reference is a commit pin with the version as a trailing comment (an action run by a
-      # tag follows whatever that tag points at next), so it is matched on the repository and a
-      # path, never on a version string.
-      restore = steps.find { |s| (s["uses"] || "").to_s.strip.match?(%r{\Aactions/cache/restore@[0-9a-f]{40}\z}) }
-      abort "#{File.basename(path)}:#{name} must restore without saving (use cache/restore)" unless restore
-      abort "#{File.basename(path)}:#{name} restores after seeding" unless steps.index(restore) < si
-      keys["#{File.basename(path)}:#{name}"] = [restore["with"]["key"], save["with"]["key"]]
-    end
-  end
-  abort "no job found running the voice suite" if keys.empty?
-  flat = keys.values.flatten.uniq
-  abort "restore/save keys disagree: #{keys.inspect}" if flat.size != 1
-  puts "#{keys.size} job(s): restore -> seed -> tests -> save(always, if jar present), one key"
-RUBY
-if [ -n "$WFS" ]; then
-  ruby -ryaml "$WORK/wf.rb" $WFS > "$WORK/wf.out" 2>&1
-  check_zero "every Actions voice job restores, seeds before the tests, and saves unconditionally" $?
-  sed 's/^/    /' "$WORK/wf.out"
-else
-  PASS=$((PASS+1)); echo "ok: no Actions workflow runs the voice suite (Buildkite hosted only)"
-fi
-
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded
 #    exactly when it matters. Both the PR path filter and the in-job queue scope must cover them.

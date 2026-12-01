@@ -29,6 +29,17 @@ env:
   # The SDK lives in the image (see the image note above); hosted-gradle.sh guards on it.
   ANDROID_HOME: /opt/android-sdk-linux
 
+# Hosted cache volume (see the docs: a volume per pipeline, linked at these absolute paths on
+# the ephemeral agent, mounted into each container below). Without it every job downloads every
+# dependency over the shared hosted egress IPs, which Maven Central rate-limits — builds #19
+# and #20 died mid-download. One volume carries both stores; the docker plugin mounts the two
+# linked paths into the container at the real HOME locations.
+cache:
+  paths:
+    - "/opt/gradle-cache"
+    - "/opt/m2-cache"
+  size: "40g"
+
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
@@ -43,6 +54,9 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"
@@ -59,6 +73,9 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
 
   - label: "lint errors (app + dependencies)"
     key: lint
@@ -71,6 +88,9 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
 
@@ -88,3 +108,6 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/opt/gradle-cache:/root/.gradle"
+            - "/opt/m2-cache:/root/.m2"

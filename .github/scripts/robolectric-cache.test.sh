@@ -223,12 +223,40 @@ done
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
 
+# 5b. EVERY GRADLE STEP MOUNTS THE HOSTED CACHE VOLUME. Hosted agents are ephemeral and share
+#     egress IPs that Maven Central rate-limits: a job that downloads every dependency each run
+#     fails intermittently (build #19's voice step, build #20's transport step). The pipeline
+#     declares a cache volume carrying the Gradle home (dependencies, wrapper dists, build
+#     cache) and the Robolectric ~/.m2 the seed fills, and every docker step mounts them.
 # 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
 #    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build
 #    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
 #    heaps and the worker count so the total stays under the queue's memory; laptops keep
 #    their gradle.properties untouched.
+cat > /tmp/rc-cachevol.rb <<'RUBY'
+  pipe = YAML.load_file(ARGV[0])
+  steps = pipe["steps"] || []
+  cache = pipe["cache"]
+  abort "pipeline declares no cache volume" unless cache.is_a?(Hash) && Array(cache["paths"]).any?
+  paths = Array(cache["paths"])
+  abort "cache volume does not carry the Gradle home" unless paths.any? { |p| p.to_s.end_with?("gradle-cache") }
+  abort "cache volume does not carry the Robolectric m2" unless paths.any? { |p| p.to_s.end_with?("m2-cache") }
+  steps.each do |s|
+    label = (s["label"] || "?").to_s
+    next unless (s["command"].to_s.include?("hosted-gradle.sh") || s["command"].to_s.include?("hosted-voice-tests.sh"))
+    docker = (s["plugins"] || []).map { |p| p.is_a?(Hash) ? p[("docker#v5.12.0")] : nil }.compact.first || {}
+    vols = Array(docker["volumes"]).map(&:to_s)
+    abort "#{label}: does not mount the Gradle cache into the container" unless vols.any? { |v| v.include?("/opt/gradle-cache") }
+    abort "#{label}: does not mount the M2 cache into the container" unless vols.any? { |v| v.include?("/opt/m2-cache") }
+  end
+  puts "cache volume declared; every Gradle step mounts Gradle + M2 caches"
+RUBY
+PIPE="$DIR/.buildkite/pipeline.hosted.yml"
+ruby -ryaml /tmp/rc-cachevol.rb "$PIPE" > /tmp/rc-cachevol.out 2>&1
+check "every Gradle step mounts the hosted Gradle/M2 cache volume" 0 $?
+sed 's/^/    /' /tmp/rc-cachevol.out
+
 QUEUE_GB=0
 case "$(grep -A 6 '^agents:' "$DIR/.buildkite/pipeline.hosted.yml" | grep queue)" in
   *linux-small*) QUEUE_GB=4 ;;

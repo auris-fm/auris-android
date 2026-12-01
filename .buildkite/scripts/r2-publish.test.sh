@@ -361,6 +361,9 @@ sentryAndroidProject=dummy-project" \
 )
 check "producer runs and carries its built version" 0 "$?"
 
+# The whitespace value is GENERATED (printf tabs), never literal trailing
+# spaces in this file: the diff check strips those, silently un-blanking the
+# case. A comment cannot sit inside the env-prefix continuation either.
 # A whitespace-only value is EMPTY to Java Properties: the release lane's
 # Sentry gate must abort on it, or a secrets hook emitting "sentryAuthToken=   "
 # silently disables the mapping upload again. Rerun the producer in the SAME
@@ -378,7 +381,7 @@ check "producer runs and carries its built version" 0 "$?"
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
   AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
-sentryAuthToken=   
+sentryAuthToken=$(printf '\t\t')
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
   BUILDKITE_BUILD_NUMBER=8522 \

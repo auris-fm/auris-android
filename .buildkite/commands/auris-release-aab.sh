@@ -52,8 +52,11 @@ echo "--- :closed_lock_with_key: Installing Auris secrets"
 #                                   empty for Auris)
 # The ENFORCED inputs are the google-services JSON (missing -> fail here;
 # the plugin would abort anyway) and the keystore below (signing is
-# unconditional -- no unsigned path). AURIS_SECRET_PROPERTIES may be unset:
-# it then writes an empty file and every non-signing key has a default.
+# unconditional -- no unsigned path). AURIS_SECRET_PROPERTIES still carries
+# the non-signing keys, but it is no longer optional: the fail-fast Sentry
+# gate below refuses to build unless sentryAuthToken, sentryOrg and
+# sentryAndroidProject each hold a non-blank value -- without them the mapping
+# upload would silently vanish and crash reports would arrive unsymbolicated.
 # Owner-only permissions for every generated secret file (reviewer: umask 022
 # would leave them 0644 while the build runs).
 umask 077

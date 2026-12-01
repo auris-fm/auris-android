@@ -322,9 +322,15 @@ class VoiceIntentDispatcherLifecycleTest {
                 // Cancelled scope: the child completes cancelled without its body ever dispatching.
                 // The latch is a sync point the test controls -- no wall-clock budget for CI load
                 // to exhaust; a genuinely missing cleanup hangs instead of flaking.
-                probe.cleanupEntered.await()
+                assertTrue(
+                    "the cleanup never ran within the safety bound",
+                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                )
             } else {
-                probe.bodyStarted.await()
+                assertTrue(
+                    "the body never started within the safety bound",
+                    probe.bodyStarted.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                )
                 // Cancelling only MARKS the job cancelling; the parked body must unwind for the job
                 // to COMPLETE, so release it and then observe the handler on the completing thread.
                 job!!.cancel()
@@ -332,17 +338,34 @@ class VoiceIntentDispatcherLifecycleTest {
                 // The record was handed to the executor (the body reached execute), so finishing
                 // it is the executor's finally -- simulated here, as the real one does on exit.
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.finishFor(id, cancelled = true, failed = false)
-                probe.cleanupEntered.await()
+                assertTrue(
+                    "the cleanup never ran within the safety bound",
+                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                )
                 org.junit.Assert.assertNotEquals(
                     "a cancelled-mid-body dispatch settles on the completing worker thread, not the test's",
                     Thread.currentThread().threadId(),
                     probe.cleanupThread.get(),
                 )
             }
-            job?.let { j -> runBlocking { j.join() } }
+            job?.let { j ->
+                runBlocking {
+                    try {
+                        kotlinx.coroutines.withTimeout(60_000) { j.join() }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        throw AssertionError("the dispatch job never completed within the safety bound", e)
+                    }
+                }
+            }
 
             runBlocking {
-                withContext(Dispatchers.Default) { published.await() }
+                withContext(Dispatchers.Default) {
+                    try {
+                        kotlinx.coroutines.withTimeout(60_000) { published.await() }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        throw AssertionError("the invocation's timing record was never published within the safety bound", e)
+                    }
+                }
             }
             assertFalse(
                 "after the handler finished its work the record must be finished",

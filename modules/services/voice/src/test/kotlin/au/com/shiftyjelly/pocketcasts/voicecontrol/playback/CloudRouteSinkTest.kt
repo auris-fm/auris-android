@@ -193,22 +193,29 @@ class CloudRouteSinkTest {
         // that fails fast on termination cannot. (The joins below keep generous bounds purely as
         // failure safety nets -- they are reached on the success path only after both threads
         // finished, so they cannot turn load into flake.)
-        fun awaitBlocked(t: Thread) {
+        fun awaitBlocked(t: Thread, what: String) {
+            // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
+            // (a thread that never blocks) with a message naming what never happened -- it is
+            // far above anything CI load produces, so load can never trip it.
+            val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
             while (true) {
                 when (t.state) {
                     Thread.State.BLOCKED -> return
-                    Thread.State.TERMINATED -> throw AssertionError("the preparation thread finished without blocking on the context snapshot")
-                    else -> Thread.sleep(2)
+                    Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
+                    else -> {
+                        if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")
+                        Thread.sleep(2)
+                    }
                 }
             }
         }
         try {
             synchronized(stateLock) {
                 first.start()
-                awaitBlocked(first)
+                awaitBlocked(first, "the first preparation")
                 assertTrue("first preparation must wait at the real context snapshot", first.stackTrace.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" })
                 second.start()
-                awaitBlocked(second)
+                awaitBlocked(second, "the second preparation")
                 assertEquals(Thread.State.BLOCKED, second.state)
             }
         } finally {

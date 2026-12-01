@@ -96,6 +96,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindVoiceCloudRouteSink(impl: CloudRouteSink): VoiceCloudRouteSink
 
+    @Binds abstract fun bindCloudAnswerBargeIn(impl: CloudRouteSink): au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+
     @Binds abstract fun bindCloudRouteAnalytics(impl: TimberCloudRouteAnalytics): CloudRouteAnalytics
 
     @Binds abstract fun bindPlaybackContextProvider(impl: PlaybackManagerPlaybackContextProvider): PlaybackContextProvider
@@ -160,6 +162,44 @@ abstract class VoiceControlModule {
          * The production reader for the utterance the native VAD is still accumulating, over the
          * capture bridge the rest of the pipeline uses.
          */
+        /**
+         * The current route's reported output latency, for the barge-in onset gate's delay
+         * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
+         * repo — re-read on every window so a route change re-anchors without state.
+         */
+        @Provides @Singleton
+        fun provideRouteOutputLatencyMs(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs {
+            when (audioRouteMonitor.route.value) {
+                is au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Headset -> 20L
+                au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.BluetoothA2dpOnly -> 150L
+                else -> null
+            }
+        }
+
+        /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
+        @Provides @Singleton
+        fun provideOnsetReferenceProvider(
+            playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+                playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
+            }
+
+        /**
+         * Places an in-progress utterance's sample on the monotonic clock the played reference's
+         * positions use: the capture stream's own getTimestamp observation, converted at the
+         * utterance onset's accounted stream position plus the sample offset. Null when either
+         * the observation or the onset accounting is absent — an absent binding stays absent.
+         */
+        @Provides @Singleton
+        fun provideUtteranceCaptureInstantMs(
+            captureHardware: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
+
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),

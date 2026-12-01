@@ -38,6 +38,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -125,7 +127,7 @@ class CloudRouteSink internal constructor(
      */
     @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
     private val seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) : VoiceCloudRouteSink {
+) : VoiceCloudRouteSink, CloudAnswerBargeIn {
 
     init {
         // FIRST AUDIBLE is observed here because this is where the turn's identity lives: the player
@@ -210,6 +212,66 @@ class CloudRouteSink internal constructor(
 
     /** The correction loop of the last uncovered reference seek; superseded by a newer seek. */
     private val pendingSeekCorrection = AtomicReference<Job?>(null)
+
+    // --- BARGE-IN STATE (cloud-assistant.md > Interruption) ---
+    /**
+     * The request id whose answer is (or was last) audible, set when the player starts playing
+     * this turn's audio and cleared whenever that audio is stopped — by a server interrupt, a
+     * successor's transfer, or the user's own speech. Null means nothing is credited as audible.
+     */
+    @Volatile
+    private var playingRequestId: String? = null
+
+    /** The conversation [playingRequestId] belongs to; kept together with it. */
+    @Volatile
+    private var playingConversationId: String? = null
+
+    /**
+     * The turn whose answer the user's speech stopped WHILE its socket was still live: its
+     * remaining audio frames must not restart the player. Cleared at every turn registration.
+     */
+    @Volatile
+    private var bargeInStoppedRequestId: String? = null
+
+    /**
+     * The transport carrying the current turn, so a speech onset can send the interrupt frame on
+     * its live socket (path 1). Cleared when the exchange completes — after that the fact can
+     * only travel as a pending report (path 2).
+     */
+    private val activeTransport = AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport?>(null)
+    // This turn's OWN transport, keyed by request id: a terminal must clear only the transport it
+    // belongs to, never whatever happens to be current when it runs — a successor may have
+    // registered its live socket in between, and clearing that would send its onsets down the
+    // pending-report path while a perfectly good socket exists.
+    private val transportByRequestId = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport>()
+
+    /**
+     * The answer interrupted after its socket had closed, keyed by conversation, waiting to ride
+     * the next cloud turn's authentication frame. ONE report per conversation — the server accepts
+     * one object, and the most recent interruption is the one that matters for the transcript.
+     * Dropped with the conversation: a turn in a new conversation takes nothing the abandoned one
+     * left behind.
+     */
+    private val pendingInterrupts = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport>()
+
+    /**
+     * An interruption reported on a LIVE socket whose turn has not seen its terminal yet: a
+     * successor cloud turn must wait for that terminal before it registers and cancels the
+     * interrupted turn — cancelling closes the socket before the server's acknowledgement, and
+     * the conversation would lose the settlement the contract requires. Completed when the
+     * interrupted turn's exchange ends; cleared by the first turn that waits on it.
+     */
+    private var interruptSettlement: kotlin.Pair<String, kotlinx.coroutines.CompletableDeferred<SettlementOutcome>>? = null
+
+    /**
+     * How the interrupted turn's exchange ended. The terminal `done` — interrupted OR a racing
+     * completed one — is the settlement acknowledgement and releases a waiting successor to
+     * dispatch. An `error` terminal or a lost transport is NOT: the follow-up is discarded with
+     * a local generic failure (the contract never dispatches an unacknowledged successor), and
+     * the pending correction is dropped only for the `error` case, whose exchange was never
+     * recorded — a lost transport keeps it.
+     */
+    private enum class SettlementOutcome { SETTLED, FAILED }
 
     /**
      * The request id whose timing table the FIRST AUDIBLE mark belongs to, set while this sink is
@@ -496,6 +558,31 @@ class CloudRouteSink internal constructor(
             )
         }
 
+        // INTERRUPTION SETTLEMENT GATE (cloud-assistant.md > Interruption): a predecessor
+        // interrupted on a live socket still owes the server its terminal, and this turn's
+        // registration would cancel that turn — closing the socket before the acknowledgement.
+        // Wait on the settlement OUTCOME, bounded. The obligation PERSISTS until a follow-up
+        // consumes it — a failure (error terminal, refusal, lost transport) that lands before
+        // any successor started must still gate the later one — and the successor is the only
+        // clearer, so the predecessor always retains something it can resolve. The terminal
+        // releases the follow-up to dispatch; anything else — including a bound that expires
+        // against a silent socket — discards this follow-up with a local generic failure,
+        // terminates the interrupted turn's transport, and never dispatches unacknowledged.
+        turnMutex.withLock { interruptSettlement }?.let { held ->
+            val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.second.await() }
+            turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+            if (outcome != SettlementOutcome.SETTLED) {
+                activeTransport.getAndSet(null)?.terminate()
+                transportByRequestId.clear()
+                Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
+                return CloudTurnResult(
+                    feedback = VoiceResponse.Earcon(EarconId.ERROR),
+                    action = CloudRouteActionOutcome.None,
+                    succeeded = false,
+                )
+            }
+        }
+
         // The language the spoken feedback is actually resolved in; set at the error/incomplete
         // arms and reported on the result so TTS always matches the text.
         var spokenLanguage: String? = null
@@ -506,6 +593,7 @@ class CloudRouteSink internal constructor(
         // terminal — never from the absence of a known failure. A flow that ends without Done
         // (EOF), or a turn that never reaches a terminal, is not successful.
         var sawDone = false
+        var sawError = false
         // POSITIVE success (reviewer 73ea2ad5): recorded only at an actual Done terminal whose
         // outcome is Completed — an Interrupted Done or a transport failure must derive false,
         // never success-by-absence-of-failure.
@@ -603,6 +691,12 @@ class CloudRouteSink internal constructor(
                 if (previousTurn != null && previousTurn !== myJob) {
                     audioPlayer?.stop()
                 }
+                // A NEW turn owns audibility from here: the predecessor's audio, playing or not,
+                // is no longer this sink's answer to interrupt, and its user speech stopped if
+                // it was still playing.
+                playingRequestId = null
+                playingConversationId = null
+                bargeInStoppedRequestId = null
                 previousTurn
             }
             // The live origin is declared here ONLY when the caller supplied no captured window. With
@@ -793,6 +887,10 @@ class CloudRouteSink internal constructor(
                         // alone could still race the transfer; the mutation itself must be inside.
                         turnMutex.withLock {
                             if (activeTurnId != myId) return@collect
+                            // The user's speech already stopped THIS answer while its socket
+                            // was live: the server has been told, and the frames still in flight
+                            // must not restart — or re-duck around — what the user silenced.
+                            if (bargeInStoppedRequestId == turn.requestId) return@collect
                             if (!audioPlayed) {
                                 audioPlayed = true
                                 (playbackSink as? PlaybackManagerPlaybackSink)?.duckReporting(onDuck)
@@ -804,6 +902,9 @@ class CloudRouteSink internal constructor(
                             }
                             audioPlayer?.submitFrame(event.bytes)
                             audioPlayer?.play()
+                            // From the first play, THIS answer is what a speech onset interrupts.
+                            playingRequestId = turn.requestId
+                            playingConversationId = turn.conversationId
                             // Audio submission boundary: play() called on the cloud audio player.
                             // This is a submission/request, not confirmed audible output.
                             if (audioPlayer != null) {
@@ -823,7 +924,24 @@ class CloudRouteSink internal constructor(
                             outputTokens = event.outputTokens,
                         )
                         val interrupted = event.outcome == CloudRouteEvent.Outcome.Interrupted
-                        if (interrupted) audioPlayer?.stop()
+                        if (interrupted) {
+                            audioPlayer?.stopForSpeechInterruption()
+                            playingRequestId = null
+                            playingConversationId = null
+                        }
+                        // The turn's terminal ends the live-interrupt path: the server has
+                        // finished the turn, so the socket cannot carry a mid-turn interrupt any
+                        // more. From here a speech onset during buffered playback is the
+                        // pending-report path — the exchange teardown would close the socket
+                        // shortly anyway, but the terminal is the moment the CONTRACT changes.
+                        transportByRequestId.remove(turn.requestId)?.let { own ->
+                            // Clear only THIS turn's transport: a successor may have registered
+                            // between our set and here, and its live socket is not ours to take.
+                            activeTransport.compareAndSet(own, null)
+                        }
+                        // The terminal `done` — interrupted or a racing completed one — is the
+                        // settlement acknowledgement: it releases a waiting successor.
+                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, dropCorrection = false)
                         // Restore the host player to full volume.
                         if (ducked) {
                             playbackSink.restore()
@@ -849,7 +967,9 @@ class CloudRouteSink internal constructor(
                                     CloudAudioPlayer.Completion.Unknown
                                 }
                             } ?: CloudAudioPlayer.Completion.Unknown
-                            if (completion != CloudAudioPlayer.Completion.Consumed) {
+                            if (completion != CloudAudioPlayer.Completion.Consumed &&
+                                completion != CloudAudioPlayer.Completion.Interrupted
+                            ) {
                                 Timber.w(
                                     "[CloudRoute] playback ended %s (head unobserved or lagging)",
                                     completion,
@@ -912,6 +1032,7 @@ class CloudRouteSink internal constructor(
                         // Terminal diagnostics are recorded at the actual decode point in
                         // WebSocketCloudTurnTransport.onMessage — not here at sink consumption.
                         // Local Error events (missing-token, parse) do NOT fire server terminal.
+                        sawError = true
                         endReason = Reason.TurnFailed
                         // Code only: the server's message can carry upstream
                         // detail derived from the user's request or account,
@@ -924,6 +1045,16 @@ class CloudRouteSink internal constructor(
                             CloudRouteErrorCodes.normalizeForLog(event.code),
                         )
                         analytics.recordTurn(outcome = "error")
+                        // An `error` terminal is NOT a settlement: a waiting successor is
+                        // discarded. Only an exchange the server could NOT RECORD
+                        // (`internal_error`) drops the pending correction with it — a
+                        // `connection_lost` keeps the report, for a later explicit user request.
+                        settleInterruptedTurn(
+                            turn.requestId,
+                            SettlementOutcome.FAILED,
+                            turn.conversationId,
+                            dropCorrection = event.code == CloudRouteErrorCodes.INTERNAL_ERROR,
+                        )
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
                         if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
@@ -1105,6 +1236,10 @@ class CloudRouteSink internal constructor(
     }
 
     private fun openRoute(turn: CloudRouteTurn): Flow<CloudRouteEvent> {
+        // The report this turn's auth frame carries, noted at build. It is removed from the
+        // pending store only when the transport ACCEPTS the send — a rejected or failed send has
+        // reported nothing, and the report stays pending for the next turn.
+        val authFrameReport = java.util.concurrent.atomic.AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport?>(null)
         // Production runs over the WebSocket only (cloud-assistant.md, owner's ruling): a refused
         // upgrade fails the turn visibly rather than falling back, so a completed turn is evidence
         // the negotiated path served it. The choice lives in one place rather than beside a second
@@ -1135,6 +1270,15 @@ class CloudRouteSink internal constructor(
                 outcome: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome,
             ) {
                 Trace.record(Event(Kind.Turn, Reason.TurnSocketSendComplete, Source.Cloud, requestId = requestId, errorCode = outcome.name))
+                if (outcome == au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SendOutcome.ACCEPTED) {
+                    // The send is accepted: the report this frame carried is REPORTED. Remove it
+                    // by VALUE, so a newer report recorded for the same conversation after this
+                    // frame was built survives for the turn after this one.
+                    authFrameReport.get()?.let { report ->
+                        pendingInterrupts.remove(turn.conversationId, report)
+                        authFrameReport.set(null)
+                    }
+                }
             }
             override fun onTerminalReceived(
                 requestId: String,
@@ -1157,7 +1301,17 @@ class CloudRouteSink internal constructor(
                 }
             }
         }
+        // The transport is built HERE, and held for the turn's lifetime: a genuine speech onset
+        // during playback sends the interrupt frame through [activeTransport]'s live socket, and
+        // the exchange's completion clears it, moving later onsets to the pending-report path.
         val transport = transportFactory?.invoke(resolveBaseUrl(), CloudTurnRoute.defaultOkHttpClient(), transportObserver)
+            ?: au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
+                resolveBaseUrl(),
+                okHttpClient ?: CloudTurnRoute.defaultOkHttpClient(),
+                transportObserver,
+            )
+        activeTransport.set(transport)
+        transportByRequestId[turn.requestId] = transport
         return CloudTurnRoute(
             resolveBaseUrl(),
             tokenProvider,
@@ -1165,7 +1319,130 @@ class CloudRouteSink internal constructor(
             transport = transport,
             observer = transportObserver,
             earlyConnections = earlyConnectionOpener,
+            // Path 2 of the interruption contract: answers interrupted after their sockets closed
+            // ride this turn's auth frame, and only this conversation's — anything keyed to a
+            // conversation the user has moved on from is dropped here as abandoned.
+            // Supplied as a PROVIDER, read when the route builds the auth frame — after its
+            // fail-closed token check. It PEEKS: the report is cleared only when the send is
+            // ACCEPTED ([onSendResult] above), so a fail-closed turn, a rejected send or a
+            // connection loss all leave the report pending, and a report recorded after this
+            // frame was built survives the value-keyed clear.
+            pendingInterrupts = {
+                peekPendingInterrupts(turn.conversationId).also { authFrameReport.set(it) }
+            },
         ).route(turn)
+            .onCompletion {
+                transportByRequestId.remove(turn.requestId)
+                activeTransport.compareAndSet(transport, null)
+                // If THIS turn was the one interrupted on its live socket, its exchange has now
+                // ended. A terminal `done` settles it (a racing completed `done` counts too);
+                // anything else — an `error` terminal, a lost transport — does not, and a
+                // waiting successor is discarded rather than dispatched unacknowledged.
+                // If the exchange ended WITHOUT a terminal — a lost transport — the turn can
+                // never settle: fail the held obligation so a waiting successor is discarded
+                // rather than dispatched unacknowledged. The obligation persists for a follow-up
+                // that has not arrived yet; a terminal-completed settlement makes this a no-op.
+                turnMutex.withLock {
+                    val held = interruptSettlement
+                    if (held?.first == turn.requestId) {
+                        held.second.complete(SettlementOutcome.FAILED)
+                    }
+                }
+            }
+    }
+
+    /**
+     * Takes the pending interruption report for [conversationId], dropping every other
+     * conversation's: a turn that opens or resumes a DIFFERENT conversation is the act of
+     * abandoning the one the report belongs to, and a report must not haunt a conversation the
+     * user has left. Resuming the SAME conversation keeps its report — including across any
+     * number of locally handled requests in between, which never reach this sink.
+     */
+    private fun peekPendingInterrupts(conversationId: String): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport? {
+        // Not the isolation mechanism — take-by-id below already scopes the report to its own
+        // conversation, and admission never mints the same id twice, so a foreign report can
+        // never reach another turn's frame. This bound keeps the map from growing without end
+        // across abandoned conversations in a long session.
+        pendingInterrupts.keys.retainAll { it == conversationId }
+        // PEEK, not remove: removal happens by value when the transport accepts the send.
+        return pendingInterrupts[conversationId]
+    }
+
+    /**
+     * Resolves the settlement obligation for the interrupted turn [requestId], if this turn is
+     * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
+     * it, and with it — the exchange being unrecorded — the pending correction.
+     */
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, dropCorrection: Boolean) {
+        turnMutex.withLock {
+            val held = interruptSettlement
+            if (held?.first == requestId) {
+                // The obligation is NOT cleared here: it persists until a follow-up turn
+                // consumes it, so a failure that lands before any successor started still
+                // gates the later one. A double terminal completes an already-resolved
+                // deferred, which is a no-op.
+                held.second.complete(outcome)
+                if (outcome == SettlementOutcome.FAILED && dropCorrection) {
+                    pendingInterrupts.remove(conversationId)
+                }
+            }
+        }
+    }
+
+    override suspend fun stopForSpeechOnset(): Boolean {
+        val player = audioPlayer ?: return false
+        return turnMutex.withLock {
+            // The sink decides, not the engine: only an answer actually playing is barge-in.
+            if (!player.isPlaying) return@withLock false
+            val requestId = playingRequestId ?: return@withLock false
+            val conversationId = playingConversationId
+            val positionMs = player.playbackPositionMs()
+            player.stopForSpeechInterruption()
+            playingRequestId = null
+            playingConversationId = null
+            // Frames still in flight for this turn must not restart the silenced answer.
+            bargeInStoppedRequestId = requestId
+            val transport = activeTransport.get()
+            val sentLive = transport != null && transport.sendInterrupt(requestId, positionMs)
+            if (sentLive) {
+                // The turn still owes the server its terminal (`done`/`interrupted`). Hold that
+                // obligation where the next cloud turn can wait on its OUTCOME: registering a
+                // successor cancels this turn, and cancelling closes the socket before the
+                // acknowledgement.
+                interruptSettlement = requestId to kotlinx.coroutines.CompletableDeferred()
+                // The contract keeps the pending correction even after a live settlement: the
+                // report annotates already-settled history before the next turn's model input.
+                if (conversationId != null) {
+                    pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
+                }
+                Timber.i("[CloudRoute] answer %.8s interrupted by speech onset at %d ms (live socket)", requestId, positionMs ?: -1L)
+            } else if (transport == null) {
+                // Path 2: the turn's socket is already gone (typically `done` arrived while
+                // buffered audio still played). The report rides the next cloud turn's auth
+                // frame in the same conversation.
+                if (conversationId != null) {
+                    pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
+                    Timber.i("[CloudRoute] answer %.8s interrupted by speech onset at %d ms (report pending on conversation %.8s)", requestId, positionMs ?: -1L, conversationId)
+                } else {
+                    Timber.i("[CloudRoute] answer %.8s interrupted by speech onset; no conversation to report against", requestId)
+                }
+            } else {
+                // The live socket REFUSED the interrupt before any terminal acknowledgement:
+                // never a settlement. Hold a failed settlement so a successor follow-up is
+                // discarded (a generic local failure, never an unacknowledged dispatch), keep
+                // the pending report for a later explicit user request, and the exchange
+                // teardown terminates the transport.
+                val refused = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
+                interruptSettlement = requestId to refused
+                refused.complete(SettlementOutcome.FAILED)
+                if (conversationId != null) {
+                    pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
+                }
+                transport.terminate()
+                Timber.w("[CloudRoute] interrupt for %.8s refused on the live socket; holding a failed settlement", requestId)
+            }
+            true
+        }
     }
 
     /**
@@ -1761,6 +2038,10 @@ class CloudRouteSink internal constructor(
     }
 
     companion object {
+
+        /** How long a successor cloud turn waits for an interrupted predecessor's terminal. */
+        private const val SETTLEMENT_WAIT_MS = 3_000L
+
         /**
          * Codes that may be persisted verbatim in the lifecycle trace; anything else becomes
          * "unknown". The server vocabulary is asked of [CloudRouteErrorCodes] rather than copied

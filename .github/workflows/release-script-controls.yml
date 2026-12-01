@@ -12,8 +12,8 @@ name: "Release script controls"
 on:
   pull_request:
     paths:
-      - ".buildkite/scripts/**"
-      - ".buildkite/commands/**"
+      # The hosted pipeline itself is guarded by these controls; a YAML-only edit must run them.
+      - ".buildkite/**"
       # The queue's trigger rule reads every workflow and lives beside them, so a change to
       # either has to run this job: until the queue is switched on, this is the only place
       # that control runs at all.
@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT" != "merge_group" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "run=true" >> "${GITHUB_OUTPUT:-/dev/null}"
             echo "Not a queue build; the path filter decided this run already."
             exit 0
           fi
@@ -69,10 +69,10 @@ jobs:
           echo "Files the queued change touches:"
           printf '%s\n' "$changed" | sed '/^$/d'
           if printf '%s\n' "$changed" | grep -qE \
-              '^\.buildkite/(scripts|commands)/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
+              '^\.buildkite/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$'; then
+            echo "run=true" >> "${GITHUB_OUTPUT:-/dev/null}"
           else
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "run=false" >> "${GITHUB_OUTPUT:-/dev/null}"
             echo "None of these paths is guarded by the controls; the queue passes."
           fi
 
@@ -97,6 +97,10 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Robolectric cache control
         run: bash .github/scripts/robolectric-cache.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Lint gate control
+        run: bash .github/scripts/lint-gate.test.sh
 
       - if: steps.scope.outputs.run == 'true'
         name: R2 publish control

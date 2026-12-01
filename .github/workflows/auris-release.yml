@@ -78,10 +78,10 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
-      # This job runs the same suite as voice-unit-tests.yml and needs the same jar. It gates
-      # the release trigger, so a Maven outage here holds releases back even when the other
-      # workflow is green -- which is what happened before these steps existed. Keep the two
-      # jobs' restore/seed/save identical; the controls assert both carry all three.
+      # This job runs the same suite as the Buildkite hosted pipeline and needs the same jar. It
+      # gates the release trigger, so a Maven outage here holds releases back even when the
+      # pipeline is green -- which is what happened before these steps existed. The controls
+      # assert this copy keeps the restore/seed/save trio and the same cache key.
       - name: Restore the Robolectric android-all jar
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

@@ -312,6 +312,8 @@ NATIVESTUB
 chmod +x "$WORK/repo/.buildkite/scripts/native-deps.sh"
 (
   cd "$WORK/repo"
+  # The fixture's environment carries proxy variables (the agent daemon exports
+  # all_proxy on the runner), so the gradle proxy strip is proven, not assumed.
   # Producer fixture: the signing gate needs a real keystore; Gradle and the
   # signature verifier are stubbed because this control targets the artifact
   # hand-off, not signing (keystore-decode.test.sh owns that gate).
@@ -322,6 +324,14 @@ chmod +x "$WORK/repo/.buildkite/scripts/native-deps.sh"
   mkdir -p app
   cat > gradlew <<'PRODSTUB'
 #!/bin/bash
+printf '%s\n' "$*" > gradlew-args.txt
+# Record which proxy variables the Gradle invocation inherited: the lane must
+# strip them for this command (sentry-cli cannot traverse the runner's proxy).
+: > gradlew-env.txt
+for v in all_proxy ALL_PROXY http_proxy HTTP_PROXY https_proxy HTTPS_PROXY; do
+  val="${!v:-}"
+  [ -n "$val" ] && printf '%s=%s\n' "$v" "$val" >> gradlew-env.txt
+done
 exit 0
 PRODSTUB
   chmod +x gradlew
@@ -340,11 +350,72 @@ PRODSTUB
   ANDROID_UPLOAD_KEY_ALIAS=upload \
   ANDROID_UPLOAD_KEY_PASSWORD=testpass \
   AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
-  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false" \
+  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
+sentryAuthToken=dummy-token-for-fixture
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project" \
+  all_proxy=http://localhost:7897 \
+  https_proxy=http://localhost:7897 \
   BUILDKITE_BUILD_NUMBER=8522 \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
+
+# The whitespace value is GENERATED (printf tabs), never literal trailing
+# spaces in this file: the diff check strips those, silently un-blanking the
+# case. A comment cannot sit inside the env-prefix continuation either.
+# A whitespace-only value is EMPTY to Java Properties: the release lane's
+# Sentry gate must abort on it, or a secrets hook emitting "sentryAuthToken=   "
+# silently disables the mapping upload again. Rerun the producer in the SAME
+# fixture repo with the token blanked to whitespace and require exit 1.
+(
+  cd "$WORK/repo"
+  # The token must arrive IN the secrets payload as whitespace-only: the gate
+  # reads what the hook delivered, and Java Properties will parse that value
+  # as empty.
+  PATH="$WORK/repo/pin-bin:$PATH" \
+  JAVA_HOME="$PAIR_JAVA_HOME" \
+  ANDROID_UPLOAD_KEYSTORE_B64="$(openssl base64 -A < producer.keystore)" \
+  ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass \
+  ANDROID_UPLOAD_KEY_ALIAS=upload \
+  ANDROID_UPLOAD_KEY_PASSWORD=testpass \
+  AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)" \
+  AURIS_SECRET_PROPERTIES="measureBuildsEnabled=false
+sentryAuthToken=$(printf '\t\t')
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project" \
+  BUILDKITE_BUILD_NUMBER=8522 \
+    ./.buildkite/commands/auris-release-aab.sh > "$WORK/ws.out" 2>&1
+)
+# Exit 1 alone is not the evidence: any later failure would give the same code.
+# The lane must have aborted AT THE GATE, saying which key was unusable.
+WS_RC=$?
+grep -q "no usable sentryAuthToken" "$WORK/ws.out" && [ "$WS_RC" = 1 ]
+check "a whitespace-only Sentry token aborts the lane at the gate" 0 "$?"
+grep "no usable sentryAuthToken" "$WORK/ws.out" | sed "s/^/    /"
+# The release build must UPLOAD the ProGuard mapping: the Sentry gradle plugin
+# uploads when CI=true and the token/org/project properties are present, and
+# the release secrets carry them. An explicit skip flag (added when the
+# secrets had no token) silently turns crash reports into unsymbolicated
+# stack traces, so its presence fails this row. But a skip-flag scan of a
+# MISSING or WRONG args file would fail to read as evidence: if the stub
+# stopped recording, this row would pass on absence. So the row first
+# requires the file to exist and to carry the release task itself.
+[ -s "$WORK/repo/gradlew-args.txt" ] \
+  && grep -q ':app:bundleRelease' "$WORK/repo/gradlew-args.txt" \
+  || { FAIL=$((FAIL+1)); echo "FAIL: gradlew-args.txt missing or does not name :app:bundleRelease (stub stopped recording the invocation?)"; }
+grep -q 'skipSentryProguardMappingUpload' "$WORK/repo/gradlew-args.txt" \
+  && { FAIL=$((FAIL+1)); echo "FAIL: release build skips the Sentry mapping upload"; } \
+  || { PASS=$((PASS+1)); echo "ok: release build uploads the Sentry mapping (no skip flag)"; }
+# The Gradle invocation must NOT inherit proxy variables: sentry-cli gets
+# SSL_ERROR_SYSCALL through the runner's proxy while direct works (#116). The
+# fixture's environment sets all_proxy/https_proxy; the stub records whatever
+# survived, and any survivor fails this row.
+if [ -s "$WORK/repo/gradlew-env.txt" ]; then
+  FAIL=$((FAIL+1)); echo "FAIL: gradle inherited proxy variables: $(tr '\n' ' ' < "$WORK/repo/gradlew-env.txt")"
+else
+  PASS=$((PASS+1)); echo "ok: gradle runs with proxy variables stripped"
+fi
 # 1000 base + 8522 build number = 9522, produced by the real script.
 check "producer uploaded built-version-code.txt to the artifact store" 9522 "$(cat "$MOCK_ARTIFACTS/built-version-code.txt" 2>/dev/null)"
 # fastlane stub: success without touching anything.

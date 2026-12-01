@@ -52,8 +52,11 @@ echo "--- :closed_lock_with_key: Installing Auris secrets"
 #                                   empty for Auris)
 # The ENFORCED inputs are the google-services JSON (missing -> fail here;
 # the plugin would abort anyway) and the keystore below (signing is
-# unconditional -- no unsigned path). AURIS_SECRET_PROPERTIES may be unset:
-# it then writes an empty file and every non-signing key has a default.
+# unconditional -- no unsigned path). AURIS_SECRET_PROPERTIES still carries
+# the non-signing keys, but it is no longer optional: the fail-fast Sentry
+# gate below refuses to build unless sentryAuthToken, sentryOrg and
+# sentryAndroidProject each hold a non-blank value -- without them the mapping
+# upload would silently vanish and crash reports would arrive unsymbolicated.
 # Owner-only permissions for every generated secret file (reviewer: umask 022
 # would leave them 0644 while the build runs).
 umask 077
@@ -74,6 +77,24 @@ else
   exit 1
 fi
 printf '%s\n' "${AURIS_SECRET_PROPERTIES:-}" > secret.properties
+
+# Fail fast, next to the google-services and keystore gates: without the Sentry
+# credentials the build still succeeds -- the gradle plugin gets a null auth token
+# and silently skips the mapping upload (skipSentryProguardMappingUpload stays
+# unset by design) -- and the first symptom is unsymbolicated crash reports in
+# production, days later. CI=true is set on the agent, so the plugin WOULD upload
+# if the keys were present; a blank key here is a secrets-hook defect, not a
+# deliberate skip, and it must abort the lane before the build, not after it.
+for SENTRY_KEY in sentryAuthToken sentryOrg sentryAndroidProject; do
+  # Java Properties reads a whitespace-only value as EMPTY, so "key=   " is
+  # exactly the silent-skip case this gate exists for: the value must carry at
+  # least one non-whitespace character.
+  SENTRY_VALUE="$(sed -n "s/^${SENTRY_KEY}=//p" secret.properties | head -1)"
+  [ -n "$(printf '%s' "$SENTRY_VALUE" | tr -d '[:space:]')" ] || {
+    echo "--- FAIL: secret.properties has no usable ${SENTRY_KEY}; the Sentry mapping upload would silently not happen" >&2
+    exit 1
+  }
+done
 
 # Signing is UNCONDITIONAL in this pipeline: one naming scheme,
 # ANDROID_UPLOAD_KEYSTORE_B64 (+ _PASSWORD/_ALIAS/_KEY_PASSWORD), exactly
@@ -136,11 +157,18 @@ AURIS_NATIVE_CMAKE_ARGS="$(printf '%s ' "${NATIVE_CMAKE_ARGS[@]}")"
 export AURIS_NATIVE_CMAKE_ARGS
 echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 
-# skipSentryProguardMappingUpload: CI=true enables the mapping upload, but the
-# release secrets carry no Sentry token here; same flag as assemble-release-apk.sh.
+# The release secrets carry the Sentry token/org/project, and CI=true is set
+# on the agent, so the Sentry gradle plugin uploads the ProGuard mapping and
+# source context during this build. No skip flag: without the upload, crash
+# reports arrive as unsymbolicated stack traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing
 # parser was unidentifiable. A failed run must say exactly where it threw.
-./gradlew :app:bundleRelease --no-daemon --stacktrace -PskipSentryProguardMappingUpload=true
+# Proxy variables are stripped for THIS command only: sentry-cli dies with
+# SSL_ERROR_SYSCALL through the runner's proxy, while direct connections
+# succeed (measured on the runner, #116). The Play and R2 steps after this
+# keep their environment — they work through the proxy today.
+env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY \
+  ./gradlew :app:bundleRelease --no-daemon --stacktrace
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

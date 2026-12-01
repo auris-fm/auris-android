@@ -16,4 +16,8 @@ bundle exec fastlane run configure_apply
 
 echo "--- ⚙️ Building release variant"
 
+# No proxy strip here, unlike the AAB lane: this build sets
+# -PskipSentryProguardMappingUpload=true, so nothing in it calls sentry-cli
+# and the strip has nothing to fix. The strip stays scoped to the lane that
+# needs direct egress.
 ./gradlew "$1:assembleRelease" -PskipSentryProguardMappingUpload=true

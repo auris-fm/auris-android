@@ -1,4 +1,4 @@
-# Android's PR-test pipeline on Buildkite HOSTED Linux (agents `queue: linux-small`),
+# Android's PR-test pipeline on Buildkite HOSTED Linux (queue: linux-medium),
 # mirroring core's CI pipeline (core PR 246). Replaces the two removed Actions workflows
 # (android-test-compile.yml, voice-unit-tests.yml); the step labels mirror those jobs'
 # names, so the Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) read
@@ -16,9 +16,10 @@
 # (ghcr.io/cirruslabs/android-sdk:36: Ubuntu 24.04, OpenJDK 21, platform 36 + build-tools
 # 36.0.0, licenses pre-accepted, unzip/curl present) PINNED BY DIGEST — a floating tag would
 # move the CI environment under us. compileSdk 37 is not preinstalled: AGP installs it on
-# first use because the image's licenses are accepted. Persistent Gradle/Robolectric caching
-# across hosted jobs needs a cache backend (Buildkite cache plugin + bucket) — a deliberate
-# follow-up, not silently skipped.
+# first use because the image's licenses are accepted. Persistent Gradle/Maven caching uses
+# a 40 GB pipeline cache volume mounted into every Gradle step; the seed fetches its jars
+# through Google's Maven mirror (see hosted-voice-tests.sh), and hosted-gradle.sh passes the
+# mirror init script so even plugin resolution cannot hit the rate-limited Maven Central.
 agents:
   # linux-medium, not linux-small: linux-small has 4 GB, and :app:lintDebug's heap plus the
   # Robolectric suite exceed that comfortably. Step times on the first green run decide

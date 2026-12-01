@@ -250,6 +250,15 @@ grep -q "ManagementFactory.runtimeMXBean.inputArguments" "$DIR/.buildkite/comman
 rc_jvm_log=$?
 check "the init script logs the build JVM's input arguments" 0 $rc_jvm_log
 
+# 5e. THE SEED USES THE MIRROR ON HOSTED. A cold cache's seed fetches its jars
+#     straight from Maven Central -- the same rate-limited endpoint builds #19-#21
+#     died on. The hosted voice step (which runs the seed) must point it at the
+#     mirror; laptops keep the default.
+grep -q "ROBOLECTRIC_MAVEN_REPO" "$DIR/.buildkite/commands/hosted-voice-tests.sh" \
+  && grep -q "maven-central.storage-download.googleapis.com" "$DIR/.buildkite/commands/hosted-voice-tests.sh"
+rc_seed_mirror=$?
+check "the hosted voice step points the seed at the mirror" 0 $rc_seed_mirror
+
 # 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
 #    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build

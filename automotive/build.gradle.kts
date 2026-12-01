@@ -42,7 +42,11 @@ android {
             // Same sources the upload actually uses (see app/build.gradle.kts):
             // environment first, then the module's Gradle property. Warn only
             // when neither is present.
-            val sentryWired = !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
+            // Same decision the upload makes (see root build.gradle.kts): the plugin
+            // uploads only when CI is set and the skip flag is off, so without
+            // CI even a fully credentialed shell would skip silently.
+            val sentryWired = project.extra["aurisSentryUpload"] == true &&
+                !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
                 !System.getenv("SENTRY_ORG").isNullOrBlank() &&
                 !System.getenv("SENTRY_PROJECT").isNullOrBlank()
             if (!sentryWired && project.findProperty("sentryAutomotiveProject")?.toString().isNullOrBlank()) {

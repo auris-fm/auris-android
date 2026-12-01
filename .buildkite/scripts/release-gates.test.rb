@@ -85,26 +85,27 @@ end
 # (they failed on DNS, which is a different defect). The println lives in the
 # app, automotive and wear scripts; every one of them must check the
 # environment FIRST and only warn when neither source is present.
-# Each module's warning must be a GUARDED println matching THIS module's own
-# property, with all three environment inputs checked -- matched as ONE regex
-# over the whole condition, so moving the println outside the guard or dropping
-# an env input fails by name. The property names differ per module (app uses
-# sentryAndroidProject; automotive and wear have their own).
+# Each module's warning must be a GUARDED println matching the upload's own
+# decision. The upload runs only when shouldUploadDebugFiles is true, which
+# requires CI -- so the guard must read the SAME condition (root publishes it
+# as project.extra["aurisSentryUpload"] from applyCommonSentryConfiguration,
+# applied before module scripts run), plus all three SENTRY_* inputs. One
+# regex per module over the guarded println: moving the println outside the
+# guard, dropping an env input, or dropping the CI term fails by name.
 MODULE_PROPERTIES = {
   'app' => 'sentryAndroidProject',
   'automotive' => 'sentryAutomotiveProject',
   'wear' => 'sentryWearProject',
 }.freeze
+root_body = File.read(File.join(ROOT, 'build.gradle.kts'))
+check('root publishes aurisSentryUpload from shouldUploadDebugFiles (CI-gated)') do
+  !root_body.match(/val shouldUploadDebugFiles = System\.getenv\(\)\["CI"\]\.toBoolean\(\)[\s\S]*?project\.extra\["aurisSentryUpload"\] = shouldUploadDebugFiles/).nil?
+end
 MODULE_PROPERTIES.each do |mod, prop|
   body = File.read(File.join(ROOT, mod, 'build.gradle.kts'))
-  # ONE regex over the guarded println: env-first guard naming this module's
-  # own property, with the println immediately inside the braces -- so moving
-  # the warning outside the guard, dropping an env input, or losing the
-  # property fallback each fails this check by name.
-  guarded = %r{if \(!sentryWired && project\.findProperty\("#{prop}"\)\?\.toString\(\)\.isNullOrBlank\(\)\) \{\n\s*println\("WARNING: Sentry configuration not found\.}
-  check("#{mod}: the Sentry warning is the env-guarded println for #{prop} with all three inputs") do
-    !guarded.match(body).nil? &&
-      %w[SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT].all? { |v| body.include?("System.getenv(\"#{v}\")") }
+  guarded = %r{val sentryWired = project\.extra\["aurisSentryUpload"\] == true &&\n\s*!System\.getenv\("SENTRY_AUTH_TOKEN"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_ORG"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_PROJECT"\)\.isNullOrBlank\(\)\n\s*if \(!sentryWired && project\.findProperty\("#{prop}"\)\?\.toString\(\)\.isNullOrBlank\(\)\) \{\n\s*println\("WARNING: Sentry configuration not found\.}
+  check("#{mod}: the Sentry warning is guarded by the upload condition (CI + env triple) for #{prop}") do
+    !guarded.match(body).nil?
   end
 end
 check('PR controls run when a Gradle script changes') do

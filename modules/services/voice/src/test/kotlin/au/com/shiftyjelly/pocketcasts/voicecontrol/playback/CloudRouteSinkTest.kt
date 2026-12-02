@@ -6613,8 +6613,8 @@ class CloudRouteSinkTest {
                                     phase = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.EndPhase.MID_FRAME,
                                     closeCode = 1006,
                                     exceptionClass = "java.io.IOException",
-                                    exceptionMessage = "tunnel dropped",
                                     openToLastFrameMs = 3120,
+                                    openToEndMs = 3450,
                                 ),
                             )
                             emit(CloudRouteEvent.Error(code = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
@@ -6625,9 +6625,10 @@ class CloudRouteSinkTest {
             deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
 
             val line = awaitCaptureLine(capture, "reason=TurnConnectionFailed", testWireId)
-            for (token in listOf("MID_FRAME", "1006", "java.io.IOException", "tunnel dropped", "3120")) {
+            for (token in listOf("MID_FRAME", "1006", "java.io.IOException", "3120ms", "3450ms")) {
                 assertTrue("the end detail must carry $token, got: $line", line.contains(token))
             }
+            assertFalse("no exception message text may be persisted, got: $line", line.contains("tunnel dropped"))
         } finally {
             capture.close()
         }

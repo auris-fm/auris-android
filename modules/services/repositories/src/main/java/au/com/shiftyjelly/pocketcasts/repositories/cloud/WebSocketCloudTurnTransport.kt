@@ -117,6 +117,8 @@ class WebSocketCloudTurnTransport(
                 observer?.onConnectionEnded(requestId, stillNeeded, detail)
             }
         }
+        // Durations are DERIVED, never fabricated: a failure during the upgrade has no socket life
+        // to measure, and only a received frame can give a last-frame time.
         fun endDetail(closeCode: Int?, exception: Throwable?) = CloudTurnTransportObserver.SocketEndDetail(
             phase = when {
                 socketOpenedAtNs.get() == OPENER_UNKNOWN -> CloudTurnTransportObserver.EndPhase.UPGRADE
@@ -124,12 +126,15 @@ class WebSocketCloudTurnTransport(
                 else -> CloudTurnTransportObserver.EndPhase.MID_FRAME
             },
             closeCode = closeCode,
+            // The CLASS only. An exception message and a close reason are peer- or
+            // environment-supplied text; a support bundle must not carry either.
             exceptionClass = exception?.javaClass?.name,
-            exceptionMessage = exception?.message,
-            openToLastFrameMs = when {
-                socketOpenedAtNs.get() == OPENER_UNKNOWN -> null
-                else -> ((if (lastFrameAtNs.get() == OPENER_UNKNOWN) 0L else lastFrameAtNs.get()) - socketOpenedAtNs.get()) / 1_000_000
+            openToLastFrameMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN || lastFrameAtNs.get() == OPENER_UNKNOWN) {
+                null
+            } else {
+                (lastFrameAtNs.get() - socketOpenedAtNs.get()) / 1_000_000
             },
+            openToEndMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN) null else (clockNs() - socketOpenedAtNs.get()) / 1_000_000,
         )
         // Built only when this exchange dials. An adopted exchange has no use for it: the socket
         // and its upgrade request already exist, and building one here would pretend the early
@@ -311,7 +316,9 @@ class WebSocketCloudTurnTransport(
                 recordEnd(
                     frame.requestId,
                     stillNeeded = true,
-                    detail = endDetail(closeCode = code, exception = java.io.IOException(reason)),
+                    // A clean close is the peer's close: its CODE is the fact. No synthetic
+                    // exception, and no close reason text (peer-supplied).
+                    detail = endDetail(closeCode = code, exception = null),
                 )
                 emitTerminal(
                     channel,
@@ -360,7 +367,10 @@ class WebSocketCloudTurnTransport(
                         when (raw) {
                             // Through the same handler the dialled socket uses, so the adopted
                             // path gets identical handshake validation instead of its own copy.
-                            is RawSocketEvent.Text -> listener.acceptText(raw.text)
+                            is RawSocketEvent.Text -> {
+                                noteFrame()
+                                listener.acceptText(raw.text)
+                            }
 
                             // The dialled path reports the open from its own onOpen. An adopted
                             // socket has already opened — that is the whole point of opening it
@@ -376,6 +386,7 @@ class WebSocketCloudTurnTransport(
                             // Post-adoption binary is audio, not a protocol violation: same
                             // negotiated-codec guard the dialled listener applies.
                             is RawSocketEvent.Binary -> {
+                                noteFrame()
                                 val codec = negotiatedCodec.get()
                                 if (codec == null) {
                                     emitTerminal(channel, CloudRouteEvent.Error(CloudRouteErrorCodes.INVALID_RESPONSE, ""), terminalArrived)
@@ -388,7 +399,7 @@ class WebSocketCloudTurnTransport(
                                 recordEnd(
                                     frame.requestId,
                                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
-                                    detail = endDetail(closeCode = raw.code.takeIf { it != 0 }, exception = java.io.IOException(raw.message)),
+                                    detail = endDetail(closeCode = raw.code.takeIf { it != 0 }, exception = null),
                                 )
                                 channel.trySend(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""))
                                 channel.close()
@@ -405,7 +416,7 @@ class WebSocketCloudTurnTransport(
                                     recordEnd(
                                         frame.requestId,
                                         stillNeeded = true,
-                                        detail = endDetail(closeCode = raw.code, exception = java.io.IOException(raw.reason)),
+                                        detail = endDetail(closeCode = raw.code, exception = null),
                                     )
                                     emitTerminal(
                                         channel,

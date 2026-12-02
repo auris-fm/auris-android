@@ -27,17 +27,20 @@ interface CloudTurnTransportObserver {
     enum class EndPhase { UPGRADE, BEFORE_FIRST_FRAME, MID_FRAME }
 
     /**
-     * Bounded, persistable detail about how a socket ended. No tokens, headers or payloads: a class
-     * name, a message, a code and a duration.
+     * Bounded, persistable detail about how a socket ended. Codes and class names only: no peer
+     * text, no exception messages, no raw payload — a close reason or an I/O message can carry
+     * both peer-supplied text and local paths.
      *
-     * [openToLastFrameMs] is null when the socket never opened (nothing to measure from).
+     * Two durations, each absent rather than zeroed when it has no meaning:
+     * [openToLastFrameMs] exists only once a frame actually arrived; [openToEndMs] measures the
+     * socket's whole life when it opened at all. A failure during the upgrade has neither.
      */
     data class SocketEndDetail(
         val phase: EndPhase,
         val closeCode: Int?,
         val exceptionClass: String?,
-        val exceptionMessage: String?,
         val openToLastFrameMs: Long?,
+        val openToEndMs: Long?,
     )
 
     /** Auth token was resolved (or failed) before socket connect. */

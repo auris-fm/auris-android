@@ -1293,12 +1293,10 @@ class CloudRouteSink internal constructor(
                 stillNeeded: Boolean,
                 detail: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SocketEndDetail,
             ) {
-                // The WHY of a socket end, persisted: phase names which leg died (upgrade /
-                // pre-first-frame / established stream), the code names who closed it, and the
-                // class+message+elapsed time name the mechanism. Bounded: the class is a JVM name,
-                // the message is truncated, and nothing here is raw payload. One repro with this
-                // line pins the cause without logcat.
-                val boundedMessage = detail.exceptionMessage?.take(120)?.filter { it.isLetterOrDigit() || it in " ._-:|/,()" } ?: "none"
+                // The WHY of a socket end, persisted. Codes and class names only — never a peer's
+                // close reason nor an exception message, which can carry peer text or local
+                // paths into a support bundle. Phase, then code, then class, then the measured
+                // durations, separated by a delimiter none of those values can contain.
                 val endCode = buildString {
                     append(detail.phase.name)
                     append('|')
@@ -1306,10 +1304,9 @@ class CloudRouteSink internal constructor(
                     append('|')
                     append(detail.exceptionClass ?: "noexception")
                     append('|')
-                    append(boundedMessage)
+                    append(detail.openToLastFrameMs?.let { "${it}ms" } ?: "noframe")
                     append('|')
-                    append(detail.openToLastFrameMs?.toString() ?: "noopen")
-                    append("ms")
+                    append(detail.openToEndMs?.let { "${it}ms" } ?: "noopen")
                 }
                 if (stillNeeded) {
                     Trace.record(Event(Kind.Turn, Reason.TurnConnectionFailed, Source.Cloud, requestId = requestId, errorCode = endCode, terminalOrigin = "LOCAL_CONNECTION_FAILED"))

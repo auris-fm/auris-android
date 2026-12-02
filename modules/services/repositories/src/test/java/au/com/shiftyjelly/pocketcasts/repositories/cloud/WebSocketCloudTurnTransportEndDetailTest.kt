@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,7 +103,9 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val job = launch { transport.exchange(frame()).collect { events.add(it) } }
         val (listener, socket) = awaitListener(client)
 
-        val upgradeResponse = mock<Response>()
+        val upgradeResponse = mock<Response> {
+            org.mockito.kotlin.whenever(it.code).doReturn(504)
+        }
         listener.onFailure(socket, java.net.SocketTimeoutException("connect timed out"), upgradeResponse)
         withTimeout(5_000) { job.join() }
 
@@ -110,9 +113,10 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val end = observer.ends.single()
         assertTrue("the turn still needed the socket", end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.UPGRADE, end.second.phase)
+        assertEquals("the refused upgrade's HTTP code must be the persisted code", 504, end.second.closeCode)
         assertEquals("java.net.SocketTimeoutException", end.second.exceptionClass)
-        assertEquals("connect timed out", end.second.exceptionMessage)
-        assertNotNull(end.second)
+        assertEquals("a socket that never opened has no frame duration", null, end.second.openToLastFrameMs)
+        assertEquals("a socket that never opened has no life duration", null, end.second.openToEndMs)
     }
 
     /** MID-FRAME phase: frames were flowing, then the socket failed without a terminal. */
@@ -136,8 +140,10 @@ class WebSocketCloudTurnTransportEndDetailTest {
         assertTrue(end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.MID_FRAME, end.second.phase)
         assertEquals("java.io.IOException", end.second.exceptionClass)
-        assertEquals("Connection reset", end.second.exceptionMessage)
+        assertEquals("no peer or exception TEXT is persisted", null, end.second.closeCode)
         assertNotNull("time from open to last frame must be recorded", end.second.openToLastFrameMs)
+        assertTrue("the last frame precedes the end", end.second.openToLastFrameMs!! >= 0)
+        assertNotNull("the socket's whole life must be recorded", end.second.openToEndMs)
     }
 
     /** BEFORE_FIRST_FRAME: the socket opened but died before any frame arrived. */
@@ -158,6 +164,9 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val end = observer.ends.single()
         assertEquals(CloudTurnTransportObserver.EndPhase.BEFORE_FIRST_FRAME, end.second.phase)
         assertEquals("java.io.EOFException", end.second.exceptionClass)
+        assertEquals("no frame arrived, so there is no last-frame time", null, end.second.openToLastFrameMs)
+        assertNotNull("the socket DID open, so its life is measurable", end.second.openToEndMs)
+        assertTrue("the life is not negative", end.second.openToEndMs!! >= 0)
     }
 
     /** A clean server close pre-terminal carries the close code. */
@@ -180,7 +189,7 @@ class WebSocketCloudTurnTransportEndDetailTest {
         assertTrue(end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.MID_FRAME, end.second.phase)
         assertEquals(1006, end.second.closeCode)
-        assertEquals("tunnel dropped", end.second.exceptionMessage)
+        assertEquals("a clean close carries no fabricated exception", null, end.second.exceptionClass)
     }
 
     /** APP-INITIATED teardown: terminate() cancels the exchange; the end is recorded as not-needed. */
@@ -221,9 +230,76 @@ class WebSocketCloudTurnTransportEndDetailTest {
             phase = CloudTurnTransportObserver.EndPhase.UPGRADE,
             closeCode = 502,
             exceptionClass = "java.net.SocketTimeoutException",
-            exceptionMessage = "connect timed out",
             openToLastFrameMs = null,
+            openToEndMs = null,
         ))
         assertEquals(listOf(true), legacy.failures)
+    }
+
+    /**
+     * The ADOPTED path must measure the same way: the replayed frames count as frames, so a
+     * failure after replayed traffic is MID_FRAME with real durations, not BEFORE_FIRST_FRAME.
+     */
+    @Test
+    fun `an adopted connection that received frames then failed records mid-frame`() = runBlocking {
+        val raw = Channel<RawSocketEvent>(Channel.UNLIMITED)
+        val observer = RecordingObserver()
+        val transport = WebSocketCloudTurnTransport(
+            "https://example.invalid",
+            OkHttpClient(),
+            observer,
+        )
+        transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
+        transport.adopt(SocketCloudTurnConnection("req-1", openedAtMs = 0L, events = raw))
+        raw.trySend(RawSocketEvent.Opened)
+        raw.trySend(RawSocketEvent.Text(connectedJson))
+        delay(100)
+        raw.trySend(RawSocketEvent.Failed(code = 0, message = "replay failure"))
+
+        val events = CopyOnWriteArrayList<CloudRouteEvent>()
+        withTimeout(5_000) { transport.exchange(frame()).collect { events.add(it) } }
+
+        assertEquals(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""), events.lastOrNull())
+        val end = observer.ends.single()
+        assertTrue(end.first)
+        assertEquals(
+            "replayed frames are frames: the stream was established",
+            CloudTurnTransportObserver.EndPhase.MID_FRAME,
+            end.second.phase,
+        )
+        assertEquals("no fabricated exception for a replayed failure", null, end.second.exceptionClass)
+        assertEquals("the Failed code, when real, is the persisted code", null, end.second.closeCode)
+        assertNotNull("frames were received, so the last-frame time exists", end.second.openToLastFrameMs)
+        assertNotNull(end.second.openToEndMs)
+    }
+
+    /**
+     * The end detail must be SAFE to persist: no peer close reason, no exception message, no
+     * local path text. The transport-facing guard is the detail data class itself; this control
+     * proves the trace-visible fields carry none of the message text from the failure.
+     */
+    @Test
+    fun `no peer or exception text survives into the end detail`() = runBlocking {
+        val client = CapturingOkHttpClient()
+        val observer = RecordingObserver()
+        val transport = WebSocketCloudTurnTransport("https://example.invalid", client, observer)
+        val job = launch { transport.exchange(frame()).collect { } }
+        val (listener, socket) = awaitListener(client)
+
+        listener.onOpen(socket, upgradedResponse())
+        listener.onMessage(socket, connectedJson)
+        listener.onFailure(
+            socket,
+            java.io.IOException("secret /Users/dev/local/path leaked"),
+            null,
+        )
+        withTimeout(5_000) { job.join() }
+
+        val end = observer.ends.single()
+        val persisted = listOfNotNull(end.second.exceptionClass, end.second.closeCode?.toString())
+        assertTrue(
+            "no message text may survive: $persisted",
+            persisted.none { it.contains("secret") || it.contains("/Users") || it.contains("leaked") },
+        )
     }
 }

@@ -399,6 +399,55 @@ class SlotRepairTest {
         assertEquals(-600.0, (r?.params?.get("delta_seconds") as? Number)?.toDouble()!!, 0.0)
     }
 
+    /** Repair a raw call whose produced delta is an arbitrary token. */
+    private fun repairRawDelta(deltaToken: String, utterance: String, tool: String, action: String): ToolCall? =
+        SlotRepair.repair(
+            raw = "<|tool_call_start|>[$tool(action='" + action + "', delta=$deltaToken)]<|tool_call_end|>",
+            utterance = utterance,
+            tool = tool,
+            action = action,
+        )
+
+    private fun repairedDelta(params: Map<String, Any?>?): Double =
+        (params?.get("delta") as? Number)?.toDouble()
+            ?: error("no repaired delta in $params")
+
+    @Test
+    fun producedStringDeltaCorrectsMagnitudeBeforeExtraction() {
+        val r = repairRawDelta("'-2'", "Turn it up by five.", "volume", "adjust_volume")
+        assertEquals(-5.0, repairedDelta(r?.params), 0.0)
+    }
+
+    @Test
+    fun outOfRangeOrFractionalStatedAmountLeavesProducedAndBlocksDefault() {
+        // An out-of-range stated amount refuses the whole repair, produced value or not.
+        assertNull("by 500 with produced -2 must refuse", repairRawDelta("-2", "Turn it up by 500.", "volume", "adjust_volume"))
+        assertNull("by 500 with produced 500 must refuse", repairRawDelta("500", "Turn it up by 500.", "volume", "adjust_volume"))
+        // A directed fractional volume amount is refused, never truncated or kept.
+        assertNull("by 0.5 with produced -2 must refuse", repairRawDelta("-2", "Turn it up by 0.5.", "volume", "adjust_volume"))
+        assertNull(repairRawDelta("0.5", "Turn it up by 0.5.", "volume", "adjust_volume"))
+    }
+
+    @Test
+    fun invalidProducedDeltaValuesCountAsOmitted() {
+        // bool, NaN, overflow: omitted, so the direction default fills (never crash/coerce).
+        for (token in listOf("true", "NaN", "1e309")) {
+            val r = repairRawDelta(token, "Turn it up.", "volume", "adjust_volume")
+            assertEquals("delta=$token", 2.0, repairedDelta(r?.params), 0.0)
+        }
+        val inf = repairRawDelta("Infinity", "Speed it up.", "effects", "adjust_speed")
+        assertEquals(0.25, repairedDelta(inf?.params), 0.0)
+        // Directionless + omitted is still refused.
+        assertNull(repairRawDelta("true", "Change the volume.", "volume", "adjust_volume")?.params?.get("delta"))
+    }
+
+    @Test
+    fun defaultVocabularyMatchesExtraction() {
+        // The default step shares the extraction direction vocabulary: "drop" is negative.
+        val r = repairRawDelta("0", "Drop the volume.", "volume", "adjust_volume")
+        assertEquals(-2.0, repairedDelta(r?.params), 0.0)
+    }
+
     private data class Quadruple(val tool: String, val utterance: String, val produced: Double?, val expected: Double?)
 
     @Test

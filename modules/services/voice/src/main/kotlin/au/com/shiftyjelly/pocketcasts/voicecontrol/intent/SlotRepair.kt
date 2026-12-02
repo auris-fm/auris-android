@@ -16,7 +16,8 @@ object SlotRepair {
         var params = parsed?.params?.toMutableMap() ?: mutableMapOf()
         params = sanitizeParams(tool, action, params).toMutableMap()
         params = dropNoneLike(params).toMutableMap()
-        params = repairNumericParams(tool, action, params, utterance).toMutableMap()
+        val numericallyRepaired = repairNumericParams(tool, action, params, utterance) ?: return null
+        params = numericallyRepaired.toMutableMap()
         params = repairStringParams(tool, action, params, utterance).toMutableMap()
         params = sanitizeParams(tool, action, params).toMutableMap()
         params = dropNoneLike(params).toMutableMap()
@@ -195,10 +196,34 @@ object SlotRepair {
         action: String,
         params: Map<String, Any?>,
         utterance: String,
-    ): Map<String, Any?> {
+    ): Map<String, Any?>? {
         val allowed = allowedParams(tool, action)
         val extracted = extractNumericSlots(tool, action, utterance)
+        // An extracted amount must be in range and integral for volume, or the whole
+        // repair refuses — a produced value does not rescue it.
+        (extracted["delta"] as? Number)?.let { ex ->
+            val d = ex.toDouble()
+            if (kotlin.math.abs(d) > 100.0 || (tool == "volume" && d != kotlin.math.floor(d))) return null
+        }
         val out = params.toMutableMap()
+        if ("delta" in allowed) {
+            // Normalize the produced value before any repair step. A string is coerced
+            // (non-numeric omitted); bool, list, object, NaN, Infinity and overflowing
+            // numbers count as omitted — never crash, never coerce into a value.
+            when (val produced = out["delta"]) {
+                is String -> {
+                    val coerced = produced.trim().toDoubleOrNull()
+                    if (coerced == null) out.remove("delta") else out["delta"] = coerced
+                }
+                is Number -> {
+                    val d = produced.toDouble()
+                    if (d.isNaN() || d.isInfinite()) out.remove("delta")
+                }
+                else -> if (produced != null) out.remove("delta")
+            }
+            // Zero carries neither direction nor magnitude: treat it as omitted.
+            if ((out["delta"] as? Number)?.toDouble() == 0.0) out.remove("delta")
+        }
         for ((key, rawValue) in extracted) {
             if (key !in allowed) continue
             val existing = out[key]
@@ -237,14 +262,18 @@ object SlotRepair {
 
                 "delta" -> {
                     // The adjust rule: delta carries the direction, so a produced NON-ZERO sign
-                    // is authoritative (repair corrects magnitude, never flips sign). A zero
-                    // carries neither direction nor magnitude, so it is filled from the
-                    // utterance's stated amount and direction words.
+                    // is authoritative (repair corrects magnitude, never flips sign). A stated
+                    // signed amount must pass range validation BEFORE conversion or assignment
+                    // ("Turn it up by 500" is refused, leaving the produced value or the
+                    // refusal); a directed fractional volume amount is refused, not truncated.
                     val existingNumber = existing as? Number
                     val extractedNumber = rawValue as? Number
+                    val extractedValid = extractedNumber != null &&
+                        kotlin.math.abs(extractedNumber.toDouble()) <= 100.0 &&
+                        (tool != "volume" || extractedNumber.toDouble() == kotlin.math.floor(extractedNumber.toDouble()))
                     if (existingNumber == null || existingNumber.toDouble() == 0.0) {
-                        extractedNumber?.let { out[key] = it }
-                    } else if (extractedNumber != null) {
+                        if (extractedValid) out[key] = extractedNumber
+                    } else if (extractedValid) {
                         val magnitude = kotlin.math.abs(extractedNumber.toDouble())
                         out[key] = if (existingNumber.toDouble() < 0) -magnitude else magnitude
                     }
@@ -257,14 +286,6 @@ object SlotRepair {
             }
         }
         if ("delta" in allowed) {
-            // A model may emit the number as a string; coerce it, and treat a non-numeric
-            // value as omitted.
-            (out["delta"] as? String)?.let { raw ->
-                val coerced = raw.trim().toDoubleOrNull()
-                if (coerced == null) out.remove("delta") else out["delta"] = coerced
-            }
-            // Zero carries neither direction nor magnitude: treat it as omitted.
-            if ((out["delta"] as? Number)?.toDouble() == 0.0) out.remove("delta")
             // A stated amount only corrects the magnitude of a non-zero produced delta,
             // keeping its sign — and only when the corrected value passes validation
             // (non-zero, in-range, integral for volume). An invalid amount leaves the
@@ -309,10 +330,8 @@ object SlotRepair {
         val (value, sign) = namedDeltaValue(utterance) ?: return null
         if (sign == 0) return null
         val signed = if (sign > 0) value else -kotlin.math.abs(value)
-        if (tool == "volume") {
-            if (signed != signed.toLong().toDouble()) return null
-            return signed.toLong().toInt()
-        }
+        // Volume deltas are an integer slot: an integral magnitude keeps == exact.
+        if (tool == "volume" && signed == signed.toLong().toDouble()) return signed.toLong().toInt()
         return signed
     }
 
@@ -408,8 +427,8 @@ object SlotRepair {
             """|(\d+(?:\.\d+)?)\s*(?:louder|quieter|faster|slower)\b""" +
             """|\b(?:like|about|around)\s+(\d+(?:\.\d+)?)\b""",
     )
-    private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
-    private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|too quiet|too soft)\b""")
+    private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
+    private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up|too quiet|too soft)\b""")
 
     private fun extractDeltaSeconds(utterance: String): Int? {
         val lower = utterance.lowercase()

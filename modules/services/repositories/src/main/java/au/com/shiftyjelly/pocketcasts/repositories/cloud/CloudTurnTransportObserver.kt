@@ -39,10 +39,12 @@ interface CloudTurnTransportObserver {
             fun of(exception: Throwable?): ExceptionCategory? {
                 val simple = exception?.javaClass?.simpleName ?: return null
                 return when (simple) {
-                    "SocketTimeoutException", "ConnectException" -> CONNECT_TIMEOUT
+                    // The class alone cannot prove WHERE a timeout happened, so a socket
+                    // timeout is a generic TIMEOUT; only a refused connect is CONNECT_TIMEOUT.
+                    "ConnectException" -> CONNECT_TIMEOUT
+                    "SocketTimeoutException", "TimeoutException" -> TIMEOUT
                     "EOFException" -> EOF
                     "SSLException", "SSLHandshakeException" -> SSL
-                    "TimeoutException" -> TIMEOUT
                     "IOException" -> IO
                     else -> UNKNOWN
                 }

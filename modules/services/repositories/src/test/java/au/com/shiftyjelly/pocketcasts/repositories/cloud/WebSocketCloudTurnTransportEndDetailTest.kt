@@ -115,8 +115,8 @@ class WebSocketCloudTurnTransportEndDetailTest {
         assertEquals(CloudTurnTransportObserver.EndPhase.UPGRADE, end.second.phase)
         assertEquals("the refused upgrade's HTTP code must be the persisted code", 504, end.second.httpResponseCode)
         assertEquals(
-            "an obfuscated-name Throwable maps to the bounded category, not a spelled-out class",
-            CloudTurnTransportObserver.ExceptionCategory.CONNECT_TIMEOUT,
+            "a socket timeout cannot prove it happened during connect, so it is a generic timeout",
+            CloudTurnTransportObserver.ExceptionCategory.TIMEOUT,
             end.second.exceptionCategory,
         )
         assertEquals("a socket that never opened has no frame duration", null, end.second.openToLastFrameMs)
@@ -266,7 +266,15 @@ class WebSocketCloudTurnTransportEndDetailTest {
         raw.trySend(RawSocketEvent.Opened(atNs = openedAt))
         raw.trySend(RawSocketEvent.Text(connectedJson, atNs = frameAt))
         delay(100)
-        raw.trySend(RawSocketEvent.Failed(code = 0, message = "replay failure", atNs = failedAt))
+        raw.trySend(
+            RawSocketEvent.Failed(
+                code = 0,
+                message = "replay failure",
+                atNs = failedAt,
+                // Classified by the early listener at callback time; the replay must carry it.
+                category = CloudTurnTransportObserver.ExceptionCategory.EOF,
+            ),
+        )
 
         val events = CopyOnWriteArrayList<CloudRouteEvent>()
         withTimeout(5_000) { transport.exchange(frame()).collect { events.add(it) } }
@@ -279,7 +287,11 @@ class WebSocketCloudTurnTransportEndDetailTest {
             CloudTurnTransportObserver.EndPhase.MID_FRAME,
             end.second.phase,
         )
-        assertEquals("no fabricated exception for a replayed failure", null, end.second.exceptionCategory)
+        assertEquals(
+            "the replayed failure carries the category the early listener classified",
+            CloudTurnTransportObserver.ExceptionCategory.EOF,
+            end.second.exceptionCategory,
+        )
         assertEquals("the Failed code, when real, is the persisted code", null, end.second.httpResponseCode)
         assertEquals(
             "the last-frame duration is the exact ORIGINAL callback gap, not the replay gap",

@@ -154,6 +154,11 @@ sealed interface RawSocketEvent {
 
     /** Binary audio. Only meaningful after the handshake carried a codec; before it is a violation. */
     class Binary(val bytes: ByteArray, override val atNs: Long? = null) : RawSocketEvent
-    data class Failed(val code: Int, val message: String, override val atNs: Long? = null) : RawSocketEvent
+    data class Failed(
+        val code: Int,
+        val message: String,
+        override val atNs: Long? = null,
+        val category: CloudTurnTransportObserver.ExceptionCategory? = null,
+    ) : RawSocketEvent
     data class Closed(val code: Int, val reason: String, override val atNs: Long? = null) : RawSocketEvent
 }

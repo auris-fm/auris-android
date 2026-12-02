@@ -128,6 +128,7 @@ class WebSocketCloudTurnTransport(
             httpResponseCode: Int? = null,
             wsCloseCode: Int? = null,
             exception: Throwable? = null,
+            exceptionCategory: CloudTurnTransportObserver.ExceptionCategory? = null,
             endAtNs: Long = clockNs(),
         ) = CloudTurnTransportObserver.SocketEndDetail(
             phase = when {
@@ -139,7 +140,7 @@ class WebSocketCloudTurnTransport(
             wsCloseCode = wsCloseCode,
             // The CATEGORY only. An exception message and a close reason are peer- or
             // environment-supplied text; a support bundle must not carry either.
-            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.of(exception),
+            exceptionCategory = exceptionCategory ?: CloudTurnTransportObserver.ExceptionCategory.of(exception),
             openToLastFrameMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN || lastFrameAtNs.get() == OPENER_UNKNOWN) {
                 null
             } else {
@@ -410,7 +411,7 @@ class WebSocketCloudTurnTransport(
                                 recordEnd(
                                     frame.requestId,
                                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
-                                    detail = endDetail(httpResponseCode = raw.code.takeIf { it != 0 }, endAtNs = raw.atNs ?: clockNs()),
+                                    detail = endDetail(httpResponseCode = raw.code.takeIf { it != 0 }, exceptionCategory = raw.category, endAtNs = raw.atNs ?: clockNs()),
                                 )
                                 channel.trySend(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""))
                                 channel.close()

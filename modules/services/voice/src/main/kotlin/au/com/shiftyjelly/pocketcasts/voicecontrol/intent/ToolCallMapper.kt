@@ -88,8 +88,11 @@ class ToolCallMapper @Inject constructor() {
 
         "adjust_volume" -> {
             // Zero check on the RAW number: intParam truncates, so a fractional 0.5 would
-            // otherwise read as a literal zero and be refused as a no-op.
+            // otherwise read as a literal zero and be refused as a no-op. Volume integrality
+            // is validated BEFORE conversion: a fractional volume delta is refused, never
+            // truncated into a silent zero.
             val raw = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            if (raw != raw.toLong().toDouble()) return null
             VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 

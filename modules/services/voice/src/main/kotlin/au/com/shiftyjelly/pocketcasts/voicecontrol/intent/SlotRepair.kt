@@ -298,9 +298,22 @@ object SlotRepair {
                     iterNumbers(rest).firstOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
                 }
                 if (parsed == null) {
-                    val step = STEP_REGEX.find(lower) ?: return null
-                    val nums = iterNumbers(utterance).filter { it.range.last <= step.range.first }
-                    nums.lastOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() } ?: return null
+                    val step = STEP_REGEX.find(lower)
+                    if (step != null) {
+                        val nums = iterNumbers(utterance).filter { it.range.last <= step.range.first }
+                        nums.lastOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
+                    }
+                }
+                if (parsed == null) {
+                    // A stated amount may ride a unit ("10 percent", "0.5x") or sit next to
+                    // the direction word ("down 7", "0.5 faster", "like 0.05").
+                    UNIT_AMOUNT_REGEX.find(lower)?.let { parsed = it.groupValues[1].toDouble() }
+                }
+                if (parsed == null) {
+                    ADJACENT_AMOUNT_REGEX.find(lower)?.let { m ->
+                        parsed = m.groupValues.filter { g -> g.isNotEmpty() && g.toDoubleOrNull() != null }
+                            .firstOrNull()?.toDouble()
+                    }
                 }
                 parsed ?: return null
             }
@@ -321,7 +334,9 @@ object SlotRepair {
 
     /** A direction-only utterance's signed default step: ±2 volume, ±0.25 speed. */
     private fun defaultAdjustDelta(tool: String, utterance: String): Number? {
-        if (iterNumbers(utterance).isNotEmpty()) return null
+        // A number that counts something ("episode 5") is not an adjustment amount, and does
+        // not block the direction default.
+        if (amountCandidates(utterance).isNotEmpty()) return null
         val lower = utterance.lowercase()
         val negative = DEFAULT_NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
         val positive = DEFAULT_POSITIVE_DELTA_REGEX.containsMatchIn(lower)
@@ -332,6 +347,16 @@ object SlotRepair {
             else -> null
         }
     }
+
+    /** Numbers an adjust utterance might state as its amount: excludes counted nouns. */
+    private fun amountCandidates(utterance: String): List<MatchResult> =
+        iterNumbers(utterance).filter { m ->
+            val before = utterance.substring(0, m.range.first).lowercase()
+            !COUNTED_NOUN_BEFORE_REGEX.containsMatchIn(before)
+        }
+
+    private val COUNTED_NOUN_BEFORE_REGEX =
+        Regex("""\b(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\s+\z""")
 
     private fun iterNumbers(utterance: String): List<MatchResult> =
         NUMBER_REGEX.findAll(utterance).filter { m ->
@@ -345,12 +370,18 @@ object SlotRepair {
     private val QUANTITY_CONTEXT_REGEX = Regex(
         """(?i)(?:(?:times|speed|x)|(?:percent|percentage|points?|levels?|steps?))\b"""
     )
-    private val NEGATIVE_DELTA_REGEX = Regex("""\b(down|quieter|lower|slower|decrease|reduce|softer)\b""")
+    private val NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer)\b""")
     private val POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up)\b""")
     private val DOWNISH_REGEX = Regex("""\b(down|decrease|slower|quieter)\b""")
     private val HALF_A_POINT_REGEX = Regex("""\bhalf a point\b""")
     private val BY_REGEX = Regex("""\bby\s+""")
-    private val STEP_REGEX = Regex("""\b(?:levels?|steps?)\b""")
+    private val STEP_REGEX = Regex("""\b(?:levels?|steps?|notches?)\b""")
+    private val UNIT_AMOUNT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:percent|%|x)\b""")
+    private val ADJACENT_AMOUNT_REGEX = Regex(
+        """\b(?:up|down|louder|quieter|faster|slower|increase|decrease|raise|reduce)\b\s*(?:by\s+)?(\d+(?:\.\d+)?)\b""" +
+            """|(\d+(?:\.\d+)?)\s*(?:louder|quieter|faster|slower)\b""" +
+            """|\b(?:like|about|around)\s+(\d+(?:\.\d+)?)\b""",
+    )
     private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
     private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|too quiet|too soft)\b""")
 
@@ -462,7 +493,7 @@ object SlotRepair {
 
     // Simple number regex: matches digits or number words (no lookbehind/lookahead)
     private val NUMBER_REGEX = Regex(
-        """(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))""",
+        """\b(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
         RegexOption.IGNORE_CASE,
     )
     private val UNIT_REGEX = Regex("""\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""", RegexOption.IGNORE_CASE)

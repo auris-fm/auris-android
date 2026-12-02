@@ -182,7 +182,10 @@ class IntentCategoryCoverageTest {
         val declared = SlotRepair.ACTION_PARAMS[tool to action].orEmpty()
         return declared.associateWith { key ->
             when (key) {
-                "speed", "delta" -> 0.5
+                // A volume delta is an integer slot (a fractional one is refused, never
+                // truncated); speed takes fractions.
+                "speed" -> 0.5
+                "delta" -> if (tool == "volume") 2 else 0.5
                 "enabled" -> true
                 "mode" -> "skip"
                 "position_seconds", "index", "volume" -> 1

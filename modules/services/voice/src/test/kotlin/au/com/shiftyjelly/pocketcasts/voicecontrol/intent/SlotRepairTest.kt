@@ -299,81 +299,76 @@ class SlotRepairTest {
         assertEquals(-60, r!!.params["delta_seconds"])
     }
 
-    // ---- Shared adjust-delta repair fixtures (core _slot_repair.py, "Adjust delta").
+    // ---- Shared adjust-delta repair fixtures (core PR 269, ADJUST_DELTA_FIXTURES).
+    // (tool, utterance, produced delta or null, expected repaired delta or null)
     // The contract: adjust delta is signed and non-zero. Missing or zero is repaired only
-    // from what the utterance states — a stated amount and direction give that signed
-    // amount, a stated direction without an amount gives the signed default (±2 volume,
-    // ±0.25 speed); with no stated direction it is a slot failure, never a guessed sign.
+    // from what the utterance states; no stated direction is a slot failure, never a guessed
+    // sign. Expected null = the mapper refuses the repaired call.
 
-    private fun repairAdjust(tool: String, params: Map<String, Any?>, utterance: String) =
-        SlotRepair.repair(
-            raw = "<|tool_call_start|>[" + tool + "(action='" +
-                (if (tool == "volume") "adjust_volume" else "adjust_speed") +
-                (if (params.isEmpty()) "" else ", " + params.entries.joinToString(", ") { (k, v) -> "$k=$v" }) +
-                "')]<|tool_call_end|>",
+    private fun repairAdjust(tool: String, utterance: String, produced: Double?): Pair<ToolCall?, ToolCallMapper> {
+        val action = if (tool == "volume") "adjust_volume" else "adjust_speed"
+        val producedPart = if (produced == null) "" else ", delta=$produced"
+        val repaired = SlotRepair.repair(
+            raw = "<|tool_call_start|>[$tool(action='" + action + producedPart + "')]<|tool_call_end|>",
             utterance = utterance,
             tool = tool,
-            action = if (tool == "volume") "adjust_volume" else "adjust_speed",
+            action = action,
         )
-
-    @Test
-    fun sharedFixture_missingDelta_statedAmountAndDirection_givesSignedAmount() {
-        assertEquals(
-            -5,
-            repairAdjust("volume", emptyMap(), "turn the volume down by five")!!.params["delta"],
-        )
-        assertEquals(
-            0.5,
-            (repairAdjust("effects", emptyMap(), "turn the speed up by half a point")!!.params["delta"] as Number).toDouble(),
-            0.0,
-        )
+        return repaired to ToolCallMapper()
     }
 
-    @Test
-    fun sharedFixture_zeroDelta_statedAmountAndDirection_givesSignedAmount() {
-        assertEquals(
-            4,
-            repairAdjust("volume", mapOf("delta" to 0), "turn the volume up by four")!!.params["delta"],
-        )
-        assertEquals(
-            -0.25,
-            (repairAdjust("effects", mapOf("delta" to 0.0), "turn the speed down by a quarter")?.params?.get("delta") as? Number)?.toDouble(),
-        )
-    }
+    private val ADJUST_DELTA_FIXTURES = listOf(
+        // Stated amount riding a unit or sitting next to the direction word.
+        Quadruple("volume", "Bump the volume up 10 percent", null, 10.0),
+        Quadruple("volume", "Bump the volume up 10 percent", 0.0, 10.0),
+        Quadruple("volume", "Drop the volume down 7.", null, -7.0),
+        Quadruple("volume", "Drop the volume down 7.", 0.0, -7.0),
+        Quadruple("effects", "Speed it up 0.5x.", null, 0.5),
+        Quadruple("effects", "Speed it up 0.5x.", 0.0, 0.5),
+        // Direction only: the signed default step.
+        Quadruple("volume", "Turn it down.", null, -2.0),
+        Quadruple("volume", "Turn it down.", 0.0, -2.0),
+        Quadruple("volume", "Make it louder.", null, 2.0),
+        Quadruple("volume", "Make it louder.", 0.0, 2.0),
+        Quadruple("effects", "Make it faster.", null, 0.25),
+        Quadruple("effects", "Make it faster.", 0.0, 0.25),
+        Quadruple("effects", "Slow it down.", null, -0.25),
+        Quadruple("effects", "Slow it down.", 0.0, -0.25),
+        // No stated direction: slot failure, never a guessed sign.
+        Quadruple("volume", "Change the volume.", null, null),
+        Quadruple("volume", "Change the volume.", 0.0, null),
+        Quadruple("effects", "Change the speed.", null, null),
+        Quadruple("effects", "Change the speed.", 0.0, null),
+        // An unrelated number is not an amount, and does not block the direction default.
+        Quadruple("volume", "Turn it up while I listen to episode 5.", null, 2.0),
+        Quadruple("volume", "Turn it up while I listen to episode 5.", 0.0, 2.0),
+        // A produced non-zero sign stays authoritative; only the magnitude is corrected.
+        Quadruple("volume", "Turn it up by five.", -2.0, 5.0),
+        Quadruple("effects", "Speed it up 0.5x.", -1.0, 0.5),
+    )
+
+    private data class Quadruple(val tool: String, val utterance: String, val produced: Double?, val expected: Double?)
 
     @Test
-    fun sharedFixture_directionOnly_takesTheSignedDefault() {
-        assertEquals(
-            -2,
-            repairAdjust("volume", emptyMap(), "turn the volume down")!!.params["delta"],
-        )
-        assertEquals(
-            0.25,
-            (repairAdjust("effects", mapOf("delta" to 0.0), "make it faster")!!.params["delta"] as Number).toDouble(),
-            0.0,
-        )
-    }
-
-    @Test
-    fun sharedFixture_noStatedDirection_isASlotFailure_neverAGuessedSign() {
-        // With no stated direction there is no sign to repair from: whatever the repair stage
-        // returns, the mapper must refuse it — a zero or absent delta never becomes an intent,
-        // and no sign is ever guessed.
-        val mapper = ToolCallMapper()
-        for (case in listOf(
-            repairAdjust("volume", mapOf("delta" to 0), "set the volume somehow"),
-            repairAdjust("effects", emptyMap(), "do the speed thing"),
-        )) {
-            assertNull(case?.let { mapper.map(it) })
+    fun sharedAdjustDeltaFixtures() {
+        for ((tool, utterance, produced, expected) in ADJUST_DELTA_FIXTURES) {
+            val (repaired, mapper) = repairAdjust(tool, utterance, produced)
+            if (expected == null) {
+                assertNull(
+                    "no stated direction must be refused, never guessed: $utterance",
+                    repaired?.let { mapper.map(it) },
+                )
+            } else {
+                assertNotNull("fixture must repair to an executable call: $utterance", repaired)
+                val mapped = repaired?.let { mapper.map(it) }
+                assertNotNull("repaired call must map: $utterance", mapped)
+                val delta = when (mapped) {
+                    is VoiceIntent.Volume.AdjustVolume -> mapped.delta.toDouble()
+                    is VoiceIntent.Effects.AdjustSpeed -> mapped.delta
+                    else -> null
+                }
+                assertEquals("utterance '$utterance'", expected, delta!!, 0.0)
+            }
         }
-    }
-
-    @Test
-    fun sharedFixture_producedNonZeroSignIsAuthoritative_magnitudeCorrected() {
-        // A produced negative must never flip positive; only the magnitude is corrected.
-        assertEquals(
-            -2,
-            repairAdjust("volume", mapOf("delta" to -2), "turn the volume down by half")!!.params["delta"],
-        )
     }
 }

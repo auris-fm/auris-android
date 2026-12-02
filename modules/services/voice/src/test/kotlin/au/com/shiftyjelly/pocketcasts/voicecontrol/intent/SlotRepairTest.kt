@@ -476,6 +476,8 @@ class SlotRepairTest {
         assertEquals(2.0, repairedDelta(repairRawDelta("101", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
         assertEquals(2.0, repairedDelta(repairRawDelta("4294967297", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
         assertNull(repairRawDelta("101", "Change the volume.", "volume", "adjust_volume")?.params?.get("delta"))
+        // An out-of-bound produced sign is discarded entirely: -7200 with "Turn it up." gives +2.
+        assertEquals(2.0, repairedDelta(repairRawDelta("-7200", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
         // Magnitude repair untouched: a huge produced delta with a stated five binds to five,
         // keeping the produced sign.
         assertEquals(5.0, repairedDelta(repairRawDelta("-101", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)

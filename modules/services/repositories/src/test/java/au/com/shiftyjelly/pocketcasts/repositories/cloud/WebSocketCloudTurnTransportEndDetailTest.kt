@@ -235,7 +235,7 @@ class WebSocketCloudTurnTransportEndDetailTest {
             phase = CloudTurnTransportObserver.EndPhase.UPGRADE,
             httpResponseCode = 502,
             wsCloseCode = null,
-            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.CONNECT_TIMEOUT,
+            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.CONNECT_FAILED,
             openToLastFrameMs = null,
             openToEndMs = null,
         ))
@@ -302,6 +302,55 @@ class WebSocketCloudTurnTransportEndDetailTest {
             "the socket's life is measured to the ORIGINAL failure stamp, exactly",
             900L,
             end.second.openToEndMs,
+        )
+    }
+
+    /**
+     * The REAL early listener must classify its own failure: a refusal recorded by
+     * SocketOpeningEarlyConnections.onFailure keeps its category through adoption and replay,
+     * not just when a test hand-inserts a pre-classified event into the channel.
+     */
+    @Test
+    fun `the early listener's refusal keeps its category through adoption and replay`() = runBlocking {
+        val early = SocketOpeningEarlyConnections(
+            baseUrl = { "https://example.invalid" },
+            now = { 0L },
+            okHttpClient = OkHttpClient(),
+        )
+        val listeners = CopyOnWriteArrayList<WebSocketListener>()
+        val fakeSocket = mock<WebSocket>()
+        early.dialSocket = { _, listener ->
+            listeners.add(listener)
+            fakeSocket
+        }
+        val connection = early.opener.openFor("tag-early") as SocketCloudTurnConnection
+
+        // Fire the REAL listener's onFailure while nobody is adopting: a refused upgrade.
+        val upgradeResponse = mock<Response> {
+            org.mockito.kotlin.whenever(it.code).doReturn(502)
+        }
+        listeners.single().onFailure(fakeSocket, java.net.ConnectException("Connection refused"), upgradeResponse)
+
+        val observer = RecordingObserver()
+        val transport = WebSocketCloudTurnTransport(
+            "https://example.invalid",
+            OkHttpClient(),
+            observer,
+        )
+        transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
+        transport.adopt(connection)
+
+        val events = CopyOnWriteArrayList<CloudRouteEvent>()
+        withTimeout(5_000) { transport.exchange(frame()).collect { events.add(it) } }
+
+        assertEquals(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""), events.lastOrNull())
+        val end = observer.ends.single()
+        assertEquals(CloudTurnTransportObserver.EndPhase.UPGRADE, end.second.phase)
+        assertEquals("the refused upgrade's HTTP code survives the replay", 502, end.second.httpResponseCode)
+        assertEquals(
+            "the category the REAL listener classified survives adoption and replay",
+            CloudTurnTransportObserver.ExceptionCategory.CONNECT_FAILED,
+            end.second.exceptionCategory,
         )
     }
 

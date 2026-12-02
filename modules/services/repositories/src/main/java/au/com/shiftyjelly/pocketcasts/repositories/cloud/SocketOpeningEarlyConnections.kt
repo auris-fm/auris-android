@@ -114,7 +114,16 @@ class SocketOpeningEarlyConnections(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 rememberTerminalState()
-                events.trySendBlocking(RawSocketEvent.Failed(code = response?.code ?: 0, message = t.message ?: "failed", atNs = System.nanoTime()))
+                events.trySendBlocking(
+                    RawSocketEvent.Failed(
+                        code = response?.code ?: 0,
+                        message = t.message ?: "failed",
+                        atNs = System.nanoTime(),
+                        // Classified HERE, at the callback that saw the throwable — the
+                        // adopted replay must not have to guess from a code.
+                        category = CloudTurnTransportObserver.ExceptionCategory.of(t),
+                    ),
+                )
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

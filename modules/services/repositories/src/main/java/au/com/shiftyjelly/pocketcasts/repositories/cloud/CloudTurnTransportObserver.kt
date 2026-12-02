@@ -32,7 +32,7 @@ interface CloudTurnTransportObserver {
      * and anything outside the known set is recorded as UNKNOWN, not spelled out.
      */
     enum class ExceptionCategory {
-        CONNECT_TIMEOUT, IO, EOF, SSL, TIMEOUT, CANCELLED, UNKNOWN;
+        CONNECT_FAILED, IO, EOF, SSL, TIMEOUT, CANCELLED, UNKNOWN;
 
         companion object {
             /** Simple-name match against the bounded set; the JDK names we actually see. */
@@ -40,8 +40,9 @@ interface CloudTurnTransportObserver {
                 val simple = exception?.javaClass?.simpleName ?: return null
                 return when (simple) {
                     // The class alone cannot prove WHERE a timeout happened, so a socket
-                    // timeout is a generic TIMEOUT; only a refused connect is CONNECT_TIMEOUT.
-                    "ConnectException" -> CONNECT_TIMEOUT
+                    // timeout is a generic TIMEOUT; ConnectException is Java's socket
+                    // connection error, typically a refusal, so CONNECT_FAILED.
+                    "ConnectException" -> CONNECT_FAILED
                     "SocketTimeoutException", "TimeoutException" -> TIMEOUT
                     "EOFException" -> EOF
                     "SSLException", "SSLHandshakeException" -> SSL

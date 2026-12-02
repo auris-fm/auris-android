@@ -251,8 +251,12 @@ class WebSocketCloudTurnTransportEndDetailTest {
         )
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
         transport.adopt(SocketCloudTurnConnection("req-1", openedAtMs = 0L, events = raw))
-        raw.trySend(RawSocketEvent.Opened)
-        raw.trySend(RawSocketEvent.Text(connectedJson))
+        // ORIGINAL listener times, long before the replay: the duration must measure the socket,
+        // not how long the turn took to adopt and replay it.
+        val openedAt = System.nanoTime() - 900_000_000L
+        val frameAt = System.nanoTime() - 500_000_000L
+        raw.trySend(RawSocketEvent.Opened(atNs = openedAt))
+        raw.trySend(RawSocketEvent.Text(connectedJson, atNs = frameAt))
         delay(100)
         raw.trySend(RawSocketEvent.Failed(code = 0, message = "replay failure"))
 
@@ -269,8 +273,15 @@ class WebSocketCloudTurnTransportEndDetailTest {
         )
         assertEquals("no fabricated exception for a replayed failure", null, end.second.exceptionClass)
         assertEquals("the Failed code, when real, is the persisted code", null, end.second.closeCode)
-        assertNotNull("frames were received, so the last-frame time exists", end.second.openToLastFrameMs)
-        assertNotNull(end.second.openToEndMs)
+        assertEquals(
+            "the last-frame duration must be the ORIGINAL callback gap, not the replay gap",
+            400L,
+            end.second.openToLastFrameMs,
+        )
+        assertTrue(
+            "the socket's life is measured from its original open: ${end.second.openToEndMs}",
+            end.second.openToEndMs!! >= 900L,
+        )
     }
 
     /**

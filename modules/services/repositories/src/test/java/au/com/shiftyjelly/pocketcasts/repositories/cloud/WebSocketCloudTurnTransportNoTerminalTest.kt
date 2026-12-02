@@ -104,7 +104,7 @@ class WebSocketCloudTurnTransportNoTerminalTest {
         val raw = Channel<RawSocketEvent>(Channel.UNLIMITED)
         val transport = WebSocketCloudTurnTransport("https://example.invalid", OkHttpClient())
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
-        raw.trySend(RawSocketEvent.Opened)
+        raw.trySend(RawSocketEvent.Opened())
         raw.trySend(RawSocketEvent.Text(connectedJson))
         raw.trySend(RawSocketEvent.Closed(code = 1000, reason = ""))
         transport.adopt(SocketCloudTurnConnection("req-1", openedAtMs = 0L, events = raw))
@@ -167,7 +167,7 @@ class WebSocketCloudTurnTransportNoTerminalTest {
         val raw = Channel<RawSocketEvent>(Channel.UNLIMITED)
         val transport = WebSocketCloudTurnTransport("https://example.invalid", OkHttpClient())
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
-        raw.trySend(RawSocketEvent.Opened)
+        raw.trySend(RawSocketEvent.Opened())
         raw.trySend(RawSocketEvent.Text(connectedJson))
         raw.trySend(
             RawSocketEvent.Text(
@@ -309,7 +309,7 @@ class WebSocketCloudTurnTransportNoTerminalTest {
         }
         val transport = WebSocketCloudTurnTransport("https://example.invalid", OkHttpClient(), observer)
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
-        raw.trySend(RawSocketEvent.Opened)
+        raw.trySend(RawSocketEvent.Opened())
         raw.trySend(RawSocketEvent.Text(connectedJson))
         raw.trySend(RawSocketEvent.Closed(code = 1000, reason = ""))
         transport.adopt(SocketCloudTurnConnection("req-1", openedAtMs = 0L, events = raw))

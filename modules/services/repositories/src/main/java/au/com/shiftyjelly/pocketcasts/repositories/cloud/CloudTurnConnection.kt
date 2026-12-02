@@ -140,11 +140,20 @@ class SocketCloudTurnConnection(
  * had it dialled itself.
  */
 sealed interface RawSocketEvent {
-    data object Opened : RawSocketEvent
-    data class Text(val text: String) : RawSocketEvent
+    /**
+     * When the socket's listener produced this event, on the transport's clock.
+     *
+     * Carried because the adopting turn may replay these long after the fact: a duration measured
+     * at replay time measures the wait for a turn, not the network. Absent only for events built
+     * by a caller that has no clock to offer.
+     */
+    val atNs: Long?
+
+    data class Opened(override val atNs: Long? = null) : RawSocketEvent
+    data class Text(val text: String, override val atNs: Long? = null) : RawSocketEvent
 
     /** Binary audio. Only meaningful after the handshake carried a codec; before it is a violation. */
-    class Binary(val bytes: ByteArray) : RawSocketEvent
-    data class Failed(val code: Int, val message: String) : RawSocketEvent
-    data class Closed(val code: Int, val reason: String) : RawSocketEvent
+    class Binary(val bytes: ByteArray, override val atNs: Long? = null) : RawSocketEvent
+    data class Failed(val code: Int, val message: String, override val atNs: Long? = null) : RawSocketEvent
+    data class Closed(val code: Int, val reason: String, override val atNs: Long? = null) : RawSocketEvent
 }

@@ -103,11 +103,14 @@ class WebSocketCloudTurnTransport(
         val socketOpenedAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         val lastFrameAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         fun clockNs() = System.nanoTime()
-        fun noteOpened() {
-            socketOpenedAtNs.compareAndSet(OPENER_UNKNOWN, clockNs())
+        // [atNs] is the moment the event actually happened on the socket. A dialled callback
+        // passes its own time; an adopted replay passes the ORIGINAL callback's time, so a
+        // duration never measures how long the turn waited to be replayed.
+        fun noteOpened(atNs: Long = clockNs()) {
+            socketOpenedAtNs.compareAndSet(OPENER_UNKNOWN, atNs)
         }
-        fun noteFrame() {
-            lastFrameAtNs.set(clockNs())
+        fun noteFrame(atNs: Long = clockNs()) {
+            lastFrameAtNs.set(atNs)
         }
         val endRecorded = java.util.concurrent.atomic.AtomicBoolean(false)
         fun recordEnd(requestId: String, stillNeeded: Boolean, detail: CloudTurnTransportObserver.SocketEndDetail) {
@@ -368,7 +371,7 @@ class WebSocketCloudTurnTransport(
                             // Through the same handler the dialled socket uses, so the adopted
                             // path gets identical handshake validation instead of its own copy.
                             is RawSocketEvent.Text -> {
-                                noteFrame()
+                                noteFrame(raw.atNs ?: clockNs())
                                 listener.acceptText(raw.text)
                             }
 
@@ -377,8 +380,8 @@ class WebSocketCloudTurnTransport(
                             // early — so no onOpen will ever arrive for it. Reporting it here is
                             // what makes "the socket is open" observable on the path whose entire
                             // reason to exist is that the socket is open before the turn starts.
-                            RawSocketEvent.Opened -> {
-                                noteOpened()
+                            is RawSocketEvent.Opened -> {
+                                noteOpened(raw.atNs ?: clockNs())
                                 observer?.onSocketOpened(frame.requestId)
                                 ensureAuthSent()
                             }
@@ -386,7 +389,7 @@ class WebSocketCloudTurnTransport(
                             // Post-adoption binary is audio, not a protocol violation: same
                             // negotiated-codec guard the dialled listener applies.
                             is RawSocketEvent.Binary -> {
-                                noteFrame()
+                                noteFrame(raw.atNs ?: clockNs())
                                 val codec = negotiatedCodec.get()
                                 if (codec == null) {
                                     emitTerminal(channel, CloudRouteEvent.Error(CloudRouteErrorCodes.INVALID_RESPONSE, ""), terminalArrived)

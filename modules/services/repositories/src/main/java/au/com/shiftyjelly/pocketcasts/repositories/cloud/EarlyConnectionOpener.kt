@@ -170,18 +170,6 @@ class EarlyConnectionOpener(
         }
     }
 
-    /**
-     * Drop a connection the turn never used, without closing it.
-     *
-     * The server disposes of it. The client does not go looking for sockets to close on every
-     * routing exit, which is the behaviour the spec removed.
-     */
-    suspend fun releaseIfUnused(tag: String) = withContext(dispatcher) {
-        lock.withLock {
-            if (held?.ownerTag == tag) held = null
-        }
-    }
-
     /** Close everything. Only for shutdown: a turn in flight already adopted its own connection. */
     suspend fun shutdown() = withContext(dispatcher) {
         lock.withLock {

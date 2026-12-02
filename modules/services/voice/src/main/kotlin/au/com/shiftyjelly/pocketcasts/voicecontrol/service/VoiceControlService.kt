@@ -168,8 +168,6 @@ class VoiceControlService : Service() {
      */
     @Volatile
     private var teardownSession: VoiceSessionGate.Session? = null
-    private var lastIntentType: String? = null
-    private var lastCommandTime: Long = 0L
     private val engineStart = EngineStartState()
 
     // One atomic shutdown barrier: closing it refuses every later start and returns every job owned
@@ -303,9 +301,6 @@ class VoiceControlService : Service() {
     private var teardownOutcome: TeardownOutcome? = null
 
     companion object {
-        // Bounded re-sampling rounds for engine work; exhaustion refuses to release (reviewer 1092c632).
-        private const val MAX_ENGINE_JOIN_ROUNDS = 8
-
         // A barrier-owned job that never finishes must not hang the teardown; the engine quiescence
         // check below still decides whether resources may be released.
         private const val BARRIER_JOIN_TIMEOUT_MS = 5_000L
@@ -328,7 +323,6 @@ class VoiceControlService : Service() {
             "foreground",
         )
 
-        private const val COMMAND_DEBOUNCE_MS = 2000L
         internal const val STOP_ACTION = "au.com.shiftyjelly.pocketcasts.voicecontrol.action.STOP"
 
         /** The spec's closed runtime-reason mapping for a pipeline that ended on its own. */
@@ -342,7 +336,7 @@ class VoiceControlService : Service() {
             // Stop came from the user, not from Android: the controller must not bring the service
             // back on the next foreground, or the button would silently do nothing.
             voiceControlServiceController.onServiceStoppedByUser()
-            // ONE STOP AUTHORITY: the platform path stops through the seam, exactly like onDestroy.
+            // ONE STOP AUTHORITY: the platform path stops through the seam.
             observeTeardown(lifecycle.stop())
             return START_NOT_STICKY
         }
@@ -1391,14 +1385,6 @@ class VoiceControlService : Service() {
         }
     }
 
-    /**
-     * The production command entry point, exposed so a test can drive the real path -- including the
-     * grace cleanup that runs after execution, which is the part a throw used to skip.
-     */
-    internal fun handleIntentForTest(
-        intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent,
-    ) = handleIntent(intent, null)
-
     private fun handleIntent(
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent,
         invocationToken: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine.InvocationToken?,
@@ -1704,13 +1690,6 @@ class VoiceControlService : Service() {
                         // may have taken effect before throwing, so replaying it could perform
                         // destructive cleanup twice, and no recheck can prove otherwise. It is
                         // therefore never exempt.
-                        // a failed stop or abnormal finish stays unproven.
-                        // Only A quiescence hold may be cleared by observing quiescence (reviewer
-                        // 97ab6e9a). `Residual` with no error is a work-outstanding hold that a
-                        // Recheck can legitimately resolve. `AmbiguousRelease` is NOT: the release
-                        // May have taken effect before throwing, so replaying it could perform
-                        // Destructive cleanup twice, and no recheck can prove otherwise. It is
-                        // Therefore never exempt.
                         unresolvedHold = previous.verdict.takeIf {
                             when (it) {
                                 is EngineQuiescence.Verdict.Residual -> it.error != null

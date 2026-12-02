@@ -76,7 +76,7 @@ object SlotRepair {
         "period",
     )
 
-    // Must cover every (tool, action) ToolCallMapper / ToolSchema can dispatch so
+    // Must cover every (tool, action) ToolCallMapper can dispatch so
     // sanitizeParams does not strip legitimate generated slots.
     internal val ACTION_PARAMS: Map<Pair<String, String>, Set<String>> = mapOf(
         "playback" to "pause" to emptySet(),

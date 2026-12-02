@@ -892,16 +892,6 @@ open class ContributionRetentionSink(
         lossEventObserver?.invoke(event, count)
     }
 
-    private fun flatten(frames: List<ShortArray>): ShortArray {
-        val out = ShortArray(frames.sumOf { it.size })
-        var offset = 0
-        for (f in frames) {
-            System.arraycopy(f, 0, out, offset, f.size)
-            offset += f.size
-        }
-        return out
-    }
-
     companion object {
         /** Fixed number of recordings allowed to WAIT for finalization at once (spec cut 3:
          *  replaces the aggregate byte ledger; worst case = per-clip cap 8 MiB x this count,
@@ -909,7 +899,6 @@ open class ContributionRetentionSink(
         const val MAX_PENDING_FINALIZATION = 8
 
         private const val BYTES_PER_SAMPLE = 2L
-        private const val FIRST_CHUNK_BYTES = 4096L
     }
 }
 

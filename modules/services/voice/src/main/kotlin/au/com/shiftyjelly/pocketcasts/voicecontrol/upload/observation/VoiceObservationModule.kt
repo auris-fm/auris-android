@@ -173,5 +173,4 @@ object VoiceObservationModule {
     ): CollectionLossWatcher = CollectionLossWatcher(observer, authority, accountStartup, syncAccountManager, scope)
 }
 
-/** 64 MiB aggregate ceiling for upload-owned PCM (queue bounds refine this in Task 5). */
 private const val RETENTION_LOG_TAG = "VoiceRetention"

@@ -28,13 +28,3 @@ interface VoiceRecognizer {
      */
     fun loadedModelRef(): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef? = null
 }
-
-class NoOpVoiceRecognizer @javax.inject.Inject constructor() : VoiceRecognizer {
-    override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
-    override suspend fun recognize(
-        input: IntentRoutingInput,
-        context: VoiceRecognitionContext,
-        logicalRequestId: String,
-    ): VoiceRecognizeResult = VoiceRecognizeResult(intent = null)
-    override fun release() = Unit
-}

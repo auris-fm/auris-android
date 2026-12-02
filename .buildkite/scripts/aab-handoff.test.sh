@@ -103,11 +103,6 @@ set -euo pipefail
 exit 0
 STUB
 chmod +x .buildkite/commands/auris-verify-bundle-signature.sh
-mkdir -p .buildkite/scripts
-cat > .buildkite/scripts/verify-bundle-signature.sh <<'STUB'
-#!/bin/bash
-exit 0
-STUB
 mkdir -p app/build/outputs/bundle/release
 export PATH="$WORK/repo/pin-bin:$WORK/repo/bin:$PATH"
 export AURIS_GOOGLE_SERVICES_JSON_B64="$(printf '{"package":"fm.auris"}' | openssl base64 -A)"

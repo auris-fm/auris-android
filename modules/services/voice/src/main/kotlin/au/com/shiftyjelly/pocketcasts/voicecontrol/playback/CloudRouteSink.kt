@@ -1529,7 +1529,6 @@ class CloudRouteSink internal constructor(
 
     /**
      * A line AND the language it was resolved in, so fallbacks stay COHERENT: unknown/unsupported
-     * A line AND the language it was resolved in, so fallbacks stay COHERENT: unknown/unsupported
      * language or missing resources yield the default line with "en" — never one language's text
      * paired with another's voice.
      */

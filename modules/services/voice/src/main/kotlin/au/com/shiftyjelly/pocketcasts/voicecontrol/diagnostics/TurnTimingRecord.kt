@@ -53,16 +53,12 @@ class TurnTimingRecord(private val requestId: String) {
         CommitOrCancel("commit_or_cancel"),
         LocalActionExecuted("local_action_executed"),
         FirstAudible("first_audible"),
-        ;
-
-        val isMeasured: Boolean get() = wireName.isNotEmpty()
     }
 
     /** What the turn actually did, recorded separately from the timings. */
     enum class Outcome(val wireName: String) {
         ActionExecuted("action_executed"),
         ActionFailed("action_failed"),
-        Gated("gated"),
         Committed("committed"),
         Cancelled("cancelled"),
     }

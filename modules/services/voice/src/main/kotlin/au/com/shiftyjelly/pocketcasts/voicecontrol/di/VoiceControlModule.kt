@@ -159,10 +159,6 @@ abstract class VoiceControlModule {
         }
 
         /**
-         * The production reader for the utterance the native VAD is still accumulating, over the
-         * capture bridge the rest of the pipeline uses.
-         */
-        /**
          * The current route's reported output latency, for the barge-in onset gate's delay
          * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
          * repo — re-read on every window so a route change re-anchors without state.

@@ -215,7 +215,6 @@ class CloudAudioPlayer(
 
     private var released = false
     private var decodeCodec: MediaCodec? = null
-    private var decodeBuffering = false
 
     /** Negotiated codec name; empty means PCM. */
     var codec: String = ""
@@ -1191,7 +1190,6 @@ class CloudAudioPlayer(
                 decodeCodec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
                 decodeCodec?.configure(format, null, null, 0)
                 decodeCodec?.start()
-                decodeBuffering = true
             } catch (e: Exception) {
                 Timber.w(e, "[CloudAudio] failed to create Opus decoder")
                 decodeCodec = null

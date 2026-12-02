@@ -53,12 +53,6 @@ class WebSocketCloudTurnTransport(
     }
 
     /**
-     * The send function of the socket this transport is CURRENTLY running, set when the
-     * connection opens (dialled) or the adopted send is first used, and cleared when the
-     * exchange tears the socket down. Null means no live socket: the interrupt fact cannot
-     * travel on this turn and becomes a pending report instead.
-     */
-    /**
      * The LIVE connection's operations, bound together: the send the interrupt uses and the
      * close termination uses are the SAME socket's operations, dialled or adopted. Whichever
      * path installed them, one reference answers both questions — so termination can never

@@ -113,8 +113,12 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val end = observer.ends.single()
         assertTrue("the turn still needed the socket", end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.UPGRADE, end.second.phase)
-        assertEquals("the refused upgrade's HTTP code must be the persisted code", 504, end.second.closeCode)
-        assertEquals("java.net.SocketTimeoutException", end.second.exceptionClass)
+        assertEquals("the refused upgrade's HTTP code must be the persisted code", 504, end.second.httpResponseCode)
+        assertEquals(
+            "an obfuscated-name Throwable maps to the bounded category, not a spelled-out class",
+            CloudTurnTransportObserver.ExceptionCategory.CONNECT_TIMEOUT,
+            end.second.exceptionCategory,
+        )
         assertEquals("a socket that never opened has no frame duration", null, end.second.openToLastFrameMs)
         assertEquals("a socket that never opened has no life duration", null, end.second.openToEndMs)
     }
@@ -139,8 +143,9 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val end = observer.ends.single()
         assertTrue(end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.MID_FRAME, end.second.phase)
-        assertEquals("java.io.IOException", end.second.exceptionClass)
-        assertEquals("no peer or exception TEXT is persisted", null, end.second.closeCode)
+        assertEquals(CloudTurnTransportObserver.ExceptionCategory.IO, end.second.exceptionCategory)
+        assertEquals("no peer or exception TEXT is persisted", null, end.second.httpResponseCode)
+        assertEquals(null, end.second.wsCloseCode)
         assertNotNull("time from open to last frame must be recorded", end.second.openToLastFrameMs)
         assertTrue("the last frame precedes the end", end.second.openToLastFrameMs!! >= 0)
         assertNotNull("the socket's whole life must be recorded", end.second.openToEndMs)
@@ -163,7 +168,7 @@ class WebSocketCloudTurnTransportEndDetailTest {
 
         val end = observer.ends.single()
         assertEquals(CloudTurnTransportObserver.EndPhase.BEFORE_FIRST_FRAME, end.second.phase)
-        assertEquals("java.io.EOFException", end.second.exceptionClass)
+        assertEquals(CloudTurnTransportObserver.ExceptionCategory.EOF, end.second.exceptionCategory)
         assertEquals("no frame arrived, so there is no last-frame time", null, end.second.openToLastFrameMs)
         assertNotNull("the socket DID open, so its life is measurable", end.second.openToEndMs)
         assertTrue("the life is not negative", end.second.openToEndMs!! >= 0)
@@ -188,8 +193,8 @@ class WebSocketCloudTurnTransportEndDetailTest {
         val end = observer.ends.single()
         assertTrue(end.first)
         assertEquals(CloudTurnTransportObserver.EndPhase.MID_FRAME, end.second.phase)
-        assertEquals(1006, end.second.closeCode)
-        assertEquals("a clean close carries no fabricated exception", null, end.second.exceptionClass)
+        assertEquals(1006, end.second.wsCloseCode)
+        assertEquals("a clean close carries no fabricated exception", null, end.second.exceptionCategory)
     }
 
     /** APP-INITIATED teardown: terminate() cancels the exchange; the end is recorded as not-needed. */
@@ -214,7 +219,7 @@ class WebSocketCloudTurnTransportEndDetailTest {
 
         val end = observer.ends.single()
         assertEquals("teardown is not a news failure", false, end.first)
-        assertNotNull(end.second.exceptionClass)
+        assertNotNull(end.second.exceptionCategory)
     }
 
     /** The legacy observer keeps working: the default onConnectionEnded delegates to it. */
@@ -228,8 +233,9 @@ class WebSocketCloudTurnTransportEndDetailTest {
         }
         legacy.onConnectionEnded("req-1", stillNeeded = true, detail = CloudTurnTransportObserver.SocketEndDetail(
             phase = CloudTurnTransportObserver.EndPhase.UPGRADE,
-            closeCode = 502,
-            exceptionClass = "java.net.SocketTimeoutException",
+            httpResponseCode = 502,
+            wsCloseCode = null,
+            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.CONNECT_TIMEOUT,
             openToLastFrameMs = null,
             openToEndMs = null,
         ))
@@ -251,14 +257,16 @@ class WebSocketCloudTurnTransportEndDetailTest {
         )
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
         transport.adopt(SocketCloudTurnConnection("req-1", openedAtMs = 0L, events = raw))
-        // ORIGINAL listener times, long before the replay: the duration must measure the socket,
-        // not how long the turn took to adopt and replay it.
-        val openedAt = System.nanoTime() - 900_000_000L
-        val frameAt = System.nanoTime() - 500_000_000L
+        // FIXED SYNTHETIC listener times, long before the replay: the durations must be exact
+        // functions of these values, measuring the socket's life, not the replay's clock.
+        val baseNs = 1_000_000_000_000L // arbitrary fixed point
+        val openedAt = baseNs
+        val frameAt = baseNs + 400_000_000L // +400 ms
+        val failedAt = baseNs + 900_000_000L // +900 ms
         raw.trySend(RawSocketEvent.Opened(atNs = openedAt))
         raw.trySend(RawSocketEvent.Text(connectedJson, atNs = frameAt))
         delay(100)
-        raw.trySend(RawSocketEvent.Failed(code = 0, message = "replay failure"))
+        raw.trySend(RawSocketEvent.Failed(code = 0, message = "replay failure", atNs = failedAt))
 
         val events = CopyOnWriteArrayList<CloudRouteEvent>()
         withTimeout(5_000) { transport.exchange(frame()).collect { events.add(it) } }
@@ -271,16 +279,17 @@ class WebSocketCloudTurnTransportEndDetailTest {
             CloudTurnTransportObserver.EndPhase.MID_FRAME,
             end.second.phase,
         )
-        assertEquals("no fabricated exception for a replayed failure", null, end.second.exceptionClass)
-        assertEquals("the Failed code, when real, is the persisted code", null, end.second.closeCode)
+        assertEquals("no fabricated exception for a replayed failure", null, end.second.exceptionCategory)
+        assertEquals("the Failed code, when real, is the persisted code", null, end.second.httpResponseCode)
         assertEquals(
-            "the last-frame duration must be the ORIGINAL callback gap, not the replay gap",
+            "the last-frame duration is the exact ORIGINAL callback gap, not the replay gap",
             400L,
             end.second.openToLastFrameMs,
         )
-        assertTrue(
-            "the socket's life is measured from its original open: ${end.second.openToEndMs}",
-            end.second.openToEndMs!! >= 900L,
+        assertEquals(
+            "the socket's life is measured to the ORIGINAL failure stamp, exactly",
+            900L,
+            end.second.openToEndMs,
         )
     }
 
@@ -307,7 +316,11 @@ class WebSocketCloudTurnTransportEndDetailTest {
         withTimeout(5_000) { job.join() }
 
         val end = observer.ends.single()
-        val persisted = listOfNotNull(end.second.exceptionClass, end.second.closeCode?.toString())
+        val persisted = listOfNotNull(
+            end.second.exceptionCategory?.name,
+            end.second.httpResponseCode?.toString(),
+            end.second.wsCloseCode?.toString(),
+        )
         assertTrue(
             "no message text may survive: $persisted",
             persisted.none { it.contains("secret") || it.contains("/Users") || it.contains("leaked") },

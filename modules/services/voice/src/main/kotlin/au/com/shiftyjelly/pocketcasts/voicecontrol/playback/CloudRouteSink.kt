@@ -1293,16 +1293,17 @@ class CloudRouteSink internal constructor(
                 stillNeeded: Boolean,
                 detail: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SocketEndDetail,
             ) {
-                // The WHY of a socket end, persisted. Codes and class names only — never a peer's
+                // The WHY of a socket end, persisted. Codes and categories only — never a peer's
                 // close reason nor an exception message, which can carry peer text or local
-                // paths into a support bundle. Phase, then code, then class, then the measured
+                // paths into a support bundle. Phase, then the code that applies (HTTP status or
+                // WebSocket close), then the bounded exception category, then the measured
                 // durations, separated by a delimiter none of those values can contain.
                 val endCode = buildString {
                     append(detail.phase.name)
                     append('|')
-                    append(detail.closeCode ?: "nocode")
+                    append(detail.httpResponseCode?.let { "http$it" } ?: detail.wsCloseCode?.let { "close$it" } ?: "nocode")
                     append('|')
-                    append(detail.exceptionClass ?: "noexception")
+                    append(detail.exceptionCategory?.name ?: "noexception")
                     append('|')
                     append(detail.openToLastFrameMs?.let { "${it}ms" } ?: "noframe")
                     append('|')

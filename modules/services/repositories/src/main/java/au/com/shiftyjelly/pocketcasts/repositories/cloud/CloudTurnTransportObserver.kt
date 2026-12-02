@@ -27,9 +27,37 @@ interface CloudTurnTransportObserver {
     enum class EndPhase { UPGRADE, BEFORE_FIRST_FRAME, MID_FRAME }
 
     /**
-     * Bounded, persistable detail about how a socket ended. Codes and class names only: no peer
+     * The bounded exception vocabulary the trace may carry. A raw class NAME is already text a
+     * support bundle must be able to trust: obfuscated or third-party classes never appear here,
+     * and anything outside the known set is recorded as UNKNOWN, not spelled out.
+     */
+    enum class ExceptionCategory {
+        CONNECT_TIMEOUT, IO, EOF, SSL, TIMEOUT, CANCELLED, UNKNOWN;
+
+        companion object {
+            /** Simple-name match against the bounded set; the JDK names we actually see. */
+            fun of(exception: Throwable?): ExceptionCategory? {
+                val simple = exception?.javaClass?.simpleName ?: return null
+                return when (simple) {
+                    "SocketTimeoutException", "ConnectException" -> CONNECT_TIMEOUT
+                    "EOFException" -> EOF
+                    "SSLException", "SSLHandshakeException" -> SSL
+                    "TimeoutException" -> TIMEOUT
+                    "IOException" -> IO
+                    else -> UNKNOWN
+                }
+            }
+        }
+    }
+
+    /**
+     * Bounded, persistable detail about how a socket ended. Codes and categories only: no peer
      * text, no exception messages, no raw payload — a close reason or an I/O message can carry
      * both peer-supplied text and local paths.
+     *
+     * Two codes, because they come from different doors: [httpResponseCode] is the HTTP status
+     * that refused or failed the upgrade; [wsCloseCode] is the peer's WebSocket close code from a
+     * clean close. At most one is set.
      *
      * Two durations, each absent rather than zeroed when it has no meaning:
      * [openToLastFrameMs] exists only once a frame actually arrived; [openToEndMs] measures the
@@ -37,8 +65,9 @@ interface CloudTurnTransportObserver {
      */
     data class SocketEndDetail(
         val phase: EndPhase,
-        val closeCode: Int?,
-        val exceptionClass: String?,
+        val httpResponseCode: Int?,
+        val wsCloseCode: Int?,
+        val exceptionCategory: ExceptionCategory?,
         val openToLastFrameMs: Long?,
         val openToEndMs: Long?,
     )

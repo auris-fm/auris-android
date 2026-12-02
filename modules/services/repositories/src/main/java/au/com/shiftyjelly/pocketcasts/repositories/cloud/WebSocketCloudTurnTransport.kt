@@ -121,23 +121,31 @@ class WebSocketCloudTurnTransport(
             }
         }
         // Durations are DERIVED, never fabricated: a failure during the upgrade has no socket life
-        // to measure, and only a received frame can give a last-frame time.
-        fun endDetail(closeCode: Int?, exception: Throwable?) = CloudTurnTransportObserver.SocketEndDetail(
+        // to measure, and only a received frame can give a last-frame time. The END time comes
+        // from the callback that reported the end (its own, or the adopted event's original
+        // stamp), so an adopted replay measures the socket, not the replay.
+        fun endDetail(
+            httpResponseCode: Int? = null,
+            wsCloseCode: Int? = null,
+            exception: Throwable? = null,
+            endAtNs: Long = clockNs(),
+        ) = CloudTurnTransportObserver.SocketEndDetail(
             phase = when {
                 socketOpenedAtNs.get() == OPENER_UNKNOWN -> CloudTurnTransportObserver.EndPhase.UPGRADE
                 lastFrameAtNs.get() == OPENER_UNKNOWN -> CloudTurnTransportObserver.EndPhase.BEFORE_FIRST_FRAME
                 else -> CloudTurnTransportObserver.EndPhase.MID_FRAME
             },
-            closeCode = closeCode,
-            // The CLASS only. An exception message and a close reason are peer- or
+            httpResponseCode = httpResponseCode,
+            wsCloseCode = wsCloseCode,
+            // The CATEGORY only. An exception message and a close reason are peer- or
             // environment-supplied text; a support bundle must not carry either.
-            exceptionClass = exception?.javaClass?.name,
+            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.of(exception),
             openToLastFrameMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN || lastFrameAtNs.get() == OPENER_UNKNOWN) {
                 null
             } else {
                 (lastFrameAtNs.get() - socketOpenedAtNs.get()) / 1_000_000
             },
-            openToEndMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN) null else (clockNs() - socketOpenedAtNs.get()) / 1_000_000,
+            openToEndMs = if (socketOpenedAtNs.get() == OPENER_UNKNOWN) null else (endAtNs - socketOpenedAtNs.get()) / 1_000_000,
         )
         // Built only when this exchange dials. An adopted exchange has no use for it: the socket
         // and its upgrade request already exist, and building one here would pretend the early
@@ -194,7 +202,7 @@ class WebSocketCloudTurnTransport(
                     recordEnd(
                         requestId,
                         stillNeeded = true,
-                        detail = endDetail(closeCode = response.code, exception = null),
+                        detail = endDetail(httpResponseCode = response.code),
                     )
                     emitTerminal(
                         channel,
@@ -292,7 +300,7 @@ class WebSocketCloudTurnTransport(
                 recordEnd(
                     requestId,
                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
-                    detail = endDetail(closeCode = response?.code, exception = t),
+                    detail = endDetail(httpResponseCode = response?.code, exception = t),
                 )
                 emitTerminal(
                     channel,
@@ -321,7 +329,7 @@ class WebSocketCloudTurnTransport(
                     stillNeeded = true,
                     // A clean close is the peer's close: its CODE is the fact. No synthetic
                     // exception, and no close reason text (peer-supplied).
-                    detail = endDetail(closeCode = code, exception = null),
+                    detail = endDetail(wsCloseCode = code),
                 )
                 emitTerminal(
                     channel,
@@ -402,7 +410,7 @@ class WebSocketCloudTurnTransport(
                                 recordEnd(
                                     frame.requestId,
                                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
-                                    detail = endDetail(closeCode = raw.code.takeIf { it != 0 }, exception = null),
+                                    detail = endDetail(httpResponseCode = raw.code.takeIf { it != 0 }, endAtNs = raw.atNs ?: clockNs()),
                                 )
                                 channel.trySend(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""))
                                 channel.close()
@@ -419,7 +427,7 @@ class WebSocketCloudTurnTransport(
                                     recordEnd(
                                         frame.requestId,
                                         stillNeeded = true,
-                                        detail = endDetail(closeCode = raw.code, exception = null),
+                                        detail = endDetail(wsCloseCode = raw.code, endAtNs = raw.atNs ?: clockNs()),
                                     )
                                     emitTerminal(
                                         channel,

@@ -57,6 +57,7 @@ class ToolCallMapper @Inject constructor() {
             // delta carries the direction; zero carries neither direction nor magnitude,
             // so it is a slot failure — never a no-op reaching the sink.
             val delta = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            if (kotlin.math.abs(delta) > 100.0) return null
             VoiceIntent.Effects.AdjustSpeed(delta)
         }
 
@@ -93,6 +94,9 @@ class ToolCallMapper @Inject constructor() {
             // truncated into a silent zero.
             val raw = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
             if (raw != raw.toLong().toDouble()) return null
+            // Shared delta limit applied to the final executable value, BEFORE Int narrowing:
+            // a produced 4294967297 must never narrow into a saturated executable integer.
+            if (kotlin.math.abs(raw) > 100.0) return null
             VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 

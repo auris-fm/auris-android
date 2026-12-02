@@ -469,6 +469,21 @@ class SlotRepairTest {
     }
 
     @Test
+    fun mapperEnforcesSharedDeltaLimitBeforeNarrowing() {
+        // A produced delta outside the shared ±100 range never becomes executable,
+        // and volume never narrows a saturated integer before the limit check.
+        for (token in listOf("4294967297", "101")) {
+            val r = repairRawDelta(token, "Turn it up.", "volume", "adjust_volume")
+            val mapped = r?.let { ToolCallMapper().map(it) }
+            assertNull("delta=$token must not execute", mapped)
+        }
+        val speed = repairRawDelta("101", "Speed it up.", "effects", "adjust_speed")
+        assertNull("speed delta=101 must not execute", speed?.let { ToolCallMapper().map(it) })
+        // The magnitude repair is untouched: a huge produced delta with a stated five binds to five.
+        assertEquals(5.0, repairedDelta(repairRawDelta("4294967297", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
+    }
+
+    @Test
     fun defaultVocabularyMatchesExtraction() {
         // The default step shares the extraction direction vocabulary: "drop" is negative.
         val r = repairRawDelta("0", "Drop the volume.", "volume", "adjust_volume")

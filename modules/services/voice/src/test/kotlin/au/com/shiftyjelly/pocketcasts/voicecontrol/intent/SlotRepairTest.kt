@@ -309,7 +309,7 @@ class SlotRepairTest {
         val action = if (tool == "volume") "adjust_volume" else "adjust_speed"
         val producedPart = if (produced == null) "" else ", delta=$produced"
         val repaired = SlotRepair.repair(
-            raw = "<|tool_call_start|>[$tool(action='" + action + producedPart + "')]<|tool_call_end|>",
+            raw = "<|tool_call_start|>[$tool(action='" + action + "'" + producedPart + ")]<|tool_call_end|>",
             utterance = utterance,
             tool = tool,
             action = action,
@@ -342,9 +342,14 @@ class SlotRepairTest {
         // An unrelated number is not an amount, and does not block the direction default.
         Quadruple("volume", "Turn it up while I listen to episode 5.", null, 2.0),
         Quadruple("volume", "Turn it up while I listen to episode 5.", 0.0, 2.0),
+        // Directionless stated amounts execute with the parsed positive sign.
+        Quadruple("volume", "Change the volume by five.", null, 5.0),
+        Quadruple("volume", "Change the volume by five.", 0.0, 5.0),
+        Quadruple("effects", "Change the speed by 0.5.", null, 0.5),
+        Quadruple("effects", "Change the speed by 0.5.", 0.0, 0.5),
         // A produced non-zero sign stays authoritative; only the magnitude is corrected.
-        Quadruple("volume", "Turn it up by five.", -2.0, 5.0),
-        Quadruple("effects", "Speed it up 0.5x.", -1.0, 0.5),
+        Quadruple("volume", "Turn it up by five.", -2.0, -5.0),
+        Quadruple("effects", "Speed it up 0.5x.", -1.0, -0.5),
     )
 
     private data class Quadruple(val tool: String, val utterance: String, val produced: Double?, val expected: Double?)

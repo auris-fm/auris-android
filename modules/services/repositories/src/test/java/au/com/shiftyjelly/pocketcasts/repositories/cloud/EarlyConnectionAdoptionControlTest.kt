@@ -151,7 +151,7 @@ class EarlyConnectionAdoptionControlTest {
         val events = Channel<RawSocketEvent>(Channel.UNLIMITED)
         // Opened is the only pre-buffered event: the server sends nothing before the auth frame,
         // so the send must come from the exchange, the moment it adopts.
-        events.trySend(RawSocketEvent.Opened)
+        events.trySend(RawSocketEvent.Opened())
         val transport = WebSocketCloudTurnTransport(
             baseUrl = "https://example.invalid",
             okHttpClient = OkHttpClient(),
@@ -177,7 +177,7 @@ class EarlyConnectionAdoptionControlTest {
             okHttpClient = OkHttpClient(),
         )
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
-        events.trySend(RawSocketEvent.Opened)
+        events.trySend(RawSocketEvent.Opened())
         events.trySend(
             RawSocketEvent.Text(
                 """{"type":"connected","codec":"pcm_s16le@24k","reservation_id":"r-1"}""",
@@ -200,7 +200,7 @@ class EarlyConnectionAdoptionControlTest {
         val fakeSocket = FakeWebSocket()
         var connectionClosed = false
         val events = Channel<RawSocketEvent>(Channel.UNLIMITED)
-        events.trySend(RawSocketEvent.Opened)
+        events.trySend(RawSocketEvent.Opened())
         events.trySend(RawSocketEvent.Closed(1000, "done"))
         val transport = WebSocketCloudTurnTransport(
             baseUrl = "https://example.invalid",
@@ -248,7 +248,7 @@ class EarlyConnectionAdoptionControlTest {
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
         transport.adopt(connection("utt-1", events))
         // The open is already buffered: the socket opened before this turn existed.
-        events.trySend(RawSocketEvent.Opened)
+        events.trySend(RawSocketEvent.Opened())
 
         withTimeoutOrNull(2_000) { transport.exchange(turn).first() }
 

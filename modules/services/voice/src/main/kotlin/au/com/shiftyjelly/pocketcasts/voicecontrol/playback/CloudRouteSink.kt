@@ -1288,6 +1288,33 @@ class CloudRouteSink internal constructor(
                 val boundedCode = errorCode?.let { if (isPersistableErrorCode(it)) it else "unknown" }
                 Trace.record(Event(Kind.Turn, Reason.TurnTerminalReceived, Source.Cloud, requestId = requestId, errorCode = boundedCode, terminalOrigin = origin.name))
             }
+            override fun onConnectionEnded(
+                requestId: String,
+                stillNeeded: Boolean,
+                detail: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SocketEndDetail,
+            ) {
+                // The WHY of a socket end, persisted. Codes and categories only — never a peer's
+                // close reason nor an exception message, which can carry peer text or local
+                // paths into a support bundle. Phase, then the code that applies (HTTP status or
+                // WebSocket close), then the bounded exception category, then the measured
+                // durations, separated by a delimiter none of those values can contain.
+                val endCode = buildString {
+                    append(detail.phase.name)
+                    append('|')
+                    append(detail.httpResponseCode?.let { "http$it" } ?: detail.wsCloseCode?.let { "close$it" } ?: "nocode")
+                    append('|')
+                    append(detail.exceptionCategory?.name ?: "noexception")
+                    append('|')
+                    append(detail.openToLastFrameMs?.let { "${it}ms" } ?: "noframe")
+                    append('|')
+                    append(detail.openToEndMs?.let { "${it}ms" } ?: "noopen")
+                }
+                if (stillNeeded) {
+                    Trace.record(Event(Kind.Turn, Reason.TurnConnectionFailed, Source.Cloud, requestId = requestId, errorCode = endCode, terminalOrigin = "LOCAL_CONNECTION_FAILED"))
+                } else {
+                    Trace.record(Event(Kind.Turn, Reason.TurnSocketClosedAfterEnd, Source.Cloud, requestId = requestId, errorCode = endCode, terminalOrigin = "LOCAL_TEARDOWN"))
+                }
+            }
             override fun onConnectionFailed(requestId: String, stillNeeded: Boolean) {
                 // A socket close is labelled by what the turn still needed from it. While the turn
                 // is waiting for its answer, a dead socket IS a connection failure. Once the

@@ -325,12 +325,6 @@ class WebSocketCloudTurnTransportEndDetailTest {
         }
         val connection = early.opener.openFor("tag-early") as SocketCloudTurnConnection
 
-        // Fire the REAL listener's onFailure while nobody is adopting: a refused upgrade.
-        val upgradeResponse = mock<Response> {
-            org.mockito.kotlin.whenever(it.code).doReturn(502)
-        }
-        listeners.single().onFailure(fakeSocket, java.net.ConnectException("Connection refused"), upgradeResponse)
-
         val observer = RecordingObserver()
         val transport = WebSocketCloudTurnTransport(
             "https://example.invalid",
@@ -338,10 +332,19 @@ class WebSocketCloudTurnTransportEndDetailTest {
             observer,
         )
         transport.dial = { _: Request, _: WebSocketListener -> throw IllegalStateException("must not dial") }
+        // Hand off while the handle is LIVE, as production does, then fire the REAL listener's
+        // onFailure at the adopted socket: a refused upgrade arriving mid-exchange, the shape an
+        // app can actually receive. Firing it before the handoff would let takeFor reject the
+        // dead handle and mask the replay entirely.
         transport.adopt(connection)
-
         val events = CopyOnWriteArrayList<CloudRouteEvent>()
-        withTimeout(5_000) { transport.exchange(frame()).collect { events.add(it) } }
+        val job = launch { transport.exchange(frame()).collect { events.add(it) } }
+        delay(200) // the exchange has subscribed; the failure event still buffers in the channel
+        val upgradeResponse = mock<Response> {
+            org.mockito.kotlin.whenever(it.code).doReturn(502)
+        }
+        listeners.single().onFailure(fakeSocket, java.net.ConnectException("Connection refused"), upgradeResponse)
+        withTimeout(5_000) { job.join() }
 
         assertEquals(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""), events.lastOrNull())
         val end = observer.ends.single()

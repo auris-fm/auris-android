@@ -469,18 +469,34 @@ class SlotRepairTest {
     }
 
     @Test
-    fun mapperEnforcesSharedDeltaLimitBeforeNarrowing() {
-        // A produced delta outside the shared ±100 range never becomes executable,
-        // and volume never narrows a saturated integer before the limit check.
-        for (token in listOf("4294967297", "101")) {
-            val r = repairRawDelta(token, "Turn it up.", "volume", "adjust_volume")
-            val mapped = r?.let { ToolCallMapper().map(it) }
-            assertNull("delta=$token must not execute", mapped)
-        }
-        val speed = repairRawDelta("101", "Speed it up.", "effects", "adjust_speed")
-        assertNull("speed delta=101 must not execute", speed?.let { ToolCallMapper().map(it) })
-        // The magnitude repair is untouched: a huge produced delta with a stated five binds to five.
-        assertEquals(5.0, repairedDelta(repairRawDelta("4294967297", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
+    fun outOfBoundProducedDeltaIsRepairedNotRefused() {
+        // Core PR 280: an out-of-bound produced value is treated as lacking delta, so the
+        // direction default fills it. Refused only without a stated direction.
+        assertEquals(2.0, repairedDelta(repairRawDelta("101", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
+        assertEquals(2.0, repairedDelta(repairRawDelta("4294967297", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
+        assertNull(repairRawDelta("101", "Change the volume.", "volume", "adjust_volume")?.params?.get("delta"))
+        // Magnitude repair untouched: a huge produced delta with a stated five binds to five,
+        // keeping the produced sign.
+        assertEquals(5.0, repairedDelta(repairRawDelta("-101", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
+    }
+
+    @Test
+    fun spokenAmountOverBoundIsSlotFailureEvenWithValidProduced() {
+        // "Speed it up by 5" neither executes +5 nor falls back to +0.25.
+        assertNull(repairRawDelta("0.25", "Speed it up by 5.", "effects", "adjust_speed"))
+    }
+
+    @Test
+    fun mapperBoundGuardsAreSecondSafetyNet() {
+        // Direct mapper checks, bypassing repair: volume ≤100, speed ≤4.5 inclusive, finite.
+        val mapper = ToolCallMapper()
+        assertNull("volume 101 must refuse", mapper.map(LfmToolCallParser.parse("<|tool_call_start|>[volume(action='adjust_volume', delta=101)]<|tool_call_end|>")!!))
+        assertNull("speed 4.6 must refuse", mapper.map(LfmToolCallParser.parse("<|tool_call_start|>[effects(action='adjust_speed', delta=4.6)]<|tool_call_end|>")!!))
+        assertNull("speed NaN must refuse", mapper.map(LfmToolCallParser.parse("<|tool_call_start|>[effects(action='adjust_speed', delta=NaN)]<|tool_call_end|>")!!))
+        // Inclusive boundaries execute.
+        assertNotNull(mapper.map(LfmToolCallParser.parse("<|tool_call_start|>[volume(action='adjust_volume', delta=100)]<|tool_call_end|>")!!))
+        val speed45 = mapper.map(LfmToolCallParser.parse("<|tool_call_start|>[effects(action='adjust_speed', delta=4.5)]<|tool_call_end|>")!!)
+        assertEquals(4.5, ((speed45 as VoiceIntent.Effects.AdjustSpeed).delta), 0.0)
     }
 
     @Test

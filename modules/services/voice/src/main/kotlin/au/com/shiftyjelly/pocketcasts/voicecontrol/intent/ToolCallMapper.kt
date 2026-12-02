@@ -4,6 +4,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+// Adjust delta magnitude bound (core PR 280), a second safety net behind repair.
+private const val VOLUME_DELTA_BOUND = 100.0
+private const val SPEED_DELTA_BOUND = 4.5
+
 class ToolCallMapper @Inject constructor() {
 
     fun map(call: ToolCall): VoiceIntent? {
@@ -57,7 +61,8 @@ class ToolCallMapper @Inject constructor() {
             // delta carries the direction; zero carries neither direction nor magnitude,
             // so it is a slot failure — never a no-op reaching the sink.
             val delta = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
-            if (kotlin.math.abs(delta) > 100.0) return null
+            // Finite check: NaN fails every comparison and would slip past the bound.
+            if (!delta.isFinite() || kotlin.math.abs(delta) > SPEED_DELTA_BOUND) return null
             VoiceIntent.Effects.AdjustSpeed(delta)
         }
 
@@ -96,7 +101,7 @@ class ToolCallMapper @Inject constructor() {
             if (raw != raw.toLong().toDouble()) return null
             // Shared delta limit applied to the final executable value, BEFORE Int narrowing:
             // a produced 4294967297 must never narrow into a saturated executable integer.
-            if (kotlin.math.abs(raw) > 100.0) return null
+            if (kotlin.math.abs(raw) > VOLUME_DELTA_BOUND) return null
             VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 

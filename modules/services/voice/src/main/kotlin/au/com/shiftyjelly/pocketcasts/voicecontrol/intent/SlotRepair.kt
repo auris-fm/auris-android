@@ -200,21 +200,25 @@ object SlotRepair {
         val allowed = allowedParams(tool, action)
         val extracted = extractNumericSlots(tool, action, utterance)
         // An extracted amount must be in range and integral for volume, or the whole
-        // repair refuses — a produced value does not rescue it.
+        // repair refuses — a produced value does not rescue it, and repair may not
+        // discard a stated amount (core PR 280).
         (extracted["delta"] as? Number)?.let { ex ->
             val d = ex.toDouble()
-            if (kotlin.math.abs(d) > 100.0 || (tool == "volume" && d != kotlin.math.floor(d))) return null
+            if (!inDeltaBound(tool, d) || (tool == "volume" && d != kotlin.math.floor(d))) return null
         }
         val out = params.toMutableMap()
         if ("delta" in allowed) {
             // Normalize the produced value before any repair step. A string is coerced
             // (non-numeric omitted); bool, list, object, NaN, Infinity and overflowing
-            // numbers count as omitted — never crash, never coerce into a value.
+            // numbers count as omitted — never crash, never coerce into a value. A
+            // produced value outside the tool's magnitude bound is invalid too and
+            // supplies neither an amount nor a sign (core PR 280): the call is treated
+            // as lacking delta, so the normal adjust rule applies.
             when (val produced = out["delta"]) {
                 is String -> {
                     val coerced = produced.trim().toDoubleOrNull()
                     // A quoted non-finite ("-Infinity", "nan") coerces but is still omitted.
-                    if (coerced == null || coerced.isNaN() || coerced.isInfinite()) {
+                    if (coerced == null || !coerced.isFinite() || !inDeltaBound(tool, coerced)) {
                         out.remove("delta")
                     } else {
                         out["delta"] = coerced
@@ -222,7 +226,7 @@ object SlotRepair {
                 }
                 is Number -> {
                     val d = produced.toDouble()
-                    if (d.isNaN() || d.isInfinite()) out.remove("delta")
+                    if (!d.isFinite() || !inDeltaBound(tool, d)) out.remove("delta")
                 }
                 else -> if (produced != null) out.remove("delta")
             }
@@ -274,7 +278,7 @@ object SlotRepair {
                     val existingNumber = existing as? Number
                     val extractedNumber = rawValue as? Number
                     val extractedValid = extractedNumber != null &&
-                        kotlin.math.abs(extractedNumber.toDouble()) <= 100.0 &&
+                        inDeltaBound(tool, extractedNumber.toDouble()) &&
                         (tool != "volume" || extractedNumber.toDouble() == kotlin.math.floor(extractedNumber.toDouble()))
                     if (existingNumber == null || existingNumber.toDouble() == 0.0) {
                         if (extractedValid) out[key] = extractedNumber
@@ -299,7 +303,7 @@ object SlotRepair {
             val amount = extractNamedAmount(utterance)
             if (current != null && amount != null) {
                 val corrected = if (current.toDouble() < 0) -amount else amount
-                val inRange = corrected != 0.0 && kotlin.math.abs(corrected) <= 100.0
+                val inRange = corrected != 0.0 && inDeltaBound(tool, corrected)
                 val integral = tool != "volume" || corrected == kotlin.math.floor(corrected)
                 if (inRange && integral) out["delta"] = corrected
             }
@@ -339,6 +343,10 @@ object SlotRepair {
         // the support gate and refuse the repair, never narrow into a wrong value.
         return signed
     }
+
+    /** Adjust delta magnitude bound (core PR 280): ≤100 volume, ≤4.5 speed, inclusive. */
+    private fun inDeltaBound(tool: String, value: Double): Boolean =
+        if (tool == "volume") kotlin.math.abs(value) <= 100.0 else kotlin.math.abs(value) <= 4.5
 
     /** The unsigned magnitude a directionless adjust utterance states, if any. */
     private fun extractNamedAmount(utterance: String): Double? =

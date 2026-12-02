@@ -1648,21 +1648,6 @@ class VoiceAsrEngine @Inject constructor(
         // configured requiredModel is a requirement, not evidence. Absence → None.
         backend.loadedModelRef() ?: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None
 
-    /** The selected backend's manifest identity, when it is the component translating. */
-    private fun requestTranslationProvenance(
-        backend: AsrBackend,
-        translatedText: String,
-    ) = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.TranslationProvenance(
-        model = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.Named(
-            backend.requiredModel.targetDir,
-            backend.requiredModel.files.firstOrNull { it.manifestId.isNotEmpty() }?.manifestId ?: "",
-        ),
-        producedResult = true,
-        // The backend's English output IS the translated text: observed, not assumed.
-        translatedText = translatedText,
-        targetLanguage = "en",
-    )
-
     private data class RoutePrep(
         val input: IntentRoutingInput?,
         val translateNote: String?,
@@ -1730,10 +1715,6 @@ class VoiceAsrEngine @Inject constructor(
     private fun VoiceIntent.stampedForWindow(generation: Long): VoiceIntent = if (this is VoiceIntent.CloudRoute) copy(windowGeneration = generation) else this
 
     companion object {
-        /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
-        private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
-        private const val ONSET_DECISION_BOUND_MS = 300L
-
         /**
          * Marks a tracked job that finished with no cause, so the outcome map never stores null
          * (ConcurrentHashMap rejects null values).

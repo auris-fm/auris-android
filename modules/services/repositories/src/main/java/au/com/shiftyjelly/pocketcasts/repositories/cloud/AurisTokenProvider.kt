@@ -85,18 +85,6 @@ class AurisTokenProvider(
         block(if (identity == null) null else snapshot()?.takeIf { it.matches(identity) && it.isFresh() }?.tokens?.accessToken)
     }
 
-    /**
-     * TRUE only when [bearer] is still the token the cache holds for the CURRENT identity --
-     * the staleness input for a 401 fence: a bearer from a superseded mint, a switched account,
-     * a different origin, or a cleared cache is NOT current, and a rejection answering it must
-     * commit nothing. Synchronous, so a non-suspending fence can hold the publication monitor
-     * across its whole check-and-commit.
-     */
-    fun isCurrentCachedBearer(bearer: String): Boolean = synchronized(cacheLock) {
-        val identity = currentIdentity() ?: return false
-        snapshot()?.takeIf { it.matches(identity) }?.tokens?.accessToken == bearer
-    }
-
     private suspend fun token(force: Boolean): String? {
         // Read the credential first, before any return: a cached token that came
         // from a different credential belongs to a previous account (logout, or

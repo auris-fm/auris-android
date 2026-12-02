@@ -65,6 +65,5 @@ class SharedPreferencesChoicePersistence(
         const val FIELD_EPOCH = "epoch"
         const val FIELD_DISCLOSURE = "disclosure_version"
         const val ABSENT = "-"
-        const val TAG = "VoiceSharingChoice"
     }
 }

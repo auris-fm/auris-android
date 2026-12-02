@@ -16,18 +16,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
  */
 object PredictedIntentName {
 
-    private val TOOL_OF_FAMILY: Map<String, String> = mapOf(
-        "Playback" to "playback",
-        "Effects" to "effects",
-        "Volume" to "volume",
-        "Sleep" to "sleep",
-        "Chapter" to "chapter",
-        "Bookmark" to "bookmark",
-        "Queue" to "queue",
-        "PlaybackQuery" to "playback_query",
-        "StatsQuery" to "stats_query",
-    )
-
     /**
      * The exact schema action names, per intent leaf. An `when` over the sealed hierarchy rather
      * than a lookup by class name, so a new leaf fails the build instead of silently publishing a
@@ -188,10 +176,4 @@ object PredictedIntentName {
         // The spec's exception: a cloud route is the tool alone, never an action or the request.
         is VoiceIntent.CloudRoute -> "cloud_route"
     }
-
-    /** The tool half of the name, used to group by feature where only the family is needed. */
-    fun toolOf(intent: VoiceIntent): String? = of(intent)?.substringBefore('.')
-
-    /** Every name the schema defines, so a control can assert the mapping stays inside it. */
-    fun allFamilyTools(): Set<String> = TOOL_OF_FAMILY.values.toSet()
 }

@@ -7,12 +7,6 @@ object LfmNative {
 
     fun lastError(): String = lastErrorNative()
 
-    fun loadClassifier(classifierPath: String, labelMapPath: String, expectedHiddenSize: Int = -1): Boolean = nativeLoadClassifier(classifierPath, labelMapPath, expectedHiddenSize)
-
-    fun classifyEmbedding(embedding: FloatArray): String? = nativeClassifyEmbedding(embedding)
-
-    fun releaseClassifier() = nativeReleaseClassifier()
-
     fun load(
         modelPath: String,
         classifierPath: String,
@@ -31,16 +25,6 @@ object LfmNative {
     fun release() = nativeRelease()
 
     private external fun lastErrorNative(): String
-
-    private external fun nativeLoadClassifier(
-        classifierPath: String,
-        labelMapPath: String,
-        expectedHiddenSize: Int,
-    ): Boolean
-
-    private external fun nativeClassifyEmbedding(embedding: FloatArray): String?
-
-    private external fun nativeReleaseClassifier()
 
     private external fun nativeLoad(
         modelPath: String,

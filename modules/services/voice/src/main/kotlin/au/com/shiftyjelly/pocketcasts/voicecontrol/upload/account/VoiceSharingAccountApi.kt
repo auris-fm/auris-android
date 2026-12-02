@@ -337,11 +337,6 @@ class VoiceSharingAccountOperations(
         return buffer.readByteString().toRequestBody(jsonMediaType)
     }
 
-    private fun com.squareup.moshi.JsonReader.nonEmptyString(): String? {
-        if (peek() != com.squareup.moshi.JsonReader.Token.STRING) return null
-        return nextString().ifEmpty { null }
-    }
-
     private data class FrozenOperation(
         val bearer: String?,
         val requestBody: okhttp3.RequestBody,

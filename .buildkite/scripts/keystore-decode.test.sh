@@ -105,13 +105,6 @@ sentryAndroidProject=dummy-project"
 export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload
 export ANDROID_UPLOAD_KEY_PASSWORD=testpass
-# Skip the signature verification of the stub "bundle" by pointing the
-# verifier at a stub too (these controls target the decode gate only).
-mkdir -p .buildkite/scripts
-cat > .buildkite/scripts/verify-bundle-signature.sh <<'STUB'
-#!/bin/bash
-exit 0
-STUB
 mkdir -p app/build/outputs/bundle/release
 touch app/build/outputs/bundle/release/app-release.aab
 

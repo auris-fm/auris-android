@@ -6590,6 +6590,50 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `the persisted connection-failure diagnostic carries the socket end detail`() = kotlinx.coroutines.runBlocking {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                templateResolver = SpokenTemplateResolver(
+                    mapOf(
+                        "general.cloud_coming_soon" to "Cloud processing is coming soon",
+                        "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                        "cloud_error_generic" to "Sorry, I couldn't complete that request.",
+                    ),
+                ),
+                transportFactory = { _, _, observer ->
+                    object : CloudTurnTransport {
+                        override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                            val rid = (frame as CloudTurnFrame.Authenticate).requestId
+                            observer?.onSocketOpened(rid)
+                            observer?.onConnectionEnded(
+                                rid,
+                                stillNeeded = true,
+                                detail = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SocketEndDetail(
+                                    phase = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.EndPhase.MID_FRAME,
+                                    closeCode = 1006,
+                                    exceptionClass = "java.io.IOException",
+                                    exceptionMessage = "tunnel dropped",
+                                    openToLastFrameMs = 3120,
+                                ),
+                            )
+                            emit(CloudRouteEvent.Error(code = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
+                        }
+                    }
+                },
+            )
+            deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+            val line = awaitCaptureLine(capture, "reason=TurnConnectionFailed", testWireId)
+            for (token in listOf("MID_FRAME", "1006", "java.io.IOException", "tunnel dropped", "3120")) {
+                assertTrue("the end detail must carry $token, got: $line", line.contains(token))
+            }
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
     fun `server refusal before render carries limit_exceeded terminal and localized feedback`() = runTest {
         val recording = RecordingObserver()
         val deps = TestDeps(

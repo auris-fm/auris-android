@@ -16,6 +16,30 @@ interface CloudTurnTransportObserver {
     /** Bounded terminal origin. */
     enum class TerminalOrigin { SERVER_DONE, SERVER_ERROR, LOCAL_CONNECTION_FAILED, LOCAL_PARSE_ERROR }
 
+    /**
+     * Where a socket was in its life when it ended without giving the turn its terminal.
+     *
+     * The distinction is what makes an outage diagnosable from the persisted trace alone: an
+     * [UPGRADE] failure names the path that reaches the server at all (a tunnel's connect leg),
+     * a [BEFORE_FIRST_FRAME] failure names a connection that died waiting on the first frame,
+     * and a [MID_FRAME] failure names the data path dropping an established stream.
+     */
+    enum class EndPhase { UPGRADE, BEFORE_FIRST_FRAME, MID_FRAME }
+
+    /**
+     * Bounded, persistable detail about how a socket ended. No tokens, headers or payloads: a class
+     * name, a message, a code and a duration.
+     *
+     * [openToLastFrameMs] is null when the socket never opened (nothing to measure from).
+     */
+    data class SocketEndDetail(
+        val phase: EndPhase,
+        val closeCode: Int?,
+        val exceptionClass: String?,
+        val exceptionMessage: String?,
+        val openToLastFrameMs: Long?,
+    )
+
     /** Auth token was resolved (or failed) before socket connect. */
     fun onAuthResolved(requestId: String, outcome: AuthOutcome)
 
@@ -44,4 +68,13 @@ interface CloudTurnTransportObserver {
      * reader a finished turn failed to connect.
      */
     fun onConnectionFailed(requestId: String, stillNeeded: Boolean)
+
+    /**
+     * The socket ended, with [detail] saying how. Callers that only care whether the turn lost its
+     * socket can stay on [onConnectionFailed]; implementers that persist a trace should override
+     * this one so the diagnosis does not need logcat.
+     */
+    fun onConnectionEnded(requestId: String, stillNeeded: Boolean, detail: SocketEndDetail) {
+        onConnectionFailed(requestId, stillNeeded)
+    }
 }

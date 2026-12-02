@@ -96,6 +96,41 @@ class WebSocketCloudTurnTransport(
         // the turn does not need it, and a close coming back through onFailure is teardown.
         val terminalArrived = java.util.concurrent.atomic.AtomicBoolean(false)
         val exchangeCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Where the socket was when it died, for the persisted end detail. The open time is taken
+        // from the FIRST of onOpen or the adopted replay; the last-frame time moves with every
+        // frame the turn receives. Both are absent until those things happen, which is exactly how
+        // an end "before the first frame" is recognised.
+        val socketOpenedAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
+        val lastFrameAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
+        fun clockNs() = System.nanoTime()
+        fun noteOpened() {
+            socketOpenedAtNs.compareAndSet(OPENER_UNKNOWN, clockNs())
+        }
+        fun noteFrame() {
+            lastFrameAtNs.set(clockNs())
+        }
+        val endRecorded = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun recordEnd(requestId: String, stillNeeded: Boolean, detail: CloudTurnTransportObserver.SocketEndDetail) {
+            // ONE end per exchange: the first callback that says the socket ended fixes the detail.
+            // Later teardown callbacks are consequences of that end, not new facts.
+                if (endRecorded.compareAndSet(false, true)) {
+                observer?.onConnectionEnded(requestId, stillNeeded, detail)
+            }
+        }
+        fun endDetail(closeCode: Int?, exception: Throwable?) = CloudTurnTransportObserver.SocketEndDetail(
+            phase = when {
+                socketOpenedAtNs.get() == OPENER_UNKNOWN -> CloudTurnTransportObserver.EndPhase.UPGRADE
+                lastFrameAtNs.get() == OPENER_UNKNOWN -> CloudTurnTransportObserver.EndPhase.BEFORE_FIRST_FRAME
+                else -> CloudTurnTransportObserver.EndPhase.MID_FRAME
+            },
+            closeCode = closeCode,
+            exceptionClass = exception?.javaClass?.name,
+            exceptionMessage = exception?.message,
+            openToLastFrameMs = when {
+                socketOpenedAtNs.get() == OPENER_UNKNOWN -> null
+                else -> ((if (lastFrameAtNs.get() == OPENER_UNKNOWN) 0L else lastFrameAtNs.get()) - socketOpenedAtNs.get()) / 1_000_000
+            },
+        )
         // Built only when this exchange dials. An adopted exchange has no use for it: the socket
         // and its upgrade request already exist, and building one here would pretend the early
         // open had not happened.
@@ -148,7 +183,11 @@ class WebSocketCloudTurnTransport(
                     // Handshake rejected — socket opened but upgrade refused. Not a send rejection
                     // because send was never attempted. This is always news: the turn is waiting
                     // for a handshake it will never get.
-                    observer?.onConnectionFailed(requestId, stillNeeded = true)
+                    recordEnd(
+                        requestId,
+                        stillNeeded = true,
+                        detail = endDetail(closeCode = response.code, exception = null),
+                    )
                     emitTerminal(
                         channel,
                         CloudRouteEvent.Error(
@@ -159,12 +198,14 @@ class WebSocketCloudTurnTransport(
                     )
                     return
                 }
+                        noteOpened()
                 observer?.onSocketOpened(requestId)
                 liveConnection.set(LiveConnection(webSocket::send, webSocket::cancel))
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                noteFrame()
                 val codec = negotiatedCodec.get()
                 if (codec == null) {
                     emitTerminal(channel, CloudRouteEvent.Error(CloudRouteErrorCodes.INVALID_RESPONSE, ""), terminalArrived)
@@ -173,7 +214,10 @@ class WebSocketCloudTurnTransport(
                 emitOrFail(channel, CloudRouteEvent.AudioFrame(codec = codec, bytes = bytes.toByteArray()))
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) = acceptText(text)
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                noteFrame()
+                acceptText(text)
+            }
 
             // Shared by the dialled socket and the adopted replay, so the two paths cannot drift:
             // decoding and handshake validation happen in exactly one place. `webSocket` is unused
@@ -237,9 +281,10 @@ class WebSocketCloudTurnTransport(
                 Timber.w(t, "Cloud route socket failed")
                 // A close after the terminal or after cancellation is the teardown this exchange
                 // asked for, not a connection the turn lost.
-                observer?.onConnectionFailed(
+                recordEnd(
                     requestId,
                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
+                    detail = endDetail(closeCode = response?.code, exception = t),
                 )
                 emitTerminal(
                     channel,
@@ -262,7 +307,12 @@ class WebSocketCloudTurnTransport(
                 // the same loss a socket failure reports, enqueued behind everything already sent,
                 // and tell the observer: support reads the persisted trace, and this outage is
                 // indistinguishable from a server refusal there unless it is recorded.
-                observer?.onConnectionFailed(frame.requestId, stillNeeded = true)
+                noteOpened()
+                recordEnd(
+                    frame.requestId,
+                    stillNeeded = true,
+                    detail = endDetail(closeCode = code, exception = java.io.IOException(reason)),
+                )
                 emitTerminal(
                     channel,
                     CloudRouteEvent.Error(code = CloudRouteErrorCodes.CONNECTION_LOST, message = ""),
@@ -318,6 +368,7 @@ class WebSocketCloudTurnTransport(
                             // what makes "the socket is open" observable on the path whose entire
                             // reason to exist is that the socket is open before the turn starts.
                             RawSocketEvent.Opened -> {
+                                noteOpened()
                                 observer?.onSocketOpened(frame.requestId)
                                 ensureAuthSent()
                             }
@@ -334,9 +385,10 @@ class WebSocketCloudTurnTransport(
                             }
 
                             is RawSocketEvent.Failed -> {
-                                observer?.onConnectionFailed(
+                                recordEnd(
                                     frame.requestId,
                                     stillNeeded = !terminalArrived.get() && !exchangeCancelled.get(),
+                                    detail = endDetail(closeCode = raw.code.takeIf { it != 0 }, exception = java.io.IOException(raw.message)),
                                 )
                                 channel.trySend(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""))
                                 channel.close()
@@ -350,7 +402,11 @@ class WebSocketCloudTurnTransport(
                                 if (terminalArrived.get() || exchangeCancelled.get()) {
                                     channel.close()
                                 } else {
-                                    observer?.onConnectionFailed(frame.requestId, stillNeeded = true)
+                                    recordEnd(
+                                        frame.requestId,
+                                        stillNeeded = true,
+                                        detail = endDetail(closeCode = raw.code, exception = java.io.IOException(raw.reason)),
+                                    )
                                     emitTerminal(
                                         channel,
                                         CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, ""),
@@ -368,6 +424,7 @@ class WebSocketCloudTurnTransport(
                 // open, for the same reason the replay path does. This socket will never issue
                 // an onOpen of its own.
                 launch {
+                    noteOpened()
                     observer?.onSocketOpened(frame.requestId)
                     liveConnection.set(LiveConnection(connection::send) { connection.close() })
                     sendAuthFrame(frame.requestId) { json -> connection.send(json) }
@@ -497,6 +554,9 @@ class WebSocketCloudTurnTransport(
     }
 
     internal companion object {
+        /** The socket has not opened yet: an end in this state ended during the upgrade. */
+        private const val OPENER_UNKNOWN = Long.MAX_VALUE
+
         const val ROUTE_PATH = "/api/v1/cloud/route"
     }
 }

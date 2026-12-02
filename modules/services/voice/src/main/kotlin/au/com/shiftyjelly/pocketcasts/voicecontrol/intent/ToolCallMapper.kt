@@ -3,11 +3,11 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Singleton
 // Adjust delta magnitude bound (core PR 280), a second safety net behind repair.
 private const val VOLUME_DELTA_BOUND = 100.0
 private const val SPEED_DELTA_BOUND = 4.5
 
+@Singleton
 class ToolCallMapper @Inject constructor() {
 
     fun map(call: ToolCall): VoiceIntent? {

@@ -199,12 +199,17 @@ object SlotRepair {
     ): Map<String, Any?>? {
         val allowed = allowedParams(tool, action)
         val extracted = extractNumericSlots(tool, action, utterance)
-        // An extracted amount must be in range and integral for volume, or the whole
-        // repair refuses — a produced value does not rescue it, and repair may not
-        // discard a stated amount (core PR 280).
-        (extracted["delta"] as? Number)?.let { ex ->
-            val d = ex.toDouble()
-            if (!inDeltaBound(tool, d) || (tool == "volume" && d != kotlin.math.floor(d))) return null
+        // A stated amount must be in range and integral for volume, or the whole repair
+        // refuses — a produced value does not rescue it, and repair may not discard a
+        // stated amount (core PR 280). The stated magnitude is checked before the
+        // direction branch, so a directionless utterance with an oversized amount also fails.
+        namedDeltaValue(utterance)?.let { (magnitude, sign) ->
+            val oversized = !inDeltaBound(tool, magnitude)
+            // A directed fractional volume amount is refused; a directionless one binds
+            // nothing (the magnitude binding's integral check keeps the produced value).
+            val directedFractionalVolume =
+                sign != 0 && tool == "volume" && magnitude != kotlin.math.floor(magnitude)
+            if (oversized || directedFractionalVolume) return null
         }
         val out = params.toMutableMap()
         if ("delta" in allowed) {

@@ -364,9 +364,10 @@ class SlotRepairTest {
         Quadruple("volume", "Turn it up by five.", -2.0, -5.0),
         Quadruple("effects", "Speed it up 0.5x.", -1.0, -0.5),
         Quadruple("volume", "Change the volume by five.", -2.0, -5.0),
-        // The magnitude must pass validation before it is applied: an out-of-range amount
-        // leaves the produced value.
-        Quadruple("volume", "Change the volume by 500.", -2.0, -2.0),
+        // An oversized spoken amount is a slot failure even directionless with a valid
+        // produced delta (core PR 280).
+        Quadruple("volume", "Change the volume by 500.", -2.0, null),
+        Quadruple("effects", "Adjust the speed by 5.", 0.25, null),
         // Core counterparts: directionless stated amounts refuse; a zero or directionless
         // fractional stated amount cannot bind, so a produced non-zero delta survives.
         Quadruple("effects", "Adjust the speed by 0.5.", null, null),

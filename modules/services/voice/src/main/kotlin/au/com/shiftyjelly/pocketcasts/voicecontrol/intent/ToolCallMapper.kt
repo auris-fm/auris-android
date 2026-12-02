@@ -54,7 +54,9 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_speed" -> {
-            val delta = call.doubleParam("delta") ?: return null
+            // delta carries the direction; zero carries neither direction nor magnitude,
+            // so it is a slot failure — never a no-op reaching the sink.
+            val delta = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
             VoiceIntent.Effects.AdjustSpeed(delta)
         }
 
@@ -85,8 +87,10 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_volume" -> {
-            val delta = call.intParam("delta") ?: return null
-            VoiceIntent.Volume.AdjustVolume(delta)
+            // Zero check on the RAW number: intParam truncates, so a fractional 0.5 would
+            // otherwise read as a literal zero and be refused as a no-op.
+            val raw = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 
         "query" -> VoiceIntent.Volume.Query

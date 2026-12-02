@@ -235,11 +235,35 @@ object SlotRepair {
                     }
                 }
 
+                "delta" -> {
+                    // The adjust rule: delta carries the direction, so a produced NON-ZERO sign
+                    // is authoritative (repair corrects magnitude, never flips sign). A zero
+                    // carries neither direction nor magnitude, so it is filled from the
+                    // utterance's stated amount and direction words.
+                    val existingNumber = existing as? Number
+                    val extractedNumber = rawValue as? Number
+                    if (existingNumber == null || existingNumber.toDouble() == 0.0) {
+                        extractedNumber?.let { out[key] = it }
+                    } else if (extractedNumber != null) {
+                        val magnitude = kotlin.math.abs(extractedNumber.toDouble())
+                        out[key] = if (existingNumber.toDouble() < 0) -magnitude else magnitude
+                    }
+                }
+
                 else -> {
                     // For other numeric params, overwrite as before.
                     out[key] = rawValue
                 }
             }
+        }
+        // Direction-only adjust requests take the signed default step (±2 volume, ±0.25
+        // speed); the sign comes from the utterance, never guessed. A zero delta is NOT
+        // dropped (that is the seek rule) — the mapper rejects a still-zero delta as a
+        // slot failure, so it never reaches the sink as a no-op.
+        if ("delta" in allowed && ((out["delta"] as? Number)?.toDouble() ?: 0.0) == 0.0) {
+            // Absent or zero alike: the utterance's direction fixes the sign of the default.
+            val default = defaultAdjustDelta(tool, utterance)
+            if (default != null) out["delta"] = default
         }
         return out
     }
@@ -250,8 +274,85 @@ object SlotRepair {
         if ("delta_seconds" in allowed) {
             extractDeltaSeconds(utterance)?.let { out["delta_seconds"] = it }
         }
+        if ("delta" in allowed) {
+            extractNamedDelta(tool, utterance)?.let { out["delta"] = it }
+        }
         return out
     }
+
+    /**
+     * The signed adjust step the utterance states, if any. `delta` carries the direction, so the
+     * sign must come from the utterance's direction words; the magnitude from a stated amount
+     * ("by five", "half a point") or a level/step count. No direction words, no value.
+     */
+    private fun extractNamedDelta(tool: String, utterance: String): Number? {
+        val lower = utterance.lowercase()
+        val negative = NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
+        val positive = POSITIVE_DELTA_REGEX.containsMatchIn(lower)
+        val value: Double = when {
+            HALF_A_POINT_REGEX.containsMatchIn(lower) -> 0.5
+            else -> {
+                var parsed: Double? = null
+                BY_REGEX.find(lower)?.let { byMatch ->
+                    val rest = utterance.substring(byMatch.range.last + 1)
+                    iterNumbers(rest).firstOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
+                }
+                if (parsed == null) {
+                    val step = STEP_REGEX.find(lower) ?: return null
+                    val nums = iterNumbers(utterance).filter { it.range.last <= step.range.first }
+                    nums.lastOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() } ?: return null
+                }
+                parsed ?: return null
+            }
+        }
+        var signed = when {
+            negative -> -kotlin.math.abs(value)
+            !positive && DOWNISH_REGEX.containsMatchIn(lower) -> -kotlin.math.abs(value)
+            else -> value
+        }
+        // Volume deltas are integral; a fractional spoken volume is refused, not truncated
+        // (fractional volume slots reject without truncation).
+        if (tool == "volume") {
+            if (signed != signed.toLong().toDouble()) return null
+            return signed.toLong().toInt()
+        }
+        return signed
+    }
+
+    /** A direction-only utterance's signed default step: ±2 volume, ±0.25 speed. */
+    private fun defaultAdjustDelta(tool: String, utterance: String): Number? {
+        if (iterNumbers(utterance).isNotEmpty()) return null
+        val lower = utterance.lowercase()
+        val negative = DEFAULT_NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
+        val positive = DEFAULT_POSITIVE_DELTA_REGEX.containsMatchIn(lower)
+        if (negative == positive) return null
+        return when (tool) {
+            "volume" -> if (negative) -2 else 2
+            "effects" -> if (negative) -0.25 else 0.25
+            else -> null
+        }
+    }
+
+    private fun iterNumbers(utterance: String): List<MatchResult> =
+        NUMBER_REGEX.findAll(utterance).filter { m ->
+            val v = parseNumberPhrase(m.value) ?: return@filter false
+            val lower = utterance.lowercase()
+            val isFractionWord = m.value.lowercase() in FRACTION_WORDS
+            !(isFractionWord && QUANTITY_CONTEXT_REGEX.find(utterance, m.range.last + 1) == null)
+        }.toList()
+
+    private val FRACTION_WORDS = setOf("half", "quarter", "halves", "quarters", "thirds", "couple")
+    private val QUANTITY_CONTEXT_REGEX = Regex(
+        """(?i)(?:(?:times|speed|x)|(?:percent|percentage|points?|levels?|steps?))\b"""
+    )
+    private val NEGATIVE_DELTA_REGEX = Regex("""\b(down|quieter|lower|slower|decrease|reduce|softer)\b""")
+    private val POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up)\b""")
+    private val DOWNISH_REGEX = Regex("""\b(down|decrease|slower|quieter)\b""")
+    private val HALF_A_POINT_REGEX = Regex("""\bhalf a point\b""")
+    private val BY_REGEX = Regex("""\bby\s+""")
+    private val STEP_REGEX = Regex("""\b(?:levels?|steps?)\b""")
+    private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
+    private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|too quiet|too soft)\b""")
 
     private fun extractDeltaSeconds(utterance: String): Int? {
         val lower = utterance.lowercase()

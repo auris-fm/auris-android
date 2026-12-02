@@ -298,4 +298,82 @@ class SlotRepairTest {
         )
         assertEquals(-60, r!!.params["delta_seconds"])
     }
+
+    // ---- Shared adjust-delta repair fixtures (core _slot_repair.py, "Adjust delta").
+    // The contract: adjust delta is signed and non-zero. Missing or zero is repaired only
+    // from what the utterance states — a stated amount and direction give that signed
+    // amount, a stated direction without an amount gives the signed default (±2 volume,
+    // ±0.25 speed); with no stated direction it is a slot failure, never a guessed sign.
+
+    private fun repairAdjust(tool: String, params: Map<String, Any?>, utterance: String) =
+        SlotRepair.repair(
+            raw = "<|tool_call_start|>[" + tool + "(action='" +
+                (if (tool == "volume") "adjust_volume" else "adjust_speed") +
+                (if (params.isEmpty()) "" else ", " + params.entries.joinToString(", ") { (k, v) -> "$k=$v" }) +
+                "')]<|tool_call_end|>",
+            utterance = utterance,
+            tool = tool,
+            action = if (tool == "volume") "adjust_volume" else "adjust_speed",
+        )
+
+    @Test
+    fun sharedFixture_missingDelta_statedAmountAndDirection_givesSignedAmount() {
+        assertEquals(
+            -5,
+            repairAdjust("volume", emptyMap(), "turn the volume down by five")!!.params["delta"],
+        )
+        assertEquals(
+            0.5,
+            (repairAdjust("effects", emptyMap(), "turn the speed up by half a point")!!.params["delta"] as Number).toDouble(),
+            0.0,
+        )
+    }
+
+    @Test
+    fun sharedFixture_zeroDelta_statedAmountAndDirection_givesSignedAmount() {
+        assertEquals(
+            4,
+            repairAdjust("volume", mapOf("delta" to 0), "turn the volume up by four")!!.params["delta"],
+        )
+        assertEquals(
+            -0.25,
+            (repairAdjust("effects", mapOf("delta" to 0.0), "turn the speed down by a quarter")?.params?.get("delta") as? Number)?.toDouble(),
+        )
+    }
+
+    @Test
+    fun sharedFixture_directionOnly_takesTheSignedDefault() {
+        assertEquals(
+            -2,
+            repairAdjust("volume", emptyMap(), "turn the volume down")!!.params["delta"],
+        )
+        assertEquals(
+            0.25,
+            (repairAdjust("effects", mapOf("delta" to 0.0), "make it faster")!!.params["delta"] as Number).toDouble(),
+            0.0,
+        )
+    }
+
+    @Test
+    fun sharedFixture_noStatedDirection_isASlotFailure_neverAGuessedSign() {
+        // With no stated direction there is no sign to repair from: whatever the repair stage
+        // returns, the mapper must refuse it — a zero or absent delta never becomes an intent,
+        // and no sign is ever guessed.
+        val mapper = ToolCallMapper()
+        for (case in listOf(
+            repairAdjust("volume", mapOf("delta" to 0), "set the volume somehow"),
+            repairAdjust("effects", emptyMap(), "do the speed thing"),
+        )) {
+            assertNull(case?.let { mapper.map(it) })
+        }
+    }
+
+    @Test
+    fun sharedFixture_producedNonZeroSignIsAuthoritative_magnitudeCorrected() {
+        // A produced negative must never flip positive; only the magnitude is corrected.
+        assertEquals(
+            -2,
+            repairAdjust("volume", mapOf("delta" to -2), "turn the volume down by half")!!.params["delta"],
+        )
+    }
 }

@@ -66,6 +66,31 @@ class ToolCallMapperTest {
     }
 
     @Test
+    fun `a zero speed delta is a slot failure, not a no-op`() {
+        // delta carries the direction, and zero carries neither a direction nor a magnitude:
+        // it must never reach the sink and be acknowledged as a no-op.
+        assertNull(mapper.map(ToolCall("effects", "adjust_speed", mapOf("delta" to 0.0))))
+        assertNull(mapper.map(ToolCall("effects", "adjust_speed", mapOf("delta" to 0))))
+    }
+
+    @Test
+    fun `a zero volume delta is a slot failure, not a no-op`() {
+        assertNull(mapper.map(ToolCall("volume", "adjust_volume", mapOf("delta" to 0))))
+    }
+
+    @Test
+    fun `a signed speed and volume delta still maps`() {
+        assertEquals(
+            VoiceIntent.Effects.AdjustSpeed(0.25),
+            mapper.map(ToolCall("effects", "adjust_speed", mapOf("delta" to 0.25))),
+        )
+        assertEquals(
+            VoiceIntent.Volume.AdjustVolume(-2),
+            mapper.map(ToolCall("volume", "adjust_volume", mapOf("delta" to -2))),
+        )
+    }
+
+    @Test
     fun `effects set trim mode`() {
         val result = mapper.map(ToolCall("effects", "set_trim_mode", mapOf("mode" to "high")))
         assertEquals(VoiceIntent.Effects.SetTrimMode("high"), result)

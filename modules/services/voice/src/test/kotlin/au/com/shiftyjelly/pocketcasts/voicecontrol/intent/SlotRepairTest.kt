@@ -367,6 +367,12 @@ class SlotRepairTest {
         // The magnitude must pass validation before it is applied: an out-of-range amount
         // leaves the produced value.
         Quadruple("volume", "Change the volume by 500.", -2.0, -2.0),
+        // Core counterparts: directionless stated amounts refuse; a zero or directionless
+        // fractional stated amount cannot bind, so a produced non-zero delta survives.
+        Quadruple("effects", "Adjust the speed by 0.5.", null, null),
+        Quadruple("effects", "Adjust the speed by 0.5.", 0.0, null),
+        Quadruple("volume", "Change the volume by 0.", -2.0, -2.0),
+        Quadruple("volume", "Change the volume by 2.5.", -2.0, -2.0),
     )
 
     @Test
@@ -439,6 +445,27 @@ class SlotRepairTest {
         assertEquals(0.25, repairedDelta(inf?.params), 0.0)
         // Directionless + omitted is still refused.
         assertNull(repairRawDelta("true", "Change the volume.", "volume", "adjust_volume")?.params?.get("delta"))
+    }
+
+    @Test
+    fun directionlessInvalidProducedMatrixRefuses() {
+        // list, object, quoted non-finite, overflow: omitted, so directionless refuses.
+        for (token in listOf("[2, 3]", "{volume: 5}", "'-Infinity'", "'nan'", "1e309")) {
+            assertNull(
+                "delta=$token must count as omitted",
+                repairRawDelta(token, "Change the volume by five.", "volume", "adjust_volume")?.params?.get("delta"),
+            )
+        }
+    }
+
+    @Test
+    fun nonFiniteStringAndHugeProducedControls() {
+        // Quoted non-finite string drops before repair; the extracted stated amount applies.
+        assertEquals(5.0, repairedDelta(repairRawDelta("'-Infinity'", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
+        // A produced value beyond Int range must not narrow silently; the stated amount binds.
+        assertEquals(5.0, repairedDelta(repairRawDelta("4294967297", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
+        // Bypass control: a huge STATED amount is out of range, so the repair refuses.
+        assertNull(repairRawDelta("4294967297", "Turn it up by 4294967297.", "volume", "adjust_volume"))
     }
 
     @Test

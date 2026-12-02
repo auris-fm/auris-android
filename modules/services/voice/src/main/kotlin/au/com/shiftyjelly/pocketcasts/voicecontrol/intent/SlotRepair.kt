@@ -213,7 +213,12 @@ object SlotRepair {
             when (val produced = out["delta"]) {
                 is String -> {
                     val coerced = produced.trim().toDoubleOrNull()
-                    if (coerced == null) out.remove("delta") else out["delta"] = coerced
+                    // A quoted non-finite ("-Infinity", "nan") coerces but is still omitted.
+                    if (coerced == null || coerced.isNaN() || coerced.isInfinite()) {
+                        out.remove("delta")
+                    } else {
+                        out["delta"] = coerced
+                    }
                 }
                 is Number -> {
                     val d = produced.toDouble()
@@ -330,8 +335,8 @@ object SlotRepair {
         val (value, sign) = namedDeltaValue(utterance) ?: return null
         if (sign == 0) return null
         val signed = if (sign > 0) value else -kotlin.math.abs(value)
-        // Volume deltas are an integer slot: an integral magnitude keeps == exact.
-        if (tool == "volume" && signed == signed.toLong().toDouble()) return signed.toLong().toInt()
+        // No Int narrowing here: an out-of-range or fractional stated amount must reach
+        // the support gate and refuse the repair, never narrow into a wrong value.
         return signed
     }
 

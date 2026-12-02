@@ -256,12 +256,32 @@ object SlotRepair {
                 }
             }
         }
-        // Direction-only adjust requests take the signed default step (±2 volume, ±0.25
-        // speed); the sign comes from the utterance, never guessed. A zero delta is NOT
-        // dropped (that is the seek rule) — the mapper rejects a still-zero delta as a
-        // slot failure, so it never reaches the sink as a no-op.
-        if ("delta" in allowed && ((out["delta"] as? Number)?.toDouble() ?: 0.0) == 0.0) {
-            // Absent or zero alike: the utterance's direction fixes the sign of the default.
+        if ("delta" in allowed) {
+            // A model may emit the number as a string; coerce it, and treat a non-numeric
+            // value as omitted.
+            (out["delta"] as? String)?.let { raw ->
+                val coerced = raw.trim().toDoubleOrNull()
+                if (coerced == null) out.remove("delta") else out["delta"] = coerced
+            }
+            // Zero carries neither direction nor magnitude: treat it as omitted.
+            if ((out["delta"] as? Number)?.toDouble() == 0.0) out.remove("delta")
+            // A stated amount only corrects the magnitude of a non-zero produced delta,
+            // keeping its sign — and only when the corrected value passes validation
+            // (non-zero, in-range, integral for volume). An invalid amount leaves the
+            // produced value.
+            val current = out["delta"] as? Number
+            val amount = extractNamedAmount(utterance)
+            if (current != null && amount != null) {
+                val corrected = if (current.toDouble() < 0) -amount else amount
+                val inRange = corrected != 0.0 && kotlin.math.abs(corrected) <= 100.0
+                val integral = tool != "volume" || corrected == kotlin.math.floor(corrected)
+                if (inRange && integral) out["delta"] = corrected
+            }
+        }
+        if ("delta" in allowed && "delta" !in out) {
+            // Direction-only adjust requests take the signed default step (±2 volume,
+            // ±0.25 speed); the sign comes from the utterance, never guessed. No stated
+            // direction stays a slot failure.
             val default = defaultAdjustDelta(tool, utterance)
             if (default != null) out["delta"] = default
         }
@@ -286,6 +306,22 @@ object SlotRepair {
      * ("by five", "half a point") or a level/step count. No direction words, no value.
      */
     private fun extractNamedDelta(tool: String, utterance: String): Number? {
+        val (value, sign) = namedDeltaValue(utterance) ?: return null
+        if (sign == 0) return null
+        val signed = if (sign > 0) value else -kotlin.math.abs(value)
+        if (tool == "volume") {
+            if (signed != signed.toLong().toDouble()) return null
+            return signed.toLong().toInt()
+        }
+        return signed
+    }
+
+    /** The unsigned magnitude a directionless adjust utterance states, if any. */
+    private fun extractNamedAmount(utterance: String): Double? =
+        namedDeltaValue(utterance)?.let { kotlin.math.abs(it.first) }
+
+    /** (magnitude, sign) from an adjust utterance; sign 0 = no stated direction. */
+    private fun namedDeltaValue(utterance: String): Pair<Double, Int>? {
         val lower = utterance.lowercase()
         val negative = NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
         val positive = POSITIVE_DELTA_REGEX.containsMatchIn(lower)
@@ -318,18 +354,8 @@ object SlotRepair {
                 parsed ?: return null
             }
         }
-        var signed = when {
-            negative -> -kotlin.math.abs(value)
-            !positive && DOWNISH_REGEX.containsMatchIn(lower) -> -kotlin.math.abs(value)
-            else -> value
-        }
-        // Volume deltas are integral; a fractional spoken volume is refused, not truncated
-        // (fractional volume slots reject without truncation).
-        if (tool == "volume") {
-            if (signed != signed.toLong().toDouble()) return null
-            return signed.toLong().toInt()
-        }
-        return signed
+        val sign = if (negative) -1 else if (positive) 1 else 0
+        return if (sign == 0) value to 0 else (if (sign > 0) value else -kotlin.math.abs(value)) to sign
     }
 
     /** A direction-only utterance's signed default step: ±2 volume, ±0.25 speed. */
@@ -493,7 +519,9 @@ object SlotRepair {
 
     // Simple number regex: matches digits or number words (no lookbehind/lookahead)
     private val NUMBER_REGEX = Regex(
-        """\b(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
+        // Digits ride an attached unit ("10minutes"); number words stay word-bounded so
+        // "listen" never matches "ten".
+        """(?<![.\w])(?:\d+(?:\.\d+)?)|\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
         RegexOption.IGNORE_CASE,
     )
     private val UNIT_REGEX = Regex("""\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""", RegexOption.IGNORE_CASE)

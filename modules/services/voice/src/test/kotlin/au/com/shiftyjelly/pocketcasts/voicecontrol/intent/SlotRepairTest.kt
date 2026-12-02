@@ -308,8 +308,20 @@ class SlotRepairTest {
     private fun repairAdjust(tool: String, utterance: String, produced: Double?): Pair<ToolCall?, ToolCallMapper> {
         val action = if (tool == "volume") "adjust_volume" else "adjust_speed"
         val producedPart = if (produced == null) "" else ", delta=$produced"
+        val raw = "<|tool_call_start|>[$tool(action='" + action + "'" + producedPart + ")]<|tool_call_end|>"
+        // The fixture parser must actually supply the produced delta this row tests.
+        if (produced != null) {
+            val preParsed = LfmToolCallParser.parse(raw)
+            assertNotNull("fixture raw must parse", preParsed)
+            assertEquals(
+                "fixture parser must supply the produced delta",
+                produced,
+                (preParsed?.params?.get("delta") as? Number)?.toDouble()!!,
+                0.0,
+            )
+        }
         val repaired = SlotRepair.repair(
-            raw = "<|tool_call_start|>[$tool(action='" + action + "'" + producedPart + ")]<|tool_call_end|>",
+            raw = raw,
             utterance = utterance,
             tool = tool,
             action = action,
@@ -342,15 +354,50 @@ class SlotRepairTest {
         // An unrelated number is not an amount, and does not block the direction default.
         Quadruple("volume", "Turn it up while I listen to episode 5.", null, 2.0),
         Quadruple("volume", "Turn it up while I listen to episode 5.", 0.0, 2.0),
-        // Directionless stated amounts execute with the parsed positive sign.
-        Quadruple("volume", "Change the volume by five.", null, 5.0),
-        Quadruple("volume", "Change the volume by five.", 0.0, 5.0),
-        Quadruple("effects", "Change the speed by 0.5.", null, 0.5),
-        Quadruple("effects", "Change the speed by 0.5.", 0.0, 0.5),
+        // No spoken direction plus a missing or zero delta is refused, even with a stated
+        // amount: an amount may only correct the magnitude of a non-zero produced delta.
+        Quadruple("volume", "Change the volume by five.", null, null),
+        Quadruple("volume", "Change the volume by five.", 0.0, null),
+        Quadruple("effects", "Change the speed by 0.5.", null, null),
+        Quadruple("effects", "Change the speed by 0.5.", 0.0, null),
         // A produced non-zero sign stays authoritative; only the magnitude is corrected.
         Quadruple("volume", "Turn it up by five.", -2.0, -5.0),
         Quadruple("effects", "Speed it up 0.5x.", -1.0, -0.5),
+        Quadruple("volume", "Change the volume by five.", -2.0, -5.0),
+        // The magnitude must pass validation before it is applied: an out-of-range amount
+        // leaves the produced value.
+        Quadruple("volume", "Change the volume by 500.", -2.0, -2.0),
     )
+
+    @Test
+    fun stringDeltaIsCoercedAtRepairEntry() {
+        // A model may emit the number as a string; a non-numeric value is omitted.
+        val (numeric, mapper) = repairAdjust("volume", "Turn it up.", -2.0)
+        assertNotNull(numeric)
+        val (nonNumeric, mapper2) = repairAdjust("volume", "Turn it up.", null)
+        assertNotNull(nonNumeric)
+        // string "-2" repairs through "Turn it up." like the numeric -2 does
+        val rawNum = "<|tool_call_start|>[volume(action='adjust_volume', delta='-2')]<|tool_call_end|>"
+        val r = SlotRepair.repair(rawNum, "Turn it up.", tool = "volume", action = "adjust_volume")
+        assertEquals(-2.0, (r?.params?.get("delta") as? Number)?.toDouble()!!, 0.0)
+        assertEquals(-2.0, ((mapper.map(numeric!!) as VoiceIntent.Volume.AdjustVolume).delta).toDouble(), 0.0)
+        // string "louder" is non-numeric: falls to the direction default
+        val rawWord = "<|tool_call_start|>[volume(action='adjust_volume', delta='louder')]<|tool_call_end|>"
+        val r2 = SlotRepair.repair(rawWord, "Turn it up.", tool = "volume", action = "adjust_volume")
+        assertEquals(2.0, (r2?.params?.get("delta") as? Number)?.toDouble()!!, 0.0)
+    }
+
+    @Test
+    fun seekControlAttachedUnitStillParses() {
+        // Word boundaries on number words must not break attached numeric units.
+        val r = SlotRepair.repair(
+            raw = "<|tool_call_start|>[playback(action='seek_relative')]<|tool_call_end|>",
+            utterance = "go back 10minutes",
+            tool = "playback",
+            action = "seek_relative",
+        )
+        assertEquals(-600.0, (r?.params?.get("delta_seconds") as? Number)?.toDouble()!!, 0.0)
+    }
 
     private data class Quadruple(val tool: String, val utterance: String, val produced: Double?, val expected: Double?)
 

@@ -569,6 +569,21 @@ class VoiceControlModeObserverAvailabilityTest {
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
         setField(service, "gate", gate)
+        // THE ACTOR MUST RUN ON THE TEST SCHEDULER: a real IO lane would process Ended events
+        // behind the harness's back and break virtual-time determinism.
+        setField(service, "engineStart", EngineSessionLifecycle(
+            onSessionEnded = { session ->
+                (getField(service, "serviceScope") as kotlinx.coroutines.CoroutineScope).launch(
+                    kotlinx.coroutines.Dispatchers.Main,
+                ) {
+                    VoiceControlService::class.java.getDeclaredMethod(
+                        "processSessionEnded",
+                        EngineSessionLifecycle.Session::class.java,
+                    ).apply { isAccessible = true }.invoke(service, session)
+                }
+            },
+            actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+        ))
         setField(service, "notificationManager", notificationManager)
         setField(service, "voiceRecognizer", NoopRecognizer())
         setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
@@ -737,21 +752,17 @@ class VoiceControlModeObserverAvailabilityTest {
             val scoStartsAfterFirst = harness.scoPlatform.scoStarts
 
             // The predecessor's session, captured before its death.
-            val predecessor = getField(harness.service, "engineStart")!!
-                .javaClass.getDeclaredField("current").apply { isAccessible = true }
-                .get(getField(harness.service, "engineStart"))
+            val predecessor = (getField(harness.service, "engineStart") as EngineSessionLifecycle)
+                .currentSessionForTest!!
 
             // The predecessor dies and the replacement starts through the normal path.
             endCaptureByFault(harness)
             awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
             val logsBeforeStaleCallback = captureStoppedLogCount.get()
 
-            // The late predecessor callback, delivered on main like production dispatches it.
-            shadowOf(Looper.getMainLooper()).idle()
-            VoiceControlService::class.java.getDeclaredMethod(
-                "onPipelineTerminated",
-                EngineStartState.Session::class.java,
-            ).apply { isAccessible = true }.invoke(harness.service, predecessor)
+            // The late predecessor callback: exactly what the job's completion handler posts,
+            // delivered for the predecessor after the replacement is live.
+            (getField(harness.service, "engineStart") as EngineSessionLifecycle).postEnded(predecessor)
             shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals(

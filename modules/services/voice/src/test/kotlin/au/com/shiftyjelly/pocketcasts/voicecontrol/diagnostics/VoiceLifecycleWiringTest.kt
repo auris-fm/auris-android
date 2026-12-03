@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertFalse
@@ -191,6 +192,22 @@ class VoiceLifecycleWiringTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        // The actor must run on the test scheduler: a real IO lane processes Ended events behind
+        // the test's back. Accounting is dispatched to the service scope exactly as production.
+        service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
+            val scope = service.javaClass.getDeclaredField("serviceScope").apply { isAccessible = true }.get(service) as kotlinx.coroutines.CoroutineScope
+            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
+                onSessionEnded = { session ->
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        service.javaClass.getDeclaredMethod(
+                            "processSessionEnded",
+                            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
+                        ).apply { isAccessible = true }.invoke(service, session)
+                    }
+                },
+                actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+            )
+        })
         var pendingCloud: kotlinx.coroutines.Job? = null
         try {
             LifecycleLogCapture().use { log ->
@@ -422,6 +439,22 @@ class VoiceLifecycleWiringTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        // The actor must run on the test scheduler: a real IO lane processes Ended events behind
+        // the test's back. Accounting is dispatched to the service scope exactly as production.
+        service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
+            val scope = service.javaClass.getDeclaredField("serviceScope").apply { isAccessible = true }.get(service) as kotlinx.coroutines.CoroutineScope
+            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
+                onSessionEnded = { session ->
+                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        service.javaClass.getDeclaredMethod(
+                            "processSessionEnded",
+                            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
+                        ).apply { isAccessible = true }.invoke(service, session)
+                    }
+                },
+                actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+            )
+        })
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()

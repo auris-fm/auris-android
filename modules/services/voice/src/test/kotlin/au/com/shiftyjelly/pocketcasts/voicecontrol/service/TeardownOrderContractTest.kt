@@ -315,8 +315,8 @@ class TeardownOrderContractTest {
         // Reviewer 543d284b: a start suspended inside ensureReady() can commit after teardown
         // released the backend it needs, so teardown must invalidate it up front.
         val source = productionStopVoiceControlSource()
-        val invalidateAt = source.indexOf("engineStart.invalidatePendingStart()")
-        assertTrue("teardown must invalidate a pending start", invalidateAt >= 0)
+        val invalidateAt = source.indexOf("engineStart.supersedePending()")
+        assertTrue("teardown must supersede a pending start", invalidateAt >= 0)
         val cancelAt = source.indexOf("serviceScope.cancel()")
         val rootCaptureAt = source.indexOf("val rootJob =")
         assertTrue(

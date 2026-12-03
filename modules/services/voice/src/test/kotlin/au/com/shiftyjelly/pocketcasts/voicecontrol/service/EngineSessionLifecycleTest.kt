@@ -1,0 +1,229 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
+package au.com.shiftyjelly.pocketcasts.voicecontrol.service
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The lifecycle actor is fed event orders directly: no reflection, no log waits. Each test drives
+ * [EngineSessionLifecycle]'s public posting API in a reviewer-named order and asserts on the
+ * published capture state and the accounting callback (the budget's view). The service-path
+ * wiring of the same orders lives in VoiceControlModeObserverAvailabilityTest.
+ */
+class EngineSessionLifecycleTest {
+
+    private class Harness(testScope: TestScope) {
+        val ended = mutableListOf<EngineSessionLifecycle.Session>()
+        val lifecycle = EngineSessionLifecycle(
+            onSessionEnded = { ended += it },
+            actorDispatcher = StandardTestDispatcher(testScope.testScheduler),
+        )
+
+        /** A real, ACTIVE job — Live requires one; production always hands the engine's job back.
+         *  backgroundScope: the job never completes on its own; runTest cancels it at the end. */
+        fun liveJob(testScope: TestScope): Job = testScope.backgroundScope.launch { CompletableDeferred<Unit>().await() }
+    }
+
+    @Test
+    fun `commit with an active job publishes Live`() = runTest {
+        val harness = Harness(this)
+        val job = harness.liveJob(this)
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, job, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+
+        assertTrue("Live requires an active job", harness.lifecycle.isStarted)
+        assertEquals(0, harness.ended.size)
+        job.cancel()
+        harness.lifecycle.postEnded(currentSession(harness))
+        advanceUntilIdle()
+
+        assertFalse(harness.lifecycle.isStarted)
+        assertEquals("a Live->Ended death is accounted", 1, harness.ended.size)
+    }
+
+    @Test
+    fun `a job that died between attachment and commit is accounted, never Live`() = runTest {
+        val harness = Harness(this)
+        val deadJob = Job().apply { complete() }
+        val started = harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, deadJob, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+
+        assertTrue("the start lambda attached and returned success", started)
+        assertFalse("Live requires an ACTIVE job; a dead one lands as Ended", harness.lifecycle.isStarted)
+        assertEquals("the stream WAS live: the death is accounted", 1, harness.ended.size)
+    }
+
+    @Test
+    fun `an ended job before commit with attachment still spends the credit`() = runTest {
+        // Reviewer ordering 1: attachment completes, the job dies, Ended lands before Committed.
+        val harness = Harness(this)
+        val deadJob = Job().apply { complete() }
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.postEnded(attempt) // the job's completion handler fired first
+            harness.lifecycle.commit(attempt, deadJob, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+
+        assertFalse(harness.lifecycle.isStarted)
+        assertEquals("exactly one accounting for the one death", 1, harness.ended.size)
+    }
+
+    @Test
+    fun `a start that never attached is a failed start and spends no credit`() = runTest {
+        val harness = Harness(this)
+        val started = harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.postEnded(attempt) // job completed without ever attaching
+            false
+        }
+        advanceUntilIdle()
+
+        assertFalse(started)
+        assertFalse(harness.lifecycle.isStarted)
+        assertEquals("a failed start's completion is not a termination", 0, harness.ended.size)
+    }
+
+    @Test
+    fun `a silently dead session does not suppress the next start`() = runTest {
+        val harness = Harness(this)
+        val job = harness.liveJob(this)
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, job, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+        job.cancel()
+        // The job's completion handler posts Ended; the snapshot flips without waiting for any
+        // callback beyond the queue.
+        harness.lifecycle.postEnded(currentSession(harness))
+        advanceUntilIdle()
+        var invocations = 0
+
+        val restarted = harness.lifecycle.startIfNotRunning { attempt ->
+            invocations++
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, harness.liveJob(this), 2_000L)
+            true
+        }
+        advanceUntilIdle()
+
+        assertTrue("a silently dead session must not suppress a restart", restarted)
+        assertEquals(1, invocations)
+        assertTrue(harness.lifecycle.isStarted)
+    }
+
+    @Test
+    fun `a superseded pending start neither commits nor spends credit`() = runTest {
+        val harness = Harness(this)
+        val superseded = harness.lifecycle.beginAttempt()
+        harness.lifecycle.supersedePending()
+        harness.lifecycle.settle()
+
+        harness.lifecycle.markAttached(superseded)
+        harness.lifecycle.commit(superseded, harness.liveJob(this), 1_000L)
+        harness.lifecycle.postEnded(superseded)
+        advanceUntilIdle()
+
+        assertFalse("a superseded session cannot become Live", harness.lifecycle.isStarted)
+        assertEquals("a superseded session owes no termination accounting", 0, harness.ended.size)
+    }
+
+    @Test
+    fun `a late predecessor callback after a replacement starts is a no-op`() = runTest {
+        // Reviewer ordering 2: the predecessor's termination callback arrives AFTER a replacement
+        // start is live. The predecessor already got its accounting from its own Ended; the late
+        // callback must not double-spend.
+        val harness = Harness(this)
+        val predecessorJob = harness.liveJob(this)
+        var predecessor: EngineSessionLifecycle.Session? = null
+        harness.lifecycle.startIfNotRunning { attempt ->
+            predecessor = attempt
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, predecessorJob, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+        predecessorJob.cancel()
+        harness.lifecycle.postEnded(predecessor!!)
+        advanceUntilIdle()
+        assertEquals(1, harness.ended.size)
+
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, harness.liveJob(this), 2_000L)
+            true
+        }
+        advanceUntilIdle()
+        assertTrue(harness.lifecycle.isStarted)
+
+        harness.lifecycle.postEnded(predecessor) // the late callback, on the live replacement
+        advanceUntilIdle()
+
+        assertEquals("the stale callback must not account again", 1, harness.ended.size)
+        assertTrue("the replacement stays live", harness.lifecycle.isStarted)
+    }
+
+    @Test
+    fun `an intentional stop ends without termination accounting`() = runTest {
+        val harness = Harness(this)
+        val job = harness.liveJob(this)
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, job, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+
+        harness.lifecycle.stop()
+        advanceUntilIdle()
+
+        assertFalse(harness.lifecycle.isStarted)
+        assertEquals("the stop path owns its own logging; no termination accounting", 0, harness.ended.size)
+    }
+
+    @Test
+    fun `a committed session is not dropped as stale by a supersede`() = runTest {
+        // invalidate/supersede targets PENDING starts only: a committed session's termination
+        // must stay observable.
+        val harness = Harness(this)
+        val job = harness.liveJob(this)
+        harness.lifecycle.startIfNotRunning { attempt ->
+            harness.lifecycle.markAttached(attempt)
+            harness.lifecycle.commit(attempt, job, 1_000L)
+            true
+        }
+        advanceUntilIdle()
+        harness.lifecycle.supersedePending()
+        harness.lifecycle.settle()
+
+        assertTrue("a committed session is not superseded", harness.lifecycle.isStarted)
+
+        job.cancel()
+        harness.lifecycle.postEnded(currentSession(harness))
+        advanceUntilIdle()
+        assertEquals("its death is still accounted", 1, harness.ended.size)
+    }
+
+    private fun currentSession(harness: Harness): EngineSessionLifecycle.Session =
+        harness.lifecycle.currentSessionForTest!!
+}

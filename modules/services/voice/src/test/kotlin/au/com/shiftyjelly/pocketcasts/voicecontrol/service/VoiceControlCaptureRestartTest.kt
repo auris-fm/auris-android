@@ -520,12 +520,15 @@ private class CycleHarness {
         AndroidAudioRouteMonitor.EnumeratedDevices(
             outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
             inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+            inputIds = listOf(SCO_INPUT_ID),
         ),
     )
 
     fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
         deviceSet.set(devices)
     }
+
+
 }
 
 private suspend fun buildCycleHarness(): CycleHarness {

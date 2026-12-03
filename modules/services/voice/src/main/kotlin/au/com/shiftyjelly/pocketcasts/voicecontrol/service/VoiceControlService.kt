@@ -322,7 +322,8 @@ class VoiceControlService : Service() {
     // normal side effects of setting SCO up, and a device-set change is already covered by
     // recording the START availability — only a blocker clearing mid-attempt needs this flag.
     @Volatile private var gateBlockedDuringAttempt = false
-    private var lastConnectedDeviceIdentity: String? = null
+    /** The last observed eligible input set (sorted device IDs) the settle rule compares. */
+    private var lastConnectedInputIdentity: String? = null
 
     /**
      * The input identity capture DIED on, recorded before the death handling releases routing.
@@ -675,21 +676,21 @@ class VoiceControlService : Service() {
                     // availability answer our own acquire and release toggle. And a blocker
                     // clearing is the gate's Blocked -> Allowed transition, not any emission
                     // while blocked. Both re-arm the restart budget.
-                    val deviceIdentity = audioRouteMonitor.connectedDeviceIdentity()
-                    if (deviceIdentity != lastConnectedDeviceIdentity) {
-                        lastConnectedDeviceIdentity = deviceIdentity
-                        // SETTLE RULE (voice-control-core.md > Restart budget): a device
-                        // change re-arms only when the input identity settles on a usable
-                        // input (a non-empty input set) that DIFFERS from the input capture
-                        // died on. Our own release blips the enumeration (the SCO input
-                        // vanishes and returns): the empty mid-blip identity is not settled,
-                        // and a return to the death input is not a change. Implemented in the
-                        // trigger rule, not by suppressing events. Outputs are NOT part of the
-                        // compared identity: an output-only change does not re-arm.
-                        val inputIdentity = deviceIdentity.substringAfter('|').substringBefore('|')
-                        val deathInputIdentity = deviceIdentityCaptureDiedOn
-                            ?.substringAfter('|')?.substringBefore('|')
-                        if (inputIdentity.isNotBlank() && inputIdentity != deathInputIdentity) {
+                    // SETTLE RULE (voice-control-core.md > Restart budget): the input
+                    // identity is the SET of eligible input devices by device ID — sorted,
+                    // outputs excluded, order-insensitive. A callback re-arms the restart
+                    // budget only when ALL THREE hold on it: it changed from the last observed
+                    // input set, it is non-empty (a settled usable input set — our own release
+                    // blips the enumeration and the empty mid-blip identity is not settled),
+                    // and it differs from the input set capture died on (a return to the death
+                    // inputs is not a change). An output-only callback and a same-type
+                    // replacement are handled exactly by this: outputs are not part of the
+                    // identity; a same-type replacement changes the ID set. Implemented in the
+                    // trigger rule, not by suppressing events.
+                    val inputIdentity = audioRouteMonitor.connectedInputIdentity()
+                    if (inputIdentity != lastConnectedInputIdentity) {
+                        lastConnectedInputIdentity = inputIdentity
+                        if (inputIdentity.isNotBlank() && inputIdentity != deviceIdentityCaptureDiedOn) {
                             captureRestartBudget.rearm()
                             clearPendingRestart()
                         }
@@ -1200,7 +1201,7 @@ class VoiceControlService : Service() {
         captureStartedAtMs = 0L
         // Record what capture died on BEFORE anything releases routing: the release's transient
         // enumeration blip must not count as the death identity.
-        deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedDeviceIdentity()
+        deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()
         captureRestartBudget.onTerminated(ranForMs)
         pendingAutomaticRestart = captureRestartBudget.allows()
         if (!captureRestartBudget.allows()) {

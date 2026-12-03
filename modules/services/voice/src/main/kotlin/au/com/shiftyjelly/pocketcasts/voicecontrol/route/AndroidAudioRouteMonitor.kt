@@ -143,6 +143,16 @@ class AndroidAudioRouteMonitor @Inject constructor(
             devices.inputIds.joinToString(",")
     }
 
+    /**
+     * The USER'S eligible INPUT devices only, as a comparable identity: the device IDs sorted,
+     * outputs excluded, order-insensitive. This is what the restart-budget settle rule compares
+     * — a different microphone of the same type is a different device, and an output-only
+     * change is not an input change.
+     */
+    fun connectedInputIdentity(): String {
+        return enumerated().inputIds.sorted().joinToString(",")
+    }
+
     private fun scheduleRouteUpdate() {
         // The event is the fact; the route read is the derived value. Bluetooth devices enumerate
         // incrementally, so reading immediately can catch a transient Headset(noMic) — that is what the

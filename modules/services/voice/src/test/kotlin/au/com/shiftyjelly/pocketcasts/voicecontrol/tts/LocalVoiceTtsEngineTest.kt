@@ -69,14 +69,12 @@ class LocalVoiceTtsEngineTest {
     private fun engine(
         native: NativeOfflineTts,
         sink: LocalAudioSink = FakeSink(),
-        trackHandleFactory: ((Int) -> TrackHandle?)? = null,
         workerThreadFactory: ((Runnable) -> Thread)? = null,
     ) = LocalVoiceTtsEngine(
         nativeTts = native,
         audioSink = sink,
         phraseCache = PhraseCache(),
         playbackBufferRecorder = null,
-        trackHandleFactory = trackHandleFactory,
         workerThreadFactory = workerThreadFactory,
     )
 

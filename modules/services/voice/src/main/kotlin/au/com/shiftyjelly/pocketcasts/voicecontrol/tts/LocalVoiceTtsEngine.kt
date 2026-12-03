@@ -269,14 +269,6 @@ class LocalVoiceTtsEngine(
     /** Queue seam for tests: a blocking subclass pauses submit at the enqueue. */
     private val taskQueue: java.util.concurrent.BlockingQueue<WorkerTask>? = null,
     /**
-     * Track-construction seam for controls (same shape as the platform
-     * engine's): a test can supply a track handle that throws from write or
-     * play and records release, making the finally-cleanup observable at the
-     * instance boundary. Null uses real AudioTrack construction — production
-     * behavior is the same code path with the default null.
-     */
-    private val trackHandleFactory: ((Int) -> TrackHandle?)? = null,
-    /**
      * The local native engine is driven by a RAW worker thread, which an
      * injected coroutine dispatcher cannot own or observe. Tests inject a
      * thread factory instead: the production default is a plain named daemon

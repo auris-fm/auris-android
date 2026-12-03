@@ -148,6 +148,10 @@ class LocalVoiceTtsEngineTest {
         // ownership — a legitimate engine ordering, but not the verdict this
         // test pins.
         val holdWorker = java.util.concurrent.CountDownLatch(1)
+        // Both latches open in finally: a failed precondition or assertion
+        // must free the held submitter and worker so runBlocking reports the
+        // failure instead of waiting forever on the blocking latch.
+        try {
         val eng = LocalVoiceTtsEngine(
             nativeTts = native,
             audioSink = FakeSink(),
@@ -190,6 +194,10 @@ class LocalVoiceTtsEngineTest {
         // release drained it, the utterance settles (RELEASED) and nothing
         // hangs: that is the boundary this test pins.
         assertEquals("exactly one native destroy", 1, events.count { it == "native-release" })
+        } finally {
+            pauseOffer.countDown()
+            holdWorker.countDown()
+        }
     }
 
     @Test

@@ -25,7 +25,13 @@ class AudioManagerVolumeSink @Inject constructor(
     override fun adjustVolume(delta: Int): VoiceResponse {
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        val target = (current + delta * max / 100).coerceIn(0, max)
+        // Scale as before, but a non-zero delta must move AT LEAST ONE device step in its
+        // direction: on a 15-step stream the default delta (2) scales to 2 * 15 / 100 = 0, and
+        // the old integer division said it worked while changing nothing. Clamping at the
+        // volume limits is unchanged.
+        var scaled = delta * max / 100
+        if (delta != 0 && scaled == 0) scaled = if (delta > 0) 1 else -1
+        val target = (current + scaled).coerceIn(0, max)
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
         return VoiceResponse.Earcon(EarconId.SUCCESS)
     }

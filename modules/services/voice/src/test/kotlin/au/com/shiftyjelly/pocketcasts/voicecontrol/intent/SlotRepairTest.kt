@@ -305,6 +305,55 @@ class SlotRepairTest {
     // from what the utterance states; no stated direction is a slot failure, never a guessed
     // sign. Expected null = the mapper refuses the repaired call.
 
+    @Test
+    fun `stated-amount ceiling does not reject tools that take no delta`() {
+        // The spoken-amount ceiling applies only to actions that accept `delta`. These three
+        // commands state amounts over the speed bound (4.5) but carry no delta param, so the
+        // ceiling must not refuse them.
+
+        // seek_relative states seconds: 30 far exceeds 4.5, but it is a delta_seconds tool.
+        val seek = SlotRepair.repair(
+            raw = "<|tool_call_start|>[playback(action='seek_relative')] <|tool_call_end|>",
+            utterance = "go back 30 seconds",
+            tool = "playback",
+            action = "seek_relative",
+        )
+        assertNotNull("seek_relative with 30 seconds must repair", seek)
+        assertEquals(-30, seek!!.params["delta_seconds"])
+
+        // sleep add_time states minutes: 20 far exceeds 4.5, but sleep takes `minutes`.
+        val sleep = SlotRepair.repair(
+            raw = "<|tool_call_start|>[sleep(action='add_time', minutes=20)]<|tool_call_end|>",
+            utterance = "extend the sleep timer by 20 minutes",
+            tool = "sleep",
+            action = "add_time",
+        )
+        assertNotNull("sleep add_time with 20 minutes must repair", sleep)
+        assertEquals(20, sleep!!.params["minutes"])
+
+        // effects set_speed states a level: 5 exceeds 4.5, but set_speed takes `speed`, not `delta`.
+        val speed = SlotRepair.repair(
+            raw = "<|tool_call_start|>[effects(action='set_speed', speed=5.0)]<|tool_call_end|>",
+            utterance = "set the speed to 5x",
+            tool = "effects",
+            action = "set_speed",
+        )
+        assertNotNull("set_speed with 5 must repair", speed)
+        assertEquals(5.0, (speed!!.params["speed"] as? Number)?.toDouble()!!, 0.0)
+    }
+
+    @Test
+    fun `stated-amount ceiling still rejects adjust commands over the bound`() {
+        // The same utterance shapes on actions that DO take delta keep the refusal.
+        val volume = SlotRepair.repair(
+            raw = "<|tool_call_start|>[volume(action='adjust_volume', delta=2.0)]<|tool_call_end|>",
+            utterance = "change the volume by 500",
+            tool = "volume",
+            action = "adjust_volume",
+        )
+        assertNull("oversized stated amount on a delta action still refuses", volume)
+    }
+
     private fun repairAdjust(tool: String, utterance: String, produced: Double?): Pair<ToolCall?, ToolCallMapper> {
         val action = if (tool == "volume") "adjust_volume" else "adjust_speed"
         val producedPart = if (produced == null) "" else ", delta=$produced"
@@ -479,7 +528,7 @@ class SlotRepairTest {
         // An out-of-bound produced sign is discarded entirely: -7200 with "Turn it up." gives +2.
         assertEquals(2.0, repairedDelta(repairRawDelta("-7200", "Turn it up.", "volume", "adjust_volume")?.params), 0.0)
         // Magnitude repair untouched: a huge produced delta with a stated five binds to five,
-        // keeping the produced sign.
+        // following the spoken direction.
         assertEquals(5.0, repairedDelta(repairRawDelta("-101", "Turn it up by five.", "volume", "adjust_volume")?.params), 0.0)
     }
 

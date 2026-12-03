@@ -203,13 +203,19 @@ object SlotRepair {
         // refuses — a produced value does not rescue it, and repair may not discard a
         // stated amount (core PR 280). The stated magnitude is checked before the
         // direction branch, so a directionless utterance with an oversized amount also fails.
-        namedDeltaValue(utterance)?.let { (magnitude, sign) ->
-            val oversized = !inDeltaBound(tool, magnitude)
-            // A directed fractional volume amount is refused; a directionless one binds
-            // nothing (the magnitude binding's integral check keeps the produced value).
-            val directedFractionalVolume =
-                sign != 0 && tool == "volume" && magnitude != kotlin.math.floor(magnitude)
-            if (oversized || directedFractionalVolume) return null
+        // THE CEILING IS SCOPED TO ACTIONS THAT TAKE `delta`: seek_relative states seconds,
+        // sleep add_time states minutes and set_speed states a level — amounts far past the
+        // speed bound that are perfectly valid for their own params. Gating them here refused
+        // commands repair must accept.
+        if ("delta" in allowed) {
+            namedDeltaValue(utterance)?.let { (magnitude, sign) ->
+                val oversized = !inDeltaBound(tool, magnitude)
+                // A directed fractional volume amount is refused; a directionless one binds
+                // nothing (the magnitude binding's integral check keeps the produced value).
+                val directedFractionalVolume =
+                    sign != 0 && tool == "volume" && magnitude != kotlin.math.floor(magnitude)
+                if (oversized || directedFractionalVolume) return null
+            }
         }
         val out = params.toMutableMap()
         if ("delta" in allowed) {

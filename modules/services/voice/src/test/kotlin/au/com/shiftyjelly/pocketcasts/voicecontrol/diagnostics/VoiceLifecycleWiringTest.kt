@@ -195,15 +195,12 @@ class VoiceLifecycleWiringTest {
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
         service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
-            val scope = service.javaClass.getDeclaredField("serviceScope").apply { isAccessible = true }.get(service) as kotlinx.coroutines.CoroutineScope
             au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
                 onSessionEnded = { session ->
-                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                        service.javaClass.getDeclaredMethod(
-                            "processSessionEnded",
-                            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
-                        ).apply { isAccessible = true }.invoke(service, session)
-                    }
+                    service.javaClass.getDeclaredMethod(
+                        "processSessionEnded",
+                        au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
+                    ).apply { isAccessible = true }.invoke(service, session)
                 },
                 actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )
@@ -442,15 +439,12 @@ class VoiceLifecycleWiringTest {
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
         service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
-            val scope = service.javaClass.getDeclaredField("serviceScope").apply { isAccessible = true }.get(service) as kotlinx.coroutines.CoroutineScope
             au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
                 onSessionEnded = { session ->
-                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                        service.javaClass.getDeclaredMethod(
-                            "processSessionEnded",
-                            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
-                        ).apply { isAccessible = true }.invoke(service, session)
-                    }
+                    service.javaClass.getDeclaredMethod(
+                        "processSessionEnded",
+                        au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
+                    ).apply { isAccessible = true }.invoke(service, session)
                 },
                 actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )

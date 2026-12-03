@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -9,17 +10,25 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 
 /**
- * ONE OWNER of the engine session lifecycle. Every transition — start, attached, committed, job
- * ended, stop — is an event on this owner's queue, processed in order by a single coroutine on a
- * `limitedParallelism(1)` dispatcher, with non-suspending transitions. The session is a small
- * state machine: `Starting → Live(job) → Ended`. `Live` requires a real, active job.
+ * ONE OWNER — and the ONLY WRITER — of the engine session lifecycle. Every transition — start,
+ * attached, committed, job ended, supersede, stop — is an event on this owner's queue, processed
+ * in order by a single coroutine on a `limitedParallelism(1)` dispatcher, with non-suspending
+ * transitions. The session is a small state machine: `Starting → Live(job) → Ended`. `Live`
+ * requires a real, active job.
  *
- * Model readiness and attachment run OUTSIDE the owner and post results tagged with the session
- * identity. The job's completion handler does nothing except post [Event.Ended].
+ * Callers NEVER write session state: they post events and await acknowledgements. [beginAttempt]
+ * and [commit] suspend until the consumer has accepted or rejected the transition and return the
+ * accepted result, so the service acts only on what the owner confirmed. A release is ONE
+ * transition: the slot clears and the accounting callback runs inside the same [Event.Ended]
+ * processing that makes a successor possible — nothing runs in between.
+ *
+ * The owner is bound to the service lifetime via [parentJob]: when the service scope is
+ * cancelled, the actor dies with it. Teardown posts [Event.StopRequested] and settles BEFORE the
+ * engine is cancelled, so an intentional stop is processed in order and never accounted as
+ * runtime death.
  *
  * Because the queue processes events in order, "died before commit" and "replacement before the
  * old callback" are ordinary sequences, not races: an `Ended` for a session that attached but
@@ -29,7 +38,9 @@ import timber.log.Timber
  */
 internal class EngineSessionLifecycle(
     private val onSessionEnded: (Session) -> Unit,
-    // Tests run the actor on the shared test scheduler; production uses a confined IO lane.
+    // The service binds the actor to its own scope: the owner lives exactly as long as the
+    // service. Tests pass the shared test scheduler and no parent.
+    private val parentJob: Job? = null,
     actorDispatcher: CoroutineContext = Dispatchers.IO.limitedParallelism(1),
 ) {
     /**
@@ -57,14 +68,19 @@ internal class EngineSessionLifecycle(
     internal enum class Phase { Idle, Starting, Live, Ended }
 
     internal sealed interface Event {
-        /** A start attempt opened a session. */
-        data class StartRequested(val session: Session) : Event
+        /** A start attempt requests acceptance; the consumer installs it or rejects it. */
+        data class StartRequested(val session: Session, val ack: CompletableDeferred<Session?>) : Event
 
         /** The confirmed stream attached to the native pipeline. */
         data class Attached(val session: Session) : Event
 
         /** The start lambda succeeded; the session takes its job. A dead job lands as Ended. */
-        data class Committed(val session: Session, val job: Job, val atMs: Long) : Event
+        data class Committed(
+            val session: Session,
+            val job: Job,
+            val atMs: Long,
+            val ack: CompletableDeferred<Boolean>,
+        ) : Event
 
         /** The session's job completed. The ONLY thing the completion handler posts. */
         data class Ended(val session: Session) : Event
@@ -79,7 +95,7 @@ internal class EngineSessionLifecycle(
         data class Drained(val ack: Channel<Unit>) : Event
     }
 
-    // Actor state — written ONLY by the actor coroutine; published via @Volatile for readers.
+    // ACTOR STATE — written ONLY by the consumer coroutine; published via @Volatile for readers.
     @Volatile
     private var current: Session? = null
 
@@ -89,10 +105,8 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var phase: Phase = Phase.Idle
 
-    // Termination accounting is re-armed by the service after each processed death, mirroring
-    // the old budget flow. The actor only reports; it never spends.
     private val events = Channel<Event>(Channel.UNLIMITED)
-    private val actorScope = CoroutineScope(actorDispatcher + SupervisorJob())
+    private val actorScope = CoroutineScope(actorDispatcher + SupervisorJob(parentJob))
 
     init {
         actorScope.launch {
@@ -100,23 +114,33 @@ internal class EngineSessionLifecycle(
         }
     }
 
-    /** Allocates a session and makes it current (Starting). Synchronous allocation, ordered post. */
-    fun beginAttempt(): Session =
-        Session(startGeneration.incrementAndGet()).also { session ->
-            current = session
-            attached = false
-            phase = Phase.Starting
-            events.trySend(Event.StartRequested(session))
-        }
+    /**
+     * Opens a start attempt and suspends until the consumer accepts it. Returns the accepted
+     * session (installed as current, `Starting`), or null when the owner rejected the start —
+     * a stop already processed. The caller writes nothing.
+     */
+    suspend fun beginAttempt(): Session? {
+        val session = Session(startGeneration.incrementAndGet())
+        val ack = CompletableDeferred<Session?>()
+        events.trySend(Event.StartRequested(session, ack))
+        return ack.await()
+    }
 
     /** The stream attached; recorded so a subsequent Ended is a death, not a failed start. */
     fun markAttached(session: Session) {
         events.trySend(Event.Attached(session))
     }
 
-    /** The start lambda succeeded: commit the session with its job (a dead job lands as Ended). */
-    fun commit(session: Session, job: Job, atMs: Long) {
-        events.trySend(Event.Committed(session, job, atMs))
+    /**
+     * The start lambda succeeded: offer the session its job and suspend for the consumer's
+     * verdict. True only when the session was accepted as `Live` with an ACTIVE job — the caller
+     * publishes listening and plays the cue ONLY on that. False when the session was superseded,
+     * stopped, or its job already died (that death is accounted here, in this transition).
+     */
+    suspend fun commit(session: Session, job: Job, atMs: Long): Boolean {
+        val ack = CompletableDeferred<Boolean>()
+        events.trySend(Event.Committed(session, job, atMs, ack))
+        return ack.await()
     }
 
     /** The ONLY thing the job's completion handler does. */
@@ -151,7 +175,8 @@ internal class EngineSessionLifecycle(
     /**
      * Suspends until every event posted so far has been processed. Used after a suspension in
      * the start path so the session-identity checks observe supersede/stop events that landed
-     * while the start was suspended, not a stale snapshot.
+     * while the start was suspended, not a stale snapshot — and in teardown so the stop is
+     * processed, in order, before the engine is cancelled.
      */
     suspend fun settle() {
         val drained = Channel<Unit>(1)
@@ -162,7 +187,15 @@ internal class EngineSessionLifecycle(
     private fun process(event: Event) {
         when (event) {
             is Event.StartRequested -> {
-                // beginAttempt already installed the session synchronously; nothing to change.
+                if (phase == Phase.Idle) {
+                    current = event.session
+                    attached = false
+                    phase = Phase.Starting
+                    event.ack.complete(event.session)
+                } else {
+                    // A stop processed ahead of this start, or an existing session: rejected.
+                    event.ack.complete(null)
+                }
             }
 
             is Event.Attached -> {
@@ -170,15 +203,20 @@ internal class EngineSessionLifecycle(
             }
 
             is Event.Committed -> {
-                if (current !== event.session) return // superseded or stopped before commit
+                if (current !== event.session) {
+                    event.ack.complete(false) // superseded or stopped before commit
+                    return
+                }
                 event.session.job = event.job
                 event.session.committedAtMs = event.atMs
                 if (event.job.isActive) {
                     phase = Phase.Live
+                    event.ack.complete(true)
                 } else {
                     // Died between attachment and commit: the stream WAS live, so the death is
-                    // observed here with full accounting rather than dropped.
+                    // observed here with full accounting, and the start is NOT accepted.
                     endSession(event.session, intentional = false)
+                    event.ack.complete(false)
                 }
             }
 
@@ -197,6 +235,7 @@ internal class EngineSessionLifecycle(
             is Event.SupersedeRequested -> {
                 if (phase == Phase.Starting) {
                     current = null
+                    attached = false
                     phase = Phase.Idle
                 }
             }
@@ -212,28 +251,27 @@ internal class EngineSessionLifecycle(
     }
 
     /**
-     * Ends the current session: the state clears first (a restart decision made by the
-     * accounting callback sees an ended session, never a live one), then the accounting callback
-     * runs on the actor's lane — non-suspending, quick (budget spend, log, recovery nudge).
+     * Ends the current session — ONE transition: the state clears and the slot becomes
+     * replaceable, and the accounting callback (budget spend, log, recovery nudge, release)
+     * runs synchronously in the same processing, on the actor's lane, BEFORE the next event is
+     * read. Nothing can start in the gap, because there is no gap.
      */
     private fun endSession(session: Session, intentional: Boolean) {
         session.endedIntentionally = intentional
-                    current = null
-            attached = false
-            phase = Phase.Ended
+        current = null
+        attached = false
+        phase = Phase.Ended
         if (!intentional) onSessionEnded(session)
+        phase = Phase.Idle
     }
 
     /**
      * Runs [start] with a fresh session unless the engine is already running. The queue settles
      * first: a restart cannot begin until the current session's `Ended` has been processed —
      * that is where budget and accounting happen. [start] runs OUTSIDE the owner (readiness,
-     * attachment) and commits through [commit] itself; it returns false on failure.
-     *
-     * [onStarted] runs after the start lambda reported success, so a throw from a post-start
-     * side effect (the listening earcon, the foreground notification) cannot un-commit the
-     * session. The caller uses the result to decide between handing an acquired stream to the
-     * engine and releasing it; a failure here must never release a stream the engine owns.
+     * attachment); it posts [markAttached] and [commit] itself and returns the commit's accepted
+     * verdict. [onStarted] runs ONLY after an accepted live commit — publishing listening or
+     * playing the cue on a rejected or already-ended commit is impossible by construction.
      */
     suspend fun startIfNotRunning(
         onStarted: suspend () -> Unit = {},
@@ -241,9 +279,9 @@ internal class EngineSessionLifecycle(
     ): Boolean {
         settle()
         if (isStarted) return true
-        val session = beginAttempt()
-        val committed = start(session)
-        if (committed) {
+        val session = beginAttempt() ?: return false
+        val accepted = start(session)
+        if (accepted) {
             settle() // the Committed event must land before side effects sample the state
             try {
                 onStarted()
@@ -253,6 +291,6 @@ internal class EngineSessionLifecycle(
                 Timber.e(e, "[VoicePipeline] post-start side effect failed")
             }
         }
-        return committed
+        return accepted
     }
 }

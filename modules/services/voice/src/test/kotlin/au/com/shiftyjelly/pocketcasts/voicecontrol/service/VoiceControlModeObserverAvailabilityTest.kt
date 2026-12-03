@@ -570,17 +570,14 @@ class VoiceControlModeObserverAvailabilityTest {
         )
         setField(service, "gate", gate)
         // THE ACTOR MUST RUN ON THE TEST SCHEDULER: a real IO lane would process Ended events
-        // behind the harness's back and break virtual-time determinism.
+        // behind the harness's back and break virtual-time determinism. Accounting runs INLINE in
+        // the Ended transition, exactly as production wires it (no Main launch).
         setField(service, "engineStart", EngineSessionLifecycle(
             onSessionEnded = { session ->
-                (getField(service, "serviceScope") as kotlinx.coroutines.CoroutineScope).launch(
-                    kotlinx.coroutines.Dispatchers.Main,
-                ) {
-                    VoiceControlService::class.java.getDeclaredMethod(
-                        "processSessionEnded",
-                        EngineSessionLifecycle.Session::class.java,
-                    ).apply { isAccessible = true }.invoke(service, session)
-                }
+                VoiceControlService::class.java.getDeclaredMethod(
+                    "processSessionEnded",
+                    EngineSessionLifecycle.Session::class.java,
+                ).apply { isAccessible = true }.invoke(service, session)
             },
             actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
         ))
@@ -729,6 +726,56 @@ class VoiceControlModeObserverAvailabilityTest {
                 "the termination callback must pass the session gate after liveness cleared",
                 captureStoppedLogCount.get() > before,
             )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SERVICE PATH, reviewer round 4: attachment event delivered, THEN the job dies, THEN the
+     * commit arrives — through the real wiring (the service's own owner, its real accounting).
+     * The Ended must be a death with budget spend and a stop log, not a failed start, and the
+     * late commit must be rejected without resurrecting liveness or publishing listening.
+     */
+    @Test
+    fun `an attach then death then commit order is accounted as a death, and the late commit is rejected`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            harness.scoPlatform.holdScoDown = true
+
+            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
+            val before = captureStoppedLogCount.get()
+            val attachesBefore = harness.hardware.attachCount
+
+            // A fresh attempt through the real owner: attach succeeds, the job dies, the commit
+            // lands last — the first-delivery order the reviewer named.
+            val attempt = engineStart.beginAttempt()!!
+            engineStart.markAttached(attempt)
+            engineStart.postEnded(attempt)
+            val accepted = engineStart.commit(
+                attempt,
+                kotlinx.coroutines.Job().apply { complete() },
+                android.os.SystemClock.elapsedRealtime(),
+            )
+
+            assertFalse("a commit whose session already ended must be rejected", accepted)
+            assertFalse("a rejected commit must not publish listening", harness.engineStarted())
+            assertTrue(
+                "the attach-then-death order must be a death through the real accounting",
+                captureStoppedLogCount.get() > before,
+            )
+
+            // The death armed the automatic restart: the granted restart proceeds on its own
+            // turn (the budget's view — attach count moves again).
+            awaitState("restart armed and spent", probe = { harness.wedgeState() }) {
+                harness.hardware.attachCount > attachesBefore
+            }
         } finally {
             harness.stop()
         }

@@ -176,11 +176,9 @@ class VoiceControlService : Service() {
     // Live requires an active job. A session's Ended is the only thing the job's completion
     // handler posts; the accounting runs serialized on Main (budget, log, recovery nudge).
     private val engineStart = EngineSessionLifecycle(
-        onSessionEnded = { session ->
-            if (serviceScope.isActive) {
-                serviceScope.launch(Dispatchers.Main) { processSessionEnded(session) }
-            }
-        },
+        onSessionEnded = ::processSessionEnded,
+        // The owner lives exactly as long as the service: bound to the service scope's Job.
+        parentJob = serviceScope.coroutineContext[kotlinx.coroutines.Job],
     )
 
     // One atomic shutdown barrier: closing it refuses every later start and returns every job owned
@@ -1029,11 +1027,15 @@ class VoiceControlService : Service() {
                 }
                 // The engine owns the confirmed stream from here; release() must not close it.
                 routeAcquisition.handOffStream()
+                // ATTACHMENT IS AN EVENT TOO (review round 4): posted through the owner the moment
+                // the native attach succeeded, BEFORE the job can end — so an Ended queued after
+                // this is a death with accounting, not a failed start.
+                engineStart.markAttached(attempt)
                 // DERIVED LIVENESS (silent-death finding): the session commits with the engine's
-                // job through the actor; Live requires an ACTIVE job, so a job that died between
-                // attachment and commit lands as Ended with accounting, never as Live.
+                // job through the actor; Live requires an ACTIVE job. The verdict is the actor's:
+                // a superseded or already-dead commit is rejected here, and only an accepted live
+                // commit lets the caller publish listening and play the cue.
                 engineStart.commit(attempt, attachment.session, SystemClock.elapsedRealtime())
-                true
             },
             // Post-start side effects run only after the coordinator has recorded the engine as
             // started. They must not be able to un-set it: acquireCandidate hands the acquired
@@ -1493,6 +1495,18 @@ class VoiceControlService : Service() {
         // INVALIDATE ANY PENDING START UP FRONT (reviewer 543d284b): a start suspended inside
         // ensureReady() would otherwise commit after this teardown released the backend it needs.
         engineStart.supersedePending()
+        // ORDERED STOP BEFORE ENGINE CANCELLATION (review round 4): the intentional stop is an
+        // event on the same queue; settle() waits until the consumer has processed it, so the
+        // session's death is accounted as ours and can never be observed as a runtime death by
+        // the engine cancellation that follows.
+        // stopVoiceControl itself is not suspend (it runs as the teardown's in-flight job), and
+        // the drain must complete before the synchronous cancellation below. The actor lives on
+        // its own IO lane, so blocking here cannot deadlock it; the accounting callback runs on
+        // that lane and only posts work onward.
+        kotlinx.coroutines.runBlocking {
+            engineStart.stop()
+            engineStart.settle()
+        }
         // CLOSE THE BARRIER FIRST: from here on no start is admitted, and the returned set is exactly
         // the work this teardown owns. Taking a snapshot and then cancelling would leave a start that
         // landed in between owned by nobody.

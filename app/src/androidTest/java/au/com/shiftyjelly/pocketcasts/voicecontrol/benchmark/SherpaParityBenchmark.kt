@@ -64,17 +64,56 @@ class SherpaParityBenchmark {
         val clips = manifest.getJSONArray("clips")
         val vad = NativeVad()
         assertTrue("native VAD failed to initialize", vad.init(context.assets))
-        val senseVoice = SenseVoiceBackend()
-        val canary = CanaryFlashBackend { Locale.getDefault() }
-        val backends: List<Pair<String, Pair<AsrBackend, (File) -> Unit>>> = listOf(
-            "sensevoice" to (senseVoice to { dir -> senseVoice.setModelDir(dir) }),
-            "canary" to (canary to { dir -> canary.setModelDir(dir) }),
-        )
-        for ((_, pair) in backends) {
-            val dir = downloadModelFiles(pair.first)
-            pair.second(dir)
-            val ready = runBlocking { pair.first.ensureReady() }
-            assertTrue("backend model load failed: $ready", ready.isSuccess)
+        // One backend in memory at a time: each Canary config would otherwise
+        // duplicate the model and the emulator kills the process (signal 9).
+        // Backend results are written into this shared map keyed "<name>|<clipId>".
+        val asrResults = mutableMapOf<String, JSONObject>()
+        val clipLangs = mutableMapOf<String, String>()
+        val clipIds = mutableListOf<String>()
+        for (i in 0 until clips.length()) {
+            val entry = clips.getJSONObject(i)
+            clipIds.add(entry.getString("id"))
+            clipLangs[entry.getString("id")] = entry.getString("language")
+        }
+        // Decode once up front so the sequential backend passes share the cache.
+        val decodedCache = mutableMapOf<String, FloatArray>()
+        for (i in 0 until clips.length()) {
+            val entry = clips.getJSONObject(i)
+            val clipFile = File(benchDir, entry.getString("file"))
+            require(sha256OfFile(clipFile) == entry.getString("audio_sha256")) {
+                "staged clip SHA-256 mismatch: ${entry.getString("id")}"
+            }
+            decodedCache[entry.getString("id")] = readWavMono16k(clipFile)
+        }
+        fun record(name: String, backend: AsrBackend) {
+            for (id in clipIds) {
+                val samples = decodedCache[id] ?: continue
+                if (name.startsWith("canary_") && !name.endsWith("_" + clipLangs[id])) continue
+                val asrStart = SystemClock.elapsedRealtimeNanos()
+                val asr = runBlocking { backend.transcribe(samples, 16000) }
+                val asrMs = (SystemClock.elapsedRealtimeNanos() - asrStart) / 1e6
+                asrResults["$name|$id"] = JSONObject()
+                    .put("${name}_ms", asrMs)
+                    .put("${name}_text", asr.text)
+                    .put("${name}_lang", asr.detectedLanguage ?: "")
+            }
+        }
+        runBlocking {
+            SenseVoiceBackend().also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
+                .let { record("sensevoice", it); it.release() }
+        }
+        runBlocking {
+            CanaryFlashBackend { Locale.getDefault() }
+                .also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
+                .let { record("canary", it); it.release() }
+        }
+        val tagByLang = mapOf("de" to "de-DE", "es" to "es-ES", "fr" to "fr-FR")
+        for (localeTag in listOf("de", "es", "fr")) {
+            runBlocking {
+                CanaryFlashBackend { Locale.forLanguageTag(tagByLang.getValue(localeTag)) }
+                    .also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
+                    .let { record("canary_$localeTag", it); it.release() }
+            }
         }
 
         val results = JSONArray()
@@ -105,31 +144,55 @@ class SherpaParityBenchmark {
                 .put("wake_score", detection.confidence.toDouble())
 
             val probs = JSONArray()
-            var vadStart = SystemClock.elapsedRealtimeNanos()
-            var offset = 0
-            while (offset + VAD_CHUNK <= samples.size) {
-                val chunk = ShortArray(VAD_CHUNK)
-                for (j in 0 until VAD_CHUNK) {
-                    chunk[j] = (samples[offset + j] * Short.MAX_VALUE)
-                        .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                        .toShort()
-                }
-                probs.put(vad.speechProbability(chunk).toDouble())
-                offset += VAD_CHUNK
+            val vadPcm = ShortArray(samples.size)
+            for (j in samples.indices) {
+                vadPcm[j] = (samples[j] * Short.MAX_VALUE)
+                    .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    .toShort()
             }
+            // Production segmentation state machine (NativeVadProcessor.cpp, unchanged
+            // by this upgrade): frame 1024, speech = RMS >= 200 AND prob >= 0.2,
+            // segment ends after 7 consecutive silent frames. Derived from the
+            // identical probability stream, so identical probabilities imply
+            // identical production segment boundaries.
+            var vadStart = SystemClock.elapsedRealtimeNanos()
+            val segments = JSONArray()
+            var frame = 0
+            var inSpeech = false
+            var silenceRun = 0
+            var onset = -1
+            while ((frame + 1) * VAD_CHUNK <= vadPcm.size) {
+                val chunk = vadPcm.copyOfRange(frame * VAD_CHUNK, (frame + 1) * VAD_CHUNK)
+                val prob = vad.speechProbability(chunk).toDouble()
+                probs.put(prob)
+                var rms = 0.0
+                for (s in chunk) rms += s.toDouble() * s
+                rms = kotlin.math.sqrt(rms / VAD_CHUNK)
+                val isSpeechFrame = prob >= VAD_SPEECH_THRESHOLD && rms >= VAD_RMS_THRESHOLD
+                if (isSpeechFrame) {
+                    if (!inSpeech) { inSpeech = true; onset = frame * VAD_CHUNK; silenceRun = 0 }
+                    else silenceRun = 0
+                } else if (inSpeech) {
+                    silenceRun++
+                    if (silenceRun >= VAD_SILENCE_TIMEOUT_FRAMES) {
+                        segments.put(JSONArray().put(onset).put((frame + 1 - silenceRun) * VAD_CHUNK))
+                        inSpeech = false; onset = -1
+                    }
+                }
+                frame++
+            }
+            if (inSpeech) segments.put(JSONArray().put(onset).put(frame * VAD_CHUNK))
             result
                 .put("vad_ms", (SystemClock.elapsedRealtimeNanos() - vadStart) / 1e6)
                 .put("vad_probs", probs)
+                .put("vad_segments", segments)
 
-            for ((name, pair) in backends) {
-                if (samples.size < MIN_ASR_SAMPLES) continue
-                val asrStart = SystemClock.elapsedRealtimeNanos()
-                val asr = runBlocking { pair.first.transcribe(samples, 16000) }
-                val asrMs = (SystemClock.elapsedRealtimeNanos() - asrStart) / 1e6
-                result
-                    .put("${name}_ms", asrMs)
-                    .put("${name}_text", asr.text)
-                    .put("${name}_lang", asr.detectedLanguage ?: "")
+            // attach the sequentially-computed ASR results for this clip
+            for ((key, obj) in asrResults.entries) {
+                val parts = key.split("|")
+                if (parts.size == 2 && parts[1] == id) {
+                    for (k in obj.keys()) result.put(k, obj.get(k))
+                }
             }
             results.put(result)
         }
@@ -182,8 +245,10 @@ class SherpaParityBenchmark {
             "not a RIFF/WAVE file: $file"
         }
         var pos = 12
-        var channels = 1
-        var sampleRate = 16000
+        var audioFormat = -1
+        var channels = -1
+        var bitsPerSample = -1
+        var sampleRate = -1
         var dataStart = -1
         var dataLen = 0
         while (pos + 8 <= bytes.size) {
@@ -193,10 +258,13 @@ class SherpaParityBenchmark {
             )
             if (chunkId == "fmt ") {
                 val fmt = java.nio.ByteBuffer.wrap(bytes, pos + 8, chunkLen)
-                fmt.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                audioFormat = fmt.short.toInt()
                 channels = fmt.short.toInt()
-                fmt.position(fmt.position() + 2)
                 sampleRate = fmt.int
+                fmt.position(fmt.position() + 4) // byte rate
+                fmt.position(fmt.position() + 2) // block align
+                bitsPerSample = fmt.short.toInt()
             } else if (chunkId == "data") {
                 dataStart = pos + 8
                 dataLen = chunkLen
@@ -204,8 +272,9 @@ class SherpaParityBenchmark {
             }
             pos += 8 + chunkLen + (chunkLen and 1)
         }
-        require(dataStart > 0 && channels == 1 && sampleRate == 16000) {
-            "expected 16 kHz mono PCM: $file"
+        require(dataStart > 0) { "no data chunk: $file" }
+        require(audioFormat == 1 && channels == 1 && bitsPerSample == 16 && sampleRate == 16000) {
+            "expected 16 kHz mono PCM16: format=$audioFormat channels=$channels bits=$bitsPerSample rate=$sampleRate: $file"
         }
         val bb = java.nio.ByteBuffer.wrap(bytes, dataStart, dataLen)
             .order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -219,5 +288,8 @@ class SherpaParityBenchmark {
         const val TAG = "SherpaParity"
         const val VAD_CHUNK = 1024
         const val MIN_ASR_SAMPLES = 3200
+        const val VAD_SPEECH_THRESHOLD = 0.2
+        const val VAD_RMS_THRESHOLD = 200.0
+        const val VAD_SILENCE_TIMEOUT_FRAMES = 7
     }
 }

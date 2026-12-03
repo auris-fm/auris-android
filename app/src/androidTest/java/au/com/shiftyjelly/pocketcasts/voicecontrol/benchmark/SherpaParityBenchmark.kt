@@ -310,7 +310,6 @@ class SherpaParityBenchmark {
     private companion object {
         const val TAG = "SherpaParity"
         const val VAD_CHUNK = 1024
-        const val MIN_ASR_SAMPLES = 3200
         const val VAD_SPEECH_THRESHOLD = 0.2
         const val VAD_RMS_THRESHOLD = 200.0
         const val VAD_SILENCE_TIMEOUT_FRAMES = 7

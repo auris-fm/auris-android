@@ -559,7 +559,7 @@ class VoiceControlModeObserverAvailabilityTest {
         whenever(notificationManager.createListeningNotification(any())).thenReturn(mock(Notification::class.java))
         whenever(notificationManager.createDownloadingNotification()).thenReturn(mock(Notification::class.java))
 
-        val service = VoiceControlService().also { it.voiceSessionGate = VoiceSessionGate() }
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = VoiceSessionGate() }
         android.content.ContextWrapper::class.java.getDeclaredMethod(
             "attachBaseContext",
             Context::class.java,
@@ -652,6 +652,14 @@ class VoiceControlModeObserverAvailabilityTest {
     /** Ordered count of capture-failure stops the fault fixture has processed so far. */
     private val captureStoppedLogCount = java.util.concurrent.atomic.AtomicInteger(0)
     private lateinit var captureStopTree: timber.log.Timber.Tree
+
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
 
     @Test
     fun `a headset capture that ends by itself re-acquires and restarts exactly once`() = runBlocking {
@@ -1678,7 +1686,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `the restart decision spends only on a startable surface`() = runBlocking {
         fun newBudgetAndService(): VoiceControlService {
-            val service = VoiceControlService().also { it.voiceSessionGate = VoiceSessionGate() }
+            val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = VoiceSessionGate() }
             android.content.ContextWrapper::class.java.getDeclaredMethod(
                 "attachBaseContext",
                 android.content.Context::class.java,

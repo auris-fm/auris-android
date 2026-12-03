@@ -74,6 +74,36 @@ internal fun parseLfmManifest(json: String): LfmRelease {
     )
 }
 
+internal data class TtsAsset(
+    val name: String,
+    val url: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+internal data class TtsRelease(
+    val version: String,
+    val assets: List<TtsAsset>,
+)
+
+internal fun parseTtsManifest(json: String): TtsRelease {
+    val manifest = JSONObject(json)
+    val version = manifest.getString("version")
+    val assets = manifest.getJSONObject("assets")
+    val parsed = assets.keys().asSequence().map { name ->
+        require(name == File(name).name) { "Invalid TTS asset name: $name" }
+        val asset = assets.getJSONObject(name)
+        TtsAsset(
+            name = name,
+            url = asset.getString("url"),
+            bytes = asset.getLong("bytes"),
+            sha256 = asset.getString("sha256"),
+        )
+    }.toList()
+    require(parsed.isNotEmpty()) { "TTS manifest has no assets" }
+    return TtsRelease(version = version, assets = parsed)
+}
+
 @Singleton
 class ModelManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -86,6 +116,64 @@ class ModelManager @Inject constructor(
         private const val LFM_MANIFEST_FILENAME = "manifest.json"
         private const val LFM_LATEST_URL =
             "https://download.auris.fm/function-call/latest.json"
+
+        internal const val TTS_DIRNAME = "tts-supertonic-3-int8"
+        internal const val TTS_MANIFEST_FILENAME = "manifest.json"
+
+        /** The TTS release is discovered through this manifest document (spec tts.md §Hosting). */
+        const val TTS_LATEST_URL = "https://download.auris.fm/tts/supertonic-3-int8/latest.json"
+    }
+
+    /** Overridable in tests; production points at the auris mirror. */
+    internal var ttsLatestUrl: String = TTS_LATEST_URL
+
+    internal val ttsDir: File get() = File(filesDir, TTS_DIRNAME)
+    private val ttsManifestFile: File get() = File(ttsDir, TTS_MANIFEST_FILENAME)
+
+    /**
+     * Ready once the manifest was written ATOMICALLY AFTER every asset
+     * verified: the write is the last step of a successful install, so its
+     * presence means the whole set is on disk and hash-checked.
+     */
+    fun isLocalVoiceModelReady(): Boolean = ttsManifestFile.exists()
+
+    /**
+     * Local voice download (spec tts.md §Hosting, "Function-call Release
+     * Hosting" shape): discover the release through `latest.json`, download
+     * each asset the manifest lists (resumable, retried, size + SHA-256
+     * verified by [downloadFile]), atomic per-file renames, manifest written
+     * atomically last. Nothing about the release is pinned in the app.
+     */
+    suspend fun ensureLocalVoiceModel(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (isLocalVoiceModelReady()) {
+            return@withContext Result.success(Unit)
+        }
+        downloadMutex.withLock {
+            if (isLocalVoiceModelReady()) {
+                return@withContext Result.success(Unit)
+            }
+            try {
+                ttsDir.mkdirs()
+                val manifest = downloadText(ttsLatestUrl, "TTS manifest")
+                val release = parseTtsManifest(manifest)
+                release.assets.forEach { asset ->
+                    downloadFile(
+                        urlStr = asset.url,
+                        dest = File(ttsDir, asset.name),
+                        label = "TTS/${asset.name}",
+                        expectedSha256 = asset.sha256,
+                        expectedBytes = asset.bytes,
+                    )
+                }
+                writeAtomically(ttsManifestFile, manifest.toByteArray())
+                Timber.i("TTS release %s ready (%d assets)", release.version, release.assets.size)
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Timber.e(e, "TTS model download failed")
+                _downloadState.value = ModelDownloadState.Failed(reason = e.message ?: e.javaClass.simpleName)
+                Result.failure(e)
+            }
+        }
     }
 
     @VisibleForTesting
@@ -356,7 +444,9 @@ class ModelManager @Inject constructor(
     }
 
     private fun replaceAtomically(source: File, dest: File) {
-        Os.rename(source.absolutePath, dest.absolutePath)
+        // rename(2) either way; the java.io path is the same syscall and also
+        // works where android.system.Os is stubbed (Robolectric).
+        if (!source.renameTo(dest)) Os.rename(source.absolutePath, dest.absolutePath)
     }
 
     private fun computeSha256(file: File): String {

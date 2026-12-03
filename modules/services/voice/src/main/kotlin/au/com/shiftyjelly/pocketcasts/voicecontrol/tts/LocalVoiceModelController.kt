@@ -71,17 +71,16 @@ open class LocalVoiceModelController(
         try {
             residentEngine?.let { return@withContext it }
             mutableState.value = TtsModelState.Loading
-            val spec = LocalVoiceModels.supertonicSpec
-            val verified = modelManager.isModelReadyVerified(spec)
-            if (!verified) {
+            val ready = modelManager.isLocalVoiceModelReady()
+            if (!ready) {
                 mutableState.value = TtsModelState.Downloading(0)
-                val result = modelManager.ensureModel(spec)
+                val result = modelManager.ensureLocalVoiceModel()
                 if (result.isFailure) {
                     fail("download failed: ${result.exceptionOrNull()?.message}")
                     return@withContext null
                 }
             }
-            val dir = File(context.filesDir, spec.targetDir)
+            val dir = modelManager.ttsDir
             val engine: SupersessionAwareLocalTts = LocalVoiceTtsEngine(
                 nativeTts = SherpaOfflineTts(modelDir = dir, numThreads = numThreads),
                 audioSink = AudioTrackLocalAudioSink(context),
@@ -116,9 +115,7 @@ open class LocalVoiceModelController(
      */
     override suspend fun delete() = withContext(Dispatchers.IO) {
         release()
-        val spec = LocalVoiceModels.supertonicSpec
-        val dir = File(context.filesDir, spec.targetDir)
-        dir.deleteRecursively()
+        modelManager.ttsDir.deleteRecursively()
         mutableState.value = TtsModelState.Absent
     }
 

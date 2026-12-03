@@ -74,12 +74,9 @@ class VoiceControlService : Service() {
     @Inject lateinit var gate: VoiceControlGate
 
     // Local voice resident-model owner (spec tts.md §Load, release and cache):
-    // released when voice control stops and on memory pressure. Nullable so a
-    // directly-constructed instance (test harnesses) works with no resident
-    // model; production injects the singleton controller.
-    @JvmField
-    @Inject
-    var localVoiceModelController: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController? = null
+    // released when voice control stops and on memory pressure. Test harnesses
+    // set a fake directly; production injects the singleton controller.
+    @Inject lateinit var localVoiceModelController: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController
 
     @Inject lateinit var notificationManager: VoiceControlNotificationManager
 
@@ -1471,7 +1468,7 @@ class VoiceControlService : Service() {
      * can be restarted behind the join.
      */
     private fun stopVoiceControl(): Deferred<TeardownResult> {
-        localVoiceModelController?.release()
+        localVoiceModelController.release()
         // A HELD teardown is RETRIED by its owner (spec d885d207), not joined forever: rechecking the
         // CURRENT state is the only thing that can turn a hold into a release. A running teardown is
         // still joined, and a RELEASED teardown keeps its identity so nothing is freed twice.
@@ -1931,7 +1928,7 @@ class VoiceControlService : Service() {
         super.onTrimMemory(level)
         @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            localVoiceModelController?.release()
+            localVoiceModelController.release()
         }
     }
 

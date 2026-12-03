@@ -142,4 +142,91 @@ class ModelManagerTest {
         assertTrue("expected Failed, was $state", state is ModelDownloadState.Failed)
         assertTrue((state as ModelDownloadState.Failed).reason.isNotBlank())
     }
+
+    @Test
+    fun `local voice model is discovered through latest-json and verified against its manifest`() {
+        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        assertFalse(manager.isLocalVoiceModelReady())
+
+        val engineBytes = "engine-bytes".toByteArray()
+        val voiceBytes = "voice-bytes".toByteArray()
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val manifestBody = org.json.JSONObject().put(
+            "version",
+            "2026-05-11",
+        ).put(
+            "assets",
+            org.json.JSONObject()
+                .put("tts.json", org.json.JSONObject().put("url", "http://REPLACEHOST/tts.json").put("bytes", engineBytes.size.toLong()).put("sha256", sha(engineBytes)))
+                .put("voice.bin", org.json.JSONObject().put("url", "http://REPLACEHOST/voice.bin").put("bytes", voiceBytes.size.toLong()).put("sha256", sha(voiceBytes))),
+        ).toString()
+
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val latestUrl = "http://127.0.0.1:${server.address.port}/latest.json"
+        // One discovery document, like the function-call router: latest.json
+        // IS the release manifest, carrying each file's url, size and sha256.
+        server.createContext("/latest.json") { exchange ->
+            val resolved = manifestBody.replace("REPLACEHOST", "127.0.0.1:${server.address.port}")
+            val body = resolved.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        for (name in listOf("tts.json", "voice.bin")) {
+            server.createContext("/$name") { exchange ->
+                val body = if (name == "tts.json") engineBytes else voiceBytes
+                exchange.responseHeaders.add("Content-Length", body.size.toLong().toString())
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+        }
+        server.start()
+        try {
+            manager.ttsLatestUrl = latestUrl
+
+            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
+            assertTrue("ensure failed: " + result.exceptionOrNull(), result.isSuccess)
+            assertTrue("not ready: dir=" + manager.ttsDir.listFiles()?.joinToString { it.name }, manager.isLocalVoiceModelReady())
+            assertEquals(
+                "tts.json content",
+                engineBytes.decodeToString(),
+                File(manager.ttsDir, "tts.json").readText(),
+            )
+            assertEquals(
+                "voice.bin content",
+                voiceBytes.decodeToString(),
+                File(manager.ttsDir, "voice.bin").readText(),
+            )
+            // The verified manifest is retained, so a later delete-check can
+            // match the release identity it installed.
+            assertTrue("manifest missing", File(manager.ttsDir, "manifest.json").exists())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a bad manifest asset is refused and nothing is labeled ready`() {
+        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val latestUrl = "http://127.0.0.1:${server.address.port}/latest.json"
+        server.createContext("/latest.json") { exchange ->
+            // Asset entry whose name escapes the directory: refused by the parser.
+            val body = """
+                {"version":"2026-05-11","assets":{
+                  "../escape.bin":{"url":"http://127.0.0.1/x","bytes":3,"sha256":"ab"}
+                }}
+            """.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            manager.ttsLatestUrl = latestUrl
+            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
+            assertTrue(result.isFailure)
+            assertFalse(manager.isLocalVoiceModelReady())
+        } finally {
+            server.stop(0)
+        }
+    }
 }

@@ -29,11 +29,19 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class VoiceControlServiceRenderTest {
 
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `the service arms its failure handling before rendering`() = runTest {
         val earconPlayer = mock(EarconPlayer::class.java)
         val renderer = AudioFeedbackRenderer(earconPlayer, noopTts())
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
             voicePlaybackIntentExecutor = StubVoiceExecutor()
         }
@@ -72,7 +80,7 @@ class VoiceControlServiceRenderTest {
         // reads back the holder the CALLER would read.
         val earconPlayer = mock(EarconPlayer::class.java)
         val renderer = AudioFeedbackRenderer(earconPlayer, noopTts())
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
             voicePlaybackIntentExecutor = StubVoiceExecutor { _, outcome, _ ->
                 // The production write: the executor fills the caller's holder.
@@ -104,7 +112,7 @@ class VoiceControlServiceRenderTest {
             throw kotlinx.coroutines.CancellationException("caller withdrew")
         }
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             audioFeedbackRenderer = renderer
             voicePlaybackIntentExecutor = executor
             gracePeriodSignal = signal

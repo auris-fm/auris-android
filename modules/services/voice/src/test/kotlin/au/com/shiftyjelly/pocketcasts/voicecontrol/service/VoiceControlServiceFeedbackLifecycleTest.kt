@@ -37,6 +37,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class VoiceControlServiceFeedbackLifecycleTest {
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `destroying one service leaves shared feedback usable by the next service`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -66,7 +74,7 @@ class VoiceControlServiceFeedbackLifecycleTest {
         }
     }
 
-    private suspend fun service(renderer: AudioFeedbackRenderer, reply: String): VoiceControlService = spy(VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }).apply {
+    private suspend fun service(renderer: AudioFeedbackRenderer, reply: String): VoiceControlService = spy(VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }).apply {
         audioFeedbackRenderer = renderer
         playbackBufferRecorder = mock<PlaybackBufferRecorder>()
         routeAcquisition = mock<RouteAcquisition>()

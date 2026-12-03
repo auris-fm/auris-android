@@ -605,7 +605,7 @@ class TeardownOrderContractTest {
         assertTrue("startEngine must exist", engineFn >= 0)
         val body = source.substring(engineFn, source.indexOf("\n    }", engineFn))
         val readyAt = body.indexOf("ensureReady()")
-        val recheckAt = body.indexOf("stopInFlightJob != null", body.indexOf("isCurrent(generation)"))
+        val recheckAt = body.indexOf("stopInFlightJob != null", body.indexOf("isCurrent(attempt)"))
         assertTrue("the readiness call must be present", readyAt >= 0)
         assertTrue(
             "shutdown must be rechecked AFTER ensureReady() suspends",

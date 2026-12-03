@@ -6,81 +6,77 @@ import kotlinx.coroutines.Job
 import timber.log.Timber
 
 /**
- * Whether the ASR engine is running, and whether a start that is still suspended has been
- * superseded.
+ * One object carries a start attempt's identity, its job and its state: the session. "Started"
+ * means a current session exists, it committed, and its job is alive — there is no separate flag
+ * that can drift. Commit and termination both act only on their own session, so a stale callback
+ * is a no-op by construction.
  *
  * The engine has a single starter — the mode-flow collector — and a `StateFlow` collector is
- * sequential, so one start can never overlap another and no start lock is needed. What a start can
- * do is suspend in the backend readiness wait and outlive the state that justified it, so the
- * generation is bumped by a stop or a gate loss and the suspended start abandons instead of
+ * sequential, so one start can never overlap another and no start lock is needed. What a start
+ * can do is suspend in the backend readiness wait and outlive the state that justified it: a gate
+ * loss or teardown supersedes the pending session, and the suspended start abandons instead of
  * committing capture.
  */
 internal class EngineStartState {
 
+    /**
+     * Session identity allocator. The name is retained because harnesses probe it reflectively;
+     * it is the source of unique session ids, not a parallel gate — every gate reads the session
+     * object itself.
+     */
     private val startGeneration = AtomicInteger(0)
 
-    // LIVENESS IS DERIVED, NOT STORED (silent-death finding, Pixel thread dump): the committed
-    // flag alone can drift from reality when the engine session's job ends without the service's
-    // termination callback observing it — "already started" then suppresses every restart
-    // trigger. The bound session job is the authority: a dead job un-starts the engine even if
-    // no callback ever ran. No bound session (tests, or the window between commit and bind)
-    // falls back to the flag.
-    @Volatile
-    private var session: Job? = null
+    internal class Session internal constructor(val id: Int) {
+        /** The engine session's job; its liveness IS the engine running once committed. */
+        @Volatile
+        var job: Job? = null
 
-    @Volatile
-    private var committed: Boolean = false
-
-    /** The generation whose start actually committed a session; -1 until one does. */
-    @Volatile
-    private var committedGeneration: Int = -1
-
-    val isStarted: Boolean
-        get() = committed && session?.isActive != false
-
-    /**
-     * Binds the engine session's job so liveness is derived from it. Called by the service once
-     * the start committed and the engine handed back its session; binding an already-completed
-     * job immediately reports not-started.
-     */
-    fun bindSession(job: Job) {
-        session = job
+        @Volatile
+        var committed: Boolean = false
     }
 
+    @Volatile
+    private var current: Session? = null
+
+    /** A live session that committed and whose job is still active — nothing else. */
+    val isStarted: Boolean
+        get() = current?.let { it.committed && it.job?.isActive != false } == true
+
+    /** Opens a new session and makes it current, superseding any pending predecessor. */
+    fun beginAttempt(): Session = Session(startGeneration.incrementAndGet()).also { current = it }
+
+    /** True while [session] is still THE session, pending or committed. */
+    fun isCurrent(session: Session): Boolean = current === session
+
+    /** The current session's id for trace owner fields; 0 when no session exists. */
+    fun currentSessionId(): Int = current?.id ?: 0
+
+    /** Termination acts only on its own session: stale callbacks are no-ops by construction. */
+    fun owns(session: Session): Boolean = current === session && session.committed
+
     /**
-     * True when [generation]'s start actually committed a session, even if that session has
-     * since died and liveness has already cleared. The termination handler gates on this: a
-     * start that FAILED never committed anything, so its job completion is not a termination.
-     */
-    fun everCommitted(generation: Int): Boolean = committedGeneration == generation
-
-    /** The generation to capture before a start attempt; validate it with [isCurrent]. */
-    fun generation(): Int = startGeneration.get()
-
-    /** True while [generation] has not been superseded by [invalidatePendingStart] or [onStopped]. */
-    fun isCurrent(generation: Int): Boolean = startGeneration.get() == generation
-
-    /**
-     * Runs [start] unless the engine is already running, then runs [onStarted] once. Returns true
-     * when the engine is running afterwards, false when [start] reported failure.
+     * Runs [start] with the attempt's session unless the engine is already running; a commit
+     * binds the session's job, so liveness derives from the job from that exact moment. The
+     * commit happens synchronously in the caller's continuation — before any main-dispatched
+     * termination callback can run — so "died right after attachment" cannot slip between
+     * commit and observation. Returns true when the engine is running afterwards, false when
+     * [start] reported failure.
      *
-     * [onStarted] runs *after* the started state is recorded, so a throw from a post-start side
-     * effect (the listening earcon, the foreground notification) cannot un-set it. The caller uses
-     * the result to decide between handing an acquired stream to the engine and releasing it; a
-     * failure here must never release a stream the engine already owns.
+     * [onStarted] runs *after* the commit, so a throw from a post-start side effect (the
+     * listening earcon, the foreground notification) cannot un-commit the session. The caller
+     * uses the result to decide between handing an acquired stream to the engine and releasing
+     * it; a failure here must never release a stream the engine already owns.
      */
     suspend fun startIfNotRunning(
         onStarted: suspend () -> Unit = {},
-        start: suspend () -> Boolean,
+        start: suspend (Session) -> Pair<Boolean, Job?>,
     ): Boolean {
         if (isStarted) return true
-        val started = start()
-        if (started) {
-            committed = true
-            committedGeneration = startGeneration.get()
-            // The new session is not bound yet: any stale job from a previous session must not
-            // keep reporting the freshly committed engine as dead.
-            session = null
+        val session = beginAttempt()
+        val (committed, job) = start(session)
+        if (committed) {
+            session.committed = true
+            session.job = job
             try {
                 onStarted()
             } catch (e: CancellationException) {
@@ -89,21 +85,20 @@ internal class EngineStartState {
                 Timber.e(e, "[VoicePipeline] post-start side effect failed")
             }
         }
-        return started
+        return committed
     }
 
     /**
-     * Abandons any start that is still suspended (there may be no running engine yet), so a gate
-     * loss cannot be followed by a stale start committing capture. Leaves [isStarted] untouched.
+     * Supersedes a start that is still pending (there may be no running engine yet), so a gate
+     * loss cannot be followed by a stale start committing capture. A committed session stays
+     * current: its termination must be observable, not dropped as stale.
      */
     fun invalidatePendingStart() {
-        startGeneration.incrementAndGet()
+        current?.let { if (!it.committed) current = null }
     }
 
-    /** Marks the engine stopped and abandons any pending start. */
+    /** Marks the engine stopped: no current session remains. */
     fun onStopped() {
-        startGeneration.incrementAndGet()
-        committed = false
-        session = null
+        current = null
     }
 }

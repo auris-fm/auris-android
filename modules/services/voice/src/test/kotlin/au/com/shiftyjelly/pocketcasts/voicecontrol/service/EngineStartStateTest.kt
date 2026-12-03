@@ -13,9 +13,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The ASR engine has a single starter — the mode-flow collector — so no start lock exists; these
- * pin the started flag and the generation that lets a start suspended in the backend readiness
- * wait abandon instead of committing after a stop or a gate loss.
+ * The ASR engine has a single starter — the mode-flow collector — so no start lock exists. One
+ * session object carries a start attempt's identity, its job and its state: liveness is derived
+ * from the session, commit and termination act only on their own session, and a stale callback is
+ * a no-op by construction. These pin the silent-death contract from the Pixel finding: capture
+ * threads gone while the service still believed it was started, suppressing every restart.
  */
 class EngineStartStateTest {
 
@@ -26,7 +28,7 @@ class EngineStartStateTest {
 
         val first = state.startIfNotRunning {
             invocations++
-            false
+            false to null
         }
 
         assertFalse(first)
@@ -34,7 +36,7 @@ class EngineStartStateTest {
 
         val second = state.startIfNotRunning {
             invocations++
-            true
+            true to null
         }
 
         assertTrue(second)
@@ -48,12 +50,12 @@ class EngineStartStateTest {
         var invocations = 0
         state.startIfNotRunning {
             invocations++
-            true
+            true to null
         }
 
         val again = state.startIfNotRunning {
             invocations++
-            true
+            true to null
         }
 
         assertTrue(again)
@@ -67,7 +69,7 @@ class EngineStartStateTest {
         var invocations = 0
         state.startIfNotRunning {
             invocations++
-            true
+            true to null
         }
 
         state.onStopped()
@@ -75,7 +77,7 @@ class EngineStartStateTest {
 
         state.startIfNotRunning {
             invocations++
-            true
+            true to null
         }
         assertEquals(2, invocations)
     }
@@ -83,7 +85,7 @@ class EngineStartStateTest {
     /**
      * The engine attaches the confirmed stream inside `VoiceAsrEngine.start`, and the earcon and
      * listening notification are side effects that run afterwards. A throw from one of them must
-     * not un-set the started state, or the next mode emission would start a second engine over the
+     * not un-commit the session, or the next mode emission would start a second engine over the
      * live one.
      */
     @Test
@@ -95,7 +97,7 @@ class EngineStartStateTest {
         val result = state.startIfNotRunning(
             start = {
                 engineStarts++
-                true
+                true to null
             },
             onStarted = {
                 sideEffectRan = true
@@ -104,14 +106,14 @@ class EngineStartStateTest {
         )
 
         assertTrue("a side-effect failure must not be reported as a failed start", result)
-        assertTrue("the engine must remain marked started", state.isStarted)
+        assertTrue("the engine must remain started", state.isStarted)
         assertTrue(sideEffectRan)
         assertEquals(1, engineStarts)
 
         val again = state.startIfNotRunning(
             start = {
                 engineStarts++
-                true
+                true to null
             },
             onStarted = {},
         )
@@ -130,12 +132,11 @@ class EngineStartStateTest {
         val ready = CompletableDeferred<Unit>()
 
         val job = launch {
-            val generation = state.generation()
-            state.startIfNotRunning {
+            state.startIfNotRunning { attempt ->
                 ready.await() // stands in for backend.ensureReady()
-                if (!state.isCurrent(generation)) return@startIfNotRunning false
+                if (!state.isCurrent(attempt)) return@startIfNotRunning false to null
                 committed = true
-                true
+                true to null
             }
         }
 
@@ -149,6 +150,30 @@ class EngineStartStateTest {
         assertFalse("a stale start must not be recorded as running", state.isStarted)
     }
 
+    @Test
+    fun `invalidation only affects attempts that are still pending`() = runTest {
+        val state = EngineStartState()
+
+        var committed = false
+        state.startIfNotRunning { attempt ->
+            // The start lambda sees the session that will own this attempt; a concurrent
+            // invalidation after the commit must not un-own it.
+            committed = state.isCurrent(attempt)
+            true to null
+        }
+        assertTrue(committed)
+
+        // A committed session stays current through an invalidation: its termination must be
+        // observable, not dropped as stale.
+        state.invalidatePendingStart()
+        assertTrue(state.owns(currentSessionOf(state)))
+    }
+
+    private fun currentSessionOf(state: EngineStartState): EngineStartState.Session {
+        val field = EngineStartState::class.java.getDeclaredField("current").apply { isAccessible = true }
+        return field.get(state) as EngineStartState.Session
+    }
+
     /**
      * The silent-death shape from the Pixel (thread dump: capture threads gone while the service
      * still believed it was started): the engine session's job ends for any reason the service's
@@ -157,15 +182,17 @@ class EngineStartStateTest {
      * without waiting for the callback.
      */
     @Test
-    fun `a bound session that dies silently un-starts the engine before any callback`() = runTest {
+    fun `a session that dies silently un-starts the engine before any callback`() = runTest {
         val state = EngineStartState()
-        state.startIfNotRunning { true }
-        val session = launch { CompletableDeferred<Unit>().await() }
-        runCurrent()
-        state.bindSession(session)
+        lateinit var bound: kotlinx.coroutines.Job
+        state.startIfNotRunning { attempt ->
+            bound = launch { CompletableDeferred<Unit>().await() }
+            runCurrent()
+            true to bound
+        }
         assertTrue("a live session is the engine running", state.isStarted)
 
-        session.cancel()
+        bound.cancel()
         advanceUntilIdle()
 
         assertFalse("a dead session must not count as started", state.isStarted)
@@ -174,17 +201,19 @@ class EngineStartStateTest {
     @Test
     fun `a silently dead session does not suppress the next start`() = runTest {
         val state = EngineStartState()
-        state.startIfNotRunning { true }
-        val session = launch { CompletableDeferred<Unit>().await() }
-        runCurrent()
-        state.bindSession(session)
-        session.cancel()
+        lateinit var bound: kotlinx.coroutines.Job
+        state.startIfNotRunning { attempt ->
+            bound = launch { CompletableDeferred<Unit>().await() }
+            runCurrent()
+            true to bound
+        }
+        bound.cancel()
         advanceUntilIdle()
         var invocations = 0
 
-        val restarted = state.startIfNotRunning {
+        val restarted = state.startIfNotRunning { attempt ->
             invocations++
-            true
+            true to null
         }
 
         assertTrue("a silently dead session must not suppress a restart", restarted)
@@ -192,42 +221,53 @@ class EngineStartStateTest {
         assertTrue(state.isStarted)
     }
 
+    /**
+     * A stale callback is a no-op BY CONSTRUCTION: only the session that is current and
+     * committed may spend the restart budget. A predecessor whose session was superseded or
+     * stopped, or an attempt that never committed, owns nothing.
+     */
     @Test
-    fun `stopping clears a bound session so a later start binds fresh`() = runTest {
+    fun `a termination callback acts only on its own session`() = runTest {
         val state = EngineStartState()
-        state.startIfNotRunning { true }
-        val session = launch { CompletableDeferred<Unit>().await() }
-        runCurrent()
-        state.bindSession(session)
-
+        lateinit var predecessor: EngineStartState.Session
+        state.startIfNotRunning { attempt ->
+            predecessor = attempt
+            true to null
+        }
+        // Replacement start: the collector stopped the engine and started again.
         state.onStopped()
+        lateinit var replacement: EngineStartState.Session
+        state.startIfNotRunning { attempt ->
+            replacement = attempt
+            true to null
+        }
 
-        assertFalse(state.isStarted)
-        session.cancel()
-        advanceUntilIdle()
-        // The dead old session must not influence the next start's liveness.
-        state.startIfNotRunning { true }
-        assertTrue(state.isStarted)
+        assertFalse("a superseded predecessor owns nothing", state.owns(predecessor))
+        assertTrue("the current committed session owns its termination", state.owns(replacement))
+
+        // An attempt that never committed owns nothing, even while current.
+        val pending = state.beginAttempt()
+        assertFalse("a pending attempt owns no termination", state.owns(pending))
     }
 
     @Test
-    fun `invalidate only affects attempts that captured an older generation`() = runTest {
+    fun `commit precedes any main-dispatched termination callback`() = runTest {
         val state = EngineStartState()
-
-        val stale = state.generation()
-        state.invalidatePendingStart()
-        val fresh = state.generation()
-
-        assertFalse(state.isCurrent(stale))
-        assertTrue(state.isCurrent(fresh))
-
-        var committed = false
-        val started = state.startIfNotRunning {
-            committed = state.isCurrent(fresh)
-            committed
+        lateinit var bound: kotlinx.coroutines.Job
+        state.startIfNotRunning { attempt ->
+            // The engine attaches and the job dies BEFORE the coordinator's commit line — the
+            // commit still happens in the same continuation, synchronously.
+            bound = launch { CompletableDeferred<Unit>().await() }
+            bound.cancel()
+            true to bound
         }
-        assertTrue(started)
-        assertTrue(committed)
-        assertTrue(state.isStarted)
+        advanceUntilIdle()
+
+        // The session committed (the start reported success), so the termination callback's
+        // `owns` gate must pass even though liveness already cleared.
+        val session = currentSessionOf(state)
+        assertTrue("commit is not lost to an early death", session.committed)
+        assertTrue("the callback must be allowed to process the death", state.owns(session))
+        assertFalse("but liveness must still be derived from the dead job", state.isStarted)
     }
 }

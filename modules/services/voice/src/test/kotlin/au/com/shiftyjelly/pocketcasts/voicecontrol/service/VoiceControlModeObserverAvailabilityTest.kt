@@ -679,6 +679,96 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * SERVICE PATH, reviewer ordering (1): the session job dies right after attachment — commit
+     * has happened, liveness has already cleared — and the termination callback still arrives.
+     * The handler must process the death through the session-identity gate: the withheld log and
+     * the mic_capture_stopped for the death both land, even though `engineStarted()` is false by
+     * the time anyone samples it. The restart is held down (SCO) so the sampled state cannot race
+     * a fresh start.
+     */
+    @Test
+    fun `a termination processed after liveness cleared still logs and budgets`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Hold the restart's acquisition down so the sampled post-death state cannot be
+            // overwritten by a fresh start racing the test.
+            harness.scoPlatform.holdScoDown = true
+            val before = captureStoppedLogCount.get()
+            endCaptureByFault(harness)
+
+            // The death is processed (log landed) while the committed session's job is dead:
+            // liveness already cleared, yet the callback was not dropped.
+            assertFalse(
+                "liveness must already be cleared when the callback lands",
+                harness.engineStarted(),
+            )
+            assertTrue(
+                "the termination callback must pass the session gate after liveness cleared",
+                captureStoppedLogCount.get() > before,
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SERVICE PATH, reviewer ordering (2): a predecessor's termination callback arrives AFTER a
+     * replacement start is live. The session-identity gate makes it a no-op by construction —
+     * no double budget spend, no extra withheld log, no second restart.
+     */
+    @Test
+    fun `a late predecessor termination callback after a replacement starts is a no-op`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            val scoStartsAfterFirst = harness.scoPlatform.scoStarts
+
+            // The predecessor's session, captured before its death.
+            val predecessor = getField(harness.service, "engineStart")!!
+                .javaClass.getDeclaredField("current").apply { isAccessible = true }
+                .get(getField(harness.service, "engineStart"))
+
+            // The predecessor dies and the replacement starts through the normal path.
+            endCaptureByFault(harness)
+            awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            val logsBeforeStaleCallback = captureStoppedLogCount.get()
+
+            // The late predecessor callback, delivered on main like production dispatches it.
+            shadowOf(Looper.getMainLooper()).idle()
+            VoiceControlService::class.java.getDeclaredMethod(
+                "onPipelineTerminated",
+                EngineStartState.Session::class.java,
+            ).apply { isAccessible = true }.invoke(harness.service, predecessor)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(
+                "the stale callback must not log another capture stop",
+                logsBeforeStaleCallback,
+                captureStoppedLogCount.get(),
+            )
+            assertEquals(
+                "the stale callback must not re-acquire or restart",
+                scoStartsAfterFirst + 1,
+                harness.scoPlatform.scoStarts,
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
     @Test
     fun `a granted restart that fails to start withholds further restarts`() = runBlocking {
         setAirPodsConnected()

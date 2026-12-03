@@ -123,8 +123,10 @@ class RealServiceSessionAdmissionControlTest {
     private fun engineStarted(service: VoiceControlService): Boolean {
         val state = service.javaClass.getDeclaredField("engineStart")
             .apply { isAccessible = true }.get(service)
-        return state.javaClass.getDeclaredField("committed")
-            .apply { isAccessible = true }.getBoolean(state)
+        val session = state.javaClass.getDeclaredField("current")
+            .apply { isAccessible = true }.get(state) ?: return false
+        return session.javaClass.getDeclaredField("committed")
+            .apply { isAccessible = true }.getBoolean(session)
     }
 
     private fun takenSession(service: VoiceControlService): Any? = service.javaClass.getDeclaredField("voiceSession").apply { isAccessible = true }.get(service)

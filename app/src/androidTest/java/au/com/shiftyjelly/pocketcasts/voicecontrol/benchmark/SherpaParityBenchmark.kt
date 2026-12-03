@@ -150,38 +150,51 @@ class SherpaParityBenchmark {
                     .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                     .toShort()
             }
-            // Production segmentation state machine (NativeVadProcessor.cpp, unchanged
-            // by this upgrade): frame 1024, speech = RMS >= 200 AND prob >= 0.2,
-            // segment ends after 7 consecutive silent frames. Derived from the
-            // identical probability stream, so identical probabilities imply
-            // identical production segment boundaries.
+            // Production prediction sequence (NativeVadProcessor.cpp, unchanged by
+            // this upgrade), reproduced on the same Silero session: frame 1024,
+            // RMS gate 200 skips Silero entirely below it (prob forced 0), speech
+            // = prob >= 0.2, segment finalized after 7 consecutive gated-silent
+            // frames with a 20-frame pre-roll onset. These are harness spans
+            // derived from the production-gated sequence, not the C++ thread's
+            // own output.
             var vadStart = SystemClock.elapsedRealtimeNanos()
             val segments = JSONArray()
             var frame = 0
             var inSpeech = false
             var silenceRun = 0
-            var onset = -1
+            var firstSpeechFrame = -1
+            var lastSpeechFrame = -1
             while ((frame + 1) * VAD_CHUNK <= vadPcm.size) {
                 val chunk = vadPcm.copyOfRange(frame * VAD_CHUNK, (frame + 1) * VAD_CHUNK)
-                val prob = vad.speechProbability(chunk).toDouble()
-                probs.put(prob)
                 var rms = 0.0
                 for (s in chunk) rms += s.toDouble() * s
                 rms = kotlin.math.sqrt(rms / VAD_CHUNK)
-                val isSpeechFrame = prob >= VAD_SPEECH_THRESHOLD && rms >= VAD_RMS_THRESHOLD
-                if (isSpeechFrame) {
-                    if (!inSpeech) { inSpeech = true; onset = frame * VAD_CHUNK; silenceRun = 0 }
-                    else silenceRun = 0
+                val prob = if (rms >= VAD_RMS_THRESHOLD) {
+                    vad.speechProbability(chunk).toDouble()
+                } else {
+                    probs.put(0.0)
+                    frame++
+                    continue
+                }
+                probs.put(prob)
+                if (prob >= VAD_SPEECH_THRESHOLD) {
+                    if (!inSpeech) { inSpeech = true; firstSpeechFrame = frame }
+                    silenceRun = 0
+                    lastSpeechFrame = frame
                 } else if (inSpeech) {
                     silenceRun++
                     if (silenceRun >= VAD_SILENCE_TIMEOUT_FRAMES) {
-                        segments.put(JSONArray().put(onset).put((frame + 1 - silenceRun) * VAD_CHUNK))
-                        inSpeech = false; onset = -1
+                        val onset = maxOf(0, firstSpeechFrame - VAD_CONTEXT_FRAMES) * VAD_CHUNK
+                        segments.put(JSONArray().put(onset).put((lastSpeechFrame + 1) * VAD_CHUNK))
+                        inSpeech = false
                     }
                 }
                 frame++
             }
-            if (inSpeech) segments.put(JSONArray().put(onset).put(frame * VAD_CHUNK))
+            if (inSpeech) {
+                val onset = maxOf(0, firstSpeechFrame - VAD_CONTEXT_FRAMES) * VAD_CHUNK
+                segments.put(JSONArray().put(onset).put((lastSpeechFrame + 1) * VAD_CHUNK))
+            }
             result
                 .put("vad_ms", (SystemClock.elapsedRealtimeNanos() - vadStart) / 1e6)
                 .put("vad_probs", probs)
@@ -291,5 +304,6 @@ class SherpaParityBenchmark {
         const val VAD_SPEECH_THRESHOLD = 0.2
         const val VAD_RMS_THRESHOLD = 200.0
         const val VAD_SILENCE_TIMEOUT_FRAMES = 7
+        const val VAD_CONTEXT_FRAMES = 20
     }
 }

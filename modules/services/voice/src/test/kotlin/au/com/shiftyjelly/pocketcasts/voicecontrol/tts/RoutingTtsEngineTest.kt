@@ -58,43 +58,43 @@ class PhraseCacheTest {
     fun `put then get returns the entry`() {
         val cache = PhraseCache()
         val entry = PhraseCache.Entry(floatArrayOf(0f, 1f, 2f), 44_100)
-        cache.put("model", "Paused.", "en", 0, entry)
-        assertEquals(entry, cache.get("model", "Paused.", "en", 0))
+        cache.put("model", "Paused.", 0, entry)
+        assertEquals(entry, cache.get("model", "Paused.", 0))
     }
 
     @Test
     fun `different keys do not collide`() {
         val cache = PhraseCache()
         val entry = PhraseCache.Entry(floatArrayOf(0f), 44_100)
-        cache.put("model", "Paused.", "en", 0, entry)
-        assertNull(cache.get("model", "Paused.", "de", 0))
-        assertNull(cache.get("model", "Paused.", "en", 1))
-        assertNull(cache.get("other", "Paused.", "en", 0))
-        assertNull(cache.get("model", "Resumed.", "en", 0))
+        cache.put("model", "Paused.", 0, entry)
+        assertNull(cache.get("model", "Paused.", 1))
+        assertNull(cache.get("other", "Paused.", 0))
+        assertNull(cache.get("model", "Resumed.", 0))
+        assertNull(cache.get("model", "Resumed.", 1))
     }
 
     @Test
     fun `lru eviction respects the byte budget`() {
         val cache = PhraseCache(capacityBytes = 8_000)
         val entry = PhraseCache.Entry(FloatArray(1_000), 44_100) // 4 KB
-        cache.put("m", "a", "en", 0, entry)
-        cache.put("m", "b", "en", 0, entry)
-        cache.put("m", "c", "en", 0, entry)
+        cache.put("m", "a", 0, entry)
+        cache.put("m", "b", 0, entry)
+        cache.put("m", "c", 0, entry)
         assertTrue(cache.totalCachedBytes <= 8_000L)
         // Least-recently-used went out first.
-        assertNull(cache.get("m", "a", "en", 0))
-        assertEquals(entry, cache.get("m", "c", "en", 0))
+        assertNull(cache.get("m", "a", 0))
+        assertEquals(entry, cache.get("m", "c", 0))
     }
 
     @Test
     fun `evictModel drops only that model`() {
         val cache = PhraseCache()
         val entry = PhraseCache.Entry(floatArrayOf(0f), 44_100)
-        cache.put("m1", "a", "en", 0, entry)
-        cache.put("m2", "a", "en", 0, entry)
+        cache.put("m1", "a", 0, entry)
+        cache.put("m2", "a", 0, entry)
         cache.evictModel("m1")
-        assertNull(cache.get("m1", "a", "en", 0))
-        assertEquals(entry, cache.get("m2", "a", "en", 0))
+        assertNull(cache.get("m1", "a", 0))
+        assertEquals(entry, cache.get("m2", "a", 0))
     }
 
     @Test
@@ -102,9 +102,9 @@ class PhraseCacheTest {
         val cache = PhraseCache()
         val e1 = PhraseCache.Entry(floatArrayOf(0f), 44_100)
         val e2 = PhraseCache.Entry(floatArrayOf(1f, 2f), 44_100)
-        cache.put("m", "a", "en", 0, e1)
-        cache.put("m", "a", "en", 0, e2)
-        assertEquals(e2, cache.get("m", "a", "en", 0))
+        cache.put("m", "a", 0, e1)
+        cache.put("m", "a", 0, e2)
+        assertEquals(e2, cache.get("m", "a", 0))
         assertEquals(e2.samples.size * 4L, cache.totalCachedBytes.toLong())
     }
 }

@@ -177,15 +177,6 @@ class AudioFeedbackRenderer(
      * release (the renderer cannot or will not play this response). Reviewer 664f82d0: map insertion
      * alone is not acknowledgement.
      */
-    /**
-     * Releases the resident local voice model (voice-control stop or memory
-     * pressure, spec tts.md §Load, release and cache). No-op when the engine
-     * has no local model behind it.
-     */
-    fun releaseLocalVoice() {
-        (ttsEngine as? au.com.shiftyjelly.pocketcasts.voicecontrol.tts.RoutingTtsEngine)?.releaseLocalModel()
-    }
-
     fun render(response: VoiceResponse, language: String = "en", requestId: String? = null): Boolean {
         if (disposed) {
             // DROP boundary: the renderer can never play this. Observed, not silent.

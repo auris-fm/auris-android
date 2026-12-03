@@ -197,7 +197,7 @@ class LocalVoiceTtsEngine(
     override suspend fun warmUp(language: String) {
         // The engine object is loaded by the routing layer before this engine is
         // constructed, so warm-up only needs to prefill fixed lines.
-        prefill(PREFILL_PHRASES, language)
+        prefill(PREFILL_PHRASES, TtsVoiceMapping.primarySubtag(language))
     }
 
     /**
@@ -227,15 +227,14 @@ class LocalVoiceTtsEngine(
     }
 
     private fun generateIntoCache(job: PrefillJob, atGeneration: Int) {
-        val key = cacheLanguage(job.language)
-        val cached = phraseCache.get(modelName, job.text, key, speakerId)
+        val cached = phraseCache.get(modelName, job.text, speakerId)
         if (cached != null) return
-        val samples = nativeTts.generate(job.text, speakerId, 1.0f, NUM_STEPS, key, null)
+        val samples = nativeTts.generate(job.text, speakerId, 1.0f, NUM_STEPS, job.language, null)
         synchronized(lock) {
             // A superseded prefill is discarded.
             if (released || generation != atGeneration) return
             if (samples.isNotEmpty()) {
-                phraseCache.put(modelName, job.text, key, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
+                phraseCache.put(modelName, job.text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
             }
         }
     }
@@ -260,8 +259,7 @@ class LocalVoiceTtsEngine(
             }
             // A real speak() invalidates queued prefill jobs' usefulness order:
             // they still run later, but never before this utterance.
-            val cacheLang = cacheLanguage(language)
-            val cached = phraseCache.get(modelName, text, cacheLang, speakerId)
+            val cached = phraseCache.get(modelName, text, speakerId)
             if (cached != null) {
                 return@withContext playOrOutcome(cached.samples, cached.sampleRate, myGeneration)
             }
@@ -279,7 +277,7 @@ class LocalVoiceTtsEngine(
             val superseded = synchronized(lock) { generation != myGeneration || released }
             if (superseded) return@withContext LocalSpeakOutcome.SUPERSEDED
             if (samples.isEmpty()) return@withContext LocalSpeakOutcome.FAILED
-            phraseCache.put(modelName, text, cacheLang, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
+            phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
             if (play(samples, nativeTts.sampleRate, myGeneration)) LocalSpeakOutcome.PLAYED else LocalSpeakOutcome.SUPERSEDED
         }
     }
@@ -316,9 +314,6 @@ class LocalVoiceTtsEngine(
         nativeTts.release()
         worker.shutdown()
     }
-
-    /** Cache keys and the native `lang` extra both use the primary subtag. */
-    private fun cacheLanguage(language: String): String = TtsVoiceMapping.primarySubtag(language)
 
     companion object {
         /** Spec default: int8 Supertonic runs 5 diffusion steps; fewer garble (device sweep). */

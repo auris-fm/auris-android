@@ -123,11 +123,6 @@ class RoutingTtsEngine(
         }
     }
 
-    /** Release only the local model (voice-control stop, memory pressure). */
-    fun releaseLocalModel() {
-        modelController.release()
-    }
-
     /** Release both engines (voice-control stop). */
     override fun release() {
         modelController.release()

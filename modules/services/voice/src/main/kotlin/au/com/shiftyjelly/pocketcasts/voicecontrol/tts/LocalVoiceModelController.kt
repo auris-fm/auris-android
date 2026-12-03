@@ -75,12 +75,7 @@ open class LocalVoiceModelController(
             val verified = modelManager.isModelReadyVerified(spec)
             if (!verified) {
                 mutableState.value = TtsModelState.Downloading(0)
-                val result = modelManager.ensureArchiveModel(
-                    spec = spec,
-                    archiveUrl = LocalVoiceModels.ARCHIVE_URL,
-                    archiveSha256 = LocalVoiceModels.ARCHIVE_SHA256,
-                    memberPrefix = LocalVoiceModels.ARCHIVE_MEMBER_PREFIX,
-                )
+                val result = modelManager.ensureModel(spec)
                 if (result.isFailure) {
                     fail("download failed: ${result.exceptionOrNull()?.message}")
                     return@withContext null

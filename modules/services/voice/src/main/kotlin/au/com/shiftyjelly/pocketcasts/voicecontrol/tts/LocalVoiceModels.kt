@@ -6,16 +6,20 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 /**
  * The local voice models (spec tts.md §Model and hosting).
  *
- * Until the mirror on `download.auris.fm` exists, the Supertonic files are
- * read from the upstream sherpa-onnx release behind ONE config constant
- * ([UPSTREAM_TTS_RELEASE_BASE_URL]); the mirror swap later changes only that
- * constant.
+ * Files are mirrored unchanged on `https://download.auris.fm` under
+ * `tts/supertonic-3-int8/<version>/`, discovered through `latest.json`, and
+ * downloaded with the recognition pipeline's existing per-file downloader
+ * ([au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager.ensureModel]).
+ * Until the mirror is live, tests run against a local manifest fixture
+ * serving the same layout; the base URL is one constant, so enabling the
+ * mirror changes nothing else.
  */
 object LocalVoiceModels {
 
-    /** THE single place the upstream host is named (spec: one config constant). */
-    const val UPSTREAM_TTS_RELEASE_BASE_URL: String =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
+    /** THE single place the mirror host is named. */
+    const val MIRROR_BASE_URL: String = "https://download.auris.fm/tts/supertonic-3-int8"
+
+    const val SUPER_TONIC_VERSION = "2026-05-11"
 
     const val SUPER_TONIC_RELEASE_NAME = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 
@@ -32,15 +36,7 @@ object LocalVoiceModels {
      * [TtsVoiceMapping] already resolves its languages.
      */
 
-    /**
-     * The upstream release ships one archive; member files and their content
-     * hashes are pinned here and verified after extraction.
-     */
-    const val ARCHIVE_URL = "$UPSTREAM_TTS_RELEASE_BASE_URL/$SUPER_TONIC_RELEASE_NAME.tar.bz2"
-    const val ARCHIVE_SHA256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
-    const val ARCHIVE_MEMBER_PREFIX = "$SUPER_TONIC_RELEASE_NAME/"
-
-    val supertonicMemberHashes: Map<String, String> = mapOf(
+    private val supertonicMemberHashes: Map<String, String> = mapOf(
         "duration_predictor.int8.onnx" to "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
         "text_encoder.int8.onnx" to "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
         "vector_estimator.int8.onnx" to "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
@@ -50,11 +46,11 @@ object LocalVoiceModels {
         "voice.bin" to "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8",
     )
 
-    /** Member files the resident engine needs, with pinned content hashes. */
+    /** Files the resident engine needs, with pinned content hashes, under the mirror layout. */
     val supertonicSpec: ModelSpec = ModelSpec(
         files = supertonicMemberHashes.map { (filename, sha256) ->
             ModelFile(
-                url = ARCHIVE_URL,
+                url = "$MIRROR_BASE_URL/$SUPER_TONIC_VERSION/$filename",
                 filename = filename,
                 sha256 = sha256,
                 manifestId = SUPER_TONIC_RELEASE_NAME,

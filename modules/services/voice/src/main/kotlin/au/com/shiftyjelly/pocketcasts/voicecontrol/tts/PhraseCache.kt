@@ -2,7 +2,8 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.tts
 
 /**
  * In-memory phrase cache for the local voice (spec tts.md §Load, release and
- * cache): generated audio keyed by (model, text, language, speaker), bounded
+ * cache): generated audio keyed by the resolved voice (model + speaker) and
+ * text — NOT the language subtag, so aliases of one voice share entries — bounded
  * to [capacityBytes], least recently used out first. Releasing a model evicts
  * its entries.
  */
@@ -12,7 +13,7 @@ class PhraseCache(private val capacityBytes: Int = DEFAULT_CAPACITY_BYTES) {
         val sizeBytes: Int = samples.size * FLOAT_BYTES
     }
 
-    private data class Key(val model: String, val text: String, val language: String, val speaker: Int)
+    private data class Key(val model: String, val text: String, val speaker: Int)
 
     private val map = LinkedHashMap<Key, Entry>()
     private var totalBytes = 0
@@ -22,8 +23,8 @@ class PhraseCache(private val capacityBytes: Int = DEFAULT_CAPACITY_BYTES) {
 
     val totalCachedBytes: Int get() = totalBytes
 
-    fun get(model: String, text: String, language: String, speaker: Int): Entry? {
-        val key = Key(model, text, language, speaker)
+    fun get(model: String, text: String, speaker: Int): Entry? {
+        val key = Key(model, text, speaker)
         val entry = map.remove(key) ?: return null
         // LRU: re-insert at the most-recently-used end.
         map[key] = entry
@@ -31,11 +32,11 @@ class PhraseCache(private val capacityBytes: Int = DEFAULT_CAPACITY_BYTES) {
     }
 
     /** Caches [entry]; evicts least-recently-used entries while over capacity. */
-    fun put(model: String, text: String, language: String, speaker: Int, entry: Entry) {
+    fun put(model: String, text: String, speaker: Int, entry: Entry) {
         require(entry.sizeBytes <= capacityBytes) {
             "phrase audio (${entry.sizeBytes} B) exceeds the whole cache capacity ($capacityBytes B)"
         }
-        val key = Key(model, text, language, speaker)
+        val key = Key(model, text, speaker)
         remove(key)
         map[key] = entry
         totalBytes += entry.sizeBytes

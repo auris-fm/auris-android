@@ -66,11 +66,18 @@ class LocalVoiceTtsEngineTest {
         override fun release() {}
     }
 
-    private fun engine(native: NativeOfflineTts, sink: LocalAudioSink = FakeSink()) = LocalVoiceTtsEngine(
+    private fun engine(
+        native: NativeOfflineTts,
+        sink: LocalAudioSink = FakeSink(),
+        trackHandleFactory: ((Int) -> TrackHandle?)? = null,
+        workerThreadFactory: ((Runnable) -> Thread)? = null,
+    ) = LocalVoiceTtsEngine(
         nativeTts = native,
         audioSink = sink,
         phraseCache = PhraseCache(),
         playbackBufferRecorder = null,
+        trackHandleFactory = trackHandleFactory,
+        workerThreadFactory = workerThreadFactory,
     )
 
     @Test
@@ -79,8 +86,10 @@ class LocalVoiceTtsEngineTest {
         val generationStarted = CompletableDeferred<Unit>()
         val finishGeneration = CompletableDeferred<Unit>()
         val native = FakeNative(events, enterGenerate = generationStarted, hold = finishGeneration)
-        val eng = engine(native)
-        val thread = eng.workerThreadForTest()
+        var thread: Thread? = null
+        val eng = engine(native, workerThreadFactory = { r ->
+            Thread(r, "local-voice-tts").also { thread = it }
+        })
         // Speech held mid-generation on the worker.
         // IO so the paused submit does not block runBlocking's only thread.
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("Paused.", "en") }
@@ -97,7 +106,7 @@ class LocalVoiceTtsEngineTest {
         assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { speech.await() })
         // The worker exits: poll for thread death and the teardown event.
         withTimeout(10_000) {
-            while (thread.isAlive) kotlinx.coroutines.delay(20)
+            while (thread!!.isAlive) kotlinx.coroutines.delay(20)
         }
         assertTrue("native teardown ran", "native-release" in events)
         assertTrue("queued prefill never generated", events.none { it.contains("Skipped.") })
@@ -135,12 +144,14 @@ class LocalVoiceTtsEngineTest {
                 return super.offer(e)
             }
         }
+        var capturedThread: Thread? = null
         val eng = LocalVoiceTtsEngine(
             nativeTts = native,
             audioSink = FakeSink(),
             phraseCache = PhraseCache(),
             playbackBufferRecorder = null,
             taskQueue = seam,
+            workerThreadFactory = { r -> Thread(r, "local-voice-tts").also { capturedThread = it } },
         )
         // IO so the paused submit does not block runBlocking's only thread.
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("Paused.", "en") }
@@ -156,7 +167,7 @@ class LocalVoiceTtsEngineTest {
         assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { speech.await() })
         releaser.join(10_000)
         withTimeout(10_000) {
-            while (eng.workerThreadForTest().isAlive) kotlinx.coroutines.delay(20)
+            while (capturedThread?.isAlive ?: true) kotlinx.coroutines.delay(20)
         }
         // Whether the worker dequeued the task before the release landed or
         // release drained it, the utterance settles (RELEASED) and nothing
@@ -190,7 +201,10 @@ class LocalVoiceTtsEngineTest {
                 events += "native-release"
             }
         }
-        val eng = engine(native)
+        var capturedThread: Thread? = null
+        val eng = engine(native, workerThreadFactory = { r ->
+            Thread(r, "local-voice-tts").also { capturedThread = it }
+        })
         val first = async { eng.speakOrSuperseded("first", "en") }
         started.await()
         // A second speak supersedes the first, then queues behind it.
@@ -205,7 +219,7 @@ class LocalVoiceTtsEngineTest {
         // A speak arriving after release does not throw; it returns RELEASED.
         assertEquals(LocalSpeakOutcome.RELEASED, eng.speakOrSuperseded("third", "en"))
         withTimeout(10_000) {
-            while (eng.workerThreadForTest().isAlive) kotlinx.coroutines.delay(20)
+            while (capturedThread?.isAlive ?: true) kotlinx.coroutines.delay(20)
         }
         assertEquals(1, events.count { it == "native-release" })
         assertTrue(events.none { it.contains("second") })
@@ -378,8 +392,9 @@ class LocalVoiceTtsEngineTest {
     @Test
     fun `a write error releases the track exactly once (finally cleanup)`() {
         val released = java.util.concurrent.atomic.AtomicInteger()
-        val sink = AudioTrackLocalAudioSink(org.robolectric.RuntimeEnvironment.getApplication())
-        sink.trackHandleFactoryForTest = { _ ->
+        val sink = AudioTrackLocalAudioSink(
+            org.robolectric.RuntimeEnvironment.getApplication(),
+            trackHandleFactory = { _ ->
             object : TrackHandle {
                 override fun play() {}
                 override fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int = throw IllegalStateException("track write failed")
@@ -392,6 +407,7 @@ class LocalVoiceTtsEngineTest {
                 }
             }
         }
+        )
         try {
             sink.play(FloatArray(4_096), 44_100)
             fail("write failure must surface")
@@ -404,8 +420,9 @@ class LocalVoiceTtsEngineTest {
     @Test
     fun `a play error releases the track exactly once (finally cleanup)`() {
         val released = java.util.concurrent.atomic.AtomicInteger()
-        val sink = AudioTrackLocalAudioSink(org.robolectric.RuntimeEnvironment.getApplication())
-        sink.trackHandleFactoryForTest = { _ ->
+        val sink = AudioTrackLocalAudioSink(
+            org.robolectric.RuntimeEnvironment.getApplication(),
+            trackHandleFactory = { _ ->
             object : TrackHandle {
                 override fun play() = throw IllegalStateException("track play failed")
                 override fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int = sizeInFrames
@@ -418,6 +435,7 @@ class LocalVoiceTtsEngineTest {
                 }
             }
         }
+        )
         try {
             sink.play(FloatArray(4_096), 44_100)
             fail("play failure must surface")

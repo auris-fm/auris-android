@@ -237,7 +237,6 @@ class AndroidPlatformTtsEngine @Inject constructor(
         val claim = java.util.concurrent.atomic.AtomicInteger(0)
         return coroutineScope {
             val utterance = async(start = CoroutineStart.LAZY) {
-                // Test-only seam: holds the body before its first instruction so a
                 try {
                     withContext(mainDispatcher) {
                         val result = engine.setLanguage(locale)
@@ -363,23 +362,32 @@ class AndroidPlatformTtsEngine @Inject constructor(
                     wavFile.delete()
                 }
             }
-            // Claim and publish in ONE critical section; the identity-checked slot
-            // clear rides the job's completion, registered BEFORE publication so a
-            // completion landing in the publish→await window still clears. One
-            // handler covers never-started, cancelled and completed children, and
-            // the identity check keeps a late cleanup from vacating a successor's
-            // slot. (Reentrant lock: a synchronous dispatch of an already-complete
-            // job runs the handler inline on this thread.)
+            // Claim and publish in ONE critical section. An already-completed
+            // child (its caller was cancelled between creation and admission) is
+            // REJECTED: publishing a dead job would leave it in the slot eating
+            // the next interrupt meant for the live utterance. Otherwise publish
+            // FIRST, then register the identity-checked completion clear — one
+            // handler covers never-started, cancelled and completed children,
+            // and the identity check keeps a late cleanup from vacating a
+            // successor's slot.
             val mine = synthesisLock.withLock {
-                utterance.invokeOnCompletion {
-                    synthesisLock.withLock { if (activeSpeakJob === utterance) activeSpeakJob = null }
+                if (utterance.isCompleted) null
+                else {
+                    activeSpeakJob = utterance
+                    val generation = ++synthesisGeneration
+                    utterance.invokeOnCompletion {
+                        synthesisLock.withLock { if (activeSpeakJob === utterance) activeSpeakJob = null }
+                    }
+                    generation
                 }
-                activeSpeakJob = utterance
-                ++synthesisGeneration
+            }
+            if (mine == null) {
+                // The child was cancelled before admission; nothing was
+                // published and nothing was enqueued. Its file was never
+                // created.
+                return@coroutineScope false
             }
             claim.set(mine)
-            // Test-only seam: holds the admitting coroutine between publication
-            // and the child's dispatch, making the never-started retirement
             try {
                 utterance.await()
             } catch (e: kotlinx.coroutines.CancellationException) {

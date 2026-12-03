@@ -135,23 +135,22 @@ private class AudioTrackHandle(private val t: AudioTrack) : TrackHandle {
 /** Real sink: float PCM through an `AudioTrack` with usage MEDIA (spec arch/android.md). */
 class AudioTrackLocalAudioSink(
     @Suppress("unused") private val context: Context,
+    /**
+     * Track-construction seam for controls: a test can supply a track handle
+     * that throws from write or play and records release, making the
+     * finally-cleanup observable at the instance boundary. Null uses real
+     * AudioTrack construction — production behavior is the same code path
+     * with the default null.
+     */
+    private val trackHandleFactory: ((Int) -> TrackHandle?)? = null,
 ) : LocalAudioSink {
 
     private var track: TrackHandle? = null
 
     @Volatile private var stopRequested = false
 
-    /**
-     * Track-construction seam for controls (same shape as the platform
-     * engine's): a test can supply a track handle that throws from write or
-     * play and records release, making the finally-cleanup observable at the
-     * instance boundary. Null uses real AudioTrack construction — production
-     * behavior is the same code path with the default null.
-     */
-    internal var trackHandleFactoryForTest: ((Int) -> TrackHandle?)? = null
-
     private fun buildTrack(sampleRate: Int): TrackHandle? {
-        val factory = trackHandleFactoryForTest
+        val factory = trackHandleFactory
         if (factory != null) return factory.invoke(sampleRate)
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
@@ -269,6 +268,22 @@ class LocalVoiceTtsEngine(
     private val playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder? = null,
     /** Queue seam for tests: a blocking subclass pauses submit at the enqueue. */
     private val taskQueue: java.util.concurrent.BlockingQueue<WorkerTask>? = null,
+    /**
+     * Track-construction seam for controls (same shape as the platform
+     * engine's): a test can supply a track handle that throws from write or
+     * play and records release, making the finally-cleanup observable at the
+     * instance boundary. Null uses real AudioTrack construction — production
+     * behavior is the same code path with the default null.
+     */
+    private val trackHandleFactory: ((Int) -> TrackHandle?)? = null,
+    /**
+     * The local native engine is driven by a RAW worker thread, which an
+     * injected coroutine dispatcher cannot own or observe. Tests inject a
+     * thread factory instead: the production default is a plain named daemon
+     * thread, and a test can capture the exact instance to assert its
+     * lifetime.
+     */
+    private val workerThreadFactory: ((Runnable) -> Thread)? = null,
 ) : TtsEngine,
     SupersessionAwareLocalTts {
 
@@ -304,10 +319,9 @@ class LocalVoiceTtsEngine(
         taskQueue ?: java.util.concurrent.PriorityBlockingQueue()
     private var taskSeq = 0L
 
-    /** For tests: the worker thread, to assert it exits on release. */
-    internal fun workerThreadForTest(): Thread = workerThread
-
-    private val workerThread = Thread(
+    private val workerThread = (workerThreadFactory ?: { r: Runnable ->
+        Thread(r, "local-voice-tts")
+    }).invoke(
         {
             while (true) {
                 val task = runCatching { queue.take() }.getOrNull() ?: break
@@ -318,7 +332,6 @@ class LocalVoiceTtsEngine(
                 if (task.isTeardownSentinel) break
             }
         },
-        "local-voice-tts",
     ).apply {
         isDaemon = true
         start()

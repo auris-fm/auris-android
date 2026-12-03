@@ -932,6 +932,45 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `an utterance cancelled before admission never occupies the slot`() {
+        // The reviewer's completion-before-publication race: a child whose
+        // caller was cancelled between creation and admission is already
+        // complete when the admission lock runs. Publishing it would put a
+        // dead job in the slot, and the next interrupt would be spent on the
+        // corpse instead of the live utterance parked at the hop.
+        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val hop = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)
+        val (wired, fake, _) = engineWithFakeSynthesizer(mainDispatcher = hop)
+        fake.onInitialized?.invoke(true)
+        wired.drainWaitMs = 0
+
+        // X: admitted, parked at the hop.
+        val scopeX = CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(scheduler))
+        val x = scopeX.launch { runCatching { wired.speak("live", "en") } }
+        assertTrue("precondition: X parked at the hop", x.isActive)
+
+        // Y: caller cancelled before the child is even dispatched — the child
+        // is created complete under a cancelled parent.
+        val deadScope = CoroutineScope(kotlinx.coroutines.Job().apply { cancel() })
+        val y = deadScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { wired.speak("dead", "en") }
+        }
+
+        // The next interrupt is meant for X.
+        wired.interrupt()
+        scheduler.runCurrent()
+        assertTrue("X must have been retired by the interrupt", x.isCompleted)
+        // A dead Y in the slot would have eaten this interrupt: advancing the
+        // hop would then run X's language call.
+        assertEquals("the live utterance was retired before any engine work", 0, fake.setLanguageCalls)
+        assertEquals("no synthesis was enqueued", 0, fake.synthesizeCount)
+        assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
+        scopeX.cancel()
+        y.cancel()
+        wired.release()
+    }
+
+    @Test
     fun `interrupt retires a parked synthesis through the owned stop path and the replacement still speaks`() {
         // The router's inverse switch (system → local) calls interrupt(). An utterance parked
         // at the hop must be retired before any engine work, and the replacement must

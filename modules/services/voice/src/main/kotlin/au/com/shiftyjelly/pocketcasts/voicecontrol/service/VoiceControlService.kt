@@ -196,16 +196,20 @@ class VoiceControlService : Service() {
             override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) =
                 processSessionEnded(session, ranMs)
 
-            override fun applyShutdownStop(wasLive: Boolean) {
-                if (wasLive) {
-                    voiceAsrEngine.get().stop()
-                    // The user turning voice control off (destroy) is a stop, not a death.
-                    logCaptureStopped(REASON_USER_STOP, isUserRequested = true)
-                    recordStoppedTraces(Reason.ServiceStopped, Source.ServiceStop)
-                    clearCaptureState()
-                } else {
-                    routeAcquisition.release()
+            override fun applyLiveStop(reason: EngineSessionLifecycle.StopReason) {
+                // The owner's table decided Live; this is the whole effect, in table order.
+                voiceAsrEngine.get().stop()
+                routeAcquisition.release()
+                reason.logReasons?.let { logCaptureStopped(it, reason.logUserRequested) }
+                when (reason.kind) {
+                    EngineSessionLifecycle.StopReason.Kind.Eligibility ->
+                        recordStoppedTraces(Reason.EligibilityOff, Source.ServiceObserver)
+                    EngineSessionLifecycle.StopReason.Kind.Intentional,
+                    EngineSessionLifecycle.StopReason.Kind.Shutdown,
+                    -> recordStoppedTraces(Reason.ServiceStopped, Source.ServiceStop)
                 }
+                clearCaptureState()
+                Timber.i("[VoicePipeline] engine stopped")
             }
 
             override fun isGateAllowed(): Boolean = gate.state.value.allowed
@@ -729,17 +733,13 @@ class VoiceControlService : Service() {
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }
-                                engineStart.stop { wasLive ->
-                                    if (wasLive) {
-                                        logCaptureStopped(reasons, isUserRequested)
-                                        voiceAsrEngine.get().stop()
-                                        recordStoppedTraces(Reason.EligibilityOff, Source.ServiceObserver)
-                                        clearCaptureState()
-                                        Timber.i("[VoicePipeline] engine stopped")
-                                    } else {
-                                        routeAcquisition.release()
-                                    }
-                                }
+                                engineStart.stop(
+                                    EngineSessionLifecycle.StopReason(
+                                        EngineSessionLifecycle.StopReason.Kind.Eligibility,
+                                        logReasons = reasons,
+                                        logUserRequested = isUserRequested,
+                                    ),
+                                )
                             } else if (!acquireExternalMicrophoneIfCandidate() &&
                                 !captureWasEverActive && !acquisitionLogged
                             ) {
@@ -1419,28 +1419,13 @@ class VoiceControlService : Service() {
         clearPendingRestart()
         acquisitionJob?.cancel()
         acquisitionJob = null
-        val source = if (reason == Reason.EligibilityOff) Source.ServiceObserver else Source.ServiceStop
-        // THE CALLER PUBLISHES NOTHING (guru round 6): everything below is a snapshot of CALLER
-        // state taken BEFORE posting; the effects run inside the owner's stop transition on Main
-        // and read only `wasLive` — never owner state. The owner's stop is the single
-        // engine-stop site.
-        engineStart.stop { wasLive ->
-            if (wasLive) {
-                // Stop the engine before releasing acquisition routing: the engine tears down the
-                // stream it owns in its own flow `finally`, and release() must never delete a
-                // live capture. The capture pipeline did terminate; diagnostics keep the
-                // PipelineTerminated event for every engine stop with live capture.
-                voiceAsrEngine.get().stop()
-                recordStoppedTraces(reason, source)
-                clearCaptureState()
-                Timber.i("[VoicePipeline] engine stopped")
-            } else {
-                routeAcquisition.release()
-            }
-        }
+        // THE OWNER DECIDES THE EFFECTS (spec round 8): the stop carries only the reason; the
+        // owner's table — keyed on the phase it held — stops the engine, releases the route,
+        // logs and traces, and clears capture. The owner is the single engine-stop site.
+        engineStart.stop(EngineSessionLifecycle.StopReason(EngineSessionLifecycle.StopReason.Kind.Intentional))
     }
 
-    /** The two diagnostics traces of an engine stop with live capture, over a captured snapshot. */
+    /** The two diagnostics traces of an engine stop with live capture, over the stop's moment. */
     private fun recordStoppedTraces(reason: Reason, source: Source) {
         val priorMode = currentMode
         val priorOwner = engineStart.currentSessionId().toLong()

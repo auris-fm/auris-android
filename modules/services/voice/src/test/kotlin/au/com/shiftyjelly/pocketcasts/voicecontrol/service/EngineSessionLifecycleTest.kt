@@ -35,8 +35,7 @@ class EngineSessionLifecycleTest {
         val stopEngineAndReleaseCalls = AtomicInteger(0)
         val releaseCalls = AtomicInteger(0)
         val deaths = mutableListOf<Pair<EngineSessionLifecycle.Session, Long>>()
-        val shutdownStops = mutableListOf<Boolean>()
-        val stopApplies = mutableListOf<Boolean>()
+        val liveStops = mutableListOf<EngineSessionLifecycle.StopReason>()
         val engineStops = AtomicInteger(0)
 
         @Volatile
@@ -47,6 +46,9 @@ class EngineSessionLifecycleTest {
 
         @Volatile
         var throwOnStart: Boolean = false
+
+        @Volatile
+        var throwInLiveStop: Boolean = false
 
         val lifecycle = EngineSessionLifecycle(
             actions = object : EngineSessionLifecycle.Actions {
@@ -79,8 +81,9 @@ class EngineSessionLifecycleTest {
                     deaths += session to ranMs
                 }
 
-                override fun applyShutdownStop(wasLive: Boolean) {
-                    shutdownStops += wasLive
+                override fun applyLiveStop(reason: EngineSessionLifecycle.StopReason) {
+                    if (throwInLiveStop) throw IllegalStateException("live stop blew up")
+                    liveStops += reason
                 }
 
                 override fun isGateAllowed(): Boolean = gateAllowed
@@ -92,8 +95,10 @@ class EngineSessionLifecycleTest {
             ),
         )
 
-        /** A stop closure that records what the transition handed it. */
-        fun stopRecording(): Boolean = lifecycle.stop { wasLive -> stopApplies += wasLive }
+        /** A stop carrying only the reason; the owner's table decides the effects. */
+        fun stopRecording(): Boolean = lifecycle.stop(
+            EngineSessionLifecycle.StopReason(EngineSessionLifecycle.StopReason.Kind.Intentional),
+        )
     }
 
     @Test
@@ -132,8 +137,10 @@ class EngineSessionLifecycleTest {
         assertFalse(owner.lifecycle.start())
         assertTrue(owner.startedEngines.isEmpty())
         assertTrue(owner.published.isEmpty())
-        // The owner published capture OFF for the failed start (the caller writes nothing).
+        // The owner published capture OFF and released routing for the failed start (the
+        // caller writes nothing).
         assertEquals(listOf(false), owner.captureFlags)
+        assertEquals(1, owner.releaseCalls.get())
         Unit
     }
 
@@ -142,6 +149,8 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.throwOnStart = true
         assertFalse(owner.lifecycle.start())
+        // A thrown start releases the routing the attempt may have opened.
+        assertEquals(1, owner.releaseCalls.get())
         // The SAME failing owner still processes a later event (not a fresh owner).
         owner.throwOnStart = false
         var verdict: Boolean? = null
@@ -202,23 +211,41 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
-    fun `row Stop while Live - transition hands wasLive true, no death accounting`() = runBlocking {
+    fun `row Stop while Live - the table applies the full live stop`() = runBlocking {
         val owner = Owner()
         val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
         owner.lifecycle.postAttached(owner.startedEngines[0])
         first.join()
         assertTrue(owner.stopRecording())
-        assertEquals(listOf(true), owner.stopApplies)
+        // The table's Live row ran the live-stop action with the carried reason.
+        assertEquals(1, owner.liveStops.size)
+        assertEquals(EngineSessionLifecycle.StopReason.Kind.Intentional, owner.liveStops[0].kind)
         assertFalse(owner.lifecycle.isStarted)
         assertTrue(owner.deaths.isEmpty())
         Unit
     }
 
     @Test
-    fun `row Stop while Idle - transition hands wasLive false`() {
+    fun `row Stop while Starting - the table stops the engine and releases, no live stop`() = runBlocking {
+        val owner = Owner()
+        val awaiting = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
+        // Stop while the attempt is still Starting (no attach yet).
+        assertTrue(owner.stopRecording())
+        awaiting.join()
+        // Starting row: the attempt holds an engine — stopped and released, no active-capture
+        // log, and the caller's verdict settled false.
+        assertEquals(1, owner.stopEngineAndReleaseCalls.get())
+        assertTrue(owner.liveStops.isEmpty())
+        assertTrue(owner.deaths.isEmpty())
+        Unit
+    }
+
+    @Test
+    fun `row Stop while Idle - the table does nothing`() {
         val owner = Owner()
         assertTrue(owner.stopRecording())
-        assertEquals(listOf(false), owner.stopApplies)
+        assertTrue(owner.liveStops.isEmpty())
+        assertEquals(0, owner.stopEngineAndReleaseCalls.get())
         Unit
     }
 
@@ -228,19 +255,36 @@ class EngineSessionLifecycleTest {
         val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
         owner.lifecycle.postAttached(owner.startedEngines[0])
         first.join()
-        // A start already admitted before shutdown: settles false WITHOUT a second engine.
-        var second: Boolean? = null
-        val secondAwait = launch(Dispatchers.Unconfined) { second = owner.lifecycle.start() }
-        assertEquals(1, owner.startedEngines.size)
-        secondAwait.join()
-        assertEquals(false, second)
-
         owner.lifecycle.shutdown()
-        assertEquals(listOf(true), owner.shutdownStops)
+        assertEquals(listOf(EngineSessionLifecycle.StopReason.Kind.Shutdown), owner.liveStops.map { it.kind })
         assertFalse(owner.lifecycle.isStarted)
         // Post after shutdown: refused from the trySend itself, no hang, no engine.
         assertFalse(owner.lifecycle.start())
         assertEquals(1, owner.startedEngines.size)
+        Unit
+    }
+
+    @Test
+    fun `a start queued with its drain held until shutdown settles false and never starts`() = runBlocking {
+        val pending = mutableListOf<() -> Unit>()
+        val owner = Owner(
+            EngineSessionLifecycle.MainScheduler(
+                isOnMain = { false },
+                runOnMain = { block -> pending += block },
+            ),
+        )
+        // The start is ADMITTED but its drain is still held: nothing has run.
+        var verdict: Boolean? = null
+        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
+        assertEquals(null, verdict)
+        assertTrue(owner.startedEngines.isEmpty())
+        // Shutdown processes the queue in order: the queued start settles false WITHOUT
+        // calling startEngine, then the stop applies.
+        owner.lifecycle.shutdown()
+        assertEquals(false, verdict)
+        assertEquals("no engine may start for the queued start", 0, owner.startedEngines.size)
+        // The shutdown stop itself applies through the table (Idle row: no live-stop action).
+        awaiting.join()
         Unit
     }
 
@@ -281,19 +325,18 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
-    fun `a throwing stop action still leaves the session Idle and settles the verdict`() = runBlocking {
+    fun `a throwing live-stop action still leaves the session Idle and the queue alive`() = runBlocking {
         val owner = Owner()
         val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
         owner.lifecycle.postAttached(owner.startedEngines[0])
         first.join()
-        // The closure throws: the state moved to Idle BEFORE it ran, so the session cannot
-        // linger and the next event is still processed on the SAME owner.
-        owner.lifecycle.stop {
-            error("stop blew up")
-        }
+        // The live-stop ACTION throws: the state moved to Idle BEFORE it ran, so the session
+        // cannot linger and the next event is still processed on the SAME owner.
+        owner.throwInLiveStop = true
+        assertTrue(owner.stopRecording())
         assertFalse(owner.lifecycle.isStarted)
-        assertTrue(owner.stopApplies.isEmpty())
         // The queue is alive: a subsequent start on the same owner is admitted and settles.
+        owner.throwInLiveStop = false
         var verdict: Boolean? = null
         val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
         owner.lifecycle.postAttached(owner.startedEngines[0])

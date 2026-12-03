@@ -58,8 +58,11 @@ internal class EngineSessionLifecycle(
         /** `Live + Ended`: budget from attach-time `ranMs`, capture-stopped log, release, nudge. */
         fun onDeath(session: Session, ranMs: Long)
 
-        /** The Shutdown stop: engine stop (if live), capture off, traces, user-stop log, release. */
-        fun applyShutdownStop(wasLive: Boolean)
+        /**
+         * The LIVE stop's whole effect, decided by the owner's table: stop the engine, release
+         * the route, log the reason and trace, then capture off and mode Off.
+         */
+        fun applyLiveStop(reason: StopReason)
 
         fun isGateAllowed(): Boolean
     }
@@ -85,20 +88,27 @@ internal class EngineSessionLifecycle(
 
     internal enum class Phase { Idle, Starting, Live }
 
+    /**
+     * WHY capture stops. Data, not a closure: the eligibility log's reason string and
+     * user-requested flag are caller-domain facts computed BEFORE posting; the OWNER decides the
+     * effects, keyed on the phase it held (spec round 8). [logReasons] is null when the stop has
+     * no active-capture log (an intentional teardown stop), and set for an eligibility stop or
+     * the destroy path.
+     */
+    internal data class StopReason(
+        val kind: Kind,
+        val logReasons: String? = null,
+        val logUserRequested: Boolean = false,
+    ) {
+        enum class Kind { Eligibility, Intentional, Shutdown }
+    }
+
     private sealed interface Event {
         class StartRequested(val result: CompletableDeferred<Boolean>) : Event
         class Attached(val session: Session) : Event
         class Ended(val session: Session) : Event
 
-        /**
-         * A stop whose reason-specific effects are carried as a closure over the CALLER's own
-         * snapshot (rules, reasons, ids) — never a read of owner state. [apply] runs inside the
-         * stop transition, on Main, after the state has moved to Idle: `wasLive` tells it whether
-         * an engine and capture actually stopped, so the caller never reads owner state after
-         * posting (guru round 6).
-         */
-        class Stop(val apply: (wasLive: Boolean) -> Unit) : Event
-        data object Shutdown : Event
+        class Stop(val reason: StopReason) : Event
     }
 
     // ACTOR STATE — written ONLY by drain() on the Main thread. liveOrStarting/currentSessionId
@@ -181,10 +191,15 @@ internal class EngineSessionLifecycle(
                     actions.startEngine(next)
                 } catch (t: Throwable) {
                     Timber.e(t, "[VoicePipeline] lifecycle start action failed")
+                    actions.releaseRouting()
                     null
                 }
                 if (job == null) {
                     settleStart(false)
+                    // The refused attempt may already hold a confirmed stream (the gate can
+                    // close during readiness): the owner releases what the start opened, since
+                    // the caller writes nothing (review round 8).
+                    actions.releaseRouting()
                     actions.publishCapture(false)
                     return
                 }
@@ -236,21 +251,7 @@ internal class EngineSessionLifecycle(
                 }
             }
 
-            is Event.Stop -> {
-                val wasLive = phase == Phase.Live
-                session?.let { toIdle(it) }
-                settleStart(false)
-                // The carried closure owns the reason-specific effects; it reads only its
-                // parameter, never owner state.
-                event.apply(wasLive)
-            }
-
-            is Event.Shutdown -> {
-                val wasLive = phase == Phase.Live
-                session?.let { toIdle(it) }
-                settleStart(false)
-                actions.applyShutdownStop(wasLive)
-            }
+            is Event.Stop -> applyStop(event.reason)
         }
     }
 
@@ -259,6 +260,28 @@ internal class EngineSessionLifecycle(
         session = null
         phase = Phase.Idle
         liveOrStarting = false
+    }
+
+    /**
+     * ONE TABLE (spec round 8), keyed on the phase the session was in:
+     * - Idle: nothing.
+     * - Starting: stop the engine job, then release the route (no active-capture log); the
+     *   attempt holds an engine that must stop even though capture never went live.
+     * - Live: the full stop — engine, route, reason log, trace, capture off, mode Off.
+     * A refused or throwing start releases the acquisition stream and route, then capture off.
+     */
+    private fun applyStop(reason: StopReason) {
+        val prior = phase
+        session?.let { toIdle(it) }
+        settleStart(false)
+        when (prior) {
+            Phase.Idle -> Unit
+            Phase.Starting -> {
+                actions.stopEngineAndRelease()
+                actions.publishCapture(false)
+            }
+            Phase.Live -> actions.applyLiveStop(reason)
+        }
     }
 
     private fun settleStart(accepted: Boolean) {
@@ -287,10 +310,10 @@ internal class EngineSessionLifecycle(
     }
 
     /**
-     * Posts a stop whose reason-specific effects travel as a closure over the CALLER's snapshot.
-     * Admission stays open (only [shutdown] closes it).
+     * Posts a stop carrying ONLY the reason (spec round 8). Admission stays open — only
+     * [shutdown] closes it.
      */
-    fun stop(apply: (wasLive: Boolean) -> Unit): Boolean = post(Event.Stop(apply))
+    fun stop(reason: StopReason): Boolean = post(Event.Stop(reason))
 
     /**
      * INLINE MAIN SHUTDOWN (onDestroy): send `Shutdown`, close the channel, drain. The closed
@@ -299,7 +322,7 @@ internal class EngineSessionLifecycle(
      */
     fun shutdown() {
         shuttingDown = true
-        channel.trySend(Event.Shutdown)
+        channel.trySend(Event.Stop(shutdownReason))
         channel.close()
         drain()
     }
@@ -320,6 +343,8 @@ internal class EngineSessionLifecycle(
         get() = session
 
     private companion object {
+        private const val REASON_USER_STOP = "user_stop"
+        private val shutdownReason = StopReason(StopReason.Kind.Shutdown, REASON_USER_STOP, true)
         private val defaultIsOnMain: () -> Boolean = {
             try {
                 android.os.Looper.myLooper() === android.os.Looper.getMainLooper()

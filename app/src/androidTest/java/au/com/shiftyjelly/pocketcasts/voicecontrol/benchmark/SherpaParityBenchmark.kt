@@ -169,10 +169,20 @@ class SherpaParityBenchmark {
                 var rms = 0.0
                 for (s in chunk) rms += s.toDouble() * s
                 rms = kotlin.math.sqrt(rms / VAD_CHUNK)
+                // Production gates only the prediction: a gated-out frame still
+                // counts toward the seven-frame silence timeout below.
                 val prob = if (rms >= VAD_RMS_THRESHOLD) {
                     vad.speechProbability(chunk).toDouble()
                 } else {
                     probs.put(0.0)
+                    if (inSpeech) {
+                        silenceRun++
+                        if (silenceRun >= VAD_SILENCE_TIMEOUT_FRAMES) {
+                            val onset = maxOf(0, firstSpeechFrame - VAD_CONTEXT_FRAMES) * VAD_CHUNK
+                            segments.put(JSONArray().put(onset).put((lastSpeechFrame + 1) * VAD_CHUNK))
+                            inSpeech = false
+                        }
+                    }
                     frame++
                     continue
                 }

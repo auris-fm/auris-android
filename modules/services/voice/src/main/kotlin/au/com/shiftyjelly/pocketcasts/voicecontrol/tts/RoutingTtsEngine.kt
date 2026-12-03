@@ -31,8 +31,7 @@ interface LocalModelOwner {
  *
  * The controller is the SINGLETON injected here — production loads its first
  * model through this very object (`triggerLoad` calls `ensureLoaded`), never
- * through a separate instance, so bootstrap cannot dead-end (reviewer
- * d245dc95 #1).
+ * through a separate instance, so bootstrap cannot dead-end.
  */
 class RoutingTtsEngine(
     private val systemEngine: TtsEngine,
@@ -88,6 +87,10 @@ class RoutingTtsEngine(
     }
 
     override suspend fun speak(text: String, language: String): Boolean {
+        // CROSS-ENGINE SUPERSESSION: a newer utterance replaces any in-flight
+        // local one EVEN WHEN this one routes to the system voice — the old
+        // local audio must not keep speaking under or after the replacement.
+        modelController.loadedEngine()?.interrupt()
         val local = localEngineFor(language)
         if (local != null) {
             try {

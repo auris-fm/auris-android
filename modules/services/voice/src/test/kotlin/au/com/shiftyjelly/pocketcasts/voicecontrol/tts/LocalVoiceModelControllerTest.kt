@@ -15,12 +15,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Ownership serialization on the model controller (reviewer d245dc95 #2, #5):
+ * Ownership serialization on the model controller (review, #5):
  * concurrent loads coalesce on one build, a release/delete during a load
  * revokes it before publication, and a delete sticks until an explicit
  * download.
@@ -104,8 +105,29 @@ class LocalVoiceModelControllerTest {
         manager.holdDownload.complete(Unit)
         val result = withTimeout(10_000) { load.await() }
         assertNull("a revoked load must not return an engine", result)
-        assertFalse(controller.state.value is TtsModelState.Loaded)
+        assertEquals("a revoked load must settle, never stay Loading", TtsModelState.Released, controller.state.value)
         assertNull(controller.loadedEngine())
+    }
+
+    @Test
+    fun `a cancelled load is rethrown and never recorded as a failure`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        val load = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
+        manager.enteredDownload.await()
+        load.cancel()
+        try {
+            withTimeout(10_000) { load.await() }
+            fail("cancellation must propagate out of ensureLoaded")
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            // expected
+        }
+        // Give the owner's settling a moment, then assert a settled, non-failed state.
+        kotlinx.coroutines.delay(100)
+        assertFalse(controller.state.value is TtsModelState.Failed)
+        assertFalse(controller.state.value is TtsModelState.Loading)
     }
 
     @Test
@@ -147,6 +169,32 @@ class LocalVoiceModelControllerTest {
         manager.holdDownload.complete(Unit)
         withTimeout(10_000) { explicit.join() }
         assertTrue(controller.loadedEngine() != null)
+    }
+
+    @Test
+    fun `delete survives controller recreation until an explicit re-download`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        withTimeout(10_000) { controller.ensureLoaded() }
+        controller.delete()
+        // A RECREATED controller (process restart) reads the persisted flag.
+        val recreated = controller(manager, factory, context)
+        assertNull(recreated.ensureLoaded())
+        assertEquals(TtsModelState.Absent, recreated.state.value)
+        // An explicit download clears the persisted flag and loads again.
+        manager.holdDownload = CompletableDeferred<Unit>().apply { complete(Unit) }
+        withTimeout(10_000) { recreated.downloadAndWait() }
+        assertTrue(recreated.loadedEngine() != null)
+    }
+
+    /** download() plus a deterministic wait for the load it triggers. */
+    private suspend fun LocalVoiceModelController.downloadAndWait() {
+        download()
+        withTimeout(10_000) {
+            while (state.value !is TtsModelState.Loaded) kotlinx.coroutines.delay(20)
+        }
     }
 
     @Test

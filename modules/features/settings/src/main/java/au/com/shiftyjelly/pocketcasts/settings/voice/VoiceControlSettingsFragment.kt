@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -245,6 +246,9 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 },
                 sharing = sharing,
                 localVoiceState = localVoiceState,
+                localVoiceSizeBytes = produceState<Long?>(null, localVoiceState) {
+                    value = kotlinx.coroutines.withContext(Dispatchers.IO) { localVoiceModelController.installedSizeBytes() }
+                }.value,
                 onSharingChange = { checked ->
                     // The ViewModel owns the ordering: withdraw records the LOCAL stop at the tap
                     // (before any request) and enrolls release the stop only inside the fence.
@@ -277,6 +281,7 @@ private fun VoiceControlSettingsPage(
     statusText: String,
     sharing: VoiceSharingSettingsUiState?,
     localVoiceState: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState,
+    localVoiceSizeBytes: Long?,
     onEnabledChange: (Boolean) -> Unit,
     onSharingChange: (Boolean) -> Unit,
     onDeleteSharedData: () -> Unit,
@@ -354,13 +359,14 @@ private fun VoiceControlSettingsPage(
                         state = localVoiceState,
                         downloadingTemplate = downloadingTemplate,
                         downloadFailedTemplate = downloadFailedText,
+                        sizeBytes = localVoiceSizeBytes,
                     ),
                     toggle = SettingRowToggle.None,
                     indent = false,
                 )
                 // Delete only when a verified copy exists; after a delete the row
                 // disappears and DOWNLOAD appears instead — deletion sticks until
-                // the user downloads again (reviewer d245dc95 #5).
+                // the user downloads again
                 if (localVoiceState != au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent &&
                     localVoiceState !is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed
                 ) {
@@ -441,6 +447,7 @@ private fun VoiceControlSettingsPagePreview(
             statusText = "Active (wake word required)",
             sharing = null,
             localVoiceState = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent,
+            localVoiceSizeBytes = null,
             onEnabledChange = {},
             onSharingChange = {},
             onDeleteSharedData = {},
@@ -480,6 +487,7 @@ internal fun localVoiceRowText(
     state: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState,
     downloadingTemplate: String,
     downloadFailedTemplate: String,
+    sizeBytes: Long? = null,
 ): String = when (state) {
     is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Downloading ->
         downloadingTemplate.format(state.progress)
@@ -489,7 +497,7 @@ internal fun localVoiceRowText(
 
     au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Loaded,
     au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Released,
-    -> "Ready"
+    -> if (sizeBytes != null) "Ready · %s".format(formatBytes(sizeBytes)) else "Ready"
 
     is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed ->
         downloadFailedTemplate
@@ -499,6 +507,12 @@ internal fun localVoiceRowText(
 }
 
 internal fun recognitionRowSecondaryText(rows: RecognitionRows): String = rows.recognitionProgressText.ifEmpty { rows.recognitionText }
+
+/** Row-friendly size: MB with one decimal, GB when at or above 1024 MB. */
+internal fun formatBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024) String.format("%.2f GB", mb / 1024) else String.format("%.1f MB", mb)
+}
 
 // Resolve the provider inside IO: eager injection would load native models on the main thread.
 internal suspend fun readWakeWordReadiness(detector: Provider<WakeWordDetector>): Boolean = withContext(Dispatchers.IO) { detector.get().isReady }

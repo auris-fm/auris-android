@@ -150,11 +150,40 @@ open class ModelManager constructor(
     private val ttsManifestFile: File get() = File(ttsDir, TTS_MANIFEST_FILENAME)
 
     /**
-     * Ready once the manifest was written ATOMICALLY AFTER every asset
-     * verified: the write is the last step of a successful install, so its
-     * presence means the whole set is on disk and hash-checked.
+     * Readiness requires the full verified set, not a marker alone: the
+     * installed manifest is re-parsed and EVERY asset must be present with
+     * its manifest size (sizes were hash-verified at install time). A missing
+     * or truncated asset — the model cannot load or repair from that state —
+     * reports not-ready, so [ensureLocalVoiceModel] re-downloads and repairs.
      */
+    fun isLocalVoiceModelVerified(): Boolean {
+        val manifestFile = ttsManifestFile
+        if (!manifestFile.exists()) return false
+        val release = try {
+            parseTtsManifest(manifestFile.readText())
+        } catch (e: Exception) {
+            Timber.w(e, "Installed TTS manifest unreadable; model needs repair")
+            return false
+        }
+        return release.assets.all { asset ->
+            val f = File(ttsDir, asset.name)
+            f.exists() && f.length() == asset.bytes
+        }
+    }
+
+    /** Kept as the on-disk marker check for tests of the write order. */
     fun isLocalVoiceModelReady(): Boolean = ttsManifestFile.exists()
+
+    /** The verified release's total size in bytes, or null when none is installed. */
+    fun localVoiceReleaseBytes(): Long? {
+        val manifestFile = ttsManifestFile
+        if (!manifestFile.exists()) return null
+        return try {
+            parseTtsManifest(manifestFile.readText()).assets.sumOf { it.bytes }
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     /**
      * Local voice download (spec tts.md §Hosting, "Function-call Release
@@ -164,18 +193,19 @@ open class ModelManager constructor(
      * atomically last. Nothing about the release is pinned in the app.
      */
     open suspend fun ensureLocalVoiceModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isLocalVoiceModelReady()) {
+        if (isLocalVoiceModelVerified()) {
             return@withContext Result.success(Unit)
         }
         downloadMutex.withLock {
-            if (isLocalVoiceModelReady()) {
+            if (isLocalVoiceModelVerified()) {
                 return@withContext Result.success(Unit)
             }
             try {
                 ttsDir.mkdirs()
                 val manifest = downloadText(ttsLatestUrl, "TTS manifest")
                 val release = parseTtsManifest(manifest)
-                release.assets.forEach { asset ->
+                val totalBytes = release.assets.sumOf { it.bytes }
+                release.assets.forEachIndexed { index, asset ->
                     downloadFile(
                         urlStr = asset.url,
                         dest = File(ttsDir, asset.name),
@@ -183,8 +213,16 @@ open class ModelManager constructor(
                         expectedSha256 = asset.sha256,
                         expectedBytes = asset.bytes,
                     )
+                    // Real progress for the Settings row: fraction of the
+                    // release's total bytes after each verified asset.
+                    val done = release.assets.take(index + 1).sumOf { it.bytes }
+                    _ttsInstall.value = TtsInstallProgress(
+                        percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0,
+                        totalBytes = totalBytes,
+                    )
                 }
                 writeAtomically(ttsManifestFile, manifest.toByteArray())
+                _ttsInstall.value = TtsInstallProgress(percent = 100, totalBytes = totalBytes)
                 Timber.i("TTS release %s ready (%d assets)", release.version, release.assets.size)
                 Result.success(Unit)
             } catch (e: Exception) {
@@ -201,6 +239,12 @@ open class ModelManager constructor(
 
     private val _downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val downloadState: StateFlow<ModelDownloadState> = _downloadState.asStateFlow()
+
+    /** TTS install progress; null when no TTS download is running. */
+    data class TtsInstallProgress(val percent: Int, val totalBytes: Long)
+
+    private val _ttsInstall = MutableStateFlow<TtsInstallProgress?>(null)
+    val ttsInstall: StateFlow<TtsInstallProgress?> = _ttsInstall.asStateFlow()
 
     // -- LFM router model --------------------------------------------------
 

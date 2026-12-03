@@ -11,14 +11,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Ordered-control tests for the local engine's ownership and supersession
- * rules (reviewer d245dc95 #2/#3): a newer utterance stops an in-flight
+ * rules (review/#3): a newer utterance stops an in-flight
  * generation at admission, a release during native generation destroys the
  * handle only after generation left it, a cancelled caller propagates
  * cancellation, and a sink-reported short play is incomplete — never success.
  */
+@RunWith(RobolectricTestRunner::class)
 class LocalVoiceTtsEngineTest {
 
     /**
@@ -154,6 +157,74 @@ class LocalVoiceTtsEngineTest {
     }
 
     @Test
+    fun `speech overtakes RUNNING and QUEUED prefill`() = runBlocking {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val native = object : NativeOfflineTts {
+            override val sampleRate = 44_100
+            override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
+                events += "generate:$text"
+                // phrase1 runs long enough for speech to be admitted while it
+                // is mid-generation; its progress callback then stops it.
+                val chunks = if (text == "phrase1") 200 else 3
+                if (callback != null) {
+                    for (chunk in 0 until chunks) {
+                        if (callback(floatArrayOf(0f)) == 0) break
+                        Thread.sleep(5)
+                    }
+                }
+                events += "generate-done:$text"
+                return floatArrayOf(0.1f, 0.2f, 0.3f)
+            }
+            override fun release() {
+                events += "native-release"
+            }
+        }
+        val eng = engine(native)
+        // Queue two prefill phrases; the first runs long.
+        eng.prefill(listOf("phrase1", "phrase2"), "en")
+        // Admit speech while phrase1 is mid-generation: the admission
+        // invalidates the RUNNING phrase, and the priority slot runs speech
+        // before the QUEUED phrase2.
+        val outcome = withTimeout(10_000) { eng.speakOrSuperseded("Done.", "en") }
+        assertEquals(LocalSpeakOutcome.PLAYED, outcome)
+        // Speech completed BEFORE phrase2 ever started generating.
+        val speechDone = events.indexOf("generate-done:Done.")
+        val phrase2Start = events.indexOf("generate:phrase2")
+        assertTrue("events: $events", speechDone in 0 until phrase2Start)
+    }
+
+    @Test
+    fun `a stale ticket never starts native generation`() = runBlocking {
+        val generated = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val native = object : NativeOfflineTts {
+            override val sampleRate = 44_100
+            override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
+                generated += text
+                return floatArrayOf(0.1f)
+            }
+            override fun release() {}
+        }
+        val eng = engine(native)
+        // Hold the caller in the QUEUE (generation not yet running): the ticket
+        // check at the front of the task must skip the native call entirely.
+        val started = CompletableDeferred<Unit>()
+        val hold = CompletableDeferred<Unit>()
+        val gatedNative = FakeNative(mutableListOf(), enterGenerate = started, hold = hold)
+        val gatedEng = engine(gatedNative)
+        val blocker = launch { gatedEng.speakOrSuperseded("Paused.", "en") }
+        started.await() // a foreground task is occupying the worker
+        val job = launch { eng.speakOrSuperseded("Paused.", "en") }
+        // Cancel while `job`'s task is still queued behind the blocker...
+        job.cancel()
+        kotlinx.coroutines.delay(100)
+        // ...then free the worker so the queued task's ticket check runs.
+        hold.complete(Unit)
+        blocker.join()
+        kotlinx.coroutines.delay(200)
+        assertTrue("no native generation for a stale ticket: $generated", generated.isEmpty())
+    }
+
+    @Test
     fun `sink-reported short play is incomplete, never success`() = runBlocking {
         val eng = engine(FakeNative(mutableListOf()), FakeSink(playedFraction = 0.5f))
         try {
@@ -163,6 +234,58 @@ class LocalVoiceTtsEngineTest {
             return@runBlocking
         }
         fail("expected TtsPlaybackIncompleteException")
+    }
+
+    @Test
+    fun `a write error releases the track exactly once (finally cleanup)`() {
+        val released = java.util.concurrent.atomic.AtomicInteger()
+        val sink = AudioTrackLocalAudioSink(org.robolectric.RuntimeEnvironment.getApplication())
+        sink.trackHandleFactoryForTest = { _ ->
+            object : TrackHandle {
+                override fun play() {}
+                override fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int = throw IllegalStateException("track write failed")
+                override val playbackHeadPosition: Int get() = 0
+                override fun pause() {}
+                override fun flush() {}
+                override fun stop() {}
+                override fun release() {
+                    released.incrementAndGet()
+                }
+            }
+        }
+        try {
+            sink.play(FloatArray(4_096), 44_100)
+            fail("write failure must surface")
+        } catch (expected: IllegalStateException) {
+            // expected
+        }
+        assertEquals("the finally cleanup owns release", 1, released.get())
+    }
+
+    @Test
+    fun `a play error releases the track exactly once (finally cleanup)`() {
+        val released = java.util.concurrent.atomic.AtomicInteger()
+        val sink = AudioTrackLocalAudioSink(org.robolectric.RuntimeEnvironment.getApplication())
+        sink.trackHandleFactoryForTest = { _ ->
+            object : TrackHandle {
+                override fun play() = throw IllegalStateException("track play failed")
+                override fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int = sizeInFrames
+                override val playbackHeadPosition: Int get() = 0
+                override fun pause() {}
+                override fun flush() {}
+                override fun stop() {}
+                override fun release() {
+                    released.incrementAndGet()
+                }
+            }
+        }
+        try {
+            sink.play(FloatArray(4_096), 44_100)
+            fail("play failure must surface")
+        } catch (expected: IllegalStateException) {
+            // expected
+        }
+        assertEquals(1, released.get())
     }
 
     @Test
@@ -190,6 +313,10 @@ class LocalVoiceTtsEngineTest {
         delay(100)
         job.cancel()
         job.join()
+        // join() returns when the CALLER unwinds; the worker task notices the
+        // cancellation within one sink poll. Wait for it.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!stopCheckObserved && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertTrue("sink's stop check must observe the cancellation", stopCheckObserved)
     }
 }

@@ -132,16 +132,20 @@ class RoutingTtsEngineTest {
         var result = LocalSpeakOutcome.PLAYED
         var throwOnSpeak: Exception? = null
         val spoken = mutableListOf<Pair<String, String>>()
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         override suspend fun speak(text: String, language: String): Boolean = when (speakOrSuperseded(text, language)) {
             LocalSpeakOutcome.PLAYED -> true
             else -> false
         }
         override suspend fun speakOrSuperseded(text: String, language: String): LocalSpeakOutcome {
             throwOnSpeak?.let { throw it }
+            events += "speak:$text"
             spoken += text to language
             return result
         }
-        override fun interrupt() {}
+        override fun interrupt() {
+            events += "interrupt"
+        }
         override fun release() {}
         override suspend fun warmUp(language: String) {}
         override fun prefill(texts: List<String>, language: String) {}
@@ -275,6 +279,18 @@ class RoutingTtsEngineTest {
             // The platform path was NOT invoked: a cancelled utterance is not a failure.
             assertTrue(system.spoken.isEmpty())
         }
+    }
+
+    @Test
+    fun `a system-routed speak invalidates the in-flight local utterance first`() = runTest {
+        val system = RecordingEngine()
+        val local = FakeLocalEngine()
+        val routing = engine(system, local, backgroundScope)
+        // An unmapped language routes to the system voice; the previous local
+        // utterance must be interrupted BEFORE the system voice speaks.
+        assertTrue(routing.speak("Paused.", "it"))
+        assertEquals(listOf("Paused." to "it"), system.spoken)
+        assertEquals("the local engine was interrupted before the system voice spoke", listOf("interrupt"), local.events)
     }
 
     @Test

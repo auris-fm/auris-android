@@ -11,11 +11,8 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import java.io.File
-import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.withContext
 
 /**
  * Seam over the native `OfflineTts` so engine logic is unit-testable without
@@ -109,28 +106,59 @@ class DrainWatcher(private val writtenFrames: Int) {
     fun shouldKeepWaiting(headPosition: Int): Boolean = headPosition < writtenFrames
 }
 
+/**
+ * The track operations the sink needs, so the sink's cleanup ordering is
+ * testable at the seam (a throwing write/play and a release record) without a
+ * real AudioTrack.
+ */
+interface TrackHandle {
+    fun play()
+    fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int
+    val playbackHeadPosition: Int
+    fun pause()
+    fun flush()
+    fun stop()
+    fun release()
+}
+
+/** The real track: forwards to the platform `AudioTrack` (blocking float writes). */
+private class AudioTrackHandle(private val t: AudioTrack) : TrackHandle {
+    override fun play() = t.play()
+    override fun write(samples: FloatArray, offsetInFrames: Int, sizeInFrames: Int): Int = t.write(samples, offsetInFrames, sizeInFrames, AudioTrack.WRITE_BLOCKING)
+    override val playbackHeadPosition: Int get() = t.playbackHeadPosition
+    override fun pause() = t.pause()
+    override fun flush() = t.flush()
+    override fun stop() = t.stop()
+    override fun release() = t.release()
+}
+
 /** Real sink: float PCM through an `AudioTrack` with usage MEDIA (spec arch/android.md). */
 class AudioTrackLocalAudioSink(
     @Suppress("unused") private val context: Context,
 ) : LocalAudioSink {
 
-    private var track: AudioTrack? = null
+    private var track: TrackHandle? = null
 
     @Volatile private var stopRequested = false
 
-    override fun play(
-        samples: FloatArray,
-        sampleRate: Int,
-        stopCheck: () -> Boolean,
-        onWritten: (Int) -> Unit,
-    ): Int {
-        stopRequested = false
+    /**
+     * Track-construction seam for controls (same shape as the platform
+     * engine's): a test can supply a track handle that throws from write or
+     * play and records release, making the finally-cleanup observable at the
+     * instance boundary. Null uses real AudioTrack construction — production
+     * behavior is the same code path with the default null.
+     */
+    internal var trackHandleFactoryForTest: ((Int) -> TrackHandle?)? = null
+
+    private fun buildTrack(sampleRate: Int): TrackHandle? {
+        val factory = trackHandleFactoryForTest
+        if (factory != null) return factory.invoke(sampleRate)
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_FLOAT,
         ).coerceAtLeast(sampleRate / 4)
-        val t = AudioTrack.Builder()
+        return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -147,37 +175,53 @@ class AudioTrackLocalAudioSink(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(minBuf)
             .build()
+            .let(::AudioTrackHandle)
+    }
+
+    override fun play(
+        samples: FloatArray,
+        sampleRate: Int,
+        stopCheck: () -> Boolean,
+        onWritten: (Int) -> Unit,
+    ): Int {
+        stopRequested = false
+        val t = buildTrack(sampleRate) ?: throw IllegalStateException("AudioTrack construction failed")
         track = t
-        t.play()
         var written = 0
-        // Small blocking chunks: each write is bounded, so a stop or a cancelled
-        // caller is noticed between chunks instead of inside a full-utterance
-        // blocking write.
-        val chunk = (sampleRate / 10).coerceAtLeast(256)
-        while (written < samples.size && !stopRequested && !stopCheck()) {
-            val n = t.write(samples, written, minOf(chunk, samples.size - written), AudioTrack.WRITE_BLOCKING)
-            if (n <= 0) break
-            written += n
-            onWritten(written)
+        try {
+            t.play()
+            // Small blocking chunks: each write is bounded, so a stop or a
+            // cancelled caller is noticed between chunks instead of inside a
+            // full-utterance blocking write.
+            val chunk = (sampleRate / 10).coerceAtLeast(256)
+            while (written < samples.size && !stopRequested && !stopCheck()) {
+                val n = t.write(samples, written, minOf(chunk, samples.size - written))
+                if (n <= 0) break
+                written += n
+                onWritten(written)
+            }
+            // Drain: wait until the head reaches what was actually WRITTEN, not a
+            // target captured before the writes (the blocking writes above queue
+            // everything, so a pre-write head read would already read as complete).
+            val drain = DrainWatcher(written)
+            while (drain.shouldKeepWaiting(t.playbackHeadPosition) && !stopRequested && !stopCheck()) {
+                SystemClock.sleep(20)
+            }
+            val played = t.playbackHeadPosition.coerceAtLeast(0).coerceAtMost(written)
+            return played
+        } finally {
+            // EXCEPTION-SAFE cleanup: play is the ONE owner, and it releases the
+            // track on every exit path — success, stop, cancellation, or a write/
+            // play error — so a playback failure can never leak the track.
+            stopRequested = true
+            runCatching {
+                t.pause()
+                t.flush()
+                t.stop()
+            }
+            t.release()
+            if (track === t) track = null
         }
-        // Drain: wait until the head reaches what was actually WRITTEN, not a
-        // target captured before the writes (the blocking writes above queue
-        // everything, so a pre-write head read would already read as complete).
-        val drain = DrainWatcher(written)
-        while (drain.shouldKeepWaiting(t.playbackHeadPosition) && !stopRequested && !stopCheck()) {
-            SystemClock.sleep(20)
-        }
-        val played = t.playbackHeadPosition.coerceAtLeast(0).coerceAtMost(written)
-        // Play is the ONE cleanup owner: stop() from another thread only pauses
-        // and flushes; the track is released exactly here, on the playing path.
-        runCatching {
-            t.pause()
-            t.flush()
-            t.stop()
-        }
-        t.release()
-        if (track === t) track = null
-        return played
     }
 
     override fun stop(): Int {
@@ -199,14 +243,18 @@ class AudioTrackLocalAudioSink(
 /**
  * The local voice engine (spec tts.md; arch/android.md §Local voice).
  *
- * One worker generates audio on a dedicated single-thread dispatcher. Real
- * speech invalidates everything older AT ADMISSION — before it reaches the
- * worker — so an in-flight generation's progress callback stops the native
- * call, an in-flight playback is stopped through the sink, and the new
- * utterance overtakes queued prefill between phrases (one prefill phrase per
- * worker task). Cancellation of the calling job propagates through synthesis
- * (the callback checks the job) and playback (the sink's stop check) and is
- * rethrown, never turned into a system-voice fallback.
+ * One worker thread runs generation and playback from a PRIORITY queue:
+ * foreground-first — real speech and native teardown sit in the priority slot
+ * the worker checks before every queued prefill phrase, so speech never waits
+ * behind background generation. Real speech also invalidates everything older
+ * AT ADMISSION — before it reaches the worker — so an in-flight generation's
+ * progress callback stops the native call, an in-flight playback is stopped
+ * through the sink, and both the running and the queued prefill phrases are
+ * dead before speech starts. Every ticket is re-checked BEFORE native
+ * generation begins, not only inside its callback. Cancellation of the
+ * calling job propagates through synthesis (the callback checks the job) and
+ * playback (the sink's stop check) and is rethrown, never turned into a
+ * system-voice fallback.
  *
  * Per [TtsEngine.speak]: returns false when the model is not loaded or the job
  * was superseded or generation failed with empty audio (caller falls back);
@@ -222,9 +270,37 @@ class LocalVoiceTtsEngine(
 ) : TtsEngine,
     SupersessionAwareLocalTts {
 
-    /** Single-threaded generation+playback worker (spec: dedicated single-thread dispatcher). */
-    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "local-voice-tts").apply { isDaemon = true } }
-    private val workerDispatcher = worker.asCoroutineDispatcher()
+    /** Worker-task with a priority: lower runs first; seq keeps FIFO within a priority. */
+    private class WorkerTask(val priority: Int, val seq: Long, val block: () -> Unit) : Comparable<WorkerTask> {
+        override fun compareTo(other: WorkerTask): Int = if (priority != other.priority) priority - other.priority else (seq - other.seq).toInt()
+    }
+
+    /**
+     * The single worker thread and its priority queue. Foreground-first:
+     * speech (and native teardown) enter at [PRIORITY_FOREGROUND], prefill at
+     * [PRIORITY_PREFILL], so the worker never starts a prefill phrase while a
+     * foreground task is queued — and the ticket re-check kills a phrase that
+     * was queued before speech was admitted.
+     */
+    private val queue = java.util.concurrent.PriorityBlockingQueue<WorkerTask>()
+    private var taskSeq = 0L
+    private val workerThread = Thread(
+        {
+            while (true) {
+                runCatching { queue.take().block() }
+            }
+        },
+        "local-voice-tts",
+    ).apply {
+        isDaemon = true
+        start()
+    }
+
+    @Synchronized private fun nextSeq(): Long = ++taskSeq
+
+    private fun submit(priority: Int, block: () -> Unit) {
+        queue.add(WorkerTask(priority, nextSeq(), block))
+    }
 
     private val lock = Any()
 
@@ -246,8 +322,8 @@ class LocalVoiceTtsEngine(
      */
     override fun prefill(texts: List<String>, language: String) {
         for (text in texts) {
-            worker.execute {
-                if (released) return@execute
+            submit(PRIORITY_PREFILL) {
+                if (released) return@submit
                 generateIntoCache(PrefillJob(text, language))
             }
         }
@@ -259,6 +335,11 @@ class LocalVoiceTtsEngine(
         val atGeneration = synchronized(lock) { generation }
         val cached = phraseCache.get(modelName, job.text, speakerId)
         if (cached != null) return
+        // Ticket re-check BEFORE native generation starts: the phrase may have
+        // queued before speech was admitted; the priority slot already made it
+        // wait, and a stale ticket means it must never call into the native
+        // engine at all.
+        if (synchronized(lock) { generation != atGeneration || released }) return
         val samples = nativeTts.generate(
             job.text,
             speakerId,
@@ -307,30 +388,52 @@ class LocalVoiceTtsEngine(
         // native callback and the blocking sink even though neither runs on
         // this dispatcher.
         val myJob = coroutineContext[Job]
-        return withContext(workerDispatcher) {
-            val cached = phraseCache.get(modelName, text, speakerId)
-            if (cached != null) {
-                return@withContext playOrOutcome(cached.samples, cached.sampleRate, myGeneration, myJob)
+        // Foreground-first: the utterance runs in the priority slot, ahead of
+        // any queued prefill phrase; a ticket check before generation start
+        // kills a job superseded or cancelled while it waited in the queue.
+        val outcome = kotlinx.coroutines.CompletableDeferred<LocalSpeakOutcome>()
+        submit(PRIORITY_FOREGROUND) {
+            if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) {
+                if (myJob?.isCancelled == true) {
+                    outcome.completeExceptionally(kotlinx.coroutines.CancellationException("utterance cancelled before generation"))
+                } else {
+                    outcome.complete(LocalSpeakOutcome.SUPERSEDED)
+                }
+                return@submit
             }
-            val samples = nativeTts.generate(
-                text,
-                speakerId,
-                1.0f,
-                NUM_STEPS,
-                language,
-                callback = { _ ->
-                    // Progress callback stops generation once superseded,
-                    // released, or the calling job was cancelled.
-                    if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) 0 else 1
-                },
-            )
-            val superseded = synchronized(lock) { generation != myGeneration || released }
-            if (superseded) return@withContext LocalSpeakOutcome.SUPERSEDED
-            if (myJob?.isCancelled == true) throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
-            if (samples.isEmpty()) return@withContext LocalSpeakOutcome.FAILED
-            phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
-            playOrOutcome(samples, nativeTts.sampleRate, myGeneration, myJob)
+            try {
+                outcome.complete(runUtterance(text, language, myGeneration, myJob))
+            } catch (t: Throwable) {
+                outcome.completeExceptionally(t)
+            }
         }
+        return outcome.await()
+    }
+
+    /** The cached-hit or generate-then-play path; runs on the worker thread. */
+    private fun runUtterance(text: String, language: String, myGeneration: Int, myJob: Job?): LocalSpeakOutcome {
+        val cached = phraseCache.get(modelName, text, speakerId)
+        if (cached != null) {
+            return playOrOutcome(cached.samples, cached.sampleRate, myGeneration, myJob)
+        }
+        val samples = nativeTts.generate(
+            text,
+            speakerId,
+            1.0f,
+            NUM_STEPS,
+            language,
+            callback = { _ ->
+                // Progress callback stops generation once superseded,
+                // released, or the calling job was cancelled.
+                if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) 0 else 1
+            },
+        )
+        val superseded = synchronized(lock) { generation != myGeneration || released }
+        if (superseded) return LocalSpeakOutcome.SUPERSEDED
+        if (myJob?.isCancelled == true) throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
+        if (samples.isEmpty()) return LocalSpeakOutcome.FAILED
+        phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
+        return playOrOutcome(samples, nativeTts.sampleRate, myGeneration, myJob)
     }
 
     /** Renders a playback-buffer reference for the signal filter (platform-path parity). */
@@ -391,13 +494,17 @@ class LocalVoiceTtsEngine(
         }
         audioSink.stop()
         // Destroy the native handle on the worker, AFTER whatever generation
-        // is in flight has left it: the queued release task runs behind the
-        // current task on this single-thread executor.
-        worker.execute { nativeTts.release() }
-        worker.shutdown()
+        // is in flight has left it: the teardown task enters the FOREGROUND
+        // slot, so it runs before any queued prefill phrase, and behind the
+        // in-flight task on this single thread.
+        submit(PRIORITY_FOREGROUND) { nativeTts.release() }
     }
 
     companion object {
+        /** Priority slots for the foreground-first worker. */
+        const val PRIORITY_FOREGROUND = 0
+        const val PRIORITY_PREFILL = 1
+
         /** Spec default: int8 Supertonic runs 5 diffusion steps; fewer garble (device sweep). */
         const val NUM_STEPS = 5
 

@@ -2888,18 +2888,14 @@ class VoiceControlModeObserverAvailabilityTest {
             // proof the rule processed this enumeration, before any no-change assertion.
             fun lastIdentity(): String = getField(harness.service, "lastConnectedInputIdentity") as String
 
-            fun observe(bumps: Int): Int {
-                var b = bumps
+            fun observe(): Unit {
                 restartSignal.value = restartSignal.value + 1L
                 Thread.sleep(600) // past the monitor's 500 ms debounce, so later steps see settled state
                 testScheduler.advanceTimeBy(600.milliseconds)
-                if (harness.hardware.attachCount < 2 && b < 5) {
-                    restartSignal.value = restartSignal.value + 1L
-                    b++
-                }
-                return b
             }
-            var bumps = 1
+
+            // The identity the observer recorded at the death — the transition baseline.
+            val identityAtDeath = lastIdentity()
 
             // THE BLIP: the SCO input vanishes from the enumeration; the built-in mic stays.
             deviceSet.set(
@@ -2910,9 +2906,13 @@ class VoiceControlModeObserverAvailabilityTest {
                 ),
             )
             harness.monitor.onDevicesChanged()
+            // FILTER-INDEPENDENT BARRIER: the rule processed this enumeration when the identity
+            // it recorded moved off the death value — under the filtered compare that is the
+            // empty external set, under the unfiltered one the built-in-only id. Either way the
+            // settle rule has seen the blip before the no-change asserts run.
             awaitState("the blip observed by the settle rule", probe = { harness.wedgeState() }) {
-                bumps = observe(bumps)
-                lastIdentity() == ""
+                observe()
+                lastIdentity() != identityAtDeath
             }
             assertFalse("the built-in-only blip does not re-arm", harness.restartAvailable())
             assertEquals("the built-in-only blip admits nothing", idAfterDeaths, harness.admittedSessionId())
@@ -2927,8 +2927,8 @@ class VoiceControlModeObserverAvailabilityTest {
             )
             harness.monitor.onDevicesChanged()
             awaitState("the return observed by the settle rule", probe = { harness.wedgeState() }) {
-                bumps = observe(bumps)
-                lastIdentity() == "41"
+                observe()
+                lastIdentity() == identityAtDeath
             }
             assertFalse("the return to the death set does not re-arm", harness.restartAvailable())
             assertEquals("the return admits nothing", idAfterDeaths, harness.admittedSessionId())

@@ -444,9 +444,7 @@ class ModelManager @Inject constructor(
     }
 
     private fun replaceAtomically(source: File, dest: File) {
-        // rename(2) either way; the java.io path is the same syscall and also
-        // works where android.system.Os is stubbed (Robolectric).
-        if (!source.renameTo(dest)) Os.rename(source.absolutePath, dest.absolutePath)
+        Os.rename(source.absolutePath, dest.absolutePath)
     }
 
     private fun computeSha256(file: File): String {

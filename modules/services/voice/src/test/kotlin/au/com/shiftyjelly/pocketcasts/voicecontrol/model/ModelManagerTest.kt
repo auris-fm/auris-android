@@ -18,7 +18,21 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+/** Robolectric stubs `Os.rename` to a no-op; this shadow performs the real rename. */
+@org.robolectric.annotation.Implements(android.system.Os::class)
+class ShadowOsRealRename {
+    companion object {
+        @JvmStatic
+        fun rename(source: String, dest: String) {
+            if (!java.io.File(source).renameTo(java.io.File(dest))) {
+                throw android.system.ErrnoException("rename", android.system.OsConstants.EBADF)
+            }
+        }
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(shadows = [ShadowOsRealRename::class])
 class ModelManagerTest {
     @get:Rule val tempDir = TemporaryFolder()
 

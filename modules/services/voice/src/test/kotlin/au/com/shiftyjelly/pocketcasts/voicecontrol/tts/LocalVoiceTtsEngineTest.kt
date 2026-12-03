@@ -33,8 +33,14 @@ class LocalVoiceTtsEngineTest {
         private val events: MutableList<String>,
         private val enterGenerate: CompletableDeferred<Unit>? = null,
         private val hold: CompletableDeferred<Unit>? = null,
+        /** When set, the sample-rate getter parks until it completes. */
+        private val rateGate: CompletableDeferred<Unit>? = null,
     ) : NativeOfflineTts {
-        override val sampleRate = 44_100
+        override val sampleRate: Int
+            get() {
+                rateGate?.let { kotlinx.coroutines.runBlocking { it.await() } }
+                return 44_100
+            }
         override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
             events += "generate:$text"
             enterGenerate?.complete(Unit)
@@ -508,27 +514,34 @@ class LocalVoiceTtsEngineTest {
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val entered = CompletableDeferred<Unit>()
         val hold = CompletableDeferred<Unit>()
-        val native = FakeNative(events, enterGenerate = entered, hold = hold)
+        val rateGate = CompletableDeferred<Unit>()
+        // The rate gate parks the worker at the sample-rate read. The FIXED
+        // path reads the rate before the locked decision, so the worker parks
+        // with no verdict taken and no lock held; the OLD path read the rate
+        // only inside the put call, i.e. after the verdict had passed — so
+        // the same hold sits strictly between verdict and insertion there.
+        val native = FakeNative(events, enterGenerate = entered, hold = hold, rateGate = rateGate)
         val cache = PhraseCache()
         val eng = engine(native, cache = cache)
         val model = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
-        // One utterance parks mid-generation.
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("RetiredPhrase", "en") }
         withTimeout(10_000) { entered.await() }
         hold.complete(Unit)
-        // Deterministic reach: wait until generation has RETURNED (the worker
-        // is now in the post-generation decision stretch).
+        // Generation has returned; the worker is parked at the rate read.
         withTimeout(10_000) {
             while ("generate-done:RetiredPhrase" !in events) delay(5)
         }
-        delay(10) // the worker is through the verdict and (in the broken order) parked in the verdict-put stretch
-        // The engine retires and the model's entries are evicted while the
-        // worker is between generation and its cache decision. The verdict,
-        // cancellation and insertion are one critical section with engine
-        // retirement: whatever the timing, the retired utterance must never
-        // leave its phrase behind for a successor to resolve.
-        eng.release()
-        cache.evictModel(model)
+        try {
+            // Retirement + eviction land BEFORE the parked worker can reach
+            // its insertion point. In the fixed ordering the verdict inside
+            // the final locked decision then sees RELEASED and the retired
+            // utterance inserts nothing; the old ordering, whose verdict had
+            // already passed, inserts after this eviction and fails.
+            eng.release()
+            cache.evictModel(model)
+        } finally {
+            rateGate.complete(Unit)
+        }
         withTimeout(10_000) { speech.await() }
         // Give a (broken) post-eviction insertion every chance to land.
         delay(200)

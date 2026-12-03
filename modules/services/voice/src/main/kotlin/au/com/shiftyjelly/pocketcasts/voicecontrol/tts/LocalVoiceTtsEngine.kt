@@ -488,6 +488,9 @@ class LocalVoiceTtsEngine(
                 if (verdict(myGeneration) != null || myJob?.isCancelled == true) 0 else 1
             },
         )
+        // The rate is read BEFORE the final locked decision: the fixed path
+        // never blocks inside the retirement lock.
+        val rate = nativeTts.sampleRate
         // Verdict, cancellation and the cache insertion are ONE critical
         // section under the engine lock — the same lock engine retirement
         // (release) takes — exactly like prefill's insert: a release that
@@ -505,7 +508,7 @@ class LocalVoiceTtsEngine(
                 myJob?.isCancelled == true -> GenerationDecision.Cancelled
                 samples.isEmpty() -> GenerationDecision.Outcome(LocalSpeakOutcome.FAILED)
                 else -> {
-                    phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
+                    phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, rate))
                     GenerationDecision.Proceed
                 }
             }
@@ -514,7 +517,7 @@ class LocalVoiceTtsEngine(
             is GenerationDecision.Outcome -> decision.outcome
             GenerationDecision.Cancelled ->
                 throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
-            GenerationDecision.Proceed -> playOrOutcome(samples, nativeTts.sampleRate, myGeneration, myJob)
+            GenerationDecision.Proceed -> playOrOutcome(samples, rate, myGeneration, myJob)
         }
     }
 

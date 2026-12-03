@@ -365,9 +365,9 @@ private fun VoiceControlSettingsPage(
                     toggle = SettingRowToggle.None,
                     indent = false,
                 )
-                // Delete only when a verified copy exists; delete is not
-                // sticky — after a delete the row disappears and DOWNLOAD
-                // appears instead (it resumes).
+                // Delete only when a verified copy exists. The delete choice
+                // is durable: the automatic download stays off until this
+                // row's Download tap, which resumes into the same row.
                 if (localVoiceActions.showDelete) {
                     SettingRow(
                         primaryText = stringResource(LR.string.voice_control_local_voice_delete),

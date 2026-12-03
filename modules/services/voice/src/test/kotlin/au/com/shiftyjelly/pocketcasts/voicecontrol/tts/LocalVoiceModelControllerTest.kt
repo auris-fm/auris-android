@@ -273,33 +273,49 @@ class LocalVoiceModelControllerTest {
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
         // Install through the REAL promote path (Os shadow performs the rename).
-        val installer = controller(manager, factory, context)
-        withTimeout(10_000) { installer.ensureLoaded() }
-        // Baseline: the promoted install derives Ready.
-        val full = controller(manager, factory, context)
+        val c = controller(manager, factory, context)
+        withTimeout(10_000) { c.ensureLoaded() }
+        // Baseline: the promoted install derives Ready. release() reconciles
+        // from disk on the owner, so a published Released proves the initial
+        // owner work finished and the verified set is on disk.
+        c.release()
         withTimeout(10_000) {
-            while (full.state.value != TtsModelState.Released) kotlinx.coroutines.delay(20)
+            while (c.state.value != TtsModelState.Released) kotlinx.coroutines.delay(20)
         }
-        // A missing file: Download, not Ready.
+        // One defect at a time, each from a valid promoted install. The
+        // release reconciliation re-derives from disk deterministically on
+        // the owner (FIFO after the initial derivation), so the check can
+        // never race a not-yet-run initial read.
         val voice = java.io.File(manager.ttsDir, "voice.bin")
-        voice.delete()
-        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
-        // A wrong-length file: Download, not Ready.
-        voice.writeText("bytes:voice.bin!")
-        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
-        // A missing installed manifest: Download, not Ready.
-        java.io.File(manager.ttsDir, "manifest.json").delete()
-        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
-    }
+        val manifest = java.io.File(manager.ttsDir, "manifest.json")
 
-    /** Waits for a freshly built controller's initial disk derivation to publish. */
-    private suspend fun LocalVoiceModelController.awaitDerived(): TtsModelState {
+        // A missing file: Download, not Ready.
+        voice.delete()
+        c.release()
         withTimeout(10_000) {
-            while (state.value != TtsModelState.Released && state.value != TtsModelState.Absent) {
-                kotlinx.coroutines.delay(20)
-            }
+            while (c.state.value != TtsModelState.Absent) kotlinx.coroutines.delay(20)
         }
-        return state.value
+        // A wrong-length file: Download, not Ready.
+        withTimeout(10_000) { c.ensureLoaded() } // repairs via a fresh install
+        withTimeout(10_000) {
+            while (c.state.value != TtsModelState.Loaded) kotlinx.coroutines.delay(20)
+        }
+        val good = voice.readText()
+        voice.writeText(good + "x")
+        c.release()
+        withTimeout(10_000) {
+            while (c.state.value != TtsModelState.Absent) kotlinx.coroutines.delay(20)
+        }
+        // A missing installed manifest: Download, not Ready.
+        withTimeout(10_000) { c.ensureLoaded() }
+        withTimeout(10_000) {
+            while (c.state.value != TtsModelState.Loaded) kotlinx.coroutines.delay(20)
+        }
+        manifest.delete()
+        c.release()
+        withTimeout(10_000) {
+            while (c.state.value != TtsModelState.Absent) kotlinx.coroutines.delay(20)
+        }
     }
 
     @Test

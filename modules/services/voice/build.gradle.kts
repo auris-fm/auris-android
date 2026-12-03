@@ -81,6 +81,8 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.hilt.work)
     implementation(libs.mlkit.translate)
+    // Local voice model release archives are tar.bz2 (supertonic upstream).
+    implementation(libs.commons.compress)
 
     implementation(libs.moshi)
     implementation(platform(libs.firebase.bom))

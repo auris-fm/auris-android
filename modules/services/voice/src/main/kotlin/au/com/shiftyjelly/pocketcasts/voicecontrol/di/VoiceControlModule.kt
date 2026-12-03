@@ -314,6 +314,24 @@ abstract class VoiceControlModule {
 
         @Provides
         @Singleton
+        fun localVoiceModelController(
+            @ApplicationContext context: Context,
+            modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+            cache: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+                context = context.applicationContext,
+                modelManager = modelManager,
+                cache = cache,
+            )
+
+        @Provides
+        @Singleton
+        fun providePhraseCache(): au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache()
+
+        @Provides
+        @Singleton
         fun provideAudioFeedbackRenderer(
             earconPlayer: EarconPlayer,
             ttsEngine: TtsEngine,
@@ -352,13 +370,27 @@ abstract class VoiceControlModule {
         fun provideTtsEngine(
             @ApplicationContext context: Context,
             playbackBufferRecorder: PlaybackBufferRecorder,
-        ): TtsEngine = AndroidPlatformTtsEngine(
-            context,
-            playbackBufferRecorder,
-        ) { onInitialized ->
-            TextToSpeech(context.applicationContext) { status ->
-                onInitialized(status == TextToSpeech.SUCCESS)
+            modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+            modelsReady: ModelsReadyCondition,
+            @ApplicationScope scope: CoroutineScope,
+        ): TtsEngine {
+            val systemEngine = AndroidPlatformTtsEngine(
+                context,
+                playbackBufferRecorder,
+            ) { onInitialized ->
+                TextToSpeech(context.applicationContext) { status ->
+                    onInitialized(status == TextToSpeech.SUCCESS)
+                }
             }
+            val phraseCache = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache()
+            val controller = localVoiceModelController(context, modelManager, phraseCache)
+            return au.com.shiftyjelly.pocketcasts.voicecontrol.tts.RoutingTtsEngine(
+                systemEngine = systemEngine,
+                modelController = controller,
+                localEngineFactory = { controller.loadedEngine() },
+                modelsReady = modelsReady,
+                scope = scope,
+            )
         }
 
         /**

@@ -300,7 +300,18 @@ class VoiceControlModeObserverAvailabilityTest {
         var startStreamCount = 0
         var closeCount = 0
 
+        /** When set, the native attach is HELD inside the engine's capture start: the attach
+         *  callback (and everything after it) does not run until the latch is released. This is
+         *  the mid-start window — the native start has the OLD mode, the owner can still receive
+         *  a newer one. */
+        @Volatile var holdAttachLatch: java.util.concurrent.CountDownLatch? = null
+        @Volatile var startHoldReached = false
+
         override fun startCaptureAndVad(sampleRate: Int, channels: Int, assetManager: android.content.res.AssetManager): Boolean {
+            holdAttachLatch?.let {
+                startHoldReached = true
+                it.await()
+            }
             if (!capturing || failVadAttach) return false
             attachCount++
             return true
@@ -510,6 +521,8 @@ class VoiceControlModeObserverAvailabilityTest {
         wiredInput: Boolean = false,
         startIsolated: Boolean = false,
         deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
+        holdAttach: Boolean = false,
+        graceTimeoutMs: Long? = null,
     ): Harness {
         val userRule = FakeRule(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition.ID, VoiceControlRuleGroup.Setup)
         val gate = VoiceControlGate(
@@ -518,6 +531,9 @@ class VoiceControlModeObserverAvailabilityTest {
         )
 
         var scoLinkUp: () -> Boolean = { false }
+        // ONE grace window shared by the engine, the policy and the service, so a window the
+        // test opens is seen by every consumer of the signal.
+        val graceSignal = if (graceTimeoutMs != null) GracePeriodSignal(graceTimeoutMs) else GracePeriodSignal()
         // Non-BT rows (wired) capture without an SCO link: the fake capture hardware accepts
         // the input unconditionally there.
         val hardware =
@@ -525,7 +541,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 FakeHardware(scoReady = { true })
             } else {
                 FakeHardware(scoReady = { scoLinkUp() })
-            }
+            }.also { if (holdAttach) it.holdAttachLatch = java.util.concurrent.CountDownLatch(1) }
         val microphoneCapture = MicrophoneCapture(context, hardware, mock(EpisodeReferenceEligibility::class.java))
         val voiceAudioProcessor = VoiceAudioProcessor(microphoneCapture)
         val engine = VoiceAsrEngine(
@@ -533,7 +549,7 @@ class VoiceControlModeObserverAvailabilityTest {
             utteranceFilter = UtteranceFilter(mock(), mock()),
             intentRecognizer = NoopRecognizer(),
             wakeWordDetector = mock(WakeWordDetector::class.java),
-            gracePeriodSignal = GracePeriodSignal(),
+            gracePeriodSignal = graceSignal,
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
                 override suspend fun ensureReady(sourceLanguage: String) = Result.success(Unit)
@@ -562,7 +578,7 @@ class VoiceControlModeObserverAvailabilityTest {
         if (startIsolated) scoPlatform.seedAlreadySelectedInput()
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = acquisitionTimeoutMs, pollIntervalMs = 10L)
 
-        val policy = ListeningModePolicy(gate, monitor, GracePeriodSignal(), CoroutineScope(Dispatchers.Main.immediate))
+        val policy = ListeningModePolicy(gate, monitor, graceSignal, CoroutineScope(Dispatchers.Main.immediate))
 
         val notificationManager = mock(VoiceControlNotificationManager::class.java)
         whenever(notificationManager.notificationId).thenReturn(1001)
@@ -598,7 +614,7 @@ class VoiceControlModeObserverAvailabilityTest {
         setField(service, "modelManager", modelManager)
         setField(service, "modelsReadyCondition", modelsReady)
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
-        setField(service, "gracePeriodSignal", GracePeriodSignal())
+        setField(service, "gracePeriodSignal", graceSignal)
         setField(service, "routeAcquisition", acquisition)
         setField(service, "captureStateHolder", VoiceControlCaptureStateHolder())
         setField(service, "voiceControlServiceController", mock(VoiceControlServiceController::class.java))
@@ -2531,6 +2547,7 @@ class VoiceControlModeObserverAvailabilityTest {
             awaitState("triggerless death lands", probe = { harness.wedgeState() }) {
                 harness.hardware.vadStopCount >= 1
             }
+            val idAfterDeath = harness.admittedSessionId()
             // OUTPUT-ONLY CHANGE: a new output joins the set while the SCO input stays. The
             // observer re-runs (the recovery signal is one of its sources); the whole-identity
             // compare reads this as a device change and re-arms; the settle rule compares the
@@ -2560,6 +2577,11 @@ class VoiceControlModeObserverAvailabilityTest {
             assertFalse(
                 "the release blip and its return are not a change",
                 restartAvailable(),
+            )
+            assertEquals(
+                "the blip-and-return admits no start attempt",
+                idAfterDeath,
+                harness.admittedSessionId(),
             )
 
             // REAL INPUT CHANGE: a different usable input replaces the SCO input — the only
@@ -2740,41 +2762,55 @@ class VoiceControlModeObserverAvailabilityTest {
      * Drives the real publication function over a real attach; the mode is then advanced on the
      * owner's session, exactly as a requestStart posted while the engine was mid-start does.
      */
+    /**
+     * THE MID-START MODE CHANGE, through the real wiring: the native start is HELD before its
+     * attach callback, the grace window opens (the observer posts the newer Continuous mode to
+     * the owner while the session is Starting), then the attach is released. The owner's Live
+     * publication must apply the session's CURRENT mode to the live engine and publish it —
+     * no reflection on the publication path.
+     */
     @Test
     fun `the Live publication applies a mid-start mode change to the engine and publishes it`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
-        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
-        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // HOLD the native attach from the very start: the engine's capture start is invoked
+        // (the stream opened) but the attach callback — and everything after it — has not run.
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            holdAttach = true,
+            // The wait loop's virtual steps must not expire the window mid-assertion.
+            graceTimeoutMs = 600_000L,
+        )
         try {
             harness.awaitObserverInstalled()
-            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            awaitState("the native start reached the held attach", probe = { harness.wedgeState() }) {
+                harness.hardware.startHoldReached
+            }
+            val gracePeriodSignal = getField(harness.service, "gracePeriodSignal") as GracePeriodSignal
+            // THE MODE CHANGE, posted through the owner by the real observer: the grace window
+            // opens, the policy mode flips to Continuous, and the observer posts it to the
+            // Starting session.
+            gracePeriodSignal.onWakeWordDetected()
+            awaitState("the newer mode reached the Starting session", probe = { harness.wedgeState() }) {
+                val session = (getField(harness.service, "engineStart") as EngineSessionLifecycle)
+                    .currentSessionForTest
+                session != null && session.mode == ListeningMode.Continuous
+            }
 
+            // RELEASE the attach: the owner's Live transition runs with the session's CURRENT
+            // mode.
+            harness.hardware.holdAttachLatch!!.countDown()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
             val lazyEngine = getField(harness.service, "voiceAsrEngine")!!
             val engine = lazyEngine.javaClass.methods.first { it.name == "get" || it.name == "getValue" }.invoke(lazyEngine) as Any
             fun engineMode(): Any =
                 engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
-            val session = (getField(harness.service, "engineStart") as EngineSessionLifecycle)
-                .currentSessionForTest!!
-            val attachedMode = engineMode()
-
-            val notificationManager = getField(harness.service, "notificationManager") as VoiceControlNotificationManager
-
-            // THE MID-START MODE CHANGE: the owner's session mode advances after the native
-            // start received the old one — exactly what a requestStart posted between the
-            // native start and the attach transition produces.
-            session.javaClass.getDeclaredField("mode").apply { isAccessible = true }.set(session, ListeningMode.Continuous)
-            org.mockito.Mockito.clearInvocations(notificationManager)
-
-            // THE PRODUCTION PUBLICATION over the real session.
-            VoiceControlService::class.java.getDeclaredMethod(
-                "publishLiveCapture",
-                EngineSessionLifecycle.Session::class.java,
-            ).apply { isAccessible = true }.invoke(harness.service, session)
-
+            val sessionAtAssert = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
             assertEquals(
-                "the engine's actual mode follows the owner's session mode",
+                "the engine's actual mode follows the owner's session mode " +
+                    "(engine=\${engineMode()} serviceMode=${getField(harness.service, "currentMode")} " +
+                    "session=${sessionAtAssert?.mode} attach=${harness.hardware.attachCount})",
                 ListeningMode.Continuous,
                 engineMode(),
             )
@@ -2783,13 +2819,102 @@ class VoiceControlModeObserverAvailabilityTest {
                 ListeningMode.Continuous,
                 getField(harness.service, "currentMode"),
             )
+            val notificationManager = getField(harness.service, "notificationManager") as VoiceControlNotificationManager
             org.mockito.kotlin.verify(notificationManager).createListeningNotification(wakeWordRequired = false)
-            assertTrue("the session is published live", harness.service.captureStateHolder.capturing.value)
-            assertNotEquals(
-                "sanity: the attached mode differed from the published one",
-                ListeningMode.Continuous,
-                attachedMode,
+            // The cue is a WAKE-WORD-only signal (it plays when the microphone opens where the
+            // user cannot see it); a Continuous publication must not play it.
+            val renderer = getField(harness.service, "audioFeedbackRenderer") as AudioFeedbackRenderer
+            org.mockito.kotlin.verify(renderer, org.mockito.kotlin.never()).playEarcon(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId.LISTENING_START,
             )
+            assertTrue("the session is published live", harness.service.captureStateHolder.capturing.value)
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * The built-in mic is ALWAYS there and is never a change: the input identity counts
+     * EXTERNAL microphones only. A SCO release blip that leaves the built-in-only set behind
+     * must not re-arm the budget and must not admit. Red control (reviewer): under the
+     * unfiltered id compare the blip's built-in-only set differed from the death set and
+     * re-armed the budget on its own.
+     */
+    @Test
+    fun `a built-in-only set left by the SCO blip does not re-arm or admit`() = runBlocking {
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(0, 41),
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            deviceSet = deviceSet,
+        )
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Two triggerless deaths put the service in the withheld state: capture off, budget
+            // spent, the death input identity recorded (the SCO, id 41; the built-in is not part
+            // of the external identity).
+            endCaptureByFault(harness)
+            awaitState("restart attached", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            endCaptureByFault(harness)
+            awaitState("capture off", probe = { harness.wedgeState() }) {
+                !harness.service.captureStateHolder.capturing.value
+            }
+            val budget = getField(harness.service, "captureRestartBudget")!!
+            budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                .set(budget, false)
+            val idAfterDeaths = harness.admittedSessionId()
+
+            @Suppress("UNCHECKED_CAST")
+            val restartSignal = getField(harness.service, "captureRestartSignal") as MutableStateFlow<Long>
+            var bumps = 1
+            restartSignal.value = restartSignal.value + 1L
+
+            // THE BLIP: the SCO input vanishes from the enumeration; the built-in mic stays.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC),
+                    inputIds = listOf(0),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            awaitState("the blip observed", probe = { harness.wedgeState() }) { true }
+            Thread.sleep(400)
+            testScheduler.advanceTimeBy(400.milliseconds)
+            if (harness.hardware.attachCount < 2 && bumps < 5) {
+                restartSignal.value = restartSignal.value + 1L
+                bumps++
+            }
+            assertFalse("the built-in-only blip does not re-arm", harness.restartAvailable())
+            assertEquals("the built-in-only blip admits nothing", idAfterDeaths, harness.admittedSessionId())
+
+            // RETURN: the SCO input comes straight back — the death set is not a change.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                    inputIds = listOf(0, 41),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            awaitState("the return observed", probe = { harness.wedgeState() }) { true }
+            Thread.sleep(400)
+            testScheduler.advanceTimeBy(400.milliseconds)
+            if (harness.hardware.attachCount < 2 && bumps < 5) {
+                restartSignal.value = restartSignal.value + 1L
+                bumps++
+            }
+            assertFalse("the return to the death set does not re-arm", harness.restartAvailable())
+            assertEquals("the return admits nothing", idAfterDeaths, harness.admittedSessionId())
         } finally {
             harness.stop()
         }

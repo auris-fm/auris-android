@@ -144,13 +144,19 @@ class AndroidAudioRouteMonitor @Inject constructor(
     }
 
     /**
-     * The USER'S eligible INPUT devices only, as a comparable identity: the device IDs sorted,
-     * outputs excluded, order-insensitive. This is what the restart-budget settle rule compares
-     * — a different microphone of the same type is a different device, and an output-only
-     * change is not an input change.
+     * The USER'S eligible INPUT devices only, as a comparable identity: the device IDs of
+     * EXTERNAL MICROPHONES ([isExternalMicrophone] — wired, Bluetooth SCO, BLE), sorted,
+     * outputs and built-in inputs excluded. This is what the restart-budget settle rule
+     * compares — a different microphone of the same type is a different device, an output-only
+     * change is not an input change, and the always-present built-in mic is never a change
+     * (a SCO release blip that leaves the built-in set behind must not re-arm on its own).
      */
     fun connectedInputIdentity(): String {
-        return enumerated().inputIds.sorted().joinToString(",")
+        val devices = enumerated()
+        return devices.inputIds
+            .filter { id -> devices.typeOfInput(id)?.isExternalMicrophone() == true }
+            .sorted()
+            .joinToString(",")
     }
 
     private fun scheduleRouteUpdate() {

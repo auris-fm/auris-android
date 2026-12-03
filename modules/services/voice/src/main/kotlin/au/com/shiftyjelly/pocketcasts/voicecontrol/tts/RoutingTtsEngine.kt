@@ -17,8 +17,7 @@ interface LocalModelOwner {
      * Ask for a load WITHOUT the caller's dispatcher deciding when admission
      * happens: the ticket is captured at THIS call — the router→owner request
      * boundary — so a request already scheduled but not yet dispatched is
-     * still revoked by a release that lands before the dispatch (review round
-     * 6). [onLoaded] runs only when the load finished with this very ticket
+     * still revoked by a release that lands before the dispatch. [onLoaded] runs only when the load finished with this very ticket
      * still current.
      */
     fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit)
@@ -55,7 +54,7 @@ class RoutingTtsEngine(
     @Volatile private var lastLoggedFailure: String? = null
 
     /**
-     * ROUTER UTTERANCE TICKET (review round 6): bumped at every `speak`
+     * ROUTER UTTERANCE TICKET: bumped at every `speak`
      * admission. An utterance's system-voice FALLBACK fires only if no newer
      * utterance was admitted and its caller is still active — a released
      * local utterance whose continuation resumes after its replacement
@@ -86,7 +85,7 @@ class RoutingTtsEngine(
         val family = TtsVoiceMapping.resolveLocalModel(language) ?: return
         loadRequestedFor = family
         // Admission happens HERE, at the request boundary — not when the
-        // owner's coroutine later runs (review round 6). The prefill follows
+        // owner's coroutine later runs. The prefill follows
         // on the owner side only if this very request survived.
         modelController.requestLoad { engine ->
             // Spec: after a load, prefill the fixed confirmation lines in the
@@ -121,7 +120,7 @@ class RoutingTtsEngine(
         val local = localEngineFor(language)
         if (local != null) {
             // SWITCH TO LOCAL: retire any in-flight SYSTEM reply so the local
-            // voice does not speak over it (review round 6).
+            // voice does not speak over it.
             systemEngine.interrupt()
             try {
                 val outcome = local.speakOrSuperseded(text, language)

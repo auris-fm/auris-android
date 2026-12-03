@@ -136,7 +136,7 @@ class LocalVoiceModelController(
     /**
      * The engine when the model is loaded, for the routing layer. The read is
      * under the admission lock so a reader can never pair a Loaded state with
-     * a resident engine that a revoke is about to drop (review round 6).
+     * a resident engine that a revoke is about to drop.
      */
     override fun loadedEngine(): SupersessionAwareLocalTts? = synchronized(admission) {
         if (mutableState.value is TtsModelState.Loaded) residentEngine else null
@@ -250,7 +250,7 @@ class LocalVoiceModelController(
                     built.release()
                     return@launch
                 }
-                // ONE admission decision (review round 6): the epoch check
+                // ONE admission decision: the epoch check
                 // and the resident/Loaded publication are one critical
                 // section under the admission lock, so no off-owner reader
                 // can pair a Loaded state with an engine a revoke drops.

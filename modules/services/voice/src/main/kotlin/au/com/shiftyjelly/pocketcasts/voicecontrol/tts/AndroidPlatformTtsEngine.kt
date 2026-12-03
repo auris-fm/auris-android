@@ -138,16 +138,28 @@ class AndroidPlatformTtsEngine @Inject constructor(
 
     /** Claims the synthesis slot under the boundary, as a starting utterance does. */
     /**
-     * ROUTER INTERRUPTION (review round 6): a newer utterance switching to the
-     * local voice retires any in-flight system reply. Bumping the synthesis
-     * generation is the same supersession the engine's own loops use — the
-     * old utterance's play loop stops its track at the next check and the
-     * queued synthesis is abandoned — so ownership stays with the same locks
-     * the speak path uses. The engine remains usable.
+     * ROUTER INTERRUPTION: a newer utterance switching to the local voice
+     * retires any in-flight system reply. The retirement goes through the
+     * engine's OWNED stop path: cancelling the active utterance's job runs its
+     * registered cancellation handler (the guarded `engine.stop()` while it
+     * still owns the boundary) and, in playback, the watcher stops the owned
+     * track and unblocks a blocked write. No generation bump: the retired
+     * utterance's own guarded stop must still see itself as the owner when it
+     * runs, and admission-time claiming already fences anything it could
+     * resume into. The engine remains usable.
      */
+    internal var interruptSawJobForTest: Boolean = false
     override fun interrupt() {
-        synthesisLock.withLock { synthesisGeneration += 1 }
+        interruptSawJobForTest = activeSpeakJob != null
+        activeSpeakJob?.cancel()
     }
+
+    /**
+     * The job of the utterance currently admitted (admission to playback end).
+     * [interrupt] cancels it through the owned stop path. Only the retirement
+     * control touches this; speak() owns the value.
+     */
+    @Volatile private var activeSpeakJob: kotlinx.coroutines.Job? = null
 
     internal fun claimSynthesisForTest() {
         synthesisLock.withLock { synthesisGeneration += 1 }
@@ -195,6 +207,15 @@ class AndroidPlatformTtsEngine @Inject constructor(
         if (released || tts == null || !initialized) return false
         speakCount++
         val engine = tts ?: return false
+        // ADMISSION BEFORE ANY DISPATCH: the synthesis generation is claimed
+        // synchronously at the call, before the Main hop, and carried across
+        // it. An utterance parked at the hop when a replacement (or an
+        // interrupt) moves the generation on therefore finds itself stale when
+        // it resumes and returns without speaking -- it can never claim a
+        // fresh generation over its replacement.
+        val mine = synthesisLock.withLock { ++synthesisGeneration }
+        val myJob = coroutineContext[Job]
+        activeSpeakJob = myJob
         val locale = localeForLanguageTag(language)
         withContext(Dispatchers.Main) {
             val result = engine.setLanguage(locale)
@@ -206,16 +227,21 @@ class AndroidPlatformTtsEngine @Inject constructor(
             }
         }
 
-        val wav = File(appContext.cacheDir, "voice_tts_${System.currentTimeMillis()}.wav")
+        // A replacement was admitted while this utterance was parked at the
+        // hop: it owns the engine now, so this one never enqueues.
+        if (synthesisLock.withLock { synthesisGeneration != mine }) return false
+        // The utterance id is UNIQUE PER SYNTHESIS (finding 4236364898): a millisecond-clock id can
+        // collide, and every callback below must be attributable to exactly one utterance on this
+        // shared engine.
+        val utteranceId = "voice-tts-" + UTTERANCE_ID_SEQ.incrementAndGet()
+        // The synthesis file keys on the SAME unique id: two utterances admitted in the same
+        // millisecond share a timestamp, and a retired utterance's late cleanup would delete
+        // its replacement's file before playback.
+        val wavFile = File(appContext.cacheDir, "${utteranceId}.wav")
         try {
             // The ownership claim made at synthesis, carried into playback: playback must never
             // re-read the global generation, or an utterance whose successor claimed during synthesis
             // would adopt the successor's generation and believe itself the owner.
-            // The utterance id is UNIQUE PER SYNTHESIS (finding 4236364898): a millisecond-clock id can
-            // collide, and every callback below must be attributable to exactly one utterance on this
-            // shared engine.
-            val utteranceId = "voice-tts-" + UTTERANCE_ID_SEQ.incrementAndGet()
-            var ownershipToken = -1
             // BOUNDED WAIT (reviewer 4356632247): a SUCCESS-queued utterance whose callbacks never
             // arrive must fail the utterance rather than suspend speak() forever. Timing out
             // cancels the suspension, whose invokeOnCancellation stops the engine if THIS utterance
@@ -260,10 +286,8 @@ class AndroidPlatformTtsEngine @Inject constructor(
                         // shared engine -- stopping then silences the successor rather than this utterance.
                         // Claim and stop under the same boundary a successor claims under, so a successor
                         // cannot start between the ownership check and the stop.
-                        // The token lives beyond this block: it is carried into playback as the utterance's
-                        // ownership claim.
-                        ownershipToken = synthesisLock.withLock { ++synthesisGeneration }
-                        val mine = ownershipToken
+                        // The token claimed at ADMISSION is in scope here: it was carried across
+                        // the hop, and this block only reads it.
                         // Cancellation stops the queued synthesis here, under the generation guard.
                         // One case this stop cannot reach: cancellation arriving while the platform
                         // call is still parked -- the stop precedes the enqueue, so the synthesis
@@ -289,8 +313,8 @@ class AndroidPlatformTtsEngine @Inject constructor(
                         // If the successor claims the generation before this utterance's handler runs,
                         // the old synthesis stays queued (never played -- its coroutine is cancelled --
                         // but it can delay the successor's synthesis).
-                        val queued = synthesizeToFile?.invoke(engine, text, wav, utteranceId)
-                            ?: engine.synthesizeToFile(text, null, wav, utteranceId)
+                        val queued = synthesizeToFile?.invoke(engine, text, wavFile, utteranceId)
+                            ?: engine.synthesizeToFile(text, null, wavFile, utteranceId)
                         if (queued != TextToSpeech.SUCCESS) {
                             Timber.w("TTS synthesizeToFile failed with $queued")
                             // ONE-SHOT: the refusal is this utterance's first completion; the flag makes any
@@ -320,10 +344,11 @@ class AndroidPlatformTtsEngine @Inject constructor(
             // re-read. Re-reading at playback start would let an utterance whose successor claimed
             // the engine during synthesis ADOPT the successor's generation and believe itself the
             // owner.
-            playSynthesized(wav, ownershipToken = ownershipToken)
+            playSynthesized(wavFile, ownershipToken = mine)
             return true
         } finally {
-            wav.delete()
+            if (activeSpeakJob === myJob) activeSpeakJob = null
+            wavFile.delete()
         }
     }
 

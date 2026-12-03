@@ -791,6 +791,142 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `interrupt retires a parked synthesis through the owned stop path and the replacement still speaks`() {
+        // The router's inverse switch (system → local) calls interrupt(). A utterance parked
+        // INSIDE the platform synthesis call must be retired through its own cancellation handler
+        // -- the guarded engine stop -- not merely generation-bumped, and the replacement must
+        // synthesize and play untouched afterwards.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        wired.drainWaitMs = 0
+
+        // Park A inside the platform call, after it has queued (claimed at admission, before dispatch).
+        val park = java.util.concurrent.CountDownLatch(1)
+        fake.parkUntil = park
+        val scope = CoroutineScope(Dispatchers.Default)
+        val a = scope.launch { wired.speak("held system reply", "en") }
+        val queuedA = (0 until 50).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeQueued
+        }
+        assertTrue("precondition: A parked in synthesis", queuedA)
+
+        // Retire A: the owned stop path must fire while A still owns the boundary.
+        wired.interrupt()
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() } }
+        assertTrue("interrupt must cancel the admitted utterance's job", a.isCancelled)
+        assertTrue(
+            "the retired utterance's own stop must run (stopCalls=${fake.stopCalls})",
+            fake.stopCalls > 0,
+        )
+        park.countDown()
+        scope.cancel()
+
+        // B speaks normally on the same engine. The sink write is injected the same way the
+        // other playback tests do: the default AudioTrack write is not reliable under Robolectric,
+        // and this test's contract is B synthesizes AND delivers on the retired engine.
+        fake.emitRealWav = true
+        fake.parkUntil = null
+        wired.writeToSink = { _, _, _, count -> count }
+        val b = java.util.concurrent.CountDownLatch(1)
+        val scopeB = CoroutineScope(Dispatchers.Default)
+        // Delivery contract: the replacement's audio reaches the sink (512
+        // samples). speak()'s boolean is not asserted because Robolectric's
+        // track head never reports drained playback.
+        val bJob = scopeB.launch {
+            runCatching { wired.speak("replacement", "en") }
+            b.countDown()
+        }
+        val queuedB = (0 until 50).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeCount >= 2
+        }
+        assertTrue("precondition: B queued", queuedB)
+        fake.listener?.onDone(fake.lastUtteranceId)
+        assertTrue(b.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("the replacement delivered its audio on the retired engine", 512, wired.framesWritten())
+        bJob.cancel()
+        scopeB.cancel()
+        wired.release()
+    }
+
+    @Test
+    fun `interrupt retires a blocked playback write through the owned stop path`() {
+        // The same retirement, at the BLOCKING PLAYBACK boundary: the write is already blocked
+        // when interrupt() lands, so a generation bump alone cannot reach it. Cancelling the
+        // admitted job lets the existing watcher stop the owned track and unblock the write,
+        // and a successor speaks normally afterwards.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        fake.emitRealWav = true
+        wired.drainWaitMs = 0
+
+        val enteredWrite = java.util.concurrent.CountDownLatch(1)
+        val releaseWrite = java.util.concurrent.CountDownLatch(1)
+        wired.writeToSink = { _, _, _, count ->
+            enteredWrite.countDown()
+            releaseWrite.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            count
+        }
+        val scope = CoroutineScope(Dispatchers.Default)
+        val a = scope.launch {
+            try {
+                wired.speak("a long reply", "en")
+            } catch (t: Throwable) {
+                // EXPECTED: retired playback surfaces as incomplete.
+            }
+        }
+        val queued = (0 until 50).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeCount > 0
+        }
+        assertTrue("precondition: A queued", queued)
+        fake.listener?.onDone(fake.lastUtteranceId)
+        assertTrue(enteredWrite.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+        // Retire while the write is BLOCKED: the stop must come from the owned watcher, not wait
+        // for the write.
+        wired.interrupt()
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(300) }
+        val stoppedWhileBlocked = fake.stopCalls > 0
+        releaseWrite.countDown()
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() }
+        }
+        scope.cancel()
+        assertTrue(
+            "interrupt must stop the owned output while the write is still blocked (stopCalls=${fake.stopCalls})",
+            stoppedWhileBlocked,
+        )
+
+        // The successor speaks normally on the same engine.
+        val b = java.util.concurrent.CountDownLatch(1)
+        val scopeB = CoroutineScope(Dispatchers.Default)
+        // Delivery contract: the replacement's audio reaches the sink (512
+        // samples). speak()'s boolean is not asserted because Robolectric's
+        // track head never reports drained playback.
+        val bJob = scopeB.launch {
+            runCatching { wired.speak("replacement", "en") }
+            b.countDown()
+        }
+        val queuedB = (0 until 50).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeCount >= 2
+        }
+        assertTrue("precondition: B queued", queuedB)
+        fake.listener?.onDone(fake.lastUtteranceId)
+        assertTrue(b.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("the replacement delivered its audio on the retired engine", 512, wired.framesWritten())
+        bJob.cancel()
+        scopeB.cancel()
+        wired.release()
+    }
+
+    @Test
     fun `cancelling while a write is blocked stops the owned output without waiting for the write`() {
         // @spec's correction to the supersession fix: between-write checks cover SUPERSESSION, but a
         // write already BLOCKED when cancellation lands cannot reach the next check -- the stop must

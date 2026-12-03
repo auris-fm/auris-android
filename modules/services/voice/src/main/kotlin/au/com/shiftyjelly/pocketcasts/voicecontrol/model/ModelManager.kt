@@ -9,7 +9,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +85,20 @@ internal data class TtsRelease(
     val assets: List<TtsAsset>,
 )
 
+/**
+ * Every file a Supertonic release must contain; a manifest missing any of
+ * them is refused — readiness can never describe a partial install.
+ */
+internal val TTS_REQUIRED_FILES = setOf(
+    "duration_predictor.int8.onnx",
+    "text_encoder.int8.onnx",
+    "vector_estimator.int8.onnx",
+    "vocoder.int8.onnx",
+    "tts.json",
+    "unicode_indexer.bin",
+    "voice.bin",
+)
+
 internal fun parseTtsManifest(json: String): TtsRelease {
     val manifest = JSONObject(json)
     val version = manifest.getString("version")
@@ -93,20 +106,29 @@ internal fun parseTtsManifest(json: String): TtsRelease {
     val parsed = assets.keys().asSequence().map { name ->
         require(name == File(name).name) { "Invalid TTS asset name: $name" }
         val asset = assets.getJSONObject(name)
+        val bytes = asset.getLong("bytes")
+        val sha256 = asset.getString("sha256")
+        require(bytes > 0) { "TTS asset $name declares non-positive size" }
+        require(sha256.length == 64 && sha256.all { it in '0'..'9' || it in 'a'..'f' }) {
+            "TTS asset $name has an invalid sha256"
+        }
         TtsAsset(
             name = name,
             url = asset.getString("url"),
-            bytes = asset.getLong("bytes"),
-            sha256 = asset.getString("sha256"),
+            bytes = bytes,
+            sha256 = sha256,
         )
     }.toList()
-    require(parsed.isNotEmpty()) { "TTS manifest has no assets" }
+    val missing = TTS_REQUIRED_FILES - parsed.map { it.name }.toSet()
+    require(missing.isEmpty()) { "TTS manifest is missing required files: $missing" }
     return TtsRelease(version = version, assets = parsed)
 }
 
 @Singleton
-class ModelManager @Inject constructor(
+open class ModelManager constructor(
     @ApplicationContext private val context: Context,
+    /** Discovery manifest URL (spec tts.md §Hosting). A test passes its fixture server's URL. */
+    internal val ttsLatestUrl: String = TTS_LATEST_URL,
 ) {
     private val downloadMutex = Mutex()
     companion object {
@@ -123,9 +145,6 @@ class ModelManager @Inject constructor(
         /** The TTS release is discovered through this manifest document (spec tts.md §Hosting). */
         const val TTS_LATEST_URL = "https://download.auris.fm/tts/supertonic-3-int8/latest.json"
     }
-
-    /** Overridable in tests; production points at the auris mirror. */
-    internal var ttsLatestUrl: String = TTS_LATEST_URL
 
     internal val ttsDir: File get() = File(filesDir, TTS_DIRNAME)
     private val ttsManifestFile: File get() = File(ttsDir, TTS_MANIFEST_FILENAME)
@@ -144,7 +163,7 @@ class ModelManager @Inject constructor(
      * verified by [downloadFile]), atomic per-file renames, manifest written
      * atomically last. Nothing about the release is pinned in the app.
      */
-    suspend fun ensureLocalVoiceModel(): Result<Unit> = withContext(Dispatchers.IO) {
+    open suspend fun ensureLocalVoiceModel(): Result<Unit> = withContext(Dispatchers.IO) {
         if (isLocalVoiceModelReady()) {
             return@withContext Result.success(Unit)
         }
@@ -169,8 +188,9 @@ class ModelManager @Inject constructor(
                 Timber.i("TTS release %s ready (%d assets)", release.version, release.assets.size)
                 Result.success(Unit)
             } catch (e: Exception) {
+                // TTS install progress/failure is the CONTROLLER's state, never the
+                // recognition pipeline's shared download flow.
                 Timber.e(e, "TTS model download failed")
-                _downloadState.value = ModelDownloadState.Failed(reason = e.message ?: e.javaClass.simpleName)
                 Result.failure(e)
             }
         }

@@ -314,6 +314,10 @@ abstract class VoiceControlModule {
 
         @Provides
         @Singleton
+        fun provideModelManager(@ApplicationContext context: Context): ModelManager = ModelManager(context)
+
+        @Provides
+        @Singleton
         fun localVoiceModelController(
             @ApplicationContext context: Context,
             modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
@@ -371,6 +375,7 @@ abstract class VoiceControlModule {
             @ApplicationContext context: Context,
             playbackBufferRecorder: PlaybackBufferRecorder,
             modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+            modelController: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController,
             modelsReady: ModelsReadyCondition,
             @ApplicationScope scope: CoroutineScope,
         ): TtsEngine {
@@ -382,12 +387,9 @@ abstract class VoiceControlModule {
                     onInitialized(status == TextToSpeech.SUCCESS)
                 }
             }
-            val phraseCache = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache()
-            val controller = localVoiceModelController(context, modelManager, phraseCache)
             return au.com.shiftyjelly.pocketcasts.voicecontrol.tts.RoutingTtsEngine(
                 systemEngine = systemEngine,
-                modelController = controller,
-                localEngineFactory = { controller.loadedEngine() },
+                modelController = modelController,
                 modelsReady = modelsReady,
                 scope = scope,
             )

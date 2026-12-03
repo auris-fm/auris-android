@@ -256,6 +256,11 @@ class VoiceControlSettingsFragment : BaseFragment() {
                         kotlinx.coroutines.MainScope().launch { localVoiceModelController.delete() }
                     }
                 },
+                onDownloadLocalVoice = {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        kotlinx.coroutines.MainScope().launch { localVoiceModelController.download() }
+                    }
+                },
                 onBackPress = { activity?.onBackPressedDispatcher?.onBackPressed() },
                 bottomInset = bottomInset.value.pxToDp(LocalContext.current).dp,
             )
@@ -276,6 +281,7 @@ private fun VoiceControlSettingsPage(
     onSharingChange: (Boolean) -> Unit,
     onDeleteSharedData: () -> Unit,
     onDeleteLocalVoice: () -> Unit,
+    onDownloadLocalVoice: () -> Unit,
     onBackPress: () -> Unit,
     bottomInset: Dp,
 ) {
@@ -352,12 +358,26 @@ private fun VoiceControlSettingsPage(
                     toggle = SettingRowToggle.None,
                     indent = false,
                 )
-                if (localVoiceState != au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent) {
+                // Delete only when a verified copy exists; after a delete the row
+                // disappears and DOWNLOAD appears instead — deletion sticks until
+                // the user downloads again (reviewer d245dc95 #5).
+                if (localVoiceState != au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent &&
+                    localVoiceState !is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed
+                ) {
                     SettingRow(
                         primaryText = stringResource(LR.string.voice_control_local_voice_delete),
                         secondaryText = null,
                         toggle = SettingRowToggle.None,
                         modifier = Modifier.rowModifier(onDeleteLocalVoice),
+                        indent = false,
+                    )
+                }
+                if (localVoiceState is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed) {
+                    SettingRow(
+                        primaryText = stringResource(LR.string.voice_control_local_voice_retry),
+                        secondaryText = null,
+                        toggle = SettingRowToggle.None,
+                        modifier = Modifier.rowModifier(onDownloadLocalVoice),
                         indent = false,
                     )
                 }
@@ -425,6 +445,7 @@ private fun VoiceControlSettingsPagePreview(
             onSharingChange = {},
             onDeleteSharedData = {},
             onDeleteLocalVoice = {},
+            onDownloadLocalVoice = {},
             onBackPress = {},
             bottomInset = 0.dp,
         )

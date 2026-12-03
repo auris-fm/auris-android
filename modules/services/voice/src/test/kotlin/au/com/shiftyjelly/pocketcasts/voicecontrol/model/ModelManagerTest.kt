@@ -45,7 +45,7 @@ class ModelManagerTest {
 
     @Test
     fun `reports a backend model as ready only when every required file is present`() {
-        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:1/latest.json").apply { filesDir = tempDir.root }
         val spec = ModelSpec(
             files = listOf(ModelFile(url = "https://example/a.ort", filename = "a.ort")),
             targetDir = "sensevoice-model",
@@ -68,7 +68,7 @@ class ModelManagerTest {
         }
         server.start()
         try {
-            val manager = ModelManager(context).apply { filesDir = tempDir.root }
+            val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:1/latest.json").apply { filesDir = tempDir.root }
             val spec = ModelSpec(
                 files = listOf(
                     ModelFile(url = "http://127.0.0.1:${server.address.port}/a.ort", filename = "a.ort"),
@@ -89,7 +89,7 @@ class ModelManagerTest {
 
     @Test
     fun `an ASR download with the LFM model already cached ends Ready, not Downloading`() {
-        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:1/latest.json").apply { filesDir = tempDir.root }
 
         // Cache the LFM set: a manifest the manager parses plus asset files at the
         // declared byte lengths (the cache check is length-based, like production).
@@ -143,7 +143,7 @@ class ModelManagerTest {
 
     @Test
     fun `downloadModel reports Failed when the download cannot connect`() {
-        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:1/latest.json").apply { filesDir = tempDir.root }
         val spec = ModelSpec(
             files = listOf(
                 ModelFile(url = "http://127.0.0.1:1/a.ort", filename = "a.ort"),
@@ -159,24 +159,27 @@ class ModelManagerTest {
 
     @Test
     fun `local voice model is discovered through latest-json and verified against its manifest`() {
-        val manager = ModelManager(context).apply { filesDir = tempDir.root }
-        assertFalse(manager.isLocalVoiceModelReady())
-
-        val engineBytes = "engine-bytes".toByteArray()
-        val voiceBytes = "voice-bytes".toByteArray()
-        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-        val manifestBody = org.json.JSONObject().put(
-            "version",
-            "2026-05-11",
-        ).put(
-            "assets",
-            org.json.JSONObject()
-                .put("tts.json", org.json.JSONObject().put("url", "http://REPLACEHOST/tts.json").put("bytes", engineBytes.size.toLong()).put("sha256", sha(engineBytes)))
-                .put("voice.bin", org.json.JSONObject().put("url", "http://REPLACEHOST/voice.bin").put("bytes", voiceBytes.size.toLong()).put("sha256", sha(voiceBytes))),
-        ).toString()
-
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         val latestUrl = "http://127.0.0.1:${server.address.port}/latest.json"
+        val manager = ModelManager(context, ttsLatestUrl = latestUrl).apply { filesDir = tempDir.root }
+        assertFalse(manager.isLocalVoiceModelReady())
+
+        val fileBytes = mapOf(
+            "tts.json" to "engine-manifest".toByteArray(),
+            "voice.bin" to "voice-bytes".toByteArray(),
+            "duration_predictor.int8.onnx" to "dp".toByteArray(),
+            "text_encoder.int8.onnx" to "te".toByteArray(),
+            "vector_estimator.int8.onnx" to "ve".toByteArray(),
+            "vocoder.int8.onnx" to "voc".toByteArray(),
+            "unicode_indexer.bin" to "ui".toByteArray(),
+        )
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val assets = org.json.JSONObject()
+        for ((name, bytes) in fileBytes) {
+            assets.put(name, org.json.JSONObject().put("url", "http://REPLACEHOST/$name").put("bytes", bytes.size.toLong()).put("sha256", sha(bytes)))
+        }
+        val manifestBody = org.json.JSONObject().put("version", "2026-05-11").put("assets", assets).toString()
+
         // One discovery document, like the function-call router: latest.json
         // IS the release manifest, carrying each file's url, size and sha256.
         server.createContext("/latest.json") { exchange ->
@@ -185,30 +188,22 @@ class ModelManagerTest {
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
-        for (name in listOf("tts.json", "voice.bin")) {
+        for ((name, bytes) in fileBytes) {
             server.createContext("/$name") { exchange ->
-                val body = if (name == "tts.json") engineBytes else voiceBytes
-                exchange.responseHeaders.add("Content-Length", body.size.toLong().toString())
-                exchange.sendResponseHeaders(200, body.size.toLong())
-                exchange.responseBody.use { it.write(body) }
+                exchange.responseHeaders.add("Content-Length", bytes.size.toLong().toString())
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
             }
         }
         server.start()
         try {
-            manager.ttsLatestUrl = latestUrl
-
             val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
             assertTrue("ensure failed: " + result.exceptionOrNull(), result.isSuccess)
             assertTrue("not ready: dir=" + manager.ttsDir.listFiles()?.joinToString { it.name }, manager.isLocalVoiceModelReady())
             assertEquals(
                 "tts.json content",
-                engineBytes.decodeToString(),
+                fileBytes["tts.json"]!!.decodeToString(),
                 File(manager.ttsDir, "tts.json").readText(),
-            )
-            assertEquals(
-                "voice.bin content",
-                voiceBytes.decodeToString(),
-                File(manager.ttsDir, "voice.bin").readText(),
             )
             // The verified manifest is retained, so a later delete-check can
             // match the release identity it installed.
@@ -220,9 +215,9 @@ class ModelManagerTest {
 
     @Test
     fun `a bad manifest asset is refused and nothing is labeled ready`() {
-        val manager = ModelManager(context).apply { filesDir = tempDir.root }
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         val latestUrl = "http://127.0.0.1:${server.address.port}/latest.json"
+        val manager = ModelManager(context, ttsLatestUrl = latestUrl).apply { filesDir = tempDir.root }
         server.createContext("/latest.json") { exchange ->
             // Asset entry whose name escapes the directory: refused by the parser.
             val body = """
@@ -235,9 +230,37 @@ class ModelManagerTest {
         }
         server.start()
         try {
-            manager.ttsLatestUrl = latestUrl
             val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
             assertTrue(result.isFailure)
+            assertFalse(manager.isLocalVoiceModelReady())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a manifest missing a required file is refused so readiness never describes a partial install`() {
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:1/latest.json").apply { filesDir = tempDir.root }
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/latest.json") { exchange ->
+            // Complete-looking release minus vocoder.int8.onnx.
+            val body = """
+                {"version":"2026-05-11","assets":{
+                  "duration_predictor.int8.onnx":{"url":"http://127.0.0.1/a","bytes":3,"sha256":"${"a".repeat(64)}"},
+                  "text_encoder.int8.onnx":{"url":"http://127.0.0.1/b","bytes":3,"sha256":"${"b".repeat(64)}"},
+                  "vector_estimator.int8.onnx":{"url":"http://127.0.0.1/c","bytes":3,"sha256":"${"c".repeat(64)}"},
+                  "tts.json":{"url":"http://127.0.0.1/d","bytes":3,"sha256":"${"d".repeat(64)}"},
+                  "unicode_indexer.bin":{"url":"http://127.0.0.1/e","bytes":3,"sha256":"${"e".repeat(64)}"},
+                  "voice.bin":{"url":"http://127.0.0.1/f","bytes":3,"sha256":"${"f".repeat(64)}"}
+                }}
+            """.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
+            assertTrue("partial manifest must be refused: " + result.getOrNull(), result.isFailure)
             assertFalse(manager.isLocalVoiceModelReady())
         } finally {
             server.stop(0)

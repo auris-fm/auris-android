@@ -10,7 +10,7 @@ import timber.log.Timber
 interface LocalModelOwner {
     fun loadedEngine(): SupersessionAwareLocalTts?
     val currentState: TtsModelState
-    suspend fun ensureLoaded(): SupersessionAwareLocalTts?
+    suspend fun ensureLoaded(force: Boolean = false): SupersessionAwareLocalTts?
     fun release()
     suspend fun delete()
 }
@@ -25,18 +25,18 @@ interface LocalModelOwner {
  *   memory pressure, or failed.
  *
  * Callers never choose an engine. A local failure for one utterance falls back
- * to the system voice for THAT utterANCE (spec §Error Handling); a superseded
+ * Callers never choose an engine. A local failure for one utterance falls back
+ * to the system voice for THAT utterance (spec §Error Handling); a superseded
  * local job never falls back — the newer utterance is already speaking.
  *
- * Load triggers (spec §Load, release and cache): at `ModelsReady`, or at the
- * moment the model's download verifies if the pipeline is already ready; a
- * `speak()` in a language of another local model swaps the resident model and
- * uses the system voice until the load completes.
+ * The controller is the SINGLETON injected here — production loads its first
+ * model through this very object (`triggerLoad` calls `ensureLoaded`), never
+ * through a separate instance, so bootstrap cannot dead-end (reviewer
+ * d245dc95 #1).
  */
 class RoutingTtsEngine(
     private val systemEngine: TtsEngine,
     private val modelController: LocalModelOwner,
-    private val localEngineFactory: () -> SupersessionAwareLocalTts?,
     private val modelsReady: ModelsReadyCondition,
     private val scope: CoroutineScope,
 ) : TtsEngine {
@@ -63,8 +63,7 @@ class RoutingTtsEngine(
         val family = TtsVoiceMapping.resolveLocalModel(language) ?: return
         loadRequestedFor = family
         scope.launch {
-            val engine = localEngineFactory() ?: return@launch
-            modelController.ensureLoaded() ?: return@launch
+            val engine = modelController.ensureLoaded() ?: return@launch
             // Spec: after a load, prefill the fixed confirmation lines in the
             // background so the common lines start at once.
             engine.prefill(LocalVoiceTtsEngine.PREFILL_PHRASES, language)
@@ -107,6 +106,10 @@ class RoutingTtsEngine(
                     }
                 }
             } catch (e: TtsPlaybackIncompleteException) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // A cancelled local utterance propagates; it never becomes a
+                // system-voice fallback.
                 throw e
             } catch (e: Exception) {
                 logFallbackOnce("local engine error: ${e.message}")

@@ -1824,6 +1824,7 @@
     <string name="voice_control_model_downloading">Downloading: %1$d%%</string>
     <string name="voice_control_local_voice_title">Voice (offline)</string>
     <string name="voice_control_local_voice_delete">Delete offline voice</string>
+    <string name="voice_control_local_voice_retry">Download offline voice</string>
     <string name="voice_control_model_download_failed">Download failed</string>
     <string name="voice_control_model_not_for_language">Not available for this language</string>
     <string name="voice_control_backend_ready">%1$s ready</string>

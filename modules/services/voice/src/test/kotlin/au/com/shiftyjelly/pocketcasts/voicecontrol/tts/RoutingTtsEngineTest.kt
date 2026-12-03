@@ -150,9 +150,32 @@ class RoutingTtsEngineTest {
     private class FakeModelOwner(val local: SupersessionAwareLocalTts?) : LocalModelOwner {
         override fun loadedEngine(): SupersessionAwareLocalTts? = local
         override val currentState: TtsModelState get() = if (local == null) TtsModelState.Absent else TtsModelState.Loaded
-        override suspend fun ensureLoaded(): SupersessionAwareLocalTts? = local
+        override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = local
         override fun release() {}
         override suspend fun delete() {}
+    }
+
+    /**
+     * Owner whose model is NOT loaded until something calls ensureLoaded —
+     * the production bootstrap path: `triggerLoad` must go through THIS
+     * controller's load, not a separate instance's engine.
+     */
+    private class LoadableModelOwner(private val local: SupersessionAwareLocalTts) : LocalModelOwner {
+        private var loaded: SupersessionAwareLocalTts? = null
+        var loadCount = 0
+        override fun loadedEngine(): SupersessionAwareLocalTts? = loaded
+        override val currentState: TtsModelState get() = if (loaded == null) TtsModelState.Absent else TtsModelState.Loaded
+        override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? {
+            loadCount += 1
+            loaded = local
+            return loaded
+        }
+        override fun release() {
+            loaded = null
+        }
+        override suspend fun delete() {
+            loaded = null
+        }
     }
 
     private fun engine(
@@ -163,7 +186,6 @@ class RoutingTtsEngineTest {
     ): RoutingTtsEngine = RoutingTtsEngine(
         systemEngine = system,
         modelController = FakeModelOwner(local),
-        localEngineFactory = { local },
         modelsReady = ModelsReadyCondition(isReady = modelsReady),
         scope = scope,
     )
@@ -219,6 +241,40 @@ class RoutingTtsEngineTest {
         val routing = engine(system, local, backgroundScope)
         assertFalse(routing.speak("Paused.", "en"))
         assertTrue(system.spoken.isEmpty())
+    }
+
+    @Test
+    fun `warmUp loads through the injected controller so production bootstrap cannot dead-end`() = runTest {
+        val system = RecordingEngine()
+        val local = FakeLocalEngine()
+        val owner = LoadableModelOwner(local)
+        val routing = RoutingTtsEngine(
+            systemEngine = system,
+            modelController = owner,
+            modelsReady = ModelsReadyCondition(isReady = true),
+            scope = CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)),
+        )
+        routing.warmUp("en")
+        // The load ran through the injected owner; the engine was then available
+        // to real speech without any further bootstrap.
+        assertEquals(1, owner.loadCount)
+        assertTrue(routing.speak("Done.", "en"))
+        assertEquals(listOf("Done." to "en"), local.spoken)
+        assertTrue(system.spoken.isEmpty())
+    }
+
+    @Test
+    fun `cancelled local utterance is rethrown and never falls back to the system voice`() = runTest {
+        val system = RecordingEngine()
+        val local = FakeLocalEngine().apply { throwOnSpeak = kotlinx.coroutines.CancellationException("utterance cancelled") }
+        val routing = engine(system, local, backgroundScope)
+        try {
+            routing.speak("Paused.", "en")
+            org.junit.Assert.fail("cancellation must propagate")
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            // The platform path was NOT invoked: a cancelled utterance is not a failure.
+            assertTrue(system.spoken.isEmpty())
+        }
     }
 
     @Test

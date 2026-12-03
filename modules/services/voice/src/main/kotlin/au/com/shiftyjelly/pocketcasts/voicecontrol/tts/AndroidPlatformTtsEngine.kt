@@ -91,6 +91,12 @@ class AndroidPlatformTtsEngine @Inject constructor(
      */
     internal var writeToSink: ((track: AudioTrack, samples: ShortArray, offset: Int, count: Int) -> Int)? = null
 
+    /** Test visibility: a gate invoked as the utterance body's first instruction. */
+    internal var utteranceBodyGate: (() -> Unit)? = null
+
+    /** Test visibility: a gate invoked after admission, before the child is dispatched. */
+    internal var preAwaitGate: (() -> Unit)? = null
+
     /** Frames submitted by the last utterance and how far playback had advanced when it returned. */
     @Volatile
     private var framesWritten = 0
@@ -230,10 +236,9 @@ class AndroidPlatformTtsEngine @Inject constructor(
         val claim = java.util.concurrent.atomic.AtomicInteger(0)
         return coroutineScope {
             val utterance = async(start = CoroutineStart.LAZY) {
-                // The job THIS coroutine runs under — the slot's compare-and-clear
-                // key. The try covers the first suspension (the Main hop), so the
-                // slot is vacated even when cancellation lands at the hop.
-                val self = coroutineContext[Job]!!
+                // Test-only seam: holds the body before its first instruction so a
+                // retirement can land on a child that is admitted but never entered.
+                utteranceBodyGate?.invoke()
                 try {
                     withContext(Dispatchers.Main) {
                         val result = engine.setLanguage(locale)
@@ -352,20 +357,32 @@ class AndroidPlatformTtsEngine @Inject constructor(
                     playSynthesized(wavFile, ownershipToken = mine)
                     true
                 } finally {
-                    // COMPARE-AND-CLEAR under the admission boundary: cleanup
-                    // that runs after a newer admission published its own job
-                    // must not vacate the slot.
-                    synthesisLock.withLock { if (activeSpeakJob === self) activeSpeakJob = null }
+                    // The slot's identity-checked clear is registered on the job at
+                    // admission (below), so it runs whether or not this body ever
+                    // entered. The body's only cleanup duty is its own file: a child
+                    // that never ran never created one.
                     wavFile.delete()
                 }
             }
-            // Claim and publish in ONE critical section; the lazy body only
-            // starts at the await below, after the claim is in place.
+            // Claim and publish in ONE critical section; the identity-checked slot
+            // clear rides the job's completion, registered BEFORE publication so a
+            // completion landing in the publish→await window still clears. One
+            // handler covers never-started, cancelled and completed children, and
+            // the identity check keeps a late cleanup from vacating a successor's
+            // slot. (Reentrant lock: a synchronous dispatch of an already-complete
+            // job runs the handler inline on this thread.)
             val mine = synthesisLock.withLock {
+                utterance.invokeOnCompletion {
+                    synthesisLock.withLock { if (activeSpeakJob === utterance) activeSpeakJob = null }
+                }
                 activeSpeakJob = utterance
                 ++synthesisGeneration
             }
             claim.set(mine)
+            // Test-only seam: holds the admitting coroutine between publication
+            // and the child's dispatch, making the never-started retirement
+            // deterministic in tests.
+            preAwaitGate?.invoke()
             try {
                 utterance.await()
             } catch (e: kotlinx.coroutines.CancellationException) {

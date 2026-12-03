@@ -797,50 +797,108 @@ class AndroidPlatformTtsEngineTest {
 
     @Test
     fun `a retired utterance's cleanup never vacates a newer admission's slot`() {
-        // A is admitted and parked BEFORE its dispatch; the retirement lands;
-        // B is admitted BEFORE A's cleanup runs (both parked at the hop, the
-        // looper untouched). B's publication replaces the slot; A's
-        // compare-and-clear must leave B's job in it, and B must deliver.
+        // A is retired while parked at its hop; B is then admitted and HELD
+        // before its dispatch (the pre-await seam); A's cleanup completes
+        // while B sits in the slot; interrupt() must then retire B — proof
+        // that A's cleanup left B's job in the slot. A broken (unconditional)
+        // clear would empty the slot, interrupt would no-op, and B would
+        // speak.
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
         wired.drainWaitMs = 0
 
         val scope = CoroutineScope(Dispatchers.Default)
         val a = scope.launch { runCatching { wired.speak("old", "en") } }
+        val admittedA = (0 until 100).any {
+            Thread.sleep(20)
+            wired.hasActiveUtteranceForTest()
+        }
+        assertTrue("precondition: A admitted", admittedA)
+
+        // Retire A while it is parked at the hop.
+        wired.interrupt()
+
+        // B is admitted and held BEFORE its dispatch; the seam marks entry so
+        // B's publication is observed directly, not A's stale slot.
+        val bGate = java.util.concurrent.CountDownLatch(1)
+        val bAdmitted = java.util.concurrent.atomic.AtomicBoolean(false)
+        wired.preAwaitGate = {
+            bAdmitted.set(true)
+            bGate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val scopeB = CoroutineScope(Dispatchers.Default)
+        val bJob = scopeB.launch { runCatching { wired.speak("new", "en") } }
+        val bPublished = (0 until 100).any {
+            Thread.sleep(20)
+            bAdmitted.get()
+        }
+        assertTrue("precondition: B admitted and held before dispatch", bPublished)
+
+        // A's cleanup completes while B is in the slot (the pre-dispatch
+        // cancellation resumes A through the Main looper: pump it).
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                while (a.isActive) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    kotlinx.coroutines.delay(20)
+                }
+            }
+        }
+        assertTrue("precondition: A unwound", !a.isActive)
+
+        // The slot is still occupied by B: interrupt() must retire it.
+        wired.interrupt()
+        bGate.countDown()
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { bJob.join() }
+        }
+        // Pump whatever survived; B must never have reached the engine.
+        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        assertEquals("A's cleanup must leave B in the slot, so interrupt retires B", 0, fake.synthesizeCount)
+        assertEquals("a retired-before-dispatch utterance never reaches the language call", 0, fake.setLanguageCalls)
+        assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
+        assertFalse("the slot is empty once B is retired", wired.hasActiveUtteranceForTest())
+        wired.preAwaitGate = null
+        bJob.cancel(); scopeB.cancel(); scope.cancel()
+        wired.release()
+    }
+
+    @Test
+    fun `interrupt retires a child admitted but never started`() {
+        // The publish→dispatch window: the child job is in the slot but has
+        // NOT been dispatched (the admitting coroutine is held before the
+        // await that starts it). interrupt() cancels the job there; the
+        // completion handler registered at admission — not a body finally,
+        // which cannot run for a body that never entered — must clear the
+        // slot, and the caller's pipeline must survive untouched.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        wired.drainWaitMs = 0
+
+        val admittedGate = java.util.concurrent.CountDownLatch(1)
+        wired.preAwaitGate = { admittedGate.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        val scope = CoroutineScope(Dispatchers.Default)
+        val a = scope.launch { runCatching { wired.speak("held", "en") } }
         val admitted = (0 until 100).any {
             Thread.sleep(20)
             wired.hasActiveUtteranceForTest()
         }
-        assertTrue("precondition: A admitted", admitted)
+        assertTrue("precondition: admitted before the child dispatches", admitted)
 
-        // Retire A, then admit B BEFORE A's cleanup can run: B publishes over
-        // the slot.
         wired.interrupt()
-        // B writes a real clip and writes to an injected sink (the default
-        // AudioTrack write is not reliable under Robolectric).
-        fake.emitRealWav = true
-        wired.writeToSink = { _, _, _, count -> count }
-        val b = java.util.concurrent.CountDownLatch(1)
-        val scopeB = CoroutineScope(Dispatchers.Default)
-        val bJob = scopeB.launch {
-            runCatching { wired.speak("new", "en") }
-            b.countDown()
+        admittedGate.countDown()
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() }
         }
-        val queuedB = (0 until 100).any {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(20)
-            fake.synthesizeCount >= 1
-        }
-        assertTrue("precondition: B enqueued synthesis", queuedB)
-        fake.listener?.onDone(fake.lastUtteranceId)
-        assertTrue(b.await(5, java.util.concurrent.TimeUnit.SECONDS))
-        assertEquals("B delivered its audio despite A's cleanup racing", 512, wired.framesWritten())
-        // A never enqueued anything (stale check after the hop, never queued).
-        assertEquals("only B synthesized", 1, fake.synthesizeCount)
-        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() } }
-        kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(200) }
-        assertFalse("the slot is empty once both utterances are done", wired.hasActiveUtteranceForTest())
-        a.cancel(); bJob.cancel(); scope.cancel(); scopeB.cancel()
+        assertFalse("the never-started child's retirement must vacate the slot", wired.hasActiveUtteranceForTest())
+        assertTrue("the caller's job survives the retirement", a.isCompleted)
+        // Pump any surviving dispatch: nothing may reach the engine.
+        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        assertEquals("a never-started child never calls the engine", 0, fake.setLanguageCalls)
+        assertEquals("a never-started child never enqueues synthesis", 0, fake.synthesizeCount)
+        assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
+        wired.preAwaitGate = null
+        scope.cancel()
         wired.release()
     }
 
@@ -931,10 +989,26 @@ class AndroidPlatformTtsEngineTest {
         wired.drainWaitMs = 0
 
         val enteredWrite = java.util.concurrent.CountDownLatch(1)
-        val releaseWrite = java.util.concurrent.CountDownLatch(1)
-        wired.writeToSink = { _, _, _, count ->
+        val aTrack = java.util.concurrent.atomic.AtomicReference<android.media.AudioTrack?>(null)
+        val releasedByStopSignal = java.util.concurrent.atomic.AtomicBoolean(false)
+        wired.writeToSink = { track, _, _, count ->
+            aTrack.compareAndSet(null, track)
             enteredWrite.countDown()
-            releaseWrite.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            // ORDERED STOP SIGNAL: the write returns only once A's own
+            // captured track reports stopped — the stop is observed on the
+            // exact track the write belongs to, before the write returns.
+            // If the owned stop never comes, the release is flagged as NOT
+            // stop-driven and the ordering assertion below fails.
+            val t = aTrack.get()
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (t != null && t.playState != android.media.AudioTrack.PLAYSTATE_STOPPED &&
+                System.nanoTime() < deadline
+            ) {
+                Thread.sleep(10)
+            }
+            if (t != null && t.playState == android.media.AudioTrack.PLAYSTATE_STOPPED) {
+                releasedByStopSignal.set(true)
+            }
             count
         }
         val scope = CoroutineScope(Dispatchers.Default)
@@ -958,24 +1032,25 @@ class AndroidPlatformTtsEngineTest {
         // for the write. ORDERED: the owned track's stop is observed while the write is still
         // held; the write is only released after the stop signal.
         wired.interrupt()
-        val trackStopped = (0 until 100).any {
-            Thread.sleep(20)
-            wired.ownedTrackPlaybackStateForTest() == android.media.AudioTrack.PLAYSTATE_STOPPED
-        }
-        assertTrue("interrupt must stop the owned track while the write is blocked", trackStopped)
-        assertTrue(
-            "the owned stop path also stopped the queued synthesis (stopCalls=${fake.stopCalls})",
-            fake.stopCalls > 0,
-        )
-        val stoppedWhileBlocked = fake.stopCalls > 0
-        releaseWrite.countDown()
+        // The write unblocks itself on A's captured track's stop signal; the
+        // coroutine unwinding is the ordered confirmation that the stop was
+        // observed on A's own track before the write returned. The fake
+        // synthesizer's stop counter is not sampled here: the watcher stops
+        // the track before the synthesizer, so that separate counter can race.
         kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() }
+            kotlinx.coroutines.withTimeoutOrNull(10_000) { a.join() }
         }
         scope.cancel()
+        val captured = aTrack.get()
+        assertTrue("A's write must have been captured from the sink callback", captured != null)
         assertTrue(
-            "interrupt must stop the owned output while the write is still blocked (stopCalls=${fake.stopCalls})",
-            stoppedWhileBlocked,
+            "the write must be released BY A's own track's stop signal, not a timeout",
+            releasedByStopSignal.get(),
+        )
+        assertEquals(
+            "interrupt must stop A's own captured track",
+            android.media.AudioTrack.PLAYSTATE_STOPPED,
+            captured!!.playState,
         )
 
         // The successor speaks normally on the same engine.

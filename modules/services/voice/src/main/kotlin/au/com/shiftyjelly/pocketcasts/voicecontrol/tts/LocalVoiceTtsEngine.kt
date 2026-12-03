@@ -271,7 +271,14 @@ class LocalVoiceTtsEngine(
     SupersessionAwareLocalTts {
 
     /** Worker-task with a priority: lower runs first; seq keeps FIFO within a priority. */
-    private class WorkerTask(val priority: Int, val seq: Long, val block: () -> Unit) : Comparable<WorkerTask> {
+    private class WorkerTask(
+        val priority: Int,
+        val seq: Long,
+        val block: () -> Unit,
+        /** Called when release skips the queued task without running it. */
+        val settleWhenSkipped: (() -> Unit)? = null,
+        val isTeardownSentinel: Boolean = false,
+    ) : Comparable<WorkerTask> {
         override fun compareTo(other: WorkerTask): Int = if (priority != other.priority) priority - other.priority else (seq - other.seq).toInt()
     }
 
@@ -284,10 +291,19 @@ class LocalVoiceTtsEngine(
      */
     private val queue = java.util.concurrent.PriorityBlockingQueue<WorkerTask>()
     private var taskSeq = 0L
+
+    /** For tests: the worker thread, to assert it exits on release. */
+    internal fun workerThreadForTest(): Thread = workerThread
+
     private val workerThread = Thread(
         {
             while (true) {
-                runCatching { queue.take().block() }
+                val task = runCatching { queue.take() }.getOrNull() ?: break
+                runCatching { task.block() }
+                // Worker lifetime ends with the engine: the release sentinel
+                // (native destroy) is the LAST task admitted — once it runs,
+                // the loop exits instead of parking forever. Exactly once.
+                if (task.isTeardownSentinel) break
             }
         },
         "local-voice-tts",
@@ -298,8 +314,13 @@ class LocalVoiceTtsEngine(
 
     @Synchronized private fun nextSeq(): Long = ++taskSeq
 
-    private fun submit(priority: Int, block: () -> Unit) {
-        queue.add(WorkerTask(priority, nextSeq(), block))
+    /** False after release: admission closed, nothing new reaches the worker. */
+    private val admissionOpen get() = !released
+
+    private fun submit(priority: Int, settleWhenSkipped: (() -> Unit)? = null, block: () -> Unit): Boolean {
+        if (!admissionOpen) return false
+        queue.add(WorkerTask(priority, nextSeq(), block, settleWhenSkipped))
+        return true
     }
 
     private val lock = Any()
@@ -392,7 +413,7 @@ class LocalVoiceTtsEngine(
         // any queued prefill phrase; a ticket check before generation start
         // kills a job superseded or cancelled while it waited in the queue.
         val outcome = kotlinx.coroutines.CompletableDeferred<LocalSpeakOutcome>()
-        submit(PRIORITY_FOREGROUND) {
+        val admitted = submit(PRIORITY_FOREGROUND, settleWhenSkipped = { outcome.complete(LocalSpeakOutcome.SUPERSEDED) }) {
             if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) {
                 if (myJob?.isCancelled == true) {
                     outcome.completeExceptionally(kotlinx.coroutines.CancellationException("utterance cancelled before generation"))
@@ -406,6 +427,11 @@ class LocalVoiceTtsEngine(
             } catch (t: Throwable) {
                 outcome.completeExceptionally(t)
             }
+        }
+        if (!admitted) {
+            // Admission closed between the check above and the submit: settle
+            // without running.
+            outcome.complete(LocalSpeakOutcome.SUPERSEDED)
         }
         return outcome.await()
     }
@@ -489,15 +515,24 @@ class LocalVoiceTtsEngine(
 
     override fun release() {
         synchronized(lock) {
+            if (released) return
             generation += 1
             released = true
         }
         audioSink.stop()
-        // Destroy the native handle on the worker, AFTER whatever generation
-        // is in flight has left it: the teardown task enters the FOREGROUND
-        // slot, so it runs before any queued prefill phrase, and behind the
-        // in-flight task on this single thread.
-        submit(PRIORITY_FOREGROUND) { nativeTts.release() }
+        // Close admission, then settle queued speech WITHOUT running it: the
+        // queue is drained here, and each queued utterance's outcome completes
+        // as superseded (the caller unblocks; its phrase never generates).
+        val queued = mutableListOf<WorkerTask>()
+        queue.drainTo(queued)
+        for (task in queued) task.settleWhenSkipped?.invoke()
+        // Destroy the native handle on the worker, AFTER whatever generation is
+        // in flight has left it: the teardown sentinel enters the FOREGROUND
+        // slot of the (now empty) queue — admitted directly, past the closed
+        // gate, as the LAST task — so it runs as soon as the in-flight task
+        // finishes, and the worker loop then exits. Exactly once: the released
+        // flag guards the re-entry.
+        queue.add(WorkerTask(PRIORITY_FOREGROUND, nextSeq(), { nativeTts.release() }, isTeardownSentinel = true))
     }
 
     companion object {

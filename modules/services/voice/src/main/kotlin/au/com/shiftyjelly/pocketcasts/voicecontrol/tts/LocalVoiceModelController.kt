@@ -9,9 +9,12 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -105,6 +108,15 @@ open class LocalVoiceModelController(
      */
     fun installedSizeBytes(): Long? = modelManager.localVoiceReleaseBytes()
 
+    /**
+     * The one in-flight install (download + build). Further loads JOIN it
+     * instead of starting a second one; release/delete revoke its ticket at
+     * admission. Guarded by [inFlightLock].
+     */
+    private var inFlight: kotlinx.coroutines.Deferred<SupersessionAwareLocalTts?>? = null
+    private var inFlightTicket: Long = -1
+    private val inFlightLock = Any()
+
     /** The state a revoked load must settle to (never Loading). */
     private fun settledState(): TtsModelState = if (userDeleted) TtsModelState.Absent else TtsModelState.Released
 
@@ -119,51 +131,92 @@ open class LocalVoiceModelController(
     override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = withContext(ownerDispatcher) {
         loadedEngine()?.let { return@withContext it }
         if (!force && userDeleted) return@withContext null
+        // ONE in-flight operation: a second load joins the running one instead
+        // of starting its own download/build (two publishes would leak an
+        // engine). The owner thread is released while joining.
+        val existing: kotlinx.coroutines.Deferred<SupersessionAwareLocalTts?>? = synchronized(inFlightLock) { inFlight }
+        if (existing != null && existing.isActive) {
+            val joined = existing.await()
+            // Revocation while joining: a settled, current answer only.
+            return@withContext if (epoch.get() != synchronized(inFlightLock) { inFlightTicket }) null else joined
+        }
         val myEpoch = epoch.get()
+        synchronized(inFlightLock) { inFlightTicket = myEpoch }
         mutableState.value = TtsModelState.Loading
+        val task = async(Dispatchers.IO) { runLoad(myEpoch) }
+        synchronized(inFlightLock) { inFlight = task }
         try {
+            val engine = task.await()
+            if (epoch.get() != myEpoch) {
+                mutableState.value = settledState()
+                return@withContext null
+            }
+            engine
+        } finally {
+            synchronized(inFlightLock) { if (inFlight === task) inFlight = null }
+        }
+    }
+
+    /** The staged download + build; runs OFF the owner, publishes via [publish]. */
+    private suspend fun runLoad(myEpoch: Long): SupersessionAwareLocalTts? {
+        try {
+            val staging = modelManager.localVoiceStagingDir(myEpoch)
             if (!modelManager.isLocalVoiceModelVerified()) {
                 mutableState.value = TtsModelState.Downloading(0)
                 // Surface the downloader's real percent in the state (and the
-                // Settings row) while the install runs.
-                val progressJob = launch {
+                // Settings row) while the install runs. A detached scope keeps
+                // the collector alive while the download runs; it is cancelled
+                // when the install result arrives.
+                val progressScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+                val progressJob = progressScope.launch {
                     modelManager.ttsInstall.collect { progress ->
                         if (progress != null) mutableState.value = TtsModelState.Downloading(progress.percent)
                     }
                 }
                 val result = try {
-                    modelManager.ensureLocalVoiceModel()
+                    modelManager.downloadLocalVoiceModelInto(staging)
                 } finally {
                     progressJob.cancel()
+                    progressScope.cancel()
                 }
                 if (result.isFailure) {
                     fail("download failed: ${result.exceptionOrNull()?.message}")
-                    return@withContext null
+                    return null
                 }
+            } else {
+                staging.deleteRecursively()
             }
-            if (epoch.get() != myEpoch) {
-                mutableState.value = settledState()
-                return@withContext null
+            // PUBLISH on the owner thread, only while the ticket is current:
+            // promote the staged files into the live directory, build the
+            // native engine, and make it resident in one owner step.
+            var engine: SupersessionAwareLocalTts? = null
+            withContext(ownerDispatcher) {
+                if (epoch.get() != myEpoch) {
+                    staging.deleteRecursively()
+                    mutableState.value = settledState()
+                    return@withContext
+                }
+                modelManager.promoteLocalVoiceStaging(staging)
+                val built = engineFactory(modelManager.ttsDir, numThreads)
+                if (epoch.get() != myEpoch) {
+                    // Ownership changed between the checks and here: destroy,
+                    // settle, never publish.
+                    built.release()
+                    mutableState.value = settledState()
+                    return@withContext
+                }
+                residentEngine = built
+                residentModelName = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
+                mutableState.value = TtsModelState.Loaded
+                engine = built
             }
-            val engine = engineFactory(modelManager.ttsDir, numThreads)
-            if (epoch.get() != myEpoch) {
-                // Ownership changed while we built: this engine never becomes
-                // resident. Destroy it; its worker has not started anything, so
-                // direct release is safe.
-                engine.release()
-                mutableState.value = settledState()
-                return@withContext null
-            }
-            residentEngine = engine
-            residentModelName = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
-            mutableState.value = TtsModelState.Loaded
-            engine
+            return engine
         } catch (e: CancellationException) {
             mutableState.value = settledState()
             throw e
         } catch (t: Throwable) {
             fail(t.message ?: t.javaClass.simpleName)
-            null
+            return null
         }
     }
 
@@ -211,6 +264,9 @@ open class LocalVoiceModelController(
         residentEngine = null
         residentModelName = null
         modelManager.ttsDir.deleteRecursively()
+        // Discard any staged download: nothing installed can reappear after
+        // the delete.
+        modelManager.discardLocalVoiceStaging()
         mutableState.value = TtsModelState.Absent
     }
 

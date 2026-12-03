@@ -35,8 +35,8 @@ class LocalVoiceModelControllerTest {
 
         /** Completed by default, so plain loads finish; tests needing a mid-download revoke install a fresh gate. */
         var holdDownload = CompletableDeferred<Unit>().apply { complete(Unit) }
-        var downloadResult: Result<Unit> = Result.success(Unit)
-        override suspend fun ensureLocalVoiceModel(): Result<Unit> {
+        var downloadResult: Result<String> = Result.success("{}")
+        override suspend fun downloadLocalVoiceModelInto(staging: File): Result<String> {
             enteredDownload.complete(Unit)
             holdDownload.await()
             return downloadResult
@@ -98,6 +98,7 @@ class LocalVoiceModelControllerTest {
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
         val controller = controller(manager, factory, context)
+        manager.holdDownload = CompletableDeferred()
         val load = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
         manager.enteredDownload.await()
         // Release while the download is in flight: the load's epoch goes stale.
@@ -210,5 +211,71 @@ class LocalVoiceModelControllerTest {
         val (ea, eb) = withTimeout(10_000) { a.await() to b.await() }
         assertEquals(ea, eb)
         assertEquals(1, factory.built.size)
+    }
+
+    @Test
+    fun `two loads held in the download phase join one install`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        manager.holdDownload = CompletableDeferred()
+        val a = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
+        manager.enteredDownload.await()
+        // The second load enters while the first is still mid-download: it
+        // must JOIN, never start a second install (two publishes leak one).
+        val b = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
+        kotlinx.coroutines.delay(100)
+        manager.holdDownload.complete(Unit)
+        val (ea, eb) = withTimeout(10_000) { a.await() to b.await() }
+        assertEquals("joined loads observe one engine", ea, eb)
+        assertEquals("one build, one publish", 1, factory.built.size)
+    }
+
+    @Test
+    fun `a load admitted before release settles without publishing`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        val load = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
+        manager.enteredDownload.await()
+        // Release queues BEHIND the in-flight install (owner serialization):
+        // when it lands, the ticket is revoked and the finished download must
+        // never promote or publish.
+        controller.release()
+        manager.holdDownload.complete(Unit)
+        val result = withTimeout(10_000) { load.await() }
+        assertNull(result)
+        assertEquals(TtsModelState.Released, controller.state.value)
+        assertNull(controller.loadedEngine())
+        assertEquals("nothing was ever built", 0, factory.built.size)
+    }
+
+    @Test
+    fun `a delete during an install leaves nothing installed or staged`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        // Gate the install BEFORE the load starts, so the download is
+        // deterministically in flight when delete queues.
+        manager.holdDownload = CompletableDeferred()
+        val load = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded() }
+        manager.enteredDownload.await()
+        // Delete queues behind the in-flight install (owner serialization):
+        // when it lands, the ticket is revoked and the finished staged files
+        // are discarded, never promoted.
+        controller.delete()
+        manager.holdDownload.complete(Unit)
+        withTimeout(10_000) { load.await() }
+        assertEquals(TtsModelState.Absent, controller.state.value)
+        assertNull(controller.loadedEngine())
+        assertEquals(0, factory.built.size)
+        assertFalse("live directory stays empty", manager.ttsDir.exists() && manager.ttsDir.listFiles()?.isNotEmpty() == true)
+        assertFalse(
+            "no staging directory survives",
+            manager.filesDir.listFiles()?.any { it.name.contains("-staging-") } == true,
+        )
     }
 }

@@ -74,6 +74,36 @@ class LocalVoiceTtsEngineTest {
     )
 
     @Test
+    fun `a released engine settles queued speech and its worker exits`() = runBlocking {
+        val events = mutableListOf<String>()
+        val generationStarted = CompletableDeferred<Unit>()
+        val finishGeneration = CompletableDeferred<Unit>()
+        val native = FakeNative(events, enterGenerate = generationStarted, hold = finishGeneration)
+        val eng = engine(native)
+        val thread = eng.workerThreadForTest()
+        // Speech held mid-generation on the worker.
+        val speech = async { eng.speakOrSuperseded("Paused.", "en") }
+        generationStarted.await()
+        // Queued prefill that must never run once release lands.
+        eng.prefill(listOf("Skipped."), "en")
+        // Release DURING generation: admission closes, the queued prefill is
+        // settled without running, and the native teardown runs as the last
+        // task before the worker exits.
+        eng.release()
+        finishGeneration.complete(Unit)
+        assertEquals(LocalSpeakOutcome.SUPERSEDED, withTimeout(10_000) { speech.await() })
+        // The worker exits: poll for thread death and the teardown event.
+        withTimeout(10_000) {
+            while (thread.isAlive) kotlinx.coroutines.delay(20)
+        }
+        assertTrue("native teardown ran", "native-release" in events)
+        assertTrue("queued prefill never generated", events.none { it.contains("Skipped.") })
+        // Exactly once: a second release is a no-op.
+        eng.release()
+        assertEquals(1, events.count { it == "native-release" })
+    }
+
+    @Test
     fun `drain watcher keeps waiting while the head is behind the write count`() {
         val watcher = DrainWatcher(writtenFrames = 1_000)
         // Head before, during, and after playback; a reset (negative) head also waits.

@@ -156,7 +156,7 @@ open class ModelManager constructor(
      * or truncated asset — the model cannot load or repair from that state —
      * reports not-ready, so [ensureLocalVoiceModel] re-downloads and repairs.
      */
-    fun isLocalVoiceModelVerified(): Boolean {
+    open fun isLocalVoiceModelVerified(): Boolean {
         val manifestFile = ttsManifestFile
         if (!manifestFile.exists()) return false
         val release = try {
@@ -200,31 +200,15 @@ open class ModelManager constructor(
             if (isLocalVoiceModelVerified()) {
                 return@withContext Result.success(Unit)
             }
+            val staging = localVoiceStagingDir(0)
             try {
-                ttsDir.mkdirs()
-                val manifest = downloadText(ttsLatestUrl, "TTS manifest")
-                val release = parseTtsManifest(manifest)
-                val totalBytes = release.assets.sumOf { it.bytes }
-                release.assets.forEachIndexed { index, asset ->
-                    downloadFile(
-                        urlStr = asset.url,
-                        dest = File(ttsDir, asset.name),
-                        label = "TTS/${asset.name}",
-                        expectedSha256 = asset.sha256,
-                        expectedBytes = asset.bytes,
-                    )
-                    // Real progress for the Settings row: fraction of the
-                    // release's total bytes after each verified asset.
-                    val done = release.assets.take(index + 1).sumOf { it.bytes }
-                    _ttsInstall.value = TtsInstallProgress(
-                        percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0,
-                        totalBytes = totalBytes,
-                    )
-                }
-                writeAtomically(ttsManifestFile, manifest.toByteArray())
-                _ttsInstall.value = TtsInstallProgress(percent = 100, totalBytes = totalBytes)
-                Timber.i("TTS release %s ready (%d assets)", release.version, release.assets.size)
+                val manifestResult = downloadLocalVoiceModelInto(staging)
+                if (manifestResult.isFailure) return@withContext Result.failure(manifestResult.exceptionOrNull() ?: Exception("download failed"))
+                promoteLocalVoiceStaging(staging)
                 Result.success(Unit)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // A cancelled caller is never recorded as a download failure.
+                throw e
             } catch (e: Exception) {
                 // TTS install progress/failure is the CONTROLLER's state, never the
                 // recognition pipeline's shared download flow.
@@ -232,6 +216,80 @@ open class ModelManager constructor(
                 Result.failure(e)
             }
         }
+    }
+
+    /** Staging directory for one install ticket; lives beside the live dir. */
+    fun localVoiceStagingDir(ticket: Long): File = File(filesDir, "${TTS_DIRNAME}-staging-$ticket")
+
+    /** Removes every staged download (delete path: nothing reappears). */
+    fun discardLocalVoiceStaging() {
+        filesDir.listFiles()?.filter { it.name.startsWith("$TTS_DIRNAME-staging-") }?.forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * Downloads the TTS release INTO [staging] (never the live directory):
+     * discover via latest.json, verify each asset (size + SHA-256), report
+     * progress. Returns the verified manifest text for promotion.
+     */
+    open suspend fun downloadLocalVoiceModelInto(staging: File): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            staging.mkdirs()
+            val manifest = downloadText(ttsLatestUrl, "TTS manifest")
+            val release = parseTtsManifest(manifest)
+            val totalBytes = release.assets.sumOf { it.bytes }
+            release.assets.forEachIndexed { index, asset ->
+                downloadFile(
+                    urlStr = asset.url,
+                    dest = File(staging, asset.name),
+                    label = "TTS/${asset.name}",
+                    expectedSha256 = asset.sha256,
+                    expectedBytes = asset.bytes,
+                )
+                // Real progress for the Settings row: fraction of the
+                // release's total bytes after each verified asset.
+                val done = release.assets.take(index + 1).sumOf { it.bytes }
+                _ttsInstall.value = TtsInstallProgress(
+                    percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0,
+                    totalBytes = totalBytes,
+                )
+            }
+            _ttsInstall.value = TtsInstallProgress(percent = 100, totalBytes = totalBytes)
+            // The verified manifest is staged too: promotion writes it into
+            // the live directory LAST (its presence marks a complete install).
+            File(staging, TTS_MANIFEST_FILENAME).writeText(manifest)
+            Result.success(manifest)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // A cancelled caller is never recorded as a download failure.
+            staging.deleteRecursively()
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "TTS model download into staging failed")
+            staging.deleteRecursively()
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Promotes a verified staging directory into the live one: atomic
+     * per-file moves, then the manifest written atomically LAST. Called only
+     * while the owning ticket is current (the controller's owner thread).
+     */
+    fun promoteLocalVoiceStaging(staging: File) {
+        ttsDir.mkdirs()
+        staging.listFiles()?.forEach { file ->
+            if (file.name == TTS_MANIFEST_FILENAME) return@forEach
+            val dest = File(ttsDir, file.name)
+            dest.delete()
+            if (!file.renameTo(dest)) {
+                file.copyTo(dest, overwrite = true)
+                file.delete()
+            }
+        }
+        val manifestText = File(staging, TTS_MANIFEST_FILENAME)
+        if (manifestText.exists()) {
+            writeAtomically(ttsManifestFile, manifestText.readBytes())
+        }
+        staging.deleteRecursively()
     }
 
     @VisibleForTesting
@@ -468,6 +526,8 @@ open class ModelManager constructor(
                 replaceAtomically(tmpFile, dest)
                 Timber.i("$label model download complete")
                 maxRetries = 0
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 maxRetries--
                 if (maxRetries <= 0) {

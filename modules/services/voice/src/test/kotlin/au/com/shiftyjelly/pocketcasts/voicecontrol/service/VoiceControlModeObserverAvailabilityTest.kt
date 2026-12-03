@@ -569,19 +569,7 @@ class VoiceControlModeObserverAvailabilityTest {
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
         setField(service, "gate", gate)
-        // THE ACTOR MUST RUN ON THE TEST SCHEDULER: a real IO lane would process Ended events
-        // behind the harness's back and break virtual-time determinism. Accounting runs INLINE in
-        // the Ended transition, exactly as production wires it (no Main launch).
-        setField(service, "engineStart", EngineSessionLifecycle(
-            onSessionEnded = { session ->
-                VoiceControlService::class.java.getDeclaredMethod(
-                    "processSessionEnded",
-                    EngineSessionLifecycle.Session::class.java,
-                ).apply { isAccessible = true }.invoke(service, session)
-            },
-            actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
-        ))
-        setField(service, "notificationManager", notificationManager)
+       setField(service, "notificationManager", notificationManager)
         setField(service, "voiceRecognizer", NoopRecognizer())
         setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
         setField(service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
@@ -732,13 +720,13 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SERVICE PATH, reviewer round 4: attachment event delivered, THEN the job dies, THEN the
-     * commit arrives — through the real wiring (the service's own owner, its real accounting).
-     * The Ended must be a death with budget spend and a stop log, not a failed start, and the
-     * late commit must be rejected without resurrecting liveness or publishing listening.
+     * SERVICE PATH (guru round 5): shutdown through the real wiring. Admission closes, the stop
+     * applies inline on Main, the capture stops with the STOP path's log (never a runtime-death
+     * accounting), no restart is armed, and a start verdict after shutdown is refused without
+     * hanging.
      */
     @Test
-    fun `an attach then death then commit order is accounted as a death, and the late commit is rejected`() = runBlocking {
+    fun `shutdown through the real wiring stops cleanly and refuses later starts`() = runBlocking {
         setAirPodsConnected()
         val modelsReady = ModelsReadyCondition(isReady = false)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
@@ -747,35 +735,19 @@ class VoiceControlModeObserverAvailabilityTest {
         try {
             harness.awaitObserverInstalled()
             awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
-            harness.scoPlatform.holdScoDown = true
-
-            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            val before = captureStoppedLogCount.get()
             val attachesBefore = harness.hardware.attachCount
 
-            // A fresh attempt through the real owner: attach succeeds, the job dies, the commit
-            // lands last — the first-delivery order the reviewer named.
-            val attempt = engineStart.beginAttempt()!!
-            engineStart.markAttached(attempt)
-            engineStart.postEnded(attempt)
-            val accepted = engineStart.commit(
-                attempt,
-                kotlinx.coroutines.Job().apply { complete() },
-                android.os.SystemClock.elapsedRealtime(),
-            )
+            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
+            engineStart.shutdown() // inline on Main: admission closes, queue drains, stop applies
 
-            assertFalse("a commit whose session already ended must be rejected", accepted)
-            assertFalse("a rejected commit must not publish listening", harness.engineStarted())
-            assertTrue(
-                "the attach-then-death order must be a death through the real accounting",
-                captureStoppedLogCount.get() > before,
+            assertFalse("shutdown must end the session", harness.engineStarted())
+            assertEquals(
+                "shutdown must not arm a restart (no runtime-death accounting)",
+                attachesBefore,
+                harness.hardware.attachCount,
             )
-
-            // The death armed the automatic restart: the granted restart proceeds on its own
-            // turn (the budget's view — attach count moves again).
-            awaitState("restart armed and spent", probe = { harness.wedgeState() }) {
-                harness.hardware.attachCount > attachesBefore
-            }
+            // A start verdict after shutdown: refused from the post, no hang.
+            assertFalse("a start after shutdown must be refused", engineStart.start())
         } finally {
             harness.stop()
         }

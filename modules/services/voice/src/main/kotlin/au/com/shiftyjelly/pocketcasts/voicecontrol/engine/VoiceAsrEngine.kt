@@ -302,6 +302,10 @@ class VoiceAsrEngine @Inject constructor(
         // state the pipeline no longer backs. The job ends on an intentional stop too; the caller
         // scopes the reaction to its start generation so only an unexpected end is acted on.
         onTerminated: () -> Unit = {},
+        // Invoked just before the attachment is reported as complete, IN THE ORDER IT
+        // HAPPENED: the lifecycle owner receives the attach event before any termination that
+        // follows, so an attach-then-die sequence is never mistaken for a failed start.
+        onAttached: () -> Unit = {},
     ): CaptureAttachment {
         this.backend = backend
         this.currentMode = listeningMode
@@ -349,6 +353,7 @@ class VoiceAsrEngine @Inject constructor(
                 Timber.e("[VoicePipeline] capture attach failed — not listening")
                 return@launch
             }
+            onAttached()
             attached.complete(true)
             // A Bluetooth candidate is acquired before the engine starts; the stream opened
             // by acquisition is the one this pipeline attaches to. Opening SCO here would

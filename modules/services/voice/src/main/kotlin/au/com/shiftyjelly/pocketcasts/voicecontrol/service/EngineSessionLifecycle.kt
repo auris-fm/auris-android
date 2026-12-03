@@ -1,296 +1,310 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.CoroutineContext
 import timber.log.Timber
 
 /**
- * ONE OWNER — and the ONLY WRITER — of the engine session lifecycle. Every transition — start,
- * attached, committed, job ended, supersede, stop — is an event on this owner's queue, processed
- * in order by a single coroutine on a `limitedParallelism(1)` dispatcher, with non-suspending
- * transitions. The session is a small state machine: `Starting → Live(job) → Ended`. `Live`
- * requires a real, active job.
+ * ONE OWNER of the engine session lifecycle, ON MAIN. State is written ONLY by [drain] on the
+ * Main thread; every other thread only posts into a thread-safe FIFO (which schedules a drain on
+ * Main). Main callers post and drain inline — no suspended receiver that an inline drain could
+ * overtake, no acks, no registries: shutdown is an inline Main call that closes the queue,
+ * drains what is already there and applies the stop; later posts fail and a post after shutdown
+ * returns false.
  *
- * Callers NEVER write session state: they post events and await acknowledgements. [beginAttempt]
- * and [commit] suspend until the consumer has accepted or rejected the transition and return the
- * accepted result, so the service acts only on what the owner confirmed. A release is ONE
- * transition: the slot clears and the accounting callback runs inside the same [Event.Ended]
- * processing that makes a successor possible — nothing runs in between.
+ * The owner STARTS the engine: the caller does the suspending readiness wait, posts
+ * `StartRequested` (via [start]) and awaits the Boolean outcome — used only for its failure
+ * log. The engine's native paths post into the owner: `onAttached` just before the attachment
+ * completes, and the job's completion handler posts `Ended`. Publication (start clock, capture
+ * state, cue, notification) happens only inside the `Starting → Live` transition; death
+ * accounting happens only at `Live + Ended`, with `ran_ms` measured from ATTACH time so an
+ * attach-then-die loop counts as fast deaths and the budget withholds the restart.
  *
- * The owner is bound to the service lifetime via [parentJob]: when the service scope is
- * cancelled, the actor dies with it. Teardown posts [Event.StopRequested] and settles BEFORE the
- * engine is cancelled, so an intentional stop is processed in order and never accounted as
- * runtime death.
- *
- * Because the queue processes events in order, "died before commit" and "replacement before the
- * old callback" are ordinary sequences, not races: an `Ended` for a session that attached but
- * never committed still spends the restart credit (the stream was live), while an `Ended` for a
- * session that never attached is a failed start and spends nothing. A restart cannot begin until
- * the current session's `Ended` has been processed — that is where budget and accounting happen.
+ * States: `Idle → Starting(s, job) → Live(s, job) → Idle`.
  */
 internal class EngineSessionLifecycle(
-    private val onSessionEnded: (Session) -> Unit,
-    // The service binds the actor to its own scope: the owner lives exactly as long as the
-    // service. Tests pass the shared test scheduler and no parent.
-    private val parentJob: Job? = null,
-    actorDispatcher: CoroutineContext = Dispatchers.IO.limitedParallelism(1),
+    private val actions: Actions,
+    mainDispatcher: CoroutineContext = Dispatchers.Main.immediate,
 ) {
-    /**
-     * Session identity allocator. The name is retained because harnesses probe it reflectively;
-     * it is the source of unique session ids, not a gate — every gate reads the session object
-     * or the actor-published state.
-     */
-    private val startGeneration = AtomicInteger(0)
+    /** Main-confined side effects the owner invokes inside transitions; implemented by the service. */
+    internal interface Actions {
+        /** Gate + route + confirm + engine start. Returns the engine job, or null when refused. */
+        fun startEngine(session: Session): Job?
+
+        /** Stop the engine process for the current session (intentional stop, Live). */
+        fun stopEngineSession()
+
+        fun publishLive(session: Session)
+
+        /** Starting but the gate no longer allows: stop the engine, release the stream. */
+        fun stopEngineAndRelease()
+
+        /** A start that ended before attaching: release the stream it does not own. */
+        fun releaseRouting()
+
+        /** `Live + Ended`: budget from attach-time `ranMs`, capture-stopped log, release, nudge. */
+        fun onDeath(session: Session, ranMs: Long)
+
+        /** Intentional stop or shutdown while Live: the stopped log is the stop path's own. */
+        fun onStoppedLog()
+
+        fun isGateAllowed(): Boolean
+    }
 
     internal class Session(val id: Int) {
-        /** The engine session's job; `Live` requires an ACTIVE one. Set by [Event.Committed]. */
         var job: Job? = null
             internal set
 
-        /** The moment the session committed; feeds the restart budget's ran_ms. */
-        var committedAtMs: Long = 0L
-            internal set
-
-        /** How the session ended; read by the service's accounting callback. */
-        var endedIntentionally: Boolean = false
+        /** The moment the native attach confirmed (the `Starting → Live` transition). */
+        var attachedAtMs: Long = 0L
             internal set
     }
 
-    /** The published capture state: what the rest of the service reads without suspending. */
-    internal enum class Phase { Idle, Starting, Live, Ended }
+    internal enum class Phase { Idle, Starting, Live }
 
-    internal sealed interface Event {
-        /** A start attempt requests acceptance; the consumer installs it or rejects it. */
-        data class StartRequested(val session: Session, val ack: CompletableDeferred<Session?>) : Event
+    internal enum class StopReason { /** The observer's eligibility stop; admission stays open. */ Eligibility, /** User or teardown stop; admission stays open until [shutdown]. */ Intentional }
 
-        /** The confirmed stream attached to the native pipeline. */
+    private sealed interface Event {
+        data class StartRequested(val result: CompletableDeferred<Boolean>) : Event
         data class Attached(val session: Session) : Event
-
-        /** The start lambda succeeded; the session takes its job. A dead job lands as Ended. */
-        data class Committed(
-            val session: Session,
-            val job: Job,
-            val atMs: Long,
-            val ack: CompletableDeferred<Boolean>,
-        ) : Event
-
-        /** The session's job completed. The ONLY thing the completion handler posts. */
         data class Ended(val session: Session) : Event
-
-        /** A start that is still pending is superseded (gate loss, teardown). */
-        data object SupersedeRequested : Event
-
-        /** An intentional stop: the session's death is ours, not a termination callback's. */
-        data object StopRequested : Event
-
-        /** Queue-drain marker for [settle]; carries an ack channel. */
-        data class Drained(val ack: Channel<Unit>) : Event
+        data class Stop(val reason: StopReason, val result: CompletableDeferred<Boolean>) : Event
+        data object Shutdown : Event
     }
 
-    // ACTOR STATE — written ONLY by the consumer coroutine; published via @Volatile for readers.
-    @Volatile
-    private var current: Session? = null
-
-    @Volatile
-    private var attached = false
-
-    @Volatile
+    // ACTOR STATE — written ONLY by drain() on Main. startedOrStartingId is the @Volatile mirror
+    // for off-Main readers (the observer's startedOrStarting predicate).
     private var phase: Phase = Phase.Idle
+    private var session: Session? = null
 
-    private val events = Channel<Event>(Channel.UNLIMITED)
-    private val actorScope = CoroutineScope(actorDispatcher + SupervisorJob(parentJob))
+    @Volatile
+    private var liveOrStarting = false
 
-    init {
-        actorScope.launch {
-            for (event in events) process(event)
+    @Volatile
+    private var currentSessionId = 0
+
+    private val queue = ConcurrentLinkedQueue<Event>()
+
+    @Volatile
+    private var closed = false
+    private val draining = AtomicBoolean(false)
+    private val drainScope = CoroutineScope(mainDispatcher + SupervisorJob())
+
+    private fun scheduleDrain() {
+        // Main.immediate runs this undispached (inline) when already on Main; other threads
+        // hand it to the Main dispatcher. The drain guard makes either path safe and
+        // non-re-entrant.
+        drainScope.launch { drain() }
+    }
+
+    private fun drain() {
+        while (!closed) {
+            if (!draining.compareAndSet(false, true)) return
+            try {
+                while (true) {
+                    val event = queue.poll() ?: break
+                    try {
+                        process(event)
+                    } catch (t: Throwable) {
+                        // A throwing action must not kill the consumer: the state was already
+                        // updated before the action ran, and the next event is still processed.
+                        Timber.e(t, "[VoicePipeline] lifecycle action failed")
+                    }
+                }
+            } finally {
+                draining.set(false)
+            }
+            if (queue.isEmpty()) return
         }
-    }
-
-    /**
-     * Opens a start attempt and suspends until the consumer accepts it. Returns the accepted
-     * session (installed as current, `Starting`), or null when the owner rejected the start —
-     * a stop already processed. The caller writes nothing.
-     */
-    suspend fun beginAttempt(): Session? {
-        val session = Session(startGeneration.incrementAndGet())
-        val ack = CompletableDeferred<Session?>()
-        events.trySend(Event.StartRequested(session, ack))
-        return ack.await()
-    }
-
-    /** The stream attached; recorded so a subsequent Ended is a death, not a failed start. */
-    fun markAttached(session: Session) {
-        events.trySend(Event.Attached(session))
-    }
-
-    /**
-     * The start lambda succeeded: offer the session its job and suspend for the consumer's
-     * verdict. True only when the session was accepted as `Live` with an ACTIVE job — the caller
-     * publishes listening and plays the cue ONLY on that. False when the session was superseded,
-     * stopped, or its job already died (that death is accounted here, in this transition).
-     */
-    suspend fun commit(session: Session, job: Job, atMs: Long): Boolean {
-        val ack = CompletableDeferred<Boolean>()
-        events.trySend(Event.Committed(session, job, atMs, ack))
-        return ack.await()
-    }
-
-    /** The ONLY thing the job's completion handler does. */
-    fun postEnded(session: Session) {
-        events.trySend(Event.Ended(session))
-    }
-
-    /** Supersedes a start that is still pending (gate loss, teardown). */
-    fun supersedePending() {
-        events.trySend(Event.SupersedeRequested)
-    }
-
-    /** An intentional stop: no termination accounting for this session's death. */
-    fun stop() {
-        events.trySend(Event.StopRequested)
-    }
-
-    /** True while [session] is still THE current session, pending or live. */
-    fun isCurrent(session: Session): Boolean = current === session
-
-    /** The current session's id for trace owner fields; 0 when no session exists. */
-    fun currentSessionId(): Int = current?.id ?: 0
-
-    /** Test visibility: the current session reference, without reflection. */
-    internal val currentSessionForTest: Session?
-        get() = current
-
-    /** Whether the engine is running: exactly the `Live` phase. */
-    val isStarted: Boolean
-        get() = phase == Phase.Live
-
-    /**
-     * Suspends until every event posted so far has been processed. Used after a suspension in
-     * the start path so the session-identity checks observe supersede/stop events that landed
-     * while the start was suspended, not a stale snapshot — and in teardown so the stop is
-     * processed, in order, before the engine is cancelled.
-     */
-    suspend fun settle() {
-        val drained = Channel<Unit>(1)
-        events.trySend(Event.Drained(drained))
-        drained.receive()
     }
 
     private fun process(event: Event) {
         when (event) {
             is Event.StartRequested -> {
-                if (phase == Phase.Idle) {
-                    current = event.session
-                    attached = false
-                    phase = Phase.Starting
-                    event.ack.complete(event.session)
-                } else {
-                    // A stop processed ahead of this start, or an existing session: rejected.
-                    event.ack.complete(null)
+                val current = session
+                if (phase != Phase.Idle || current != null) {
+                    event.result.complete(false)
+                    return
                 }
+                val next = Session(currentSessionId + 1)
+                activeStart = event.result
+                val job = actions.startEngine(next)
+                if (job == null) {
+                    // The refusal released whatever it opened; nothing to clean up here.
+                    event.result.complete(false)
+                    return
+                }
+                next.job = job
+                phase = Phase.Starting
+                session = next
+                liveOrStarting = true
+                currentSessionId = next.id
             }
 
             is Event.Attached -> {
-                if (current === event.session && phase == Phase.Starting) attached = true
-            }
-
-            is Event.Committed -> {
-                if (current !== event.session) {
-                    event.ack.complete(false) // superseded or stopped before commit
+                val current = session
+                if (phase != Phase.Starting || current !== event.session) return
+                if (!actions.isGateAllowed()) {
+                    actions.stopEngineAndRelease()
+                    toIdle(current)
+                    settleStart(false)
                     return
                 }
-                event.session.job = event.job
-                event.session.committedAtMs = event.atMs
-                if (event.job.isActive) {
-                    phase = Phase.Live
-                    event.ack.complete(true)
-                } else {
-                    // Died between attachment and commit: the stream WAS live, so the death is
-                    // observed here with full accounting, and the start is NOT accepted.
-                    endSession(event.session, intentional = false)
-                    event.ack.complete(false)
-                }
+                current.attachedAtMs = android.os.SystemClock.elapsedRealtime()
+                phase = Phase.Live
+                actions.publishLive(current)
+                settleStart(true)
             }
 
             is Event.Ended -> {
-                if (current !== event.session) return // already ended, superseded, or replaced
-                when {
-                    phase == Phase.Live -> endSession(event.session, intentional = false)
-                    // Attached but never committed: died at the commit boundary. The stream was
-                    // live, so this is a death with accounting, not a failed start.
-                    phase == Phase.Starting && attached -> endSession(event.session, intentional = false)
-                    // Never attached: a failed start. Its own failure path reports; no accounting.
-                    else -> endSession(event.session, intentional = true)
+                val current = session
+                if (current !== event.session) return // stale callback
+                when (phase) {
+                    // Died before the native attach: a failed start, no accounting.
+                    Phase.Starting -> {
+                        actions.releaseRouting()
+                        toIdle(current)
+                        settleStart(false)
+                    }
+                    // The death: ONE accounting site. ran_ms measures from attach time, so an
+                    // attach-then-die loop counts as fast deaths and the budget withholds.
+                    Phase.Live -> {
+                        val ranMs = android.os.SystemClock.elapsedRealtime() - current.attachedAtMs
+                        toIdle(current)
+                        actions.onDeath(current, ranMs)
+                    }
+                    Phase.Idle -> Unit
                 }
             }
 
-            is Event.SupersedeRequested -> {
-                if (phase == Phase.Starting) {
-                    current = null
-                    attached = false
-                    phase = Phase.Idle
+            is Event.Stop -> {
+                val current = session
+                when (phase) {
+                    // The STOP callers (observer Off branch, stopEngine) own their
+                    // reason-specific capture-stopped logs; the owner does not log here.
+                    Phase.Live -> {
+                        actions.stopEngineSession()
+                        actions.releaseRouting()
+                        toIdle(current!!)
+                    }
+                    Phase.Starting -> {
+                        actions.stopEngineAndRelease()
+                        toIdle(current!!)
+                    }
+                    Phase.Idle -> Unit
                 }
+                settleStart(false)
             }
 
-            is Event.StopRequested -> {
-                if (phase == Phase.Live || phase == Phase.Starting) {
-                    endSession(current ?: return, intentional = true)
+            is Event.Shutdown -> {
+                val current = session
+                when (phase) {
+                    Phase.Live -> {
+                        actions.stopEngineSession()
+                        actions.onStoppedLog()
+                        actions.releaseRouting()
+                        toIdle(current!!)
+                    }
+                    Phase.Starting -> {
+                        actions.stopEngineAndRelease()
+                        toIdle(current!!)
+                    }
+                    Phase.Idle -> Unit
                 }
             }
-
-            is Event.Drained -> event.ack.trySend(Unit)
         }
     }
 
-    /**
-     * Ends the current session — ONE transition: the state clears and the slot becomes
-     * replaceable, and the accounting callback (budget spend, log, recovery nudge, release)
-     * runs synchronously in the same processing, on the actor's lane, BEFORE the next event is
-     * read. Nothing can start in the gap, because there is no gap.
-     */
-    private fun endSession(session: Session, intentional: Boolean) {
-        session.endedIntentionally = intentional
-        current = null
-        attached = false
-        phase = Phase.Ended
-        if (!intentional) onSessionEnded(session)
+    private fun toIdle(ended: Session) {
+        ended.job = null
+        session = null
         phase = Phase.Idle
+        liveOrStarting = false
+    }
+
+    /** The outstanding start's verdict; completed by whichever transition resolves the attempt. */
+    private var activeStart: CompletableDeferred<Boolean>? = null
+
+    private fun settleStart(accepted: Boolean) {
+        activeStart?.complete(accepted)
+        activeStart = null
     }
 
     /**
-     * Runs [start] with a fresh session unless the engine is already running. The queue settles
-     * first: a restart cannot begin until the current session's `Ended` has been processed —
-     * that is where budget and accounting happen. [start] runs OUTSIDE the owner (readiness,
-     * attachment); it posts [markAttached] and [commit] itself and returns the commit's accepted
-     * verdict. [onStarted] runs ONLY after an accepted live commit — publishing listening or
-     * playing the cue on a rejected or already-ended commit is impossible by construction.
+     * Posts `StartRequested` and awaits the owner's verdict: the drain runs inline on Main for
+     * the start transition, but the verdict settles only when the session reaches a terminal
+     * transition (attach, pre-attach death, gate-lost attach, or stop), so the caller — always
+     * a Main coroutine — suspends until then. Used only for the caller's failure log.
      */
-    suspend fun startIfNotRunning(
-        onStarted: suspend () -> Unit = {},
-        start: suspend (Session) -> Boolean,
-    ): Boolean {
-        settle()
-        if (isStarted) return true
-        val session = beginAttempt() ?: return false
-        val accepted = start(session)
-        if (accepted) {
-            settle() // the Committed event must land before side effects sample the state
-            try {
-                onStarted()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "[VoicePipeline] post-start side effect failed")
-            }
-        }
-        return accepted
+    suspend fun start(): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        if (!post(Event.StartRequested(result))) return false
+        return result.await()
     }
+
+    /** Posted by the engine's native attach path, just before the attachment completes. */
+    fun postAttached(session: Session) {
+        post(Event.Attached(session))
+    }
+
+    /** The ONLY thing the engine job's completion handler does. */
+    fun postEnded(session: Session) {
+        post(Event.Ended(session))
+    }
+
+    /** The observer's eligibility stop: admission stays open so capture can start again. */
+    fun stopEligibility() {
+        post(Event.Stop(StopReason.Eligibility, CompletableDeferred()))
+    }
+
+    /** An intentional stop (user or teardown stop path): admission stays open until [shutdown].
+     *  The CALLER owns the stop's capture-stopped log and trace; the owner only ends the session. */
+    fun stopIntentional() {
+        post(Event.Stop(StopReason.Intentional, CompletableDeferred()))
+    }
+
+    /**
+     * Inline Main shutdown: closes admission FIRST, then drains whatever is already queued, then
+     * applies the stop. Nothing waits; a later post fails; a start posted after this returns
+     * false from the post itself.
+     */
+    fun shutdown() {
+        closed = true
+        drain()
+        process(Event.Shutdown)
+    }
+
+    private fun post(event: Event): Boolean {
+        if (closed) return false
+        queue.add(event)
+        scheduleDrain()
+        return true
+    }
+
+    /** Closes admission: posts fail, start verdicts are refused, pending events still settle. */
+    fun closeAdmission() {
+        closed = true
+    }
+
+    /** Whether a session exists and is Starting or Live — the @Volatile mirror for off-Main readers. */
+    val startedOrStarting: Boolean
+        get() = liveOrStarting
+
+    /** Whether the engine is running: exactly the `Live` phase. */
+    val isStarted: Boolean
+        get() = phase == Phase.Live
+
+    /** The current session's id for trace owner fields; 0 when no session exists. */
+    fun currentSessionId(): Int = currentSessionId
+
+    /** Test visibility: the current session reference. */
+    internal val currentSessionForTest: Session?
+        get() = session
 }

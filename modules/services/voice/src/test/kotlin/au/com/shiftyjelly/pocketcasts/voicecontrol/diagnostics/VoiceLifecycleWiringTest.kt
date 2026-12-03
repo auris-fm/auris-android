@@ -194,18 +194,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-        service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
-            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
-                onSessionEnded = { session ->
-                    service.javaClass.getDeclaredMethod(
-                        "processSessionEnded",
-                        au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
-                    ).apply { isAccessible = true }.invoke(service, session)
-                },
-                actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
-            )
-        })
-        var pendingCloud: kotlinx.coroutines.Job? = null
+       var pendingCloud: kotlinx.coroutines.Job? = null
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
@@ -290,9 +279,12 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
                 var terminate: () -> Unit = {}
-                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenAnswer { invocation ->
                         terminate = invocation.getArgument(7)
+                        // THE NATIVE ATTACH PATH POSTS INTO THE OWNER: the fake engine invokes
+                        // onAttached before the attachment completes, exactly as production.
+                        invocation.getArgument<() -> Unit>(8)()
                         CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
                     }
                 val backend = mock<AsrBackend>()
@@ -438,18 +430,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-        service.javaClass.getDeclaredField("engineStart").apply { isAccessible = true }.set(service, run {
-            au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle(
-                onSessionEnded = { session ->
-                    service.javaClass.getDeclaredMethod(
-                        "processSessionEnded",
-                        au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Session::class.java,
-                    ).apply { isAccessible = true }.invoke(service, session)
-                },
-                actorDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
-            )
-        })
-        try {
+       try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
                 android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
@@ -494,8 +475,12 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.route).thenReturn(route)
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
-                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
-                    .thenReturn(CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job()))
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                    .thenAnswer { invocation ->
+                        // The native attach path posts into the owner before completing, as production.
+                        invocation.getArgument<() -> Unit>(8)()
+                        CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
+                    }
                 val backend = mock<AsrBackend>()
                 whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))
                 whenever(backend.ensureReady()).thenReturn(Result.success(Unit))

@@ -285,6 +285,10 @@ class EngineSessionLifecycleTest {
         assertEquals("no engine may start for the queued start", 0, owner.startedEngines.size)
         // The shutdown stop itself applies through the table (Idle row: no live-stop action).
         awaiting.join()
+        // Releasing the drain the poster handed to Main must be a no-op: the queue is empty
+        // and closed, and no engine may appear late.
+        pending.forEach { it() }
+        assertEquals(0, owner.startedEngines.size)
         Unit
     }
 

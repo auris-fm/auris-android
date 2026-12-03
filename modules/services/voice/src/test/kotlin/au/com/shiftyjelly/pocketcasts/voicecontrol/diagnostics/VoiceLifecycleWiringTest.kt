@@ -377,6 +377,10 @@ class VoiceLifecycleWiringTest {
             val acquisition = mock<RouteAcquisition>()
             whenever(acquisition.confirmCaptureStream()).thenReturn(true)
             whenever(acquisition.hasConfirmedStream).thenReturn(true)
+            whenever(acquisition.release()).thenAnswer {
+                RuntimeException("RELEASE-SOURCE").printStackTrace()
+                Unit
+            }
             service.gate = gate
             service.notificationManager = mock {
                 on { createDownloadingNotification() }.thenReturn(mock<Notification>())

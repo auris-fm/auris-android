@@ -604,9 +604,6 @@ class VoiceControlCaptureRestartTest {
         setField(service, "routeAcquisition", acquisition)
         setField(service, "captureStateHolder", VoiceControlCaptureStateHolder())
         setField(service, "voiceControlServiceController", mock(VoiceControlServiceController::class.java))
-        // Watch the real coordinator's generation so an invalidation during Phase 1 is visible.
-        val engineStartProbe = getField(service, "engineStart")!!
-        val generationField = engineStartProbe.javaClass.getDeclaredField("startGeneration").apply { isAccessible = true }
 
         // Drive the production entry point. Robolectric's ShadowService accepts startForeground on
         // an unattached-notification context, and the notification manager creates its channel.

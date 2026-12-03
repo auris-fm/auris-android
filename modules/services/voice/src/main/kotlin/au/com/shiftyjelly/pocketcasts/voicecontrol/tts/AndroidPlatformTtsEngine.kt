@@ -16,10 +16,13 @@ import kotlin.concurrent.withLock
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -148,11 +151,12 @@ class AndroidPlatformTtsEngine @Inject constructor(
      * runs, and admission-time claiming already fences anything it could
      * resume into. The engine remains usable.
      */
-    internal var interruptSawJobForTest: Boolean = false
     override fun interrupt() {
-        interruptSawJobForTest = activeSpeakJob != null
         activeSpeakJob?.cancel()
     }
+
+    /** Test visibility: whether an utterance is currently admitted (published slot). */
+    internal fun hasActiveUtteranceForTest(): Boolean = synthesisLock.withLock { activeSpeakJob != null }
 
     /**
      * The job of the utterance currently admitted (admission to playback end).
@@ -207,29 +211,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
         if (released || tts == null || !initialized) return false
         speakCount++
         val engine = tts ?: return false
-        // ADMISSION BEFORE ANY DISPATCH: the synthesis generation is claimed
-        // synchronously at the call, before the Main hop, and carried across
-        // it. An utterance parked at the hop when a replacement (or an
-        // interrupt) moves the generation on therefore finds itself stale when
-        // it resumes and returns without speaking -- it can never claim a
-        // fresh generation over its replacement.
-        val mine = synthesisLock.withLock { ++synthesisGeneration }
-        val myJob = coroutineContext[Job]
-        activeSpeakJob = myJob
         val locale = localeForLanguageTag(language)
-        withContext(Dispatchers.Main) {
-            val result = engine.setLanguage(locale)
-            if (result == TextToSpeech.LANG_MISSING_DATA ||
-                result == TextToSpeech.LANG_NOT_SUPPORTED
-            ) {
-                Timber.w("TTS language $language not available, falling back to default")
-                engine.language = Locale.getDefault()
-            }
-        }
-
-        // A replacement was admitted while this utterance was parked at the
-        // hop: it owns the engine now, so this one never enqueues.
-        if (synthesisLock.withLock { synthesisGeneration != mine }) return false
         // The utterance id is UNIQUE PER SYNTHESIS (finding 4236364898): a millisecond-clock id can
         // collide, and every callback below must be attributable to exactly one utterance on this
         // shared engine.
@@ -238,117 +220,159 @@ class AndroidPlatformTtsEngine @Inject constructor(
         // millisecond share a timestamp, and a retired utterance's late cleanup would delete
         // its replacement's file before playback.
         val wavFile = File(appContext.cacheDir, "${utteranceId}.wav")
-        try {
-            // The ownership claim made at synthesis, carried into playback: playback must never
-            // re-read the global generation, or an utterance whose successor claimed during synthesis
-            // would adopt the successor's generation and believe itself the owner.
-            // BOUNDED WAIT (reviewer 4356632247): a SUCCESS-queued utterance whose callbacks never
-            // arrive must fail the utterance rather than suspend speak() forever. Timing out
-            // cancels the suspension, whose invokeOnCancellation stops the engine if THIS utterance
-            // still owns it -- the same cleanup a successor or an explicit cancel would run.
-            val synthesized = try {
-                kotlinx.coroutines.withTimeout(synthesisWaitMs) {
-                    suspendCancellableCoroutine { continuation ->
-                        // ONE-SHOT, ID-MATCHED completion (finding 4236364898). This listener is SHARED: the
-                        // next speak() replaces it, so any LATE callback from THIS utterance is delivered into
-                        // the SUCCESSOR's listener instance. Two guards follow.
-                        // (1) The id check: a late callback carrying this utterance's id is ignored by the
-                        // successor's listener, and vice versa -- a callback can only complete its OWN
-                        // utterance. (2) The one-shot flag: an immediate refusal and a late callback (or two
-                        // late callbacks) can both arrive at the same listener; only the first resumption wins,
-                        // and the second is a no-op instead of an IllegalStateException out of a binder thread.
-                        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
-                        fun completeOnce(value: Boolean) {
-                            if (completed.compareAndSet(false, true)) {
-                                continuation.resume(value)
-                            }
-                        }
-                        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            @Deprecated("Deprecated in Java")
-                            override fun onDone(id: String?) {
-                                if (id == utteranceId) completeOnce(true)
-                            }
-
-                            @Deprecated("Deprecated in Java")
-                            override fun onError(id: String?) {
-                                if (id == utteranceId) {
-                                    Timber.w("TTS synthesis error for utteranceId=$utteranceId")
-                                    completeOnce(false)
-                                }
-                            }
-
-                            @Deprecated("Deprecated in Java")
-                            override fun onStart(id: String?) {}
-                        })
-                        // Cancellation must stop the queued synthesis, but only while this synthesis is
-                        // still the current one. This handler is registered before the call and runs
-                        // asynchronously, so it can execute after a successor has already started on the
-                        // shared engine -- stopping then silences the successor rather than this utterance.
-                        // Claim and stop under the same boundary a successor claims under, so a successor
-                        // cannot start between the ownership check and the stop.
-                        // The token claimed at ADMISSION is in scope here: it was carried across
-                        // the hop, and this block only reads it.
-                        // Cancellation stops the queued synthesis here, under the generation guard.
-                        // One case this stop cannot reach: cancellation arriving while the platform
-                        // call is still parked -- the stop precedes the enqueue, so the synthesis
-                        // lands after it and stays queued. The post-call stop below covers that case,
-                        // gated on cancellationLanded (set here), NEVER on continuation liveness:
-                        // both !isActive and isCancelled are also true after a successful resume
-                        // (kotlinx's bookkeeping for a dispatched but untaken resume reports
-                        // cancelled), which stopped completed utterances -- the stop-after-onDone defect.
-                        val cancellationLanded = java.util.concurrent.atomic.AtomicBoolean(false)
-                        continuation.invokeOnCancellation {
-                            cancellationLanded.set(true)
-                            synthesisLock.withLock {
-                                if (synthesisGeneration == mine) {
-                                    engine.stop()
-                                }
-                            }
-                        }
-                        // Supersession is OUR machinery, not the platform queue: file synthesis is
-                        // always QUEUE_ADD (synthesizeToFile takes no queue mode), so a superseded
-                        // reply is never flushed by a newer one. What actually stops a superseded
-                        // reply is the generation guard plus this utterance's own cancellation
-                        // handler, and the successor does the talking from our own AudioTrack playback.
-                        // If the successor claims the generation before this utterance's handler runs,
-                        // the old synthesis stays queued (never played -- its coroutine is cancelled --
-                        // but it can delay the successor's synthesis).
-                        val queued = synthesizeToFile?.invoke(engine, text, wavFile, utteranceId)
-                            ?: engine.synthesizeToFile(text, null, wavFile, utteranceId)
-                        if (queued != TextToSpeech.SUCCESS) {
-                            Timber.w("TTS synthesizeToFile failed with $queued")
-                            // ONE-SHOT: the refusal is this utterance's first completion; the flag makes any
-                            // late platform callback for the same id a no-op instead of a double resume.
-                            // A refusal resumes rather than cancels, so the cancellation handler does
-                            // not run here, and nothing needs stopping: the platform enqueues nothing
-                            // when synthesizeToFile returns non-SUCCESS.
-                            completeOnce(false)
-                        }
-                        // The late-enqueue case described at the handler: re-stop under the same
-                        // boundary, only on actual cancellation -- never on a completed utterance.
-                        if (cancellationLanded.get()) {
-                            synthesisLock.withLock {
-                                if (synthesisGeneration == mine) {
-                                    engine.stop()
-                                }
-                            }
+        // ADMISSION BEFORE ANY DISPATCH, ONE OWNER: the utterance runs in a
+        // LAZY child coroutine; its job is published to the slot in the SAME
+        // critical section as the generation claim — a retiree always has
+        // exactly one job to cancel, a newer admission atomically replaces
+        // the slot, and the stale check sends an overtaken utterance home
+        // before it enqueues anything. interrupt() cancels exactly this job:
+        // the owned stop paths fire and the caller's pipeline survives.
+        val claim = java.util.concurrent.atomic.AtomicInteger(0)
+        return coroutineScope {
+            val utterance = async(start = CoroutineStart.LAZY) {
+                // The job THIS coroutine runs under — the slot's compare-and-clear
+                // key. The try covers the first suspension (the Main hop), so the
+                // slot is vacated even when cancellation lands at the hop.
+                val self = coroutineContext[Job]!!
+                try {
+                    withContext(Dispatchers.Main) {
+                        val result = engine.setLanguage(locale)
+                        if (result == TextToSpeech.LANG_MISSING_DATA ||
+                            result == TextToSpeech.LANG_NOT_SUPPORTED
+                        ) {
+                            Timber.w("TTS language $language not available, falling back to default")
+                            engine.language = Locale.getDefault()
                         }
                     }
+
+                    // A replacement was admitted while this utterance waited
+                    // for dispatch: it owns the engine now, so this one never
+                    // enqueues.
+                    if (synthesisLock.withLock { synthesisGeneration != claim.get() }) return@async false
+                    // The ownership claim made at synthesis, carried into playback: playback must never
+                    // re-read the global generation, or an utterance whose successor claimed during
+                    // synthesis would adopt the successor's generation and believe itself the owner.
+                    val mine = claim.get()
+                    val synthesized = try {
+                        kotlinx.coroutines.withTimeout(synthesisWaitMs) {
+                            suspendCancellableCoroutine { continuation ->
+                                // ONE-SHOT, ID-MATCHED completion (finding 4236364898). This listener is SHARED: the
+                                // next speak() replaces it, so any LATE callback from THIS utterance is delivered into
+                                // the SUCCESSOR's listener instance. Two guards follow.
+                                // (1) The id check: a late callback carrying this utterance's id is ignored by the
+                                // successor's listener, and vice versa -- a callback can only complete its OWN
+                                // utterance. (2) The one-shot flag: an immediate refusal and a late callback (or two
+                                // late callbacks) can both arrive at the same listener; only the first resumption wins,
+                                // and the second is a no-op instead of an IllegalStateException out of a binder thread.
+                                val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+                                fun completeOnce(value: Boolean) {
+                                    if (completed.compareAndSet(false, true)) {
+                                        continuation.resume(value)
+                                    }
+                                }
+                                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                    @Deprecated("Deprecated in Java")
+                                    override fun onDone(id: String?) {
+                                        if (id == utteranceId) completeOnce(true)
+                                    }
+
+                                    @Deprecated("Deprecated in Java")
+                                    override fun onError(id: String?) {
+                                        if (id == utteranceId) {
+                                            Timber.w("TTS synthesis error for utteranceId=$utteranceId")
+                                            completeOnce(false)
+                                        }
+                                    }
+
+                                    @Deprecated("Deprecated in Java")
+                                    override fun onStart(id: String?) {}
+                                })
+                                // Cancellation stops the queued synthesis, but only while this synthesis is
+                                // still the current one. This handler is registered before the call and runs
+                                // asynchronously, so it can execute after a successor has already started on the
+                                // shared engine -- stopping then silences the successor rather than this utterance.
+                                // Claim and stop under the same boundary a successor claims under, so a successor
+                                // cannot start between the ownership check and the stop.
+                                // Cancellation stops the queued synthesis here, under the generation guard.
+                                // One case this stop cannot reach: cancellation arriving while the platform
+                                // call is still parked -- the stop precedes the enqueue, so the synthesis
+                                // lands after it and stays queued. The post-call stop below covers that case,
+                                // gated on cancellationLanded (set here), NEVER on continuation liveness:
+                                // both !isActive and isCancelled are also true after a successful resume
+                                // (kotlinx's bookkeeping for a dispatched but untaken resume reports
+                                // cancelled), which stopped completed utterances -- the stop-after-onDone defect.
+                                val cancellationLanded = java.util.concurrent.atomic.AtomicBoolean(false)
+                                continuation.invokeOnCancellation {
+                                    cancellationLanded.set(true)
+                                    synthesisLock.withLock {
+                                        if (synthesisGeneration == mine) {
+                                            engine.stop()
+                                        }
+                                    }
+                                }
+                                // Supersession is OUR machinery, not the platform queue: file synthesis is
+                                // always QUEUE_ADD (synthesizeToFile takes no queue mode), so a superseded
+                                // reply is never flushed by a newer one. What actually stops a superseded
+                                // reply is the generation guard plus this utterance's own cancellation
+                                // handler, and the successor does the talking from our own AudioTrack playback.
+                                // If the successor claims the generation before this utterance's handler runs,
+                                // the old synthesis stays queued (never played -- its coroutine is cancelled --
+                                // but it can delay the successor's synthesis).
+                                val queued = synthesizeToFile?.invoke(engine, text, wavFile, utteranceId)
+                                    ?: engine.synthesizeToFile(text, null, wavFile, utteranceId)
+                                if (queued != TextToSpeech.SUCCESS) {
+                                    Timber.w("TTS synthesizeToFile failed with $queued")
+                                    // ONE-SHOT: the refusal is this utterance's first completion; the flag makes any
+                                    // late platform callback for the same id a no-op instead of a double resume.
+                                    // A refusal resumes rather than cancels, so the cancellation handler does
+                                    // not run here, and nothing needs stopping: the platform enqueues nothing
+                                    // when synthesizeToFile returns non-SUCCESS.
+                                    completeOnce(false)
+                                }
+                                // The late-enqueue case described at the handler: re-stop under the same
+                                // boundary, only on actual cancellation -- never on a completed utterance.
+                                if (cancellationLanded.get()) {
+                                    synthesisLock.withLock {
+                                        if (synthesisGeneration == mine) {
+                                            engine.stop()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                        Timber.w("TTS synthesis produced no callback within %d ms; failing the utterance", synthesisWaitMs)
+                        false
+                    }
+                    if (!synthesized) return@async false
+                    // The token is the one THIS utterance claimed at admission -- carried forward, never
+                    // re-read. Re-reading at playback start would let an utterance whose successor claimed
+                    // the engine during synthesis ADOPT the successor's generation and believe itself the
+                    // owner.
+                    playSynthesized(wavFile, ownershipToken = mine)
+                    true
+                } finally {
+                    // COMPARE-AND-CLEAR under the admission boundary: cleanup
+                    // that runs after a newer admission published its own job
+                    // must not vacate the slot.
+                    synthesisLock.withLock { if (activeSpeakJob === self) activeSpeakJob = null }
+                    wavFile.delete()
                 }
-            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-                Timber.w("TTS synthesis produced no callback within %d ms; failing the utterance", synthesisWaitMs)
-                false
             }
-            if (!synthesized) return false
-            // The token is the one THIS utterance claimed at synthesis -- carried forward, never
-            // re-read. Re-reading at playback start would let an utterance whose successor claimed
-            // the engine during synthesis ADOPT the successor's generation and believe itself the
-            // owner.
-            playSynthesized(wavFile, ownershipToken = mine)
-            return true
-        } finally {
-            if (activeSpeakJob === myJob) activeSpeakJob = null
-            wavFile.delete()
+            // Claim and publish in ONE critical section; the lazy body only
+            // starts at the await below, after the claim is in place.
+            val mine = synthesisLock.withLock {
+                activeSpeakJob = utterance
+                ++synthesisGeneration
+            }
+            claim.set(mine)
+            try {
+                utterance.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // A retired utterance (interrupt) cancels its own job; the
+                // caller's pipeline survives and the answer is "not spoken".
+                if (utterance.isCancelled) false else throw e
+            }
         }
     }
 

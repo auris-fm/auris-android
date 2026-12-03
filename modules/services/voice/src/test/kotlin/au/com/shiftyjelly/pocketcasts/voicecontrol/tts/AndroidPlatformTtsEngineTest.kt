@@ -686,7 +686,12 @@ class AndroidPlatformTtsEngineTest {
             return android.speech.tts.TextToSpeech.SUCCESS
         }
 
-        override fun setLanguage(locale: java.util.Locale): Int = android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        var setLanguageCalls = 0
+            private set
+        override fun setLanguage(locale: java.util.Locale): Int {
+            setLanguageCalls += 1
+            return android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        }
 
         override fun synthesizeToFile(
             text: CharSequence?,
@@ -791,6 +796,55 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `a retired utterance's cleanup never vacates a newer admission's slot`() {
+        // A is admitted and parked BEFORE its dispatch; the retirement lands;
+        // B is admitted BEFORE A's cleanup runs (both parked at the hop, the
+        // looper untouched). B's publication replaces the slot; A's
+        // compare-and-clear must leave B's job in it, and B must deliver.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        wired.drainWaitMs = 0
+
+        val scope = CoroutineScope(Dispatchers.Default)
+        val a = scope.launch { runCatching { wired.speak("old", "en") } }
+        val admitted = (0 until 100).any {
+            Thread.sleep(20)
+            wired.hasActiveUtteranceForTest()
+        }
+        assertTrue("precondition: A admitted", admitted)
+
+        // Retire A, then admit B BEFORE A's cleanup can run: B publishes over
+        // the slot.
+        wired.interrupt()
+        // B writes a real clip and writes to an injected sink (the default
+        // AudioTrack write is not reliable under Robolectric).
+        fake.emitRealWav = true
+        wired.writeToSink = { _, _, _, count -> count }
+        val b = java.util.concurrent.CountDownLatch(1)
+        val scopeB = CoroutineScope(Dispatchers.Default)
+        val bJob = scopeB.launch {
+            runCatching { wired.speak("new", "en") }
+            b.countDown()
+        }
+        val queuedB = (0 until 100).any {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+            fake.synthesizeCount >= 1
+        }
+        assertTrue("precondition: B enqueued synthesis", queuedB)
+        fake.listener?.onDone(fake.lastUtteranceId)
+        assertTrue(b.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals("B delivered its audio despite A's cleanup racing", 512, wired.framesWritten())
+        // A never enqueued anything (stale check after the hop, never queued).
+        assertEquals("only B synthesized", 1, fake.synthesizeCount)
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() } }
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(200) }
+        assertFalse("the slot is empty once both utterances are done", wired.hasActiveUtteranceForTest())
+        a.cancel(); bJob.cancel(); scope.cancel(); scopeB.cancel()
+        wired.release()
+    }
+
+    @Test
     fun `interrupt retires a parked synthesis through the owned stop path and the replacement still speaks`() {
         // The router's inverse switch (system → local) calls interrupt(). A utterance parked
         // INSIDE the platform synthesis call must be retired through its own cancellation handler
@@ -800,27 +854,40 @@ class AndroidPlatformTtsEngineTest {
         fake.onInitialized?.invoke(true)
         wired.drainWaitMs = 0
 
-        // Park A inside the platform call, after it has queued (claimed at admission, before dispatch).
-        val park = java.util.concurrent.CountDownLatch(1)
-        fake.parkUntil = park
+        // Park A BEFORE the Main dispatch: A is admitted (slot published) but
+        // the looper is not idled, so the hop has not run.
         val scope = CoroutineScope(Dispatchers.Default)
-        val a = scope.launch { wired.speak("held system reply", "en") }
-        val queuedA = (0 until 50).any {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val a = scope.launch { runCatching { wired.speak("held system reply", "en") } }
+        val admitted = (0 until 100).any {
             Thread.sleep(20)
-            fake.synthesizeQueued
+            wired.hasActiveUtteranceForTest()
         }
-        assertTrue("precondition: A parked in synthesis", queuedA)
+        assertTrue("precondition: A admitted and parked before dispatch", admitted)
+        assertEquals("A parked before the hop: no language work yet", 0, fake.setLanguageCalls)
 
-        // Retire A: the owned stop path must fire while A still owns the boundary.
+        // Retire A while it is parked at the hop.
         wired.interrupt()
-        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() } }
-        assertTrue("interrupt must cancel the admitted utterance's job", a.isCancelled)
-        assertTrue(
-            "the retired utterance's own stop must run (stopCalls=${fake.stopCalls})",
-            fake.stopCalls > 0,
-        )
-        park.countDown()
+        // The pre-dispatch cancellation resumes A through the Main looper:
+        // pump it so the unwind lands deterministically.
+        val joined = kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                while (a.isActive) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    kotlinx.coroutines.delay(20)
+                }
+                true
+            } ?: false
+        }
+        assertTrue("the retired utterance's coroutine must unwind", joined)
+        // Retirement targets the PER-UTTERANCE child job: the caller's job
+        // survives; the slot is vacated by the finally covering the first
+        // suspension even though cancellation landed at the hop.
+        assertFalse("retired utterance must vacate the slot", wired.hasActiveUtteranceForTest())
+        // Only now run any surviving dispatch: nothing must call the engine.
+        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        assertEquals("a retired utterance never reaches the language call", 0, fake.setLanguageCalls)
+        assertEquals("a retired utterance never enqueues synthesis", 0, fake.synthesizeCount)
+        assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
         scope.cancel()
 
         // B speaks normally on the same engine. The sink write is injected the same way the
@@ -841,7 +908,7 @@ class AndroidPlatformTtsEngineTest {
         val queuedB = (0 until 50).any {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(20)
-            fake.synthesizeCount >= 2
+            fake.synthesizeCount >= 1
         }
         assertTrue("precondition: B queued", queuedB)
         fake.listener?.onDone(fake.lastUtteranceId)
@@ -888,9 +955,18 @@ class AndroidPlatformTtsEngineTest {
         assertTrue(enteredWrite.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
         // Retire while the write is BLOCKED: the stop must come from the owned watcher, not wait
-        // for the write.
+        // for the write. ORDERED: the owned track's stop is observed while the write is still
+        // held; the write is only released after the stop signal.
         wired.interrupt()
-        kotlinx.coroutines.runBlocking { kotlinx.coroutines.delay(300) }
+        val trackStopped = (0 until 100).any {
+            Thread.sleep(20)
+            wired.ownedTrackPlaybackStateForTest() == android.media.AudioTrack.PLAYSTATE_STOPPED
+        }
+        assertTrue("interrupt must stop the owned track while the write is blocked", trackStopped)
+        assertTrue(
+            "the owned stop path also stopped the queued synthesis (stopCalls=${fake.stopCalls})",
+            fake.stopCalls > 0,
+        )
         val stoppedWhileBlocked = fake.stopCalls > 0
         releaseWrite.countDown()
         kotlinx.coroutines.runBlocking {

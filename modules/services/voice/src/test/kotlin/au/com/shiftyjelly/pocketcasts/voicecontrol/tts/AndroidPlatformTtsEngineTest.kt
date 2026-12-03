@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -26,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AndroidPlatformTtsEngineTest {
     private lateinit var engine: AndroidPlatformTtsEngine
     private lateinit var context: Context
@@ -621,6 +624,7 @@ class AndroidPlatformTtsEngineTest {
      */
     private fun engineWithFakeSynthesizer(
         onSynthesize: (utteranceId: String) -> Unit = {},
+        mainDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Main,
     ): Triple<AndroidPlatformTtsEngine, FakeSynthesizer, PlaybackBufferRecorder> {
         val fake = FakeSynthesizer(onSynthesize)
         // ON BY DEFAULT since reviewer 486205ae: speak() now reports a synthesized-but-unplayable
@@ -632,12 +636,14 @@ class AndroidPlatformTtsEngineTest {
         val recorder = PlaybackBufferRecorder(FingerprintPcmTap())
         lateinit var engineRef: AndroidPlatformTtsEngine
         engineRef = AndroidPlatformTtsEngine(
-            context,
-            recorder,
-        ) { onInitialized ->
-            fake.onInitialized = onInitialized
-            fake
-        }
+            context = context,
+            playbackBufferRecorder = recorder,
+            synthesizerFactory = { onInitialized ->
+                fake.onInitialized = onInitialized
+                fake
+            },
+            mainDispatcher = mainDispatcher,
+        )
         return Triple(engineRef, fake, recorder)
     }
 
@@ -797,174 +803,177 @@ class AndroidPlatformTtsEngineTest {
 
     @Test
     fun `a retired utterance's cleanup never vacates a newer admission's slot`() {
-        // A is retired while parked at its hop; B is then admitted and HELD
-        // before its dispatch (the pre-await seam); A's cleanup completes
-        // while B sits in the slot; interrupt() must then retire B — proof
-        // that A's cleanup left B's job in the slot. A broken (unconditional)
-        // clear would empty the slot, interrupt would no-op, and B would
-        // speak.
-        val (wired, fake, _) = engineWithFakeSynthesizer()
+        // A is retired while parked at its hop; B is then admitted and held
+        // BEFORE its dispatch (queued on the test scheduler, never entered);
+        // A's cleanup runs while B is still waiting; interrupt() must retire
+        // B — proof that A's cleanup left B's job in the slot. A broken
+        // (unconditional) clear would empty the slot, interrupt would no-op,
+        // and B would reach the engine.
+        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val hop = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)
+        val (wired, fake, _) = engineWithFakeSynthesizer(mainDispatcher = hop)
         fake.onInitialized?.invoke(true)
         wired.drainWaitMs = 0
 
-        val scope = CoroutineScope(Dispatchers.Default)
-        val a = scope.launch { runCatching { wired.speak("old", "en") } }
-        val admittedA = (0 until 100).any {
-            Thread.sleep(20)
-            wired.hasActiveUtteranceForTest()
-        }
-        assertTrue("precondition: A admitted", admittedA)
+        // A: eager caller, parked at the hop (the hop dispatcher is a test
+        // dispatcher nothing has run yet).
+        val scopeA = CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(scheduler))
+        val a = scopeA.launch { runCatching { wired.speak("old", "en") } }
+        assertTrue("precondition: A parked at the hop, admitted", a.isActive)
 
-        // Retire A while it is parked at the hop.
         wired.interrupt()
 
-        // B is admitted and held BEFORE its dispatch; the seam marks entry so
-        // B's publication is observed directly, not A's stale slot.
-        val bGate = java.util.concurrent.CountDownLatch(1)
-        val bAdmitted = java.util.concurrent.atomic.AtomicBoolean(false)
-        wired.preAwaitGate = {
-            bAdmitted.set(true)
-            bGate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        // B: admitted and held BEFORE its dispatch — the caller runs
+        // synchronously to the await; the lazy child is queued on the second
+        // scheduler and nothing runs it.
+        val queueB = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val scopeB = CoroutineScope(kotlinx.coroutines.test.StandardTestDispatcher(queueB))
+        val b = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val bJob = scopeB.launch(start = CoroutineStart.UNDISPATCHED) {
+            b.complete(runCatching { wired.speak("new", "en") }.getOrDefault(false))
         }
-        val scopeB = CoroutineScope(Dispatchers.Default)
-        val bJob = scopeB.launch { runCatching { wired.speak("new", "en") } }
-        val bPublished = (0 until 100).any {
-            Thread.sleep(20)
-            bAdmitted.get()
-        }
-        assertTrue("precondition: B admitted and held before dispatch", bPublished)
+        assertTrue("precondition: B admitted and held before dispatch", bJob.isActive)
 
-        // A's cleanup completes while B is in the slot (the pre-dispatch
-        // cancellation resumes A through the Main looper: pump it).
-        kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                while (a.isActive) {
-                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    kotlinx.coroutines.delay(20)
-                }
-            }
-        }
+        // A's cleanup completes while B is still waiting.
+        scheduler.runCurrent()
         assertTrue("precondition: A unwound", !a.isActive)
 
         // The slot is still occupied by B: interrupt() must retire it.
         wired.interrupt()
-        bGate.countDown()
-        kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(5_000) { bJob.join() }
-        }
-        // Pump whatever survived; B must never have reached the engine.
-        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        queueB.runCurrent()
+        // Advance the hop scheduler: a non-retired B parked at the hop would
+        // reach the language call here; a retired one contributes nothing.
+        scheduler.runCurrent()
+        assertTrue("B must have been retired by interrupt", b.isCompleted)
+        assertTrue("the retired B must report not spoken", kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(1_000) { b.await() } } == false)
         assertEquals("A's cleanup must leave B in the slot, so interrupt retires B", 0, fake.synthesizeCount)
         assertEquals("a retired-before-dispatch utterance never reaches the language call", 0, fake.setLanguageCalls)
         assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
-        assertFalse("the slot is empty once B is retired", wired.hasActiveUtteranceForTest())
-        wired.preAwaitGate = null
-        bJob.cancel(); scopeB.cancel(); scope.cancel()
+        scopeA.cancel(); scopeB.cancel()
         wired.release()
     }
 
     @Test
     fun `interrupt retires a child admitted but never started`() {
-        // The publish→dispatch window: the child job is in the slot but has
-        // NOT been dispatched (the admitting coroutine is held before the
-        // await that starts it). interrupt() cancels the job there; the
-        // completion handler registered at admission — not a body finally,
-        // which cannot run for a body that never entered — must clear the
-        // slot, and the caller's pipeline must survive untouched.
-        val (wired, fake, _) = engineWithFakeSynthesizer()
+        // The publish-to-dispatch window: the child job is in the slot but its
+        // body has never run (queued on a scheduler nothing advances).
+        // interrupt() cancels it there; the completion handler registered at
+        // admission — not a body finally, which cannot run for a body that
+        // never entered — must clear the slot, and the engine must still speak
+        // normally afterwards.
+        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val hop = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)
+        val (wired, fake, _) = engineWithFakeSynthesizer(mainDispatcher = hop)
         fake.onInitialized?.invoke(true)
         wired.drainWaitMs = 0
 
-        val admittedGate = java.util.concurrent.CountDownLatch(1)
-        wired.preAwaitGate = { admittedGate.await(5, java.util.concurrent.TimeUnit.SECONDS) }
-        val scope = CoroutineScope(Dispatchers.Default)
-        val a = scope.launch { runCatching { wired.speak("held", "en") } }
-        val admitted = (0 until 100).any {
-            Thread.sleep(20)
-            wired.hasActiveUtteranceForTest()
+        // The caller runs synchronously to the await (UNDISPATCHED); the lazy
+        // child is queued on the caller's test dispatcher and never advanced.
+        val scope = CoroutineScope(kotlinx.coroutines.test.StandardTestDispatcher(scheduler))
+        val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        // The caller stands in for the router's pipeline: whatever follows the
+        // speak call in that coroutine must still run after a retirement.
+        val pipelineAlive = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pipelineSurvivedYield = java.util.concurrent.atomic.AtomicBoolean(false)
+        val a = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            result.complete(runCatching { wired.speak("held", "en") }.getOrDefault(false))
+            pipelineAlive.set(true)
+            // A real pipeline suspends again after the answer (the next
+            // utterance); a caller the retirement killed dies here.
+            kotlinx.coroutines.yield()
+            pipelineSurvivedYield.set(true)
         }
-        assertTrue("precondition: admitted before the child dispatches", admitted)
+        assertTrue("precondition: admitted before the child dispatches", a.isActive)
 
         wired.interrupt()
-        admittedGate.countDown()
-        kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(5_000) { a.join() }
-        }
-        assertFalse("the never-started child's retirement must vacate the slot", wired.hasActiveUtteranceForTest())
-        assertTrue("the caller's job survives the retirement", a.isCompleted)
-        // Pump any surviving dispatch: nothing may reach the engine.
-        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        scheduler.runCurrent()
+        assertTrue("the never-started child's caller must unwind", a.isCompleted)
+        assertTrue("the retired utterance reports not spoken", kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(1_000) { result.await() } } == false)
+        assertTrue("retirement must not kill the caller's pipeline", pipelineAlive.get())
+        scheduler.runCurrent()
+        assertTrue("the caller must survive its next suspension after a retirement", pipelineSurvivedYield.get())
         assertEquals("a never-started child never calls the engine", 0, fake.setLanguageCalls)
         assertEquals("a never-started child never enqueues synthesis", 0, fake.synthesizeCount)
         assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
-        wired.preAwaitGate = null
-        scope.cancel()
+
+        // Behavioural slot observation: a successor admitted afterwards must
+        // be the slot's occupant, so interrupt() retires IT — not the dead
+        // job of the never-started child. The successor is held parked at the
+        // hop (the hop scheduler is never advanced); retirement is proven by
+        // it unwinding with zero engine calls, which a stale slot could not
+        // deliver.
+        val c = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        // A second scheduler drives the successor's own dispatch, so entering
+        // its body never advances the hop scheduler (runCurrent drains a
+        // scheduler's whole queue, including a task enqueued mid-drain).
+        val scheduler2 = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val scopeC = CoroutineScope(kotlinx.coroutines.test.StandardTestDispatcher(scheduler2))
+        val cJob = scopeC.launch(start = CoroutineStart.UNDISPATCHED) {
+            c.complete(runCatching { wired.speak("successor", "en") }.getOrDefault(false))
+        }
+        // Enter the body (park it at the hop) without advancing the hop.
+        scheduler2.runCurrent()
+        wired.interrupt()
+        // The cancellation resume runs on the utterance's own dispatch chain
+        // (the caller scheduler) AND the hop scheduler parked it on; advance
+        // both.
+        scheduler.runCurrent()
+        scheduler2.runCurrent()
+        assertTrue("the successor must be retired by interrupt", kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(2_000) { cJob.join(); true } ?: false
+        })
+        assertTrue("the retired successor reports not spoken", kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(1_000) { c.await() } ?: true
+        } == false)
+        assertEquals("the retired successor never reaches the language call", 0, fake.setLanguageCalls)
+        assertEquals("the retired successor never enqueues synthesis", 0, fake.synthesizeCount)
+        scope.cancel(); scopeC.cancel()
         wired.release()
     }
 
     @Test
     fun `interrupt retires a parked synthesis through the owned stop path and the replacement still speaks`() {
-        // The router's inverse switch (system → local) calls interrupt(). A utterance parked
-        // INSIDE the platform synthesis call must be retired through its own cancellation handler
-        // -- the guarded engine stop -- not merely generation-bumped, and the replacement must
+        // The router's inverse switch (system → local) calls interrupt(). An utterance parked
+        // at the hop must be retired before any engine work, and the replacement must
         // synthesize and play untouched afterwards.
-        val (wired, fake, _) = engineWithFakeSynthesizer()
+        val scheduler = kotlinx.coroutines.test.TestCoroutineScheduler()
+        val hop = kotlinx.coroutines.test.StandardTestDispatcher(scheduler)
+        val (wired, fake, _) = engineWithFakeSynthesizer(mainDispatcher = hop)
         fake.onInitialized?.invoke(true)
         wired.drainWaitMs = 0
 
-        // Park A BEFORE the Main dispatch: A is admitted (slot published) but
-        // the looper is not idled, so the hop has not run.
-        val scope = CoroutineScope(Dispatchers.Default)
+        // A: eager caller, parked at the hop; nothing has advanced the
+        // scheduler, so no language work has run.
+        val scope = CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(scheduler))
         val a = scope.launch { runCatching { wired.speak("held system reply", "en") } }
-        val admitted = (0 until 100).any {
-            Thread.sleep(20)
-            wired.hasActiveUtteranceForTest()
-        }
-        assertTrue("precondition: A admitted and parked before dispatch", admitted)
         assertEquals("A parked before the hop: no language work yet", 0, fake.setLanguageCalls)
 
-        // Retire A while it is parked at the hop.
+        // Retire A while it is parked at the hop, then advance the scheduler:
+        // the cancellation resume runs on the hop scheduler.
         wired.interrupt()
-        // The pre-dispatch cancellation resumes A through the Main looper:
-        // pump it so the unwind lands deterministically.
-        val joined = kotlinx.coroutines.runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(5_000) {
-                while (a.isActive) {
-                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                    kotlinx.coroutines.delay(20)
-                }
-                true
-            } ?: false
-        }
-        assertTrue("the retired utterance's coroutine must unwind", joined)
-        // Retirement targets the PER-UTTERANCE child job: the caller's job
-        // survives; the slot is vacated by the finally covering the first
-        // suspension even though cancellation landed at the hop.
-        assertFalse("retired utterance must vacate the slot", wired.hasActiveUtteranceForTest())
-        // Only now run any surviving dispatch: nothing must call the engine.
-        (0 until 10).forEach { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        scheduler.runCurrent()
+        assertTrue("the retired utterance's coroutine must unwind", a.isCompleted)
         assertEquals("a retired utterance never reaches the language call", 0, fake.setLanguageCalls)
         assertEquals("a retired utterance never enqueues synthesis", 0, fake.synthesizeCount)
         assertEquals("nothing was queued, so nothing needed stopping", 0, fake.stopCalls)
         scope.cancel()
 
-        // B speaks normally on the same engine. The sink write is injected the same way the
-        // other playback tests do: the default AudioTrack write is not reliable under Robolectric,
-        // and this test's contract is B synthesizes AND delivers on the retired engine.
-        fake.emitRealWav = true
+        // B speaks normally on the same engine: the replacement synthesizes
+        // and delivers its audio to the sink (the default AudioTrack write is
+        // not reliable under Robolectric, so the sink is injected; the speak()
+        // boolean is not asserted because the track head never reports drained
+        // playback).
         fake.parkUntil = null
         wired.writeToSink = { _, _, _, count -> count }
         val b = java.util.concurrent.CountDownLatch(1)
-        val scopeB = CoroutineScope(Dispatchers.Default)
-        // Delivery contract: the replacement's audio reaches the sink (512
-        // samples). speak()'s boolean is not asserted because Robolectric's
-        // track head never reports drained playback.
+        val scopeB = CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(scheduler))
         val bJob = scopeB.launch {
             runCatching { wired.speak("replacement", "en") }
             b.countDown()
         }
+        // Advance the hop so B synthesizes, then complete it from the fake.
+        scheduler.runCurrent()
         val queuedB = (0 until 50).any {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(20)
             fake.synthesizeCount >= 1
         }

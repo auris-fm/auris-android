@@ -380,13 +380,14 @@ abstract class VoiceControlModule {
             @ApplicationScope scope: CoroutineScope,
         ): TtsEngine {
             val systemEngine = AndroidPlatformTtsEngine(
-                context,
-                playbackBufferRecorder,
-            ) { onInitialized ->
-                TextToSpeech(context.applicationContext) { status ->
-                    onInitialized(status == TextToSpeech.SUCCESS)
-                }
-            }
+                context = context,
+                playbackBufferRecorder = playbackBufferRecorder,
+                synthesizerFactory = { onInitialized ->
+                    TextToSpeech(context.applicationContext) { status ->
+                        onInitialized(status == TextToSpeech.SUCCESS)
+                    }
+                },
+            )
             return au.com.shiftyjelly.pocketcasts.voicecontrol.tts.RoutingTtsEngine(
                 systemEngine = systemEngine,
                 modelController = modelController,

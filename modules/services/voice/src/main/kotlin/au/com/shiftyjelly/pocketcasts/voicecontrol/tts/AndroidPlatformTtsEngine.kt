@@ -49,6 +49,13 @@ class AndroidPlatformTtsEngine @Inject constructor(
     // because a nullable function type is not a binding Dagger can match: production supplies the
     // engine through VoiceControlModule's @Provides, which passes a real factory explicitly.
     private val synthesizerFactory: ((onInitialized: (Boolean) -> Unit) -> TextToSpeech)? = null,
+    // Dispatchers are injectable so tests can drive admission/hop/playback
+    // states with a test scheduler instead of timing; production uses the
+    // real Main and IO dispatchers (the engine is built through
+    // VoiceControlModule's @Provides, which passes them explicitly or takes
+    // these defaults).
+    private val mainDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main,
+    private val workerDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) : TtsEngine {
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
@@ -91,11 +98,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
      */
     internal var writeToSink: ((track: AudioTrack, samples: ShortArray, offset: Int, count: Int) -> Int)? = null
 
-    /** Test visibility: a gate invoked as the utterance body's first instruction. */
-    internal var utteranceBodyGate: (() -> Unit)? = null
 
-    /** Test visibility: a gate invoked after admission, before the child is dispatched. */
-    internal var preAwaitGate: (() -> Unit)? = null
 
     /** Frames submitted by the last utterance and how far playback had advanced when it returned. */
     @Volatile
@@ -161,8 +164,6 @@ class AndroidPlatformTtsEngine @Inject constructor(
         activeSpeakJob?.cancel()
     }
 
-    /** Test visibility: whether an utterance is currently admitted (published slot). */
-    internal fun hasActiveUtteranceForTest(): Boolean = synthesisLock.withLock { activeSpeakJob != null }
 
     /**
      * The job of the utterance currently admitted (admission to playback end).
@@ -203,7 +204,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
     }
 
     override suspend fun warmUp(language: String) {
-        withContext(Dispatchers.Main) {
+        withContext(mainDispatcher) {
             val locale = localeForLanguageTag(language)
             tts?.language = locale
         }
@@ -237,10 +238,8 @@ class AndroidPlatformTtsEngine @Inject constructor(
         return coroutineScope {
             val utterance = async(start = CoroutineStart.LAZY) {
                 // Test-only seam: holds the body before its first instruction so a
-                // retirement can land on a child that is admitted but never entered.
-                utteranceBodyGate?.invoke()
                 try {
-                    withContext(Dispatchers.Main) {
+                    withContext(mainDispatcher) {
                         val result = engine.setLanguage(locale)
                         if (result == TextToSpeech.LANG_MISSING_DATA ||
                             result == TextToSpeech.LANG_NOT_SUPPORTED
@@ -381,8 +380,6 @@ class AndroidPlatformTtsEngine @Inject constructor(
             claim.set(mine)
             // Test-only seam: holds the admitting coroutine between publication
             // and the child's dispatch, making the never-started retirement
-            // deterministic in tests.
-            preAwaitGate?.invoke()
             try {
                 utterance.await()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -397,7 +394,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
      * Plays the synthesized WAV through an owned AudioTrack and records the accepted prefix into
      * the echo reference, so the answer is part of what the filter correlates against.
      */
-    private suspend fun playSynthesized(wav: File, ownershipToken: Int) = withContext(Dispatchers.IO) {
+    private suspend fun playSynthesized(wav: File, ownershipToken: Int) = withContext(workerDispatcher) {
         // Cancelling the caller must stop playback immediately: the render job is cancelled before
         // every response, and an answer that keeps talking is indistinguishable from a foreign app
         // to our own gate.
@@ -417,7 +414,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
         wav: File,
         mine: Int,
         superseded: () -> Boolean,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(workerDispatcher) {
         playbackIncomplete = false
         // TRUTHFUL PLAYBACK OUTCOME (reviewer 486205ae): speak() reports delivery to a caller that
         // releases output holds on it, so "synthesized a file but played nothing" must NOT be a
@@ -449,7 +446,7 @@ class AndroidPlatformTtsEngine @Inject constructor(
         // through [clearOwnedTrack], which clears it if -- and only if -- it still points at this
         // utterance's instance.
         val playbackJob = coroutineContext[Job]
-        val stopperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val stopperScope = CoroutineScope(SupervisorJob() + workerDispatcher)
         val watcher = if (playbackJob != null) {
             stopperScope.launch {
                 while (playbackJob.isActive) kotlinx.coroutines.delay(10L)

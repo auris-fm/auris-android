@@ -130,7 +130,6 @@ class LocalVoiceTtsEngineTest {
         // admission lock, until the test opens the gate.
         val pauseOffer = java.util.concurrent.CountDownLatch(1)
         val offerEntered = java.util.concurrent.CountDownLatch(1)
-        val gate = java.util.concurrent.atomic.AtomicBoolean(false)
         val seam = object : java.util.concurrent.PriorityBlockingQueue<LocalVoiceTtsEngine.WorkerTask>() {
             var first = true
             override fun offer(e: LocalVoiceTtsEngine.WorkerTask): Boolean {
@@ -143,13 +142,24 @@ class LocalVoiceTtsEngineTest {
             }
         }
         var capturedThread: Thread? = null
+        // The worker is held before its take loop until release has closed
+        // admission and drained the queue. Without this, a worker that wins
+        // the lock race can run the task to PLAYED before release takes
+        // ownership — a legitimate engine ordering, but not the verdict this
+        // test pins.
+        val holdWorker = java.util.concurrent.CountDownLatch(1)
         val eng = LocalVoiceTtsEngine(
             nativeTts = native,
             audioSink = FakeSink(),
             phraseCache = PhraseCache(),
             playbackBufferRecorder = null,
             taskQueue = seam,
-            workerThreadFactory = { r -> Thread(r, "local-voice-tts").also { capturedThread = it } },
+            workerThreadFactory = { r ->
+                Thread({
+                    holdWorker.await()
+                    r.run()
+                }, "local-voice-tts").also { capturedThread = it }
+            },
         )
         // IO so the paused submit does not block runBlocking's only thread.
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("Paused.", "en") }
@@ -158,12 +168,21 @@ class LocalVoiceTtsEngineTest {
         // until the paused submit finishes, then drain the task.
         val releaser = java.lang.Thread { eng.release() }
         releaser.start()
-        java.lang.Thread.sleep(200) // let the releaser reach the lock
-        gate.set(true)
+        // Deterministic, not timed: wait until the releaser is parked ON the
+        // admission lock (it is a monitor, so the state is BLOCKED) before
+        // letting the paused submit finish. A sleep here can let a slow
+        // releaser lose the race and observe PLAYED, which is a legitimate
+        // outcome ordering — release simply arrives after the task completed.
+        withTimeout(10_000) {
+            while (releaser.state != Thread.State.BLOCKED) kotlinx.coroutines.delay(5)
+        }
         pauseOffer.countDown()
         // The utterance settles RELEASED (engine gone), not hung, not played.
         assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { speech.await() })
         releaser.join(10_000)
+        // Release has closed admission and drained the queue; now let the
+        // worker reach its loop: it takes only the teardown sentinel.
+        holdWorker.countDown()
         withTimeout(10_000) {
             while (capturedThread?.isAlive ?: true) kotlinx.coroutines.delay(20)
         }

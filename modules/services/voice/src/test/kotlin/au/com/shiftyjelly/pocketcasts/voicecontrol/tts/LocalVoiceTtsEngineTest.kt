@@ -69,11 +69,12 @@ class LocalVoiceTtsEngineTest {
     private fun engine(
         native: NativeOfflineTts,
         sink: LocalAudioSink = FakeSink(),
+        cache: PhraseCache = PhraseCache(),
         workerThreadFactory: ((Runnable) -> Thread)? = null,
     ) = LocalVoiceTtsEngine(
         nativeTts = native,
         audioSink = sink,
-        phraseCache = PhraseCache(),
+        phraseCache = cache,
         playbackBufferRecorder = null,
         workerThreadFactory = workerThreadFactory,
     )
@@ -500,5 +501,38 @@ class LocalVoiceTtsEngineTest {
         val deadline = System.currentTimeMillis() + 5_000
         while (!stopCheckObserved && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertTrue("sink's stop check must observe the cancellation", stopCheckObserved)
+    }
+
+    @Test
+    fun `a retired engine never re-inserts its phrase after eviction`() = runBlocking {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val entered = CompletableDeferred<Unit>()
+        val hold = CompletableDeferred<Unit>()
+        val native = FakeNative(events, enterGenerate = entered, hold = hold)
+        val cache = PhraseCache()
+        val eng = engine(native, cache = cache)
+        val model = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
+        // One utterance parks mid-generation.
+        val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("RetiredPhrase", "en") }
+        withTimeout(10_000) { entered.await() }
+        hold.complete(Unit)
+        // Deterministic reach: wait until generation has RETURNED (the worker
+        // is now in the post-generation decision stretch).
+        withTimeout(10_000) {
+            while ("generate-done:RetiredPhrase" !in events) delay(5)
+        }
+        delay(10) // the worker is through the verdict and (in the broken order) parked in the verdict-put stretch
+        // The engine retires and the model's entries are evicted while the
+        // worker is between generation and its cache decision. The verdict,
+        // cancellation and insertion are one critical section with engine
+        // retirement: whatever the timing, the retired utterance must never
+        // leave its phrase behind for a successor to resolve.
+        eng.release()
+        cache.evictModel(model)
+        withTimeout(10_000) { speech.await() }
+        // Give a (broken) post-eviction insertion every chance to land.
+        delay(200)
+        assertEquals("no retired phrase remains after eviction", null, cache.get(model, "RetiredPhrase", 0))
+        eng.release()
     }
 }

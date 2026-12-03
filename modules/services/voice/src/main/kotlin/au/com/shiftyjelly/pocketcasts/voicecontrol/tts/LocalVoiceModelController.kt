@@ -125,11 +125,17 @@ class LocalVoiceModelController(
     }
 
     /**
-     * Set by the Settings delete; suppresses auto-load for the REST OF THE
-     * SESSION only. Delete is not sticky (spec ruling): nothing is persisted,
-     * and the state always derives from the verified files on disk.
+     * The user's durable delete choice (spec tts.md §Settings: deleting
+     * returns every language to the system voice UNTIL the user downloads it
+     * again from the same row). Persisted across process restarts; while it
+     * is set the automatic download skips, and only the row's explicit
+     * Download clears it. The DISPLAYED state still derives from the
+     * verified files on disk.
      */
-    @Volatile private var userDeleted = false
+    @Volatile private var userDeleted =
+        runCatching { prefs.getBoolean(PREF_KEY_DELETED, false) }.getOrDefault(false)
+
+    private val prefs get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val mutableState = MutableStateFlow<TtsModelState>(TtsModelState.Absent)
     val state: StateFlow<TtsModelState> = mutableState
@@ -206,11 +212,12 @@ class LocalVoiceModelController(
                     break
                 }
                 if (explicit) {
-                    // An explicit download clears the session delete guard
-                    // (on the owner, after the ticket check, so
-                    // Download-then-Delete cannot end loaded with the guard
-                    // still set).
+                    // An explicit download (the row's Download tap) clears the
+                    // durable delete — persisted on the owner, after the
+                    // ticket check, so Download-then-Delete cannot end loaded
+                    // with the preference still set.
                     userDeleted = false
+                    runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, false).apply() }
                 } else if (userDeleted) {
                     break
                 }
@@ -298,12 +305,13 @@ class LocalVoiceModelController(
                 // its CancellationException writes nothing.
                 install?.job?.cancel()
                 releaseResident()
-                if (mutableState.value is TtsModelState.Loaded ||
-                    mutableState.value is TtsModelState.Loading ||
-                    mutableState.value is TtsModelState.Downloading
-                ) {
-                    mutableState.value = settledState()
-                }
+                // Reconcile from DISK, unconditionally: whatever actually
+                // survived is the state. This also repairs a lost initial
+                // derivation (a release that bumped the epoch before the
+                // construction-time disk read published would otherwise drop
+                // that write and leave a verified install showing Absent).
+                // Owner FIFO keeps this write ahead of any later install's.
+                mutableState.value = derivedDiskState()
             }
         }
     }
@@ -311,11 +319,12 @@ class LocalVoiceModelController(
     /**
      * Delete the model (Settings row): revokes in-flight installs, releases
      * the resident engine, drops its cache entries, and removes the verified
-     * files AND the staged download. Delete is NOT sticky (spec ruling): the
-     * state derives from the now-empty disk (Absent) and Settings offers
-     * Download, which resumes. Auto-load stays gated for the rest of the
-     * session only. Returns only after every install write has ended, so
-     * nothing can reappear.
+     * files AND the staged download. The choice is DURABLE (spec tts.md
+     * §Settings): the preference persists across restarts and the automatic
+     * download skips while it is set; the row's explicit Download clears it
+     * and downloads. The DISPLAYED state derives from the now-empty disk
+     * (Absent), so Settings offers Download. Returns only after every
+     * install write has ended, so nothing can reappear.
      */
     override suspend fun delete() {
         val step = synchronized(admission) {
@@ -323,9 +332,12 @@ class LocalVoiceModelController(
             scope.async {
                 val t = ticket()
                 userDeleted = true
+                runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, true).apply() }
                 releaseResident()
+                // A partially failed deleteRecursively must not be reported
+                // as gone: the state reconciles from whatever survived.
                 modelManager.ttsDir.deleteRecursively()
-                mutableState.value = TtsModelState.Absent
+                mutableState.value = derivedDiskState()
                 val op = install?.job?.takeIf { !it.isCompleted }
                 if (op != null) {
                     install?.discardStaging = true
@@ -360,5 +372,8 @@ class LocalVoiceModelController(
         scope.launch { setState(initialTicket, derivedDiskState()) }
     }
 
-    private companion object
+    private companion object {
+        const val PREFS_NAME = "auris_voice_control"
+        const val PREF_KEY_DELETED = "local_voice_deleted"
+    }
 }

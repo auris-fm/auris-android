@@ -488,14 +488,34 @@ class LocalVoiceTtsEngine(
                 if (verdict(myGeneration) != null || myJob?.isCancelled == true) 0 else 1
             },
         )
-        // RELEASED here is spec's memory-warning case: the answer was being
-        // generated when the engine went away; the router falls back.
-        val v = verdict(myGeneration)
-        if (v != null) return v
-        if (myJob?.isCancelled == true) throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
-        if (samples.isEmpty()) return LocalSpeakOutcome.FAILED
-        phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
-        return playOrOutcome(samples, nativeTts.sampleRate, myGeneration, myJob)
+        // Verdict, cancellation and the cache insertion are ONE critical
+        // section under the engine lock — the same lock engine retirement
+        // (release) takes — exactly like prefill's insert: a release that
+        // retires the engine and evicts the model between a verdict check
+        // and the put must never let the retired worker re-insert samples
+        // under a key a successor utterance resolves. (Reentrant monitor:
+        // verdict synchronizes on the same lock.)
+        val decision = synchronized(lock) {
+            val v = verdict(myGeneration)
+            when {
+                // RELEASED/SUPERSEDED here is spec's memory-warning case: the
+                // answer was being generated when the engine went away; the
+                // router falls back.
+                v != null -> GenerationDecision.Outcome(v)
+                myJob?.isCancelled == true -> GenerationDecision.Cancelled
+                samples.isEmpty() -> GenerationDecision.Outcome(LocalSpeakOutcome.FAILED)
+                else -> {
+                    phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
+                    GenerationDecision.Proceed
+                }
+            }
+        }
+        return when (decision) {
+            is GenerationDecision.Outcome -> decision.outcome
+            GenerationDecision.Cancelled ->
+                throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
+            GenerationDecision.Proceed -> playOrOutcome(samples, nativeTts.sampleRate, myGeneration, myJob)
+        }
     }
 
     /** Renders a playback-buffer reference for the signal filter (platform-path parity). */
@@ -641,4 +661,12 @@ interface SupersessionAwareLocalTts : TtsEngine {
 
     // interrupt() comes from TtsEngine; it stays part of
     // this contract because supersession must reach in-flight audio.
+}
+
+
+/** Where runUtterance's post-generation critical section lands (see [LocalVoiceTtsEngine]). */
+private sealed interface GenerationDecision {
+    data class Outcome(val outcome: LocalSpeakOutcome) : GenerationDecision
+    data object Cancelled : GenerationDecision
+    data object Proceed : GenerationDecision
 }

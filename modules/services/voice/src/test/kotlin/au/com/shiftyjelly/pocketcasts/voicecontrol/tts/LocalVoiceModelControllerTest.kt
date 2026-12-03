@@ -28,6 +28,9 @@ import org.robolectric.RobolectricTestRunner
  * download.
  */
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(
+    shadows = [au.com.shiftyjelly.pocketcasts.voicecontrol.model.ShadowOsRealRename::class],
+)
 class LocalVoiceModelControllerTest {
 
     /** Model manager whose TTS install can be held mid-download, with real staged bytes. */
@@ -42,27 +45,6 @@ class LocalVoiceModelControllerTest {
 
         /** When true, the fake throws AFTER writing the manifest (plain error, no cancellation). */
         var throwAfterWrite = false
-
-        /** Writes a complete verified release straight into the live dir (Robolectric's Os.rename shadow breaks atomic promote). */
-        fun seedVerifiedInstall() {
-            ttsDir.mkdirs()
-            val manifest = org.json.JSONObject()
-            manifest.put("version", "test")
-            val assets = org.json.JSONObject()
-            for (name in au.com.shiftyjelly.pocketcasts.voicecontrol.model.TTS_REQUIRED_FILES) {
-                val content = "bytes:$name"
-                File(ttsDir, name).writeText(content)
-                assets.put(
-                    name,
-                    org.json.JSONObject()
-                        .put("url", "https://example.invalid/$name")
-                        .put("bytes", content.length.toLong())
-                        .put("sha256", "0".repeat(64)),
-                )
-            }
-            manifest.put("assets", assets)
-            File(ttsDir, "manifest.json").writeText(manifest.toString())
-        }
 
         /** Staging content seen at download entry, per install (for resume assertions). */
         val stagingAtEntry = mutableListOf<Set<String>>()
@@ -91,10 +73,11 @@ class LocalVoiceModelControllerTest {
             for (name in au.com.shiftyjelly.pocketcasts.voicecontrol.model.TTS_REQUIRED_FILES) {
                 val content = "bytes:$name"
                 File(staging, name).writeText(content)
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(content.toByteArray())
                 val asset = org.json.JSONObject()
                     .put("url", "https://example.invalid/$name")
                     .put("bytes", content.length.toLong())
-                    .put("sha256", "0".repeat(64))
+                    .put("sha256", digest.joinToString("") { "%02x".format(it) })
                 assets.put(name, asset)
             }
             manifest.put("assets", assets)
@@ -255,14 +238,82 @@ class LocalVoiceModelControllerTest {
     }
 
     @Test
+    fun `delete persists across recreation until the row's Download`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        withTimeout(10_000) { controller.ensureLoaded() }
+        controller.delete()
+        // A RECREATED controller (process restart) reads the durable choice:
+        // ModelsReady's automatic download SKIPS, the row shows Download.
+        val recreated = controller(manager, factory, context)
+        val installsBefore = manager.stagingAtEntry.size
+        assertNull("auto-load is gated by the durable delete", recreated.ensureLoaded())
+        assertEquals("no download was fetched", installsBefore, manager.stagingAtEntry.size)
+        assertEquals("displayed state still derives from disk", TtsModelState.Absent, recreated.state.value)
+        // The row's explicit Download clears the choice and downloads.
+        manager.holdDownload = CompletableDeferred<Unit>().apply { complete(Unit) }
+        withTimeout(10_000) { recreated.downloadAndWait() }
+        assertTrue(recreated.loadedEngine() != null)
+        // And it stays gone: a further recreation loads without a gate.
+        val afterDownload = controller(manager, factory, context)
+        withTimeout(10_000) { afterDeleteLoad(afterDownload) }
+        assertTrue(afterDownload.loadedEngine() != null)
+    }
+
+    /** Auto-load on a recreated controller whose model is installed. */
+    private suspend fun afterDeleteLoad(c: LocalVoiceModelController) {
+        c.ensureLoaded()
+    }
+
+    @Test
+    fun `ready means every manifest-listed file present at its manifest size`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        // Install through the REAL promote path (Os shadow performs the rename).
+        val installer = controller(manager, factory, context)
+        withTimeout(10_000) { installer.ensureLoaded() }
+        // Baseline: the promoted install derives Ready.
+        val full = controller(manager, factory, context)
+        withTimeout(10_000) {
+            while (full.state.value != TtsModelState.Released) kotlinx.coroutines.delay(20)
+        }
+        // A missing file: Download, not Ready.
+        val voice = java.io.File(manager.ttsDir, "voice.bin")
+        voice.delete()
+        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
+        // A wrong-length file: Download, not Ready.
+        voice.writeText("bytes:voice.bin!")
+        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
+        // A missing installed manifest: Download, not Ready.
+        java.io.File(manager.ttsDir, "manifest.json").delete()
+        assertEquals(TtsModelState.Absent, controller(manager, factory, context).awaitDerived())
+    }
+
+    /** Waits for a freshly built controller's initial disk derivation to publish. */
+    private suspend fun LocalVoiceModelController.awaitDerived(): TtsModelState {
+        withTimeout(10_000) {
+            while (state.value != TtsModelState.Released && state.value != TtsModelState.Absent) {
+                kotlinx.coroutines.delay(20)
+            }
+        }
+        return state.value
+    }
+
+    @Test
     fun `a fresh controller derives its state from the verified install on disk`() = runBlocking {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
-        manager.seedVerifiedInstall()
         // A controller built AFTER a verified install exists (process
         // restart) reads DISK, not a default: verified means Ready, not
-        // Not-downloaded.
+        // Not-downloaded. The install goes through the REAL promote path
+        // (the Os shadow performs the rename here as on a phone).
+        val controller = controller(manager, factory, context)
+        withTimeout(10_000) { controller.ensureLoaded() }
+        controller.release()
         val recreated = controller(manager, factory, context)
         withTimeout(10_000) {
             while (recreated.state.value != TtsModelState.Released) kotlinx.coroutines.delay(20)

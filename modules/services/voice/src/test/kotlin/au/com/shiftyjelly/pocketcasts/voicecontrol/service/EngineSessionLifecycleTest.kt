@@ -50,6 +50,9 @@ class EngineSessionLifecycleTest {
         @Volatile
         var throwInLiveStop: Boolean = false
 
+        @Volatile
+        var throwOnRelease: Boolean = false
+
         val lifecycle = EngineSessionLifecycle(
             actions = object : EngineSessionLifecycle.Actions {
                 override fun startEngine(session: EngineSessionLifecycle.Session): Job? {
@@ -75,6 +78,7 @@ class EngineSessionLifecycleTest {
 
                 override fun releaseRouting() {
                     releaseCalls.incrementAndGet()
+                    if (throwOnRelease) throw IllegalStateException("release blew up")
                 }
 
                 override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) {
@@ -89,6 +93,7 @@ class EngineSessionLifecycleTest {
                 override fun isGateAllowed(): Boolean = gateAllowed
             },
             mainDispatcher = Dispatchers.Unconfined,
+            clock = { 0L },
             mainScheduler = scheduler ?: EngineSessionLifecycle.MainScheduler(
                 isOnMain = { true },
                 runOnMain = { block -> block() },
@@ -293,6 +298,18 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
+    fun `a throwing release after a refused start still settles the verdict`() = runBlocking {
+        val owner = Owner()
+        owner.refuseStart = true
+        owner.throwOnRelease = true
+        // Refused start (no engine) whose release ALSO throws: the verdict must still settle,
+        // bounded — an unsettled verdict would hang the caller forever.
+        val verdict = kotlinx.coroutines.withTimeout(5_000) { owner.lifecycle.start() }
+        assertFalse(verdict)
+        Unit
+    }
+
+    @Test
     fun `row event for another session is a no-op`() = runBlocking {
         val owner = Owner()
         val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
@@ -308,23 +325,40 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
-    fun `attach then die at once - verdict settled true, published once, one fast death`() = runBlocking {
-        val owner = Owner()
+    fun `attach then die at once - both callbacks held before ONE drain, caller held until Ended`() = runBlocking {
+        val pending = mutableListOf<() -> Unit>()
+        val owner = Owner(
+            EngineSessionLifecycle.MainScheduler(
+                isOnMain = { false },
+                runOnMain = { block -> pending += block },
+            ),
+        )
         var verdict: Boolean? = null
         val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
+        // Nothing has run: the start is admitted but its drain is still held.
+        assertEquals(null, verdict)
+        // Drain 1: the start is admitted (Starting). The caller is still held — the verdict
+        // settles only when the attach transition runs.
+        pending.removeAt(0).invoke()
+        assertEquals(null, verdict)
+        // Both native callbacks now queue BEFORE the next drain runs — the reviewer's exact
+        // order: attach first, then the job's completion, both behind one held drain.
         val session = owner.startedEngines[0]
-        // Attach posts first, then the job's completion posts Ended right behind it — both
-        // before the caller could resume. No third attach, one publication, one fast death.
         owner.lifecycle.postAttached(session)
         owner.lifecycle.postEnded(session)
-        awaiting.join()
+        // ONE drain: attach commits Live and the caller resumes ONLY because the same drain
+        // then handles Ended.
+        pending.removeAt(0).invoke()
         assertEquals(true, verdict)
         assertEquals(1, owner.published.size)
         assertEquals(1, owner.startedEngines.size)
         assertEquals(1, owner.deaths.size)
-        assertTrue("ran_ms must be tiny for an attach-then-die", owner.deaths[0].second < 1_000)
+        assertEquals("ran_ms must be tiny for an attach-then-die", 0L, owner.deaths[0].second)
         assertFalse(owner.lifecycle.isStarted)
         assertFalse(owner.lifecycle.startedOrStarting)
+        // The leftover drain block (a duplicate off-Main hand-off) is a no-op: no third attach.
+        pending.removeAt(0).invoke()
+        assertEquals(1, owner.startedEngines.size)
         Unit
     }
 
@@ -343,7 +377,7 @@ class EngineSessionLifecycleTest {
         owner.throwInLiveStop = false
         var verdict: Boolean? = null
         val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
+        owner.lifecycle.postAttached(owner.startedEngines.last())
         awaiting.join()
         assertEquals(true, verdict)
         Unit

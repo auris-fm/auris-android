@@ -719,24 +719,27 @@ class VoiceControlService : Service() {
                                 failedAttemptAvailability = null
                                 failedAttemptSkipLogged = false
                             }
-                            if (engineStart.isStarted) {
-                                // Active capture was ongoing, now stopping. The started read is
-                                // BEFORE the post (no owner-state read after posting, guru round
-                                // 6); the stop transition carries this snapshot and applies the
-                                // log and the engine stop on Main, in order.
+                            if (engineStart.startedOrStarting) {
+                                // Eligibility stops are delivered in Starting too (review round
+                                // 10): a gate closing while an engine is starting must stop it —
+                                // the attach callback that would otherwise stop it need never
+                                // arrive. The started read is BEFORE the post (no owner-state
+                                // read after posting); the stop carries only the reason and the
+                                // OWNER'S TABLE decides the effects — the live-only log runs in
+                                // the Live row, never from the caller.
                                 // One snapshot: rules must be read once so the log and the
                                 // user-requested check describe the same evaluation.
+                                val wasLive = engineStart.isStarted
                                 val rules = gate.state.value.rules
                                 val blockedRules = rules
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
-                                val reasons = joinedBlockedReasons(rules)
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }
                                 engineStart.stop(
                                     EngineSessionLifecycle.StopReason(
                                         EngineSessionLifecycle.StopReason.Kind.Eligibility,
-                                        logReasons = reasons,
+                                        logReasons = if (wasLive) joinedBlockedReasons(rules) else null,
                                         logUserRequested = isUserRequested,
                                     ),
                                 )
@@ -797,10 +800,21 @@ class VoiceControlService : Service() {
                                     @Suppress("MissingPermission") // permission checked in hasRequiredPermissions() above
                                     // No caller-side publication: the owner's Live transition
                                     // writes capture and the mode (guru round 6).
-                                    if (!startEngine(mode) && spendingRestart) {
-                                        // voice-control-core.md > Microphone lifecycle logging: the
-                                        // restart was attempted and failed to start.
-                                        Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
+                                    // OFF THE COLLECTOR (review round 10, gap 1): the start flow
+                                    // suspends in the owner's start() awaiting a verdict that only
+                                    // an attach callback (or a stop) settles. Run inline, an engine
+                                    // whose attach never arrives parks THIS collector forever — no
+                                    // later emission (a gate closing, an Off) is ever processed, and
+                                    // the eligibility stop for the Starting session can never be
+                                    // delivered. Launch it on the service scope instead; the owner
+                                    // still refuses concurrent starts (one engine, one verdict), and
+                                    // startInFlightJob keeps startedOrStarting honest while it runs.
+                                    startInFlightJob = serviceScope.launch {
+                                        if (!startEngine(mode) && spendingRestart) {
+                                            // voice-control-core.md > Microphone lifecycle logging: the
+                                            // restart was attempted and failed to start.
+                                            Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
+                                        }
                                     }
                                 }
                             } else {

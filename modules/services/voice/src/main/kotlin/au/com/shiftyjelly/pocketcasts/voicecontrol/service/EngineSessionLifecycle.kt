@@ -37,6 +37,8 @@ internal class EngineSessionLifecycle(
     private val actions: Actions,
     mainDispatcher: CoroutineContext = Dispatchers.Main.immediate,
     mainScheduler: MainScheduler? = null,
+    /** Wall source for `ran_ms`; injectable so plain (non-Robolectric) unit tests can run the Live transition. */
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     /** Main-confined side effects the owner invokes inside transitions; implemented by the service. */
     internal interface Actions {
@@ -191,15 +193,19 @@ internal class EngineSessionLifecycle(
                     actions.startEngine(next)
                 } catch (t: Throwable) {
                     Timber.e(t, "[VoicePipeline] lifecycle start action failed")
-                    actions.releaseRouting()
                     null
                 }
                 if (job == null) {
+                    // ONE cleanup path for refusal and throw (review round 9): the verdict
+                    // settles FIRST — even a throwing release must leave it settled — then the
+                    // attempt's opened stream and route are released exactly once, then capture
+                    // off. The caller writes nothing.
                     settleStart(false)
-                    // The refused attempt may already hold a confirmed stream (the gate can
-                    // close during readiness): the owner releases what the start opened, since
-                    // the caller writes nothing (review round 8).
-                    actions.releaseRouting()
+                    try {
+                        actions.releaseRouting()
+                    } catch (t: Throwable) {
+                        Timber.e(t, "[VoicePipeline] lifecycle release failed after refused start")
+                    }
                     actions.publishCapture(false)
                     return
                 }
@@ -221,7 +227,7 @@ internal class EngineSessionLifecycle(
                     actions.publishCapture(false)
                     return
                 }
-                current.attachedAtMs = android.os.SystemClock.elapsedRealtime()
+                current.attachedAtMs = clock()
                 phase = Phase.Live
                 // STATE AND VERDICT BEFORE THE PUBLICATION EFFECTS: a caller that resumes on this
                 // verdict sees the committed state, and a throwing publication cannot strand it.
@@ -243,7 +249,7 @@ internal class EngineSessionLifecycle(
                     // The death: ONE accounting site. ran_ms measures from attach time, so an
                     // attach-then-die loop counts as fast deaths and the budget withholds.
                     Phase.Live -> {
-                        val ranMs = android.os.SystemClock.elapsedRealtime() - current.attachedAtMs
+                        val ranMs = clock() - current.attachedAtMs
                         toIdle(current)
                         actions.onDeath(current, ranMs)
                     }

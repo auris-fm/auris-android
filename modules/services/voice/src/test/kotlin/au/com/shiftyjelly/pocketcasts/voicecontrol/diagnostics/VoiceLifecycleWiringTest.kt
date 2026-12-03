@@ -455,6 +455,153 @@ class VoiceLifecycleWiringTest {
         }
     }
 
+    /**
+     * PRODUCTION ENTRY (review round 10, gap 1): the gate closes while the engine is STARTING —
+     * started but its attachment never confirmed. The observer's eligibility stop must be
+     * delivered through the owner's Starting row (engine stopped, route released, capture off,
+     * no live-stop log), not wait for an attach callback that may never arrive.
+     */
+    @Test
+    fun `a gate closing while the engine is starting stops it without an attach callback`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        try {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+                .apply { isAccessible = true }.invoke(service, context)
+            shadowOf(context as android.app.Application).grantPermissions(
+                android.Manifest.permission.RECORD_AUDIO,
+                android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
+            )
+            val signal = GracePeriodSignal()
+            val ready = ModelsReadyCondition(isReady = false)
+            val visibility = MutableStateFlow(true)
+            val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
+                override val isInForeground = visibility
+            }
+            val foreground = au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor(lifecycleProvider, scope)
+            val playbackState = MutableStateFlow(
+                au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                    state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED,
+                    episodeUuid = "episode-id",
+                ),
+            )
+            val playbackManager = mock<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager>()
+            whenever(playbackManager.playbackStateFlow).thenReturn(playbackState)
+            whenever(playbackManager.userSeeks).thenReturn(kotlinx.coroutines.flow.MutableSharedFlow())
+            val playbackMonitor = PlaybackContextMonitor(playbackManager, signal, backgroundScope)
+            val settings = mock<au.com.shiftyjelly.pocketcasts.preferences.Settings>()
+            val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
+            whenever(disabled.flow).thenReturn(MutableStateFlow(false))
+            whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+            val otherApp = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) }
+            val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
+                playbackContextMonitor = playbackMonitor,
+                settings = settings,
+                deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
+                modelsReady = ready,
+                notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition(),
+                notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
+                batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
+                appInForeground = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.AppInForegroundCondition(foreground, scope),
+                otherAppPlaying = otherApp,
+                scope = scope,
+            )
+            val route = MutableStateFlow<AudioRoute>(AudioRoute.Headset(true))
+            val monitor = mock<AndroidAudioRouteMonitor>()
+            whenever(monitor.route).thenReturn(route)
+            whenever(monitor.availability).thenReturn(route)
+            val engine = mock<VoiceAsrEngine>()
+            val engineStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val engineStopped = kotlinx.coroutines.CompletableDeferred<Unit>()
+            // The start SUCCEEDS but the attachment never confirms (the caller suspends on
+            // `CaptureAttachment.await()`): the owner stays Starting, and no onAttached callback
+            // will ever arrive.
+            whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer {
+                    engineStarted.complete(Unit)
+                    CaptureAttachment(CompletableDeferred(), kotlinx.coroutines.Job())
+                }
+            whenever(engine.stop()).thenAnswer {
+                engineStopped.complete(Unit)
+                Unit
+            }
+            val backend = mock<AsrBackend>()
+            whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))
+            whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+            val selector = mock<AsrBackendSelector>()
+            whenever(selector.select()).thenReturn(backend)
+            val acquisition = mock<RouteAcquisition>()
+            whenever(acquisition.confirmCaptureStream()).thenReturn(true)
+            whenever(acquisition.hasConfirmedStream).thenReturn(true)
+            service.gate = gate
+            service.notificationManager = mock {
+                on { createDownloadingNotification() }.thenReturn(mock<Notification>())
+                on { createListeningNotification(any()) }.thenReturn(mock<Notification>())
+            }
+            service.voiceRecognizer = mock()
+            whenever(service.voiceRecognizer.ensureReady()).thenReturn(Result.success(Unit))
+            service.voicePlaybackIntentExecutor = mock()
+            service.voiceDialogManager = mock()
+            service.playbackContextMonitor = playbackMonitor
+            service.audioRouteMonitor = monitor
+            service.listeningModePolicy = ListeningModePolicy(gate, monitor, signal, scope)
+            service.voiceAsrEngine = dagger.Lazy { engine }
+            service.asrBackendSelector = selector
+            service.playbackBufferRecorder = mock()
+            service.modelManager = mock {
+                on { isModelReady(any()) }.thenReturn(true)
+                on { isModelReadyVerified(any()) }.thenReturn(true)
+                on { isLfmModelReady() }.thenReturn(true)
+                on { ensureModel(any()) }.thenReturn(Result.success(Unit))
+                on { ensureLfmModel() }.thenReturn(Result.success(Unit))
+            }
+            service.modelsReadyCondition = ready
+            service.voiceControlServiceController = mock()
+            service.audioFeedbackRenderer = mock()
+            service.gracePeriodSignal = signal
+            service.routeAcquisition = acquisition
+            service.captureStateHolder = VoiceControlCaptureStateHolder()
+            timber.log.Timber.plant(object : timber.log.Timber.DebugTree() {
+                override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                    if (message.contains("[VoicePipeline]")) println("TLOG: $message")
+                }
+            })
+            service.onStartCommand(null, 0, 1)
+            fun pumpUntil(predicate: () -> Boolean) {
+                repeat(500) {
+                    runCurrent()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (predicate()) return
+                    Thread.sleep(10)
+                }
+                error("bounded wait failed: started=${engineStarted.isCompleted} stopped=${engineStopped.isCompleted} capturing=${service.captureStateHolder.capturing.value}")
+            }
+            pumpUntil { engineStarted.isCompleted }
+            // The engine was asked to start; the attachment is still pending: the owner is
+            // Starting with no attach callback in flight.
+            assertFalse(service.captureStateHolder.capturing.value)
+
+            // THE GATE CLOSES while the engine is starting.
+            otherApp.update(true)
+            repeat(100) {
+                testScheduler.advanceUntilIdle()
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(30)
+                val mj = service.javaClass.getDeclaredField("modeJob").apply { isAccessible = true }.get(service) as kotlinx.coroutines.Job?
+                if (it % 10 == 0) println("TDBG it=$it gate=" + gate.state.value.allowed + " mode=" + service.listeningModePolicy.mode.value + " modeJobActive=" + (mj?.isActive))
+            }
+            pumpUntil { engineStopped.isCompleted }
+            // The owner's Starting row applied: engine stopped, capture off. (The stop happened
+            // through the eligibility stop, not through an attach callback that never arrived.)
+            assertFalse(service.captureStateHolder.capturing.value)
+        } finally {
+            Dispatchers.resetMain()
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
     @Test
     fun `the foreground monitor only publishes the transition and never closes grace`() = runTest {
         // spec #28 round 2: the backgrounded close keys on the gate's own result, observed by the

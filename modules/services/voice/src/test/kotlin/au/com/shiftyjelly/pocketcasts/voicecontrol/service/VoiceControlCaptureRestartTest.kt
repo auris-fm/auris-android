@@ -674,6 +674,32 @@ class VoiceControlCaptureRestartTest {
             // closeInputCapture counted by FakeHardware. closeCount tracks explicit
             // closeInputStream calls only, not all stream teardown.
             assertEquals("closeCount (explicit close, not engine teardown)", 0, finalClose)
+
+            // Phase 5: A SECOND death — the conflict blocks again, the observer delivers the
+            // eligibility stop, the granted restart has died fast, and the budget WITHHOLDS:
+            // the pending restart decision is false and nothing re-attaches while the blocker
+            // holds (capture off, mode Off).
+            otherAppRule.block("other_app_playing")
+            awaitState("second VAD teardown") { hardware.vadStopCount >= 2 }
+            awaitState("capture published off after the second death") {
+                !service.captureStateHolder.capturing.value
+            }
+            assertEquals("mode", au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.Off, policy.mode.value)
+            assertEquals("attachCount stays at two while the blocker holds", 2, hardware.attachCount)
+            assertEquals(
+                "the two-death budget withholds the automatic restart",
+                false,
+                getField(service, "pendingAutomaticRestart"),
+            )
+
+            // Phase 6: the blocker clearing is a REAL trigger — it re-arms the budget and the
+            // third attach is legitimate. This is the positive control: the restart pipeline
+            // still works after two deaths; only the TRIGGERLESS restart was withheld.
+            otherAppRule.allow()
+            awaitState(
+                "third attach (the blocker clearing re-arms)",
+                probe = { "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} mode=${policy.mode.value}" },
+            ) { hardware.attachCount >= 3 }
         } finally {
             runCatching {
                 (getField(service, "modeJob") as? kotlinx.coroutines.Job)?.cancel()

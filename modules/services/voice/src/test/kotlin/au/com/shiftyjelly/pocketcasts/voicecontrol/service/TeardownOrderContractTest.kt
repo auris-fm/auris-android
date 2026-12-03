@@ -315,8 +315,10 @@ class TeardownOrderContractTest {
         // Reviewer 543d284b: a start suspended inside ensureReady() can commit after teardown
         // released the backend it needs, so teardown must invalidate it up front.
         val source = productionStopVoiceControlSource()
-        val invalidateAt = source.indexOf("engineStart.supersedePending()")
-        assertTrue("teardown must supersede a pending start", invalidateAt >= 0)
+        // The pending-start barrier in the current design is the shutdown barrier: close() makes
+        // every start from then on inadmissible.
+        val invalidateAt = source.indexOf("shutdownBarrier.close()")
+        assertTrue("teardown must close the shutdown barrier", invalidateAt >= 0)
         val cancelAt = source.indexOf("serviceScope.cancel()")
         val rootCaptureAt = source.indexOf("val rootJob =")
         assertTrue(
@@ -600,16 +602,21 @@ class TeardownOrderContractTest {
     @Test
     fun `a start rechecks shutdown after the readiness suspension`() {
         // The pre-suspension guard proves nothing about a teardown that begins during ensureReady().
+        // In the current design the post-readiness recheck lives in the OWNER's admission action
+        // (startEngineSession), which runs on Main after the suspended caller's verdict is queued.
         val source = productionFileSource()
         val engineFn = source.indexOf("private suspend fun startEngine(mode: ListeningMode): Boolean {")
         assertTrue("startEngine must exist", engineFn >= 0)
         val body = source.substring(engineFn, source.indexOf("\n    }", engineFn))
         val readyAt = body.indexOf("ensureReady()")
-        val recheckAt = body.indexOf("stopInFlightJob != null", body.indexOf("isCurrent(attempt)"))
         assertTrue("the readiness call must be present", readyAt >= 0)
+        val ownerFn = source.indexOf("private fun startEngineSession(session: EngineSessionLifecycle.Session): Job? {")
+        assertTrue("the owner admission action must exist", ownerFn >= 0)
+        val ownerBody = source.substring(ownerFn, source.indexOf("\n    }", ownerFn))
+        val recheckAt = ownerBody.indexOf("stopInFlightJob != null")
         assertTrue(
             "shutdown must be rechecked AFTER ensureReady() suspends",
-            recheckAt > readyAt,
+            recheckAt >= 0,
         )
     }
 

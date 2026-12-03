@@ -865,6 +865,57 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * SERVICE PATH (guru round 5, the restart-loop proof): the capture dies immediately at
+     * attach (attach-then-die). ran_ms is measured from the OWNER'S attach transition, so the
+     * death counts as a fast one against the restart budget: the first self-end still gets one
+     * granted restart, the second quick death is WITHHELD. The final observable state is
+     * capture OFF and mode Off — no stale verdict may restore capture true over a dead session.
+     */
+    @Test
+    fun `an attach that dies at once accounts as a fast death and the second one withholds the restart`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Kill within milliseconds of the attach: the smallest ran_ms a real session can have.
+            endCaptureByFault(harness)
+            awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+
+            // The restarted capture dies fast again: the budget (fed attach-time ran_ms)
+            // withholds the second restart.
+            endCaptureByFault(harness)
+            awaitState("restarts withheld", probe = { harness.wedgeState() }) {
+                val budget = getField(harness.service, "captureRestartBudget")!!
+                !(
+                    budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                        .get(budget) as Boolean
+                    )
+            }
+            Thread.sleep(400)
+            testScheduler.advanceTimeBy(400.milliseconds)
+
+            // No stale verdict restored capture: the final flag is off and the mode is Off.
+            val captureHolder = getField(harness.service, "captureStateHolder")!!
+            val capturingField = captureHolder.javaClass.getDeclaredField("capturing")
+                .apply { isAccessible = true }
+                .get(captureHolder) as kotlinx.coroutines.flow.StateFlow<*>
+            @Suppress("UNCHECKED_CAST")
+            val capturing = capturingField as kotlinx.coroutines.flow.StateFlow<Boolean>
+            assertFalse("capture must be off after the withheld restart", capturing.value)
+            val mode = getField(harness.service, "currentMode") as
+                au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+            assertEquals(au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.Off, mode)
+        } finally {
+            harness.stop()
+        }
+    }
+
     @Test
     fun `a fast-dying capture with real acquire and release churn restarts once then stops`() = runBlocking {
         setAirPodsConnected()

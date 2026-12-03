@@ -95,6 +95,7 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var closed = false
     private val draining = AtomicBoolean(false)
+    private val drainDispatcher = mainDispatcher
     private val drainScope = CoroutineScope(mainDispatcher + SupervisorJob())
 
     private fun scheduleDrain() {
@@ -104,25 +105,31 @@ internal class EngineSessionLifecycle(
         drainScope.launch { drain() }
     }
 
+    /** True while this thread is inside [drain]; nested Main posts process inline, not re-entrant. */
+    @Volatile
+    private var inDrain = false
+
     private fun drain() {
-        while (!closed) {
-            if (!draining.compareAndSet(false, true)) return
-            try {
-                while (true) {
-                    val event = queue.poll() ?: break
-                    try {
-                        process(event)
-                    } catch (t: Throwable) {
-                        // A throwing action must not kill the consumer: the state was already
-                        // updated before the action ran, and the next event is still processed.
-                        Timber.e(t, "[VoicePipeline] lifecycle action failed")
-                    }
+        if (!draining.compareAndSet(false, true)) return
+        inDrain = true
+        try {
+            while (true) {
+                val event = queue.poll() ?: break
+                try {
+                    process(event)
+                } catch (t: Throwable) {
+                    // A throwing action must not kill the consumer: transitions have already
+                    // moved state (and settled their verdicts) before acting, so the next event
+                    // is still processed and nothing is stranded.
+                    Timber.e(t, "[VoicePipeline] lifecycle action failed")
                 }
-            } finally {
-                draining.set(false)
             }
-            if (queue.isEmpty()) return
+        } finally {
+            inDrain = false
+            draining.set(false)
         }
+        // An event posted from inside a transition (or from another thread during the drain)
+        // runs in this same drain loop: the loop above polls until the queue is empty.
     }
 
     private fun process(event: Event) {
@@ -152,15 +159,18 @@ internal class EngineSessionLifecycle(
                 val current = session
                 if (phase != Phase.Starting || current !== event.session) return
                 if (!actions.isGateAllowed()) {
-                    actions.stopEngineAndRelease()
+                    // State first: a throwing stop can never leave the session Starting.
                     toIdle(current)
                     settleStart(false)
+                    actions.stopEngineAndRelease()
                     return
                 }
                 current.attachedAtMs = android.os.SystemClock.elapsedRealtime()
                 phase = Phase.Live
-                actions.publishLive(current)
+                // STATE AND VERDICT BEFORE THE PUBLICATION EFFECTS: a caller that resumes on this
+                // verdict sees the committed state, and a throwing publication cannot strand it.
                 settleStart(true)
+                actions.publishLive(current)
             }
 
             is Event.Ended -> {
@@ -169,9 +179,9 @@ internal class EngineSessionLifecycle(
                 when (phase) {
                     // Died before the native attach: a failed start, no accounting.
                     Phase.Starting -> {
-                        actions.releaseRouting()
                         toIdle(current)
                         settleStart(false)
+                        actions.releaseRouting()
                     }
                     // The death: ONE accounting site. ran_ms measures from attach time, so an
                     // attach-then-die loop counts as fast deaths and the budget withholds.
@@ -190,33 +200,36 @@ internal class EngineSessionLifecycle(
                     // The STOP callers (observer Off branch, stopEngine) own their
                     // reason-specific capture-stopped logs; the owner does not log here.
                     Phase.Live -> {
+                        toIdle(current!!)
+                        settleStart(false)
                         actions.stopEngineSession()
                         actions.releaseRouting()
-                        toIdle(current!!)
                     }
                     Phase.Starting -> {
-                        actions.stopEngineAndRelease()
                         toIdle(current!!)
+                        settleStart(false)
+                        actions.stopEngineAndRelease()
                     }
-                    Phase.Idle -> Unit
+                    Phase.Idle -> settleStart(false)
                 }
-                settleStart(false)
             }
 
             is Event.Shutdown -> {
                 val current = session
                 when (phase) {
                     Phase.Live -> {
+                        toIdle(current!!)
+                        settleStart(false)
                         actions.stopEngineSession()
                         actions.onStoppedLog()
                         actions.releaseRouting()
-                        toIdle(current!!)
                     }
                     Phase.Starting -> {
-                        actions.stopEngineAndRelease()
                         toIdle(current!!)
+                        settleStart(false)
+                        actions.stopEngineAndRelease()
                     }
-                    Phase.Idle -> Unit
+                    Phase.Idle -> settleStart(false)
                 }
             }
         }
@@ -276,21 +289,32 @@ internal class EngineSessionLifecycle(
      * false from the post itself.
      */
     fun shutdown() {
+        // The close is the point of no return: once [closed] is true a post returns false, so
+        // no event can slip in after the drain below. We are on Main, so this close, the drain
+        // and the stop are one uninterruptible sequence with respect to every other poster.
         closed = true
-        drain()
+        // Apply the stop for the session the owner holds; a queued event still in the FIFO is
+        // stale by definition (its session is either this one, now ended, or a refusal).
         process(Event.Shutdown)
+        // Drain whatever was admitted before the close with the normal loop (their transitions
+        // see Idle and settle without a second stop), then refuse the rest.
+        drain()
+        // A start still awaiting its verdict is refused rather than stranded.
+        settleStart(false)
+        activeStart = null
     }
 
     private fun post(event: Event): Boolean {
         if (closed) return false
         queue.add(event)
+        if (inDrain) {
+            // Posted from inside a transition (the native attach posts during the start
+            // action): the running drain loop polls until the queue is empty, so it picks this
+            // up in order — no nested drain.
+            return true
+        }
         scheduleDrain()
         return true
-    }
-
-    /** Closes admission: posts fail, start verdicts are refused, pending events still settle. */
-    fun closeAdmission() {
-        closed = true
     }
 
     /** Whether a session exists and is Starting or Live — the @Volatile mirror for off-Main readers. */

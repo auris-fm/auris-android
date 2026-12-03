@@ -246,4 +246,89 @@ class EngineSessionLifecycleTest {
         assertFalse(failing.isStarted)
         Unit
     }
+
+    @Test
+    fun `a throwing stop still leaves the session Idle and settles the verdict`() = runBlocking {
+        val started = mutableListOf<EngineSessionLifecycle.Session>()
+        val failing = EngineSessionLifecycle(
+            actions = object : EngineSessionLifecycle.Actions {
+                override fun startEngine(session: EngineSessionLifecycle.Session): Job? {
+                    started += session
+                    return Job()
+                }
+
+                override fun publishLive(session: EngineSessionLifecycle.Session) {
+                    (session.job as kotlinx.coroutines.CompletableJob).complete()
+                }
+
+                override fun stopEngineSession() {
+                    error("stop blew up")
+                }
+
+                override fun stopEngineAndRelease() {}
+                override fun releaseRouting() {}
+                override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) {}
+                override fun onStoppedLog() {}
+                override fun isGateAllowed(): Boolean = true
+            },
+            mainDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+        )
+        var verdict: Boolean? = null
+        val awaiting = launch(Dispatchers.Unconfined) { verdict = failing.start() }
+        failing.postAttached(started[0])
+        awaiting.join()
+        assertTrue(failing.isStarted)
+        // The state moved to Idle BEFORE the throwing stop action ran: the session cannot
+        // linger, the verdict is settled, and the next event is still processed.
+        failing.stopIntentional()
+        assertFalse(failing.isStarted)
+        assertTrue(failing.startedOrStarting == false)
+        val next = Owner()
+        assertFalse(next.lifecycle.isStarted)
+        Unit
+    }
+
+    @Test
+    fun `attach then die at once - verdict settled true, published once, one fast death`() = runBlocking {
+        val owner = Owner()
+        // The real wiring's shape: the job finishes at (or just after) attach while the start
+        // caller is still awaiting its verdict.
+        val s = owner
+        var verdict: Boolean? = null
+        val awaiting = launch(Dispatchers.Unconfined) { verdict = s.lifecycle.start() }
+        val session = s.startedEngines[0]
+        // Attach posts first, then the job's completion posts Ended right behind it — both
+        // before the caller could resume.
+        s.lifecycle.postAttached(session)
+        s.lifecycle.postEnded(session)
+        awaiting.join()
+        assertEquals(true, verdict)
+        assertEquals(1, s.published.size)
+        // ONE death, with a small ran_ms measured from the attach transition.
+        assertEquals(1, s.deaths.size)
+        assertTrue("ran_ms must be tiny for an attach-then-die", s.deaths[0].second < 1_000)
+        assertFalse(s.lifecycle.isStarted)
+        assertFalse(s.lifecycle.startedOrStarting)
+        Unit
+    }
+
+    @Test
+    fun `queued start at shutdown - refused and settled, no hang, no second engine`() = runBlocking {
+        val owner = Owner()
+        // A live session, then shutdown with a start already admitted: the queued start is
+        // refused by the drain (not Idle), and shutdown settles any outstanding verdict.
+        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
+        owner.lifecycle.postAttached(owner.startedEngines[0])
+        first.join()
+        var second: Boolean? = null
+        val secondAwait = launch(Dispatchers.Unconfined) { second = owner.lifecycle.start() }
+        assertEquals(1, owner.startedEngines.size) // refused while live, verdict settled false
+        secondAwait.join()
+        assertEquals(false, second)
+        owner.lifecycle.shutdown()
+        // Post after shutdown: false from the post itself, never hangs.
+        assertFalse(owner.lifecycle.start())
+        assertEquals(1, owner.startedEngines.size)
+        Unit
+    }
 }

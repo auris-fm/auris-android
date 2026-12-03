@@ -970,13 +970,16 @@ class VoiceControlService : Service() {
         pendingBackend = backend
         pendingStartMode = mode
         val started = engineStart.start()
-        // Publish whether capture is actually running: the mode reads WakeWord/Continuous whenever
-        // the route is eligible, including when a start fails, so settings must not equate the two.
-        captureStateHolder.update(started)
+        // THE CALLER PUBLISHES NOTHING (review round 6): the capture flag for a running engine is
+        // written by the owner's Live transition, so a verdict that arrived while an Ended was
+        // already queued cannot restore capture true over a dead session. The caller only reads
+        // its own verdict for the failure log and the failure release.
         if (!started) {
             // A start that failed before taking the stream leaves acquisition's opened stream
             // unowned; close it rather than let it stay live with no consumer. (Every refusal
-            // path in the owner releases too; release is idempotent.)
+            // path in the owner releases too; release is idempotent.) The capture flag goes to
+            // false here too: nothing is running, and the owner never published true.
+            captureStateHolder.update(false)
             routeAcquisition.release()
         }
         return started
@@ -1065,17 +1068,27 @@ class VoiceControlService : Service() {
         // The engine owns the confirmed stream from here; release() must not close it.
         routeAcquisition.handOffStream()
         captureStartedAtMs = SystemClock.elapsedRealtime()
+        // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING": the mode reads WakeWord/Continuous
+        // whenever the route is eligible, including when a start fails, so settings must not
+        // equate the two. Written here, in the Live transition, never by the caller.
+        captureStateHolder.update(true)
         val mode = pendingStartMode ?: ListeningMode.Off
-        // Only when the microphone opens where the user cannot see it: the decision is
-        // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is covered
-        // in ListeningModePolicyTest.
-        if (shouldPlayListeningStartCue(mode, gate.state.value.rules)) {
-            audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
+        // A job that already finished between the attach post and this publication must not
+        // tell the user we are listening: skip the cue and the notification, the Ended
+        // transition that follows clears capture and accounts for the death.
+        val jobAlive = session.job?.isActive == true
+        if (jobAlive) {
+            // Only when the microphone opens where the user cannot see it: the decision is
+            // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is
+            // covered in ListeningModePolicyTest.
+            if (shouldPlayListeningStartCue(mode, gate.state.value.rules)) {
+                audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
+            }
+            val notification = notificationManager.createListeningNotification(
+                wakeWordRequired = mode == ListeningMode.WakeWord,
+            )
+            notificationManager.notify(notification)
         }
-        val notification = notificationManager.createListeningNotification(
-            wakeWordRequired = mode == ListeningMode.WakeWord,
-        )
-        notificationManager.notify(notification)
         Trace.record(
             Event(
                 Kind.Capture, Reason.CaptureStarted, Source.ServiceObserver,

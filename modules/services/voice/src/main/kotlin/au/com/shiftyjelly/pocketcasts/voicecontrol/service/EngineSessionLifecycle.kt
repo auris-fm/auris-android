@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,36 +10,44 @@ import kotlin.coroutines.CoroutineContext
 import timber.log.Timber
 
 /**
- * ONE OWNER of the engine session lifecycle, ON MAIN. State is written ONLY by [drain] on the
- * Main thread; every other thread only posts into a thread-safe FIFO (which schedules a drain on
- * Main). Main callers post and drain inline — no suspended receiver that an inline drain could
- * overtake, no acks, no registries: shutdown is an inline Main call that closes the queue,
- * drains what is already there and applies the stop; later posts fail and a post after shutdown
- * returns false.
+ * ONE OWNER of the engine session lifecycle, ON MAIN. The queue is a `Channel(UNLIMITED)`;
+ * admission is a single `trySend` — failure (channel closed) returns false, so admission and
+ * close share one boundary and there is NO closed flag and no cross-thread drain flag.
+ *
+ * The drain runs INLINE on Main (guru, round 6): a Main poster calls [drain] directly, an
+ * off-Main poster always hands [drain] to the Main hook and never skips — so there is no lost
+ * wakeup and no consumer coroutine whose stop could land after teardown has moved on. The
+ * service's stop paths can assume a stop is applied when the posting call returns.
  *
  * The owner STARTS the engine: the caller does the suspending readiness wait, posts
  * `StartRequested` (via [start]) and awaits the Boolean outcome — used only for its failure
- * log. The engine's native paths post into the owner: `onAttached` just before the attachment
- * completes, and the job's completion handler posts `Ended`. Publication (start clock, capture
- * state, cue, notification) happens only inside the `Starting → Live` transition; death
- * accounting happens only at `Live + Ended`, with `ran_ms` measured from ATTACH time so an
- * attach-then-die loop counts as fast deaths and the budget withholds the restart.
+ * log. THE CALLER WRITES NOTHING: publication (capture flag, start clock, mode, cue,
+ * notification, trace) happens only inside the owner's transitions, and cleanup (capture off,
+ * release) happens in the owner's Idle transitions — a caller that resumes on a stale verdict
+ * cannot overwrite a queued death.
+ *
+ * Shutdown (Main, the onDestroy path) sends `Shutdown`, closes the channel and drains: the
+ * closed channel still hands out what it holds, in order, with `Shutdown` last; a
+ * `StartRequested` after that settles false without starting the engine, and later posts fail
+ * at `trySend` — dropped, no accounting.
  *
  * States: `Idle → Starting(s, job) → Live(s, job) → Idle`.
  */
 internal class EngineSessionLifecycle(
     private val actions: Actions,
     mainDispatcher: CoroutineContext = Dispatchers.Main.immediate,
+    mainScheduler: MainScheduler? = null,
 ) {
     /** Main-confined side effects the owner invokes inside transitions; implemented by the service. */
     internal interface Actions {
         /** Gate + route + confirm + engine start. Returns the engine job, or null when refused. */
         fun startEngine(session: Session): Job?
 
-        /** Stop the engine process for the current session (intentional stop, Live). */
-        fun stopEngineSession()
-
+        /** The `Starting → Live` publication: stream hand-off, capture ON, clock, mode, cue, trace. */
         fun publishLive(session: Session)
+
+        /** The owner's capture-flag publication (never the caller's). */
+        fun publishCapture(running: Boolean)
 
         /** Starting but the gate no longer allows: stop the engine, release the stream. */
         fun stopEngineAndRelease()
@@ -52,11 +58,21 @@ internal class EngineSessionLifecycle(
         /** `Live + Ended`: budget from attach-time `ranMs`, capture-stopped log, release, nudge. */
         fun onDeath(session: Session, ranMs: Long)
 
-        /** Intentional stop or shutdown while Live: the stopped log is the stop path's own. */
-        fun onStoppedLog()
+        /** The Shutdown stop: engine stop (if live), capture off, traces, user-stop log, release. */
+        fun applyShutdownStop(wasLive: Boolean)
 
         fun isGateAllowed(): Boolean
     }
+
+    /**
+     * How the owner reaches the Main thread. The default reads the Android Main looper and hands
+     * work to the injected Main dispatcher; tests inject both so they can hold and release
+     * off-Main drains and drive the event order exactly.
+     */
+    internal class MainScheduler(
+        val isOnMain: () -> Boolean,
+        val runOnMain: (() -> Unit) -> Unit,
+    )
 
     internal class Session(val id: Int) {
         var job: Job? = null
@@ -69,20 +85,32 @@ internal class EngineSessionLifecycle(
 
     internal enum class Phase { Idle, Starting, Live }
 
-    internal enum class StopReason { /** The observer's eligibility stop; admission stays open. */ Eligibility, /** User or teardown stop; admission stays open until [shutdown]. */ Intentional }
-
     private sealed interface Event {
-        data class StartRequested(val result: CompletableDeferred<Boolean>) : Event
-        data class Attached(val session: Session) : Event
-        data class Ended(val session: Session) : Event
-        data class Stop(val reason: StopReason, val result: CompletableDeferred<Boolean>) : Event
+        class StartRequested(val result: CompletableDeferred<Boolean>) : Event
+        class Attached(val session: Session) : Event
+        class Ended(val session: Session) : Event
+
+        /**
+         * A stop whose reason-specific effects are carried as a closure over the CALLER's own
+         * snapshot (rules, reasons, ids) — never a read of owner state. [apply] runs inside the
+         * stop transition, on Main, after the state has moved to Idle: `wasLive` tells it whether
+         * an engine and capture actually stopped, so the caller never reads owner state after
+         * posting (guru round 6).
+         */
+        class Stop(val apply: (wasLive: Boolean) -> Unit) : Event
         data object Shutdown : Event
     }
 
-    // ACTOR STATE — written ONLY by drain() on Main. startedOrStartingId is the @Volatile mirror
-    // for off-Main readers (the observer's startedOrStarting predicate).
+    // ACTOR STATE — written ONLY by drain() on the Main thread. liveOrStarting/currentSessionId
+    // are @Volatile mirrors for off-Main readers.
     private var phase: Phase = Phase.Idle
     private var session: Session? = null
+
+    /** Main-confined; only the inline Main drain and Main posters touch it. */
+    private var draining = false
+
+    /** Main-confined; set by [shutdown] on the onDestroy path. */
+    private var shuttingDown = false
 
     @Volatile
     private var liveOrStarting = false
@@ -90,31 +118,40 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var currentSessionId = 0
 
-    private val queue = ConcurrentLinkedQueue<Event>()
-
-    @Volatile
-    private var closed = false
-    private val draining = AtomicBoolean(false)
-    private val drainDispatcher = mainDispatcher
+    private val channel = kotlinx.coroutines.channels.Channel<Event>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val drainScope = CoroutineScope(mainDispatcher + SupervisorJob())
+    private val scheduler: MainScheduler = mainScheduler ?: MainScheduler(
+        isOnMain = defaultIsOnMain,
+        // Default: hand the drain to the injected Main dispatcher. (Plain unit tests inject
+        // their own; there is no looper to post to.)
+        runOnMain = { block -> drainScope.launch { block() } },
+    )
 
-    private fun scheduleDrain() {
-        // Main.immediate runs this undispached (inline) when already on Main; other threads
-        // hand it to the Main dispatcher. The drain guard makes either path safe and
-        // non-re-entrant.
-        drainScope.launch { drain() }
+    /** The outstanding start's verdict; completed by whichever transition resolves the attempt. */
+    private var activeStart: CompletableDeferred<Boolean>? = null
+
+    private fun post(event: Event): Boolean {
+        // ONE admission boundary: after close, trySend fails and the caller settles false.
+        val result = channel.trySend(event)
+        if (result.isFailure) return false
+        if (scheduler.isOnMain()) {
+            // A Main poster drains inline; a nested post inside a running drain is picked up by
+            // its loop (tryReceive until empty), so there is no lost wakeup.
+            drain()
+        } else {
+            // Off-Main: ALWAYS hand the drain to Main, never skip.
+            scheduler.runOnMain { drain() }
+        }
+        return true
     }
 
-    /** True while this thread is inside [drain]; nested Main posts process inline, not re-entrant. */
-    @Volatile
-    private var inDrain = false
-
+    /** Main-only. A plain flag: the thread is Main by construction, so no atomics are needed. */
     private fun drain() {
-        if (!draining.compareAndSet(false, true)) return
-        inDrain = true
+        if (draining) return
+        draining = true
         try {
             while (true) {
-                val event = queue.poll() ?: break
+                val event = channel.tryReceive().getOrNull() ?: break
                 try {
                     process(event)
                 } catch (t: Throwable) {
@@ -125,27 +162,30 @@ internal class EngineSessionLifecycle(
                 }
             }
         } finally {
-            inDrain = false
-            draining.set(false)
+            draining = false
         }
-        // An event posted from inside a transition (or from another thread during the drain)
-        // runs in this same drain loop: the loop above polls until the queue is empty.
     }
 
     private fun process(event: Event) {
         when (event) {
             is Event.StartRequested -> {
-                val current = session
-                if (phase != Phase.Idle || current != null) {
+                if (shuttingDown || phase != Phase.Idle || session != null) {
                     event.result.complete(false)
                     return
                 }
-                val next = Session(currentSessionId + 1)
                 activeStart = event.result
-                val job = actions.startEngine(next)
+                val next = Session(currentSessionId + 1)
+                // A throwing startEngine settles the verdict false and leaves the state Idle;
+                // the generic drain catch keeps the queue alive.
+                val job = try {
+                    actions.startEngine(next)
+                } catch (t: Throwable) {
+                    Timber.e(t, "[VoicePipeline] lifecycle start action failed")
+                    null
+                }
                 if (job == null) {
-                    // The refusal released whatever it opened; nothing to clean up here.
-                    event.result.complete(false)
+                    settleStart(false)
+                    actions.publishCapture(false)
                     return
                 }
                 next.job = job
@@ -163,6 +203,7 @@ internal class EngineSessionLifecycle(
                     toIdle(current)
                     settleStart(false)
                     actions.stopEngineAndRelease()
+                    actions.publishCapture(false)
                     return
                 }
                 current.attachedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -182,6 +223,7 @@ internal class EngineSessionLifecycle(
                         toIdle(current)
                         settleStart(false)
                         actions.releaseRouting()
+                        actions.publishCapture(false)
                     }
                     // The death: ONE accounting site. ran_ms measures from attach time, so an
                     // attach-then-die loop counts as fast deaths and the budget withholds.
@@ -195,42 +237,19 @@ internal class EngineSessionLifecycle(
             }
 
             is Event.Stop -> {
-                val current = session
-                when (phase) {
-                    // The STOP callers (observer Off branch, stopEngine) own their
-                    // reason-specific capture-stopped logs; the owner does not log here.
-                    Phase.Live -> {
-                        toIdle(current!!)
-                        settleStart(false)
-                        actions.stopEngineSession()
-                        actions.releaseRouting()
-                    }
-                    Phase.Starting -> {
-                        toIdle(current!!)
-                        settleStart(false)
-                        actions.stopEngineAndRelease()
-                    }
-                    Phase.Idle -> settleStart(false)
-                }
+                val wasLive = phase == Phase.Live
+                session?.let { toIdle(it) }
+                settleStart(false)
+                // The carried closure owns the reason-specific effects; it reads only its
+                // parameter, never owner state.
+                event.apply(wasLive)
             }
 
             is Event.Shutdown -> {
-                val current = session
-                when (phase) {
-                    Phase.Live -> {
-                        toIdle(current!!)
-                        settleStart(false)
-                        actions.stopEngineSession()
-                        actions.onStoppedLog()
-                        actions.releaseRouting()
-                    }
-                    Phase.Starting -> {
-                        toIdle(current!!)
-                        settleStart(false)
-                        actions.stopEngineAndRelease()
-                    }
-                    Phase.Idle -> settleStart(false)
-                }
+                val wasLive = phase == Phase.Live
+                session?.let { toIdle(it) }
+                settleStart(false)
+                actions.applyShutdownStop(wasLive)
             }
         }
     }
@@ -242,19 +261,14 @@ internal class EngineSessionLifecycle(
         liveOrStarting = false
     }
 
-    /** The outstanding start's verdict; completed by whichever transition resolves the attempt. */
-    private var activeStart: CompletableDeferred<Boolean>? = null
-
     private fun settleStart(accepted: Boolean) {
         activeStart?.complete(accepted)
         activeStart = null
     }
 
     /**
-     * Posts `StartRequested` and awaits the owner's verdict: the drain runs inline on Main for
-     * the start transition, but the verdict settles only when the session reaches a terminal
-     * transition (attach, pre-attach death, gate-lost attach, or stop), so the caller — always
-     * a Main coroutine — suspends until then. Used only for the caller's failure log.
+     * Posts `StartRequested` and awaits the owner's verdict. Used only for the caller's failure
+     * log — the caller publishes and cleans up NOTHING (the owner does, in its transitions).
      */
     suspend fun start(): Boolean {
         val result = CompletableDeferred<Boolean>()
@@ -272,49 +286,22 @@ internal class EngineSessionLifecycle(
         post(Event.Ended(session))
     }
 
-    /** The observer's eligibility stop: admission stays open so capture can start again. */
-    fun stopEligibility() {
-        post(Event.Stop(StopReason.Eligibility, CompletableDeferred()))
-    }
-
-    /** An intentional stop (user or teardown stop path): admission stays open until [shutdown].
-     *  The CALLER owns the stop's capture-stopped log and trace; the owner only ends the session. */
-    fun stopIntentional() {
-        post(Event.Stop(StopReason.Intentional, CompletableDeferred()))
-    }
+    /**
+     * Posts a stop whose reason-specific effects travel as a closure over the CALLER's snapshot.
+     * Admission stays open (only [shutdown] closes it).
+     */
+    fun stop(apply: (wasLive: Boolean) -> Unit): Boolean = post(Event.Stop(apply))
 
     /**
-     * Inline Main shutdown: closes admission FIRST, then drains whatever is already queued, then
-     * applies the stop. Nothing waits; a later post fails; a start posted after this returns
-     * false from the post itself.
+     * INLINE MAIN SHUTDOWN (onDestroy): send `Shutdown`, close the channel, drain. The closed
+     * channel still yields what it holds, in order, with `Shutdown` last — a queued start
+     * settles false without starting the engine. Later posts fail at trySend; nothing hangs.
      */
     fun shutdown() {
-        // The close is the point of no return: once [closed] is true a post returns false, so
-        // no event can slip in after the drain below. We are on Main, so this close, the drain
-        // and the stop are one uninterruptible sequence with respect to every other poster.
-        closed = true
-        // Apply the stop for the session the owner holds; a queued event still in the FIFO is
-        // stale by definition (its session is either this one, now ended, or a refusal).
-        process(Event.Shutdown)
-        // Drain whatever was admitted before the close with the normal loop (their transitions
-        // see Idle and settle without a second stop), then refuse the rest.
+        shuttingDown = true
+        channel.trySend(Event.Shutdown)
+        channel.close()
         drain()
-        // A start still awaiting its verdict is refused rather than stranded.
-        settleStart(false)
-        activeStart = null
-    }
-
-    private fun post(event: Event): Boolean {
-        if (closed) return false
-        queue.add(event)
-        if (inDrain) {
-            // Posted from inside a transition (the native attach posts during the start
-            // action): the running drain loop polls until the queue is empty, so it picks this
-            // up in order — no nested drain.
-            return true
-        }
-        scheduleDrain()
-        return true
     }
 
     /** Whether a session exists and is Starting or Live — the @Volatile mirror for off-Main readers. */
@@ -328,7 +315,17 @@ internal class EngineSessionLifecycle(
     /** The current session's id for trace owner fields; 0 when no session exists. */
     fun currentSessionId(): Int = currentSessionId
 
-    /** Test visibility: the current session reference. */
+    /** Test visibility: the current session, so a test can fake the attach clock. */
     internal val currentSessionForTest: Session?
         get() = session
+
+    private companion object {
+        private val defaultIsOnMain: () -> Boolean = {
+            try {
+                android.os.Looper.myLooper() === android.os.Looper.getMainLooper()
+            } catch (t: Throwable) {
+                false // plain unit tests have no looper; they inject their own scheduler
+            }
+        }
+    }
 }

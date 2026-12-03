@@ -770,9 +770,11 @@ class VoiceControlModeObserverAvailabilityTest {
             awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
             val scoStartsAfterFirst = harness.scoPlatform.scoStarts
 
-            // The predecessor's session, captured before its death.
-            val predecessor = (getField(harness.service, "engineStart") as EngineSessionLifecycle)
-                .currentSessionForTest!!
+            // The predecessor's session id, captured before its death: a Session shaped for a
+            // stale Ended post (the owner no longer hands its current session to callers).
+            val predecessor = EngineSessionLifecycle.Session(
+                (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionId(),
+            )
 
             // The predecessor dies and the replacement starts through the normal path.
             endCaptureByFault(harness)
@@ -1748,11 +1750,12 @@ class VoiceControlModeObserverAvailabilityTest {
                                 // next self-end, so the two do not interleave.
                                 Thread.sleep(600)
                                 testScheduler.advanceTimeBy(600.milliseconds)
-                                setField(
-                                    harness.service,
-                                    "captureStartedAtMs",
-                                    android.os.SystemClock.elapsedRealtime() - 61_000L,
-                                )
+                                // The budget's ran_ms measures from the OWNER'S attach
+                                // transition, so a healthy long run is faked on the session's
+                                // attach clock (the service field is retired as the clock).
+                                (getField(harness.service, "engineStart") as EngineSessionLifecycle)
+                                    .currentSessionForTest!!
+                                    .attachedAtMs = android.os.SystemClock.elapsedRealtime() - 61_000L
                                 endCaptureByFault(harness)
                                 awaitState("$case: restarted", probe = { harness.wedgeState() }) {
                                     harness.hardware.attachCount >= attaches + 1 + it

@@ -184,9 +184,7 @@ class VoiceControlService : Service() {
             override fun publishLive(session: EngineSessionLifecycle.Session) =
                 publishLiveCapture(session)
 
-            override fun stopEngineSession() {
-                voiceAsrEngine.get().stop()
-            }
+            override fun publishCapture(running: Boolean) = captureStateHolder.update(running)
 
             override fun stopEngineAndRelease() {
                 voiceAsrEngine.get().stop()
@@ -198,8 +196,17 @@ class VoiceControlService : Service() {
             override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) =
                 processSessionEnded(session, ranMs)
 
-            override fun onStoppedLog() =
-                logCaptureStopped(REASON_USER_STOP, isUserRequested = true)
+            override fun applyShutdownStop(wasLive: Boolean) {
+                if (wasLive) {
+                    voiceAsrEngine.get().stop()
+                    // The user turning voice control off (destroy) is a stop, not a death.
+                    logCaptureStopped(REASON_USER_STOP, isUserRequested = true)
+                    recordStoppedTraces(Reason.ServiceStopped, Source.ServiceStop)
+                    clearCaptureState()
+                } else {
+                    routeAcquisition.release()
+                }
+            }
 
             override fun isGateAllowed(): Boolean = gate.state.value.allowed
         },
@@ -684,11 +691,9 @@ class VoiceControlService : Service() {
                             // A gate loss, route change, or Off can arrive while a start is
                             // still suspended in ensureReady(); the acquisition caller clears
                             // its own job before that suspension, so nothing else can cancel
-                            // it. Bumping the generation makes the pending start abandon
-                            // itself instead of committing capture.
-                            // The Off branch's stop must keep admission open so capture can
-                            // start again; the owner resolves it against its own state.
-                            engineStart.stopEligibility()
+                            // it. A start suspended in ensureReady() posts StartRequested
+                            // AFTER this; the owner's start transition refuses it there, so
+                            // no supersede signal is needed.
                             // The user turning voice control off is a fresh start, not a retry: clear
                             // the automatic-restart cap so re-enabling it can capture again.
                             if (gate.state.value.rules[EnabledByUserCondition.ID] is VoiceControlRuleState.Blocked) {
@@ -711,7 +716,10 @@ class VoiceControlService : Service() {
                                 failedAttemptSkipLogged = false
                             }
                             if (engineStart.isStarted) {
-                                // Active capture was ongoing, now stopping
+                                // Active capture was ongoing, now stopping. The started read is
+                                // BEFORE the post (no owner-state read after posting, guru round
+                                // 6); the stop transition carries this snapshot and applies the
+                                // log and the engine stop on Main, in order.
                                 // One snapshot: rules must be read once so the log and the
                                 // user-requested check describe the same evaluation.
                                 val rules = gate.state.value.rules
@@ -721,8 +729,17 @@ class VoiceControlService : Service() {
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }
-                                logCaptureStopped(reasons, isUserRequested)
-                                stopEngine(Reason.EligibilityOff)
+                                engineStart.stop { wasLive ->
+                                    if (wasLive) {
+                                        logCaptureStopped(reasons, isUserRequested)
+                                        voiceAsrEngine.get().stop()
+                                        recordStoppedTraces(Reason.EligibilityOff, Source.ServiceObserver)
+                                        clearCaptureState()
+                                        Timber.i("[VoicePipeline] engine stopped")
+                                    } else {
+                                        routeAcquisition.release()
+                                    }
+                                }
                             } else if (!acquireExternalMicrophoneIfCandidate() &&
                                 !captureWasEverActive && !acquisitionLogged
                             ) {
@@ -778,10 +795,9 @@ class VoiceControlService : Service() {
                                 if (waitingOnAcquisition) scheduleReconfirmationBoundTimer()
                                 if (!waitingOnAcquisition) {
                                     @Suppress("MissingPermission") // permission checked in hasRequiredPermissions() above
-                                    if (startEngine(mode)) {
-                                        currentMode = mode
-                                        updateListeningState()
-                                    } else if (spendingRestart) {
+                                    // No caller-side publication: the owner's Live transition
+                                    // writes capture and the mode (guru round 6).
+                                    if (!startEngine(mode) && spendingRestart) {
                                         // voice-control-core.md > Microphone lifecycle logging: the
                                         // restart was attempted and failed to start.
                                         Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
@@ -969,20 +985,10 @@ class VoiceControlService : Service() {
         }
         pendingBackend = backend
         pendingStartMode = mode
-        val started = engineStart.start()
-        // THE CALLER PUBLISHES NOTHING (review round 6): the capture flag for a running engine is
-        // written by the owner's Live transition, so a verdict that arrived while an Ended was
-        // already queued cannot restore capture true over a dead session. The caller only reads
-        // its own verdict for the failure log and the failure release.
-        if (!started) {
-            // A start that failed before taking the stream leaves acquisition's opened stream
-            // unowned; close it rather than let it stay live with no consumer. (Every refusal
-            // path in the owner releases too; release is idempotent.) The capture flag goes to
-            // false here too: nothing is running, and the owner never published true.
-            captureStateHolder.update(false)
-            routeAcquisition.release()
-        }
-        return started
+        // THE CALLER WRITES NOTHING (guru round 6): publication (capture flag, mode, clock) and
+        // cleanup (capture off, routing release) are the owner's transitions. The verdict is for
+        // the caller's own bookkeeping log only.
+        return engineStart.start()
     }
 
     /**
@@ -1068,11 +1074,14 @@ class VoiceControlService : Service() {
         // The engine owns the confirmed stream from here; release() must not close it.
         routeAcquisition.handOffStream()
         captureStartedAtMs = SystemClock.elapsedRealtime()
-        // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING": the mode reads WakeWord/Continuous
-        // whenever the route is eligible, including when a start fails, so settings must not
-        // equate the two. Written here, in the Live transition, never by the caller.
+        // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING" AND THE MODE: the mode reads
+        // WakeWord/Continuous whenever the route is eligible, including when a start fails, so
+        // settings must not equate the two. Written here, in the Live transition, never by the
+        // caller (guru round 6).
         captureStateHolder.update(true)
         val mode = pendingStartMode ?: ListeningMode.Off
+        currentMode = mode
+        updateListeningState()
         // A job that already finished between the attach post and this publication must not
         // tell the user we are listening: skip the cue and the notification, the Ended
         // transition that follows clears capture and accounts for the death.
@@ -1410,38 +1419,45 @@ class VoiceControlService : Service() {
         clearPendingRestart()
         acquisitionJob?.cancel()
         acquisitionJob = null
-        // Stop the engine before releasing acquisition routing: the engine tears down the
-        // stream it owns in its own flow `finally`, and release() must never delete a live
-        // capture. After hand-off release() only undoes the acquired routing.
-        // THE OWNER'S STOP IS THE SINGLE ENGINE-STOP SITE (review round 5): the intentional
-        // stop is an inline Main transition that stops the engine and releases; the caller owns
-        // the reason-specific log and the trace.
-        if (engineStart.startedOrStarting) {
-            val priorMode = currentMode
-            val priorOwner = engineStart.currentSessionId().toLong()
-            engineStart.stopIntentional()
-            clearCaptureState()
-            // The capture pipeline did terminate; diagnostics keep the PipelineTerminated
-            // event for every engine stop with live capture (the stop's own reason event
-            // follows). Death accounting stays exclusive to the owner's Live+Ended transition.
-            Trace.record(
-                Event(
-                    Kind.Capture, Reason.PipelineTerminated, Source.CapturePipeline,
-                    generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
-                    previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
-                ),
-            )
-            Trace.record(
-                Event(
-                    Kind.Capture, reason, if (reason == Reason.EligibilityOff) Source.ServiceObserver else Source.ServiceStop,
-                    generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
-                    previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
-                ),
-            )
-            Timber.i("[VoicePipeline] engine stopped")
-        } else {
-            routeAcquisition.release()
+        val source = if (reason == Reason.EligibilityOff) Source.ServiceObserver else Source.ServiceStop
+        // THE CALLER PUBLISHES NOTHING (guru round 6): everything below is a snapshot of CALLER
+        // state taken BEFORE posting; the effects run inside the owner's stop transition on Main
+        // and read only `wasLive` — never owner state. The owner's stop is the single
+        // engine-stop site.
+        engineStart.stop { wasLive ->
+            if (wasLive) {
+                // Stop the engine before releasing acquisition routing: the engine tears down the
+                // stream it owns in its own flow `finally`, and release() must never delete a
+                // live capture. The capture pipeline did terminate; diagnostics keep the
+                // PipelineTerminated event for every engine stop with live capture.
+                voiceAsrEngine.get().stop()
+                recordStoppedTraces(reason, source)
+                clearCaptureState()
+                Timber.i("[VoicePipeline] engine stopped")
+            } else {
+                routeAcquisition.release()
+            }
         }
+    }
+
+    /** The two diagnostics traces of an engine stop with live capture, over a captured snapshot. */
+    private fun recordStoppedTraces(reason: Reason, source: Source) {
+        val priorMode = currentMode
+        val priorOwner = engineStart.currentSessionId().toLong()
+        Trace.record(
+            Event(
+                Kind.Capture, Reason.PipelineTerminated, Source.CapturePipeline,
+                generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
+                previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
+            ),
+        )
+        Trace.record(
+            Event(
+                Kind.Capture, reason, source,
+                generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
+                previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
+            ),
+        )
     }
 
     /**
@@ -1974,6 +1990,10 @@ class VoiceControlService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // SHUTDOWN IS THE DESTROY PATH (guru round 6): admission closes, what is queued is
+        // processed in order with the stop last, and later posts fail at trySend — dropped,
+        // no accounting.
+        engineStart.shutdown()
         stopVoiceControl()
         // stopVoiceControl ended this session. The renderer and TTS engine remain owned by Hilt's
         // singleton component and will be reused by the next Service instance.

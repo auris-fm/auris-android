@@ -269,7 +269,13 @@ class TeardownOrderContractTest {
         // carry the guard.
         val source = productionFileSource()
         for (fn in listOf("admitStart", "beginEngineChecked")) {
-            val fnAt = source.indexOf("private fun $fn(session: EngineSessionLifecycle.Session): Job? {")
+            val fnAt = source.indexOf(
+                if (fn == "beginEngineChecked") {
+                    "private fun $fn(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {"
+                } else {
+                    "private fun $fn(session: EngineSessionLifecycle.Session): Job? {"
+                },
+            )
             assertTrue("$fn must exist in the production source", fnAt >= 0)
             val body = source.substring(fnAt, source.indexOf("\n    }", fnAt))
             val guardAt = body.indexOf("stopInFlightJob != null")
@@ -277,6 +283,29 @@ class TeardownOrderContractTest {
             val returnAt = body.indexOf("return null", guardAt)
             assertTrue("$fn's guard must return without starting the engine", returnAt > guardAt)
         }
+    }
+
+    @Test
+    fun `the Live publication publishes the owner's session mode, never a stale field`() {
+        // The publication must read the OWNER's session mode — the same value the native start
+        // received — and apply it to the live engine before the cue and notification go out. A
+        // never-assigned `pendingStartMode` field made a successful attach publish Off.
+        val source = productionFileSource()
+        assertFalse(
+            "the stale pendingStartMode field must not exist",
+            source.contains("pendingStartMode"),
+        )
+        val pubFn = source.indexOf("private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {")
+        assertTrue("the Live publication must exist", pubFn >= 0)
+        val body = source.substring(pubFn, source.indexOf("\n    }", pubFn))
+        assertTrue(
+            "the publication must read session.mode",
+            body.contains("val mode = session.mode"),
+        )
+        assertTrue(
+            "a mode that posted mid-start must be applied to the live engine before publication",
+            body.contains("updateListeningMode(mode)"),
+        )
     }
 
     @Test
@@ -607,7 +636,7 @@ class TeardownOrderContractTest {
         val source = productionFileSource()
         val readyAt = source.indexOf("ensureReady()")
         assertTrue("the readiness call must be present", readyAt >= 0)
-        val beginFn = source.indexOf("private fun beginEngineChecked(session: EngineSessionLifecycle.Session): Job? {")
+        val beginFn = source.indexOf("private fun beginEngineChecked(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {")
         assertTrue("the native start action must exist", beginFn >= 0)
         val beginBody = source.substring(beginFn, source.indexOf("\n    }", beginFn))
         val recheckAt = beginBody.indexOf("stopInFlightJob != null")

@@ -61,7 +61,7 @@ internal class EngineSessionLifecycle(
          * refused or throwing — the attempt opened a stream and route, so the OWNER releases
          * them (ONE cleanup site).
          */
-        fun beginEngine(session: Session): Job?
+        fun beginEngine(session: Session, backend: Any): Job?
 
         /** The `Starting → Live` publication: stream hand-off, capture ON, clock, mode, cue, trace. */
         fun publishLive(session: Session)
@@ -105,6 +105,10 @@ internal class EngineSessionLifecycle(
         var job: Job? = null
             internal set
 
+        /** True once the job handed back by the native start replaced the readiness job. */
+        var engineBegun: Boolean = false
+            internal set
+
         /** The moment the native attach confirmed (the `Starting → Live` transition). */
         var attachedAtMs: Long = 0L
             internal set
@@ -130,8 +134,8 @@ internal class EngineSessionLifecycle(
     private sealed interface Event {
         class StartRequested(val mode: ListeningMode) : Event
 
-        /** The start job's readiness finished; the native start decision runs on Main. */
-        class BeginEngine(val session: Session) : Event
+        /** The start job's readiness finished; the backend travels with the ticketed event. */
+        class BeginEngine(val session: Session, val backend: Any) : Event
         class Attached(val session: Session) : Event
         class Ended(val session: Session) : Event
 
@@ -238,7 +242,7 @@ internal class EngineSessionLifecycle(
                 val current = session
                 if (phase != Phase.Starting || current !== event.session) return
                 val job = try {
-                    actions.beginEngine(current)
+                    actions.beginEngine(current, event.backend)
                 } catch (t: Throwable) {
                     // THE ONE CLEANUP SITE: the native start threw — the
                     // engine did not take the stream, so the owner releases what the attempt
@@ -257,6 +261,7 @@ internal class EngineSessionLifecycle(
                     return
                 }
                 current.job = job
+                current.engineBegun = true
             }
 
             is Event.Attached -> {
@@ -317,10 +322,12 @@ internal class EngineSessionLifecycle(
     private fun applyStop(reason: StopReason) {
         val prior = phase
         val stopping = session
-        // The start job is NOT cancelled here: a readiness job killed externally reads as an
-        // abandoned cancellation at teardown (the engine did not cause it), and it needs no
-        // cancellation anyway — its late posts carry the session ticket, and the owner has
-        // already left the session, so the ticket checks drop them.
+        // A STARTING session's job is the readiness job: cancelling it keeps a stopped
+        // session's readiness from running concurrently with the successor's. Its late posts
+        // also carry the session ticket, so a job that slips through before cancellation is
+        // dropped by the ticket check. A LIVE session's job is the engine: the engine stops
+        // through its own completion (the quiescence contract), never an external cancel.
+        if (prior == Phase.Starting && stopping?.engineBegun != true) stopping?.job?.cancel()
         stopping?.let { toIdle(it) }
         when (prior) {
             Phase.Idle -> Unit
@@ -338,9 +345,9 @@ internal class EngineSessionLifecycle(
      */
     fun requestStart(mode: ListeningMode): Boolean = post(Event.StartRequested(mode))
 
-    /** The start job posts this when readiness finished; the native start decision runs on Main. */
-    fun postReady(session: Session) {
-        post(Event.BeginEngine(session))
+    /** The start job posts this when readiness finished; the backend travels with the event. */
+    fun postReady(session: Session, backend: Any) {
+        post(Event.BeginEngine(session, backend))
     }
 
     /** Posted by the engine's native attach path, just before the attachment completes. */

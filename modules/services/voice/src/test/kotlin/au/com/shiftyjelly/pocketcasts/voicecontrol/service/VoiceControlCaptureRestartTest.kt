@@ -168,6 +168,11 @@ class VoiceControlCaptureRestartTest {
         @Volatile var scoLinkUp = false
             private set
 
+        // The establishment thread is interrupted before each new one spawns: production can call
+        // startBluetoothSco on every acquisition poll, and an unbounded thread per call leaks the
+        // executor (observed: ~1200 live sleeping threads after a triggerless self-end restart).
+        private var pendingEstablish: Thread? = null
+
         override fun bluetoothCandidates(): List<au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate> = listOf(
             au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate(
                 deviceId = SCO_INPUT_ID,
@@ -177,12 +182,14 @@ class VoiceControlCaptureRestartTest {
 
         override fun startBluetoothSco() {
             scoStarts++
+            pendingEstablish?.interrupt()
             // Asynchronous establishment: see the class doc. The flag flips on the timer thread;
             // the state-changed broadcast is posted to the MAIN looper (platform broadcasts are
             // delivered on the main thread) and drained when the test pumps `idle()`.
-            Thread {
+            pendingEstablish = Thread {
                 try {
                     Thread.sleep(150)
+                    if (Thread.interrupted()) return@Thread
                     scoLinkUp = true
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         // Update the shadow audio manager so the monitor observes an active SCO
@@ -204,10 +211,11 @@ class VoiceControlCaptureRestartTest {
                 } catch (_: InterruptedException) {
                     // Interrupted establishment: the link never comes up, like a failed HFP session.
                 }
-            }.apply { isDaemon = true }.start()
+            }.apply { isDaemon = true }.also { it.start() }
         }
 
         override fun stopBluetoothSco() {
+            pendingEstablish?.interrupt()
             scoStops++
             scoLinkUp = false
             // Reset the shadow audio manager so the monitor transitions back.

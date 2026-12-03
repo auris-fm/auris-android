@@ -22,6 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class EngineSessionLifecycleTest {
 
+    /** Stand-in for the readied backend: the lifecycle treats it as opaque. */
+    private val testBackend = Any()
+
     /** Inline Main scheduler for plain sequential rows. */
     private fun inlineScheduler() = EngineSessionLifecycle.MainScheduler(
         isOnMain = { true },
@@ -31,6 +34,7 @@ class EngineSessionLifecycleTest {
     /** Recording Actions; the drain runs inline on the test thread (injected inline Main). */
     private class Owner(var scheduler: EngineSessionLifecycle.MainScheduler? = null) {
         val startedEngines = mutableListOf<EngineSessionLifecycle.Session>()
+        val beginBackends = mutableListOf<Any>()
         val published = mutableListOf<EngineSessionLifecycle.Session>()
         val captureFlags = mutableListOf<Boolean>()
         val stopEngineAndReleaseCalls = AtomicInteger(0)
@@ -68,10 +72,11 @@ class EngineSessionLifecycleTest {
                     return Job()
                 }
 
-                override fun beginEngine(session: EngineSessionLifecycle.Session): Job? {
+                override fun beginEngine(session: EngineSessionLifecycle.Session, backend: Any): Job? {
                     if (throwOnBegin) throw IllegalStateException("engine start blew up")
                     if (refuseBegin) return null
                     startedEngines += session
+                    beginBackends += backend
                     return Job()
                 }
 
@@ -120,6 +125,35 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
+    fun `stop cancels the Starting readiness job - a late readiness from the stopped session is dropped`() = runBlocking {
+        val owner = Owner()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val stopped = owner.lifecycle.currentSessionForTest!!
+        val readinessJob = stopped.job!!
+        assertTrue(readinessJob.isActive)
+
+        // STOP while readiness is in flight: the owner owns the job and cancels it, so the
+        // stopped session's readiness cannot run concurrently with the successor's.
+        assertTrue(owner.stopRecording())
+        assertTrue("the readiness job was cancelled by the stop", !readinessJob.isActive)
+        assertEquals(1, owner.stopEngineAndReleaseCalls.get())
+
+        // A new start is admitted; the OLD readiness returning late must be dropped whole —
+        // the backend travels with the ticketed event, so backend A cannot leak into the
+        // successor's native start.
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.Continuous))
+        val current = owner.lifecycle.currentSessionForTest!!
+        val backendA = Any()
+        val backendB = Any()
+        owner.lifecycle.postReady(stopped, backendA)
+        assertEquals("the stale ticket is dropped", 0, owner.startedEngines.size)
+        owner.lifecycle.postReady(current, backendB)
+        assertEquals(1, owner.startedEngines.size)
+        assertEquals(current, owner.startedEngines.single())
+        assertEquals("the successor's native start uses its own backend", backendB, owner.beginBackends.single())
+    }
+
+    @Test
     fun `row start admitted - capture goes live only at the Attached transition`() = runBlocking {
         val owner = Owner()
         assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
@@ -130,7 +164,7 @@ class EngineSessionLifecycleTest {
 
         // Readiness done: the native start decision runs on Main.
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals(1, owner.startedEngines.size)
 
         // Capture ON and the publication happen only at the Attached transition.
@@ -145,7 +179,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
 
         assertTrue(owner.lifecycle.requestStart(ListeningMode.Continuous))
@@ -185,7 +219,7 @@ class EngineSessionLifecycleTest {
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
         owner.refuseBegin = true
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals(Phase.Idle, owner.phase())
         assertEquals("the attempt opened a stream: exactly one release", 1, owner.releaseCalls.get())
         assertEquals(listOf(false), owner.captureFlags)
@@ -198,7 +232,7 @@ class EngineSessionLifecycleTest {
         val session = owner.lifecycle.currentSessionForTest!!
         owner.throwOnBegin = true
         owner.throwOnRelease = true
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals("exactly one release attempt", 1, owner.releaseCalls.get())
         assertEquals(Phase.Idle, owner.phase())
         assertEquals(listOf(false), owner.captureFlags)
@@ -215,7 +249,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.gateAllowed = false
         owner.lifecycle.postAttached(session)
         assertEquals(Phase.Idle, owner.phase())
@@ -229,7 +263,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postEnded(session)
         assertEquals(Phase.Idle, owner.phase())
         assertEquals(1, owner.releaseCalls.get())
@@ -242,7 +276,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
         owner.lifecycle.postEnded(session)
         assertEquals(Phase.Idle, owner.phase())
@@ -255,7 +289,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
         assertTrue(owner.stopRecording())
         assertEquals(Phase.Idle, owner.phase())
@@ -272,7 +306,7 @@ class EngineSessionLifecycleTest {
         // cancellation at teardown); its late posts are dropped by the ticket instead.
         assertTrue(owner.stopRecording())
         assertEquals(Phase.Idle, owner.phase())
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals("the late ready post is dropped", 0, owner.startedEngines.size)
         assertEquals(1, owner.stopEngineAndReleaseCalls.get())
         assertEquals(0, owner.liveStops.size)
@@ -291,7 +325,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
         owner.lifecycle.shutdown()
         assertEquals(Phase.Idle, owner.phase())
@@ -330,12 +364,12 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
         owner.lifecycle.postEnded(session)
 
         // The readiness job completed after its session was left: same ticket, owner is Idle.
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals("no new admission, no native start", 1, owner.startedEngines.size)
         assertEquals(Phase.Idle, owner.phase())
     }
@@ -345,7 +379,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         val stale = EngineSessionLifecycle.Session(99, ListeningMode.Continuous)
         owner.lifecycle.postAttached(stale)
         owner.lifecycle.postEnded(stale)
@@ -369,7 +403,7 @@ class EngineSessionLifecycleTest {
         // Drain 1 admits the start (Starting).
         pending.removeAt(0).invoke()
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
 
         // Both callbacks posted while the drain is held.
         owner.lifecycle.postAttached(session)
@@ -390,7 +424,7 @@ class EngineSessionLifecycleTest {
         val owner = Owner()
         owner.lifecycle.requestStart(ListeningMode.WakeWord)
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         owner.lifecycle.postAttached(session)
         owner.throwInLiveStop = true
         assertTrue(owner.stopRecording())
@@ -414,7 +448,7 @@ class EngineSessionLifecycleTest {
         assertEquals(1, pending.size)
         pending.removeAt(0).invoke()
         val session = owner.lifecycle.currentSessionForTest!!
-        owner.lifecycle.postReady(session)
+        owner.lifecycle.postReady(session, testBackend)
         assertEquals(1, pending.size)
         pending.removeAt(0).invoke()
         assertEquals(1, owner.startedEngines.size)

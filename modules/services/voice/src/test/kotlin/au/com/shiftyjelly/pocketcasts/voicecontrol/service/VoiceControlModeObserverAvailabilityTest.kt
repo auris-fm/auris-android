@@ -2505,15 +2505,53 @@ class VoiceControlModeObserverAvailabilityTest {
                 restartAvailable(),
             )
 
-            // The user's devices change: a real device trigger re-arms the budget.
+            // DEATH sets the compare baseline: the settle rule compares the input capture
+            // DIED on, so a death must land first (triggerless self-end) and set the baseline
+            // to the SCO input identity.
+            fun bump(): Unit { restartSignal.value = restartSignal.value + 1L }
+            harness.hardware.capturing = false
+            awaitState("triggerless death lands", probe = { harness.wedgeState() }) {
+                harness.hardware.vadStopCount >= 1
+            }
+            // OUTPUT-ONLY CHANGE: a new output joins the set while the SCO input stays. The
+            // observer re-runs (the recovery signal is one of its sources); the whole-identity
+            // compare reads this as a device change and re-arms; the settle rule compares the
+            // usable INPUT identity only — outputs are not part of it.
             setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+            harness.monitor.onDevicesChanged()
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
+            assertFalse(
+                "an output-only change does not re-arm the restart budget",
+                restartAvailable(),
+            )
+
+            // BLIP + RETURN: the input vanishes from the set (the empty mid-blip identity is
+            // not settled) and comes straight back (the death input is not a change).
             setInputDevices()
             harness.monitor.onDevicesChanged()
-            awaitState("capture down", probe = { harness.wedgeState() }) { harness.hardware.vadStopCount >= 1 }
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
             setAirPodsConnected()
             harness.monitor.onDevicesChanged()
-            awaitState("capture back up after the real trigger", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
-            assertTrue("a real device trigger re-arms the budget", restartAvailable())
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
+            assertFalse(
+                "the release blip and its return are not a change",
+                restartAvailable(),
+            )
+
+            // REAL INPUT CHANGE: a different usable input replaces the SCO input — the only
+            // settled input change the rule re-arms for.
+            setInputDevices(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            harness.monitor.onDevicesChanged()
+            bump()
+            awaitState("a real input change re-arms the budget", probe = { harness.wedgeState() }) {
+                restartAvailable()
+            }
         } finally {
             harness.stop()
         }

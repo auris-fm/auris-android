@@ -176,8 +176,8 @@ class VoiceControlService : Service() {
             override fun admitStart(session: EngineSessionLifecycle.Session): Job? =
                 this@VoiceControlService.admitStart(session)
 
-            override fun beginEngine(session: EngineSessionLifecycle.Session): Job? =
-                this@VoiceControlService.beginEngine(session)
+            override fun beginEngine(session: EngineSessionLifecycle.Session, backend: Any): Job? =
+                this@VoiceControlService.beginEngine(session, backend as AsrBackend)
 
             override fun publishLive(session: EngineSessionLifecycle.Session): Unit {
                 spentRestartSessionId = null
@@ -225,15 +225,6 @@ class VoiceControlService : Service() {
             override fun isGateAllowed(): Boolean = gate.state.value.allowed
         },
     )
-
-    /** The backend the caller readied before posting StartRequested; consumed by the owner's start. */
-    @Volatile
-    private var pendingBackend: AsrBackend? = null
-
-    /** The mode the observer's start carries; consumed by the Live publication. */
-    @Volatile
-    private var pendingStartMode: ListeningMode? = null
-
 
     // One atomic shutdown barrier: closing it refuses every later start and returns every job owned
     // At that instant, which is what a snapshot-then-cancel cannot do (reviewers 902e0c1a1,
@@ -687,15 +678,18 @@ class VoiceControlService : Service() {
                     val deviceIdentity = audioRouteMonitor.connectedDeviceIdentity()
                     if (deviceIdentity != lastConnectedDeviceIdentity) {
                         lastConnectedDeviceIdentity = deviceIdentity
-                        // SETTLE RULE: a device change re-arms only when the
-                        // input identity settles on a usable input (a non-empty input set) that
-                        // DIFFERS from the identity capture died on. Our own release blips the
-                        // enumeration (the SCO input vanishes and returns): the empty mid-blip
-                        // identity is not settled, and a return to the death identity is not a
-                        // change. Implemented in the trigger rule, not by suppressing events.
-                        val inputs = deviceIdentity.substringAfter('|').substringBefore('|')
-                        val differsFromDeath = deviceIdentity != deviceIdentityCaptureDiedOn
-                        if (inputs.isNotBlank() && differsFromDeath) {
+                        // SETTLE RULE (voice-control-core.md > Restart budget): a device
+                        // change re-arms only when the input identity settles on a usable
+                        // input (a non-empty input set) that DIFFERS from the input capture
+                        // died on. Our own release blips the enumeration (the SCO input
+                        // vanishes and returns): the empty mid-blip identity is not settled,
+                        // and a return to the death input is not a change. Implemented in the
+                        // trigger rule, not by suppressing events. Outputs are NOT part of the
+                        // compared identity: an output-only change does not re-arm.
+                        val inputIdentity = deviceIdentity.substringAfter('|').substringBefore('|')
+                        val deathInputIdentity = deviceIdentityCaptureDiedOn
+                            ?.substringAfter('|')?.substringBefore('|')
+                        if (inputIdentity.isNotBlank() && inputIdentity != deathInputIdentity) {
                             captureRestartBudget.rearm()
                             clearPendingRestart()
                         }
@@ -997,7 +991,16 @@ class VoiceControlService : Service() {
             return null
         }
         return serviceScope.launch {
-            runStartReadiness(session, spendingRestart)
+            try {
+                runStartReadiness(session, spendingRestart)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // A readiness throw is a failed start: settle it THROUGH THE OWNER, whose
+                // Starting row releases what admission opened.
+                Timber.e(t, "[VoicePipeline] engine not started: readiness failed")
+                readinessFailed(session, spendingRestart)
+            }
         }
     }
 
@@ -1018,10 +1021,10 @@ class VoiceControlService : Service() {
             readinessFailed(session, spendingRestart)
             return
         }
-        pendingBackend = backend
-        // READY: hand the decision back to the owner. A cancelled or superseded session's post
-        // is dropped by the owner's ticket check.
-        engineStart.postReady(session)
+        // READY: hand the decision back to the owner. The backend TRAVELS WITH THE TICKETED
+        // EVENT, so a cancelled or superseded readiness cannot overwrite a successor's choice —
+        // the ticket check drops the whole event.
+        engineStart.postReady(session, backend)
     }
 
     /**
@@ -1047,9 +1050,9 @@ class VoiceControlService : Service() {
      * engine job, or null when refused or throwing — the attempt opened a stream, so the OWNER
      * releases it. This function itself releases NOTHING (one cleanup site).
      */
-    private fun beginEngine(session: EngineSessionLifecycle.Session): Job? {
+    private fun beginEngine(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {
         try {
-            return beginEngineChecked(session)
+            return beginEngineChecked(session, backend)
         } catch (e: Exception) {
             logWithheldIfRestart(session)
             throw e
@@ -1066,12 +1069,7 @@ class VoiceControlService : Service() {
         }
     }
 
-    private fun beginEngineChecked(session: EngineSessionLifecycle.Session): Job? {
-        val backend = pendingBackend ?: run {
-            Timber.e("[VoicePipeline] engine not started: no readied backend")
-            logWithheldIfRestart(session)
-            return null
-        }
+    private fun beginEngineChecked(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {
         // RECHECK SHUTDOWN: readiness suspended, so teardown may have begun meanwhile and would
         // release the backend this start is about to use.
         if (stopInFlightJob != null) {
@@ -1152,7 +1150,12 @@ class VoiceControlService : Service() {
         // settings must not equate the two. Written here, in the Live transition, never by the
         // caller.
         captureStateHolder.update(true)
-        val mode = pendingStartMode ?: ListeningMode.Off
+        // THE PUBLISHED MODE IS THE OWNER'S SESSION MODE — the same value the native start
+        // received. A mode that posted while the engine was mid-start reached the session but
+        // not the engine, so it is applied to the live engine here, before publication: cue,
+        // notification and engine all agree on one mode.
+        val mode = session.mode
+        if (mode != currentMode) voiceAsrEngine.get().updateListeningMode(mode)
         currentMode = mode
         updateListeningState()
         // A job that already finished between the attach post and this publication must not

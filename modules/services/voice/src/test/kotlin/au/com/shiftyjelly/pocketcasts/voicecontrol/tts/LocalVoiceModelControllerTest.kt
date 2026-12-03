@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -42,6 +43,27 @@ class LocalVoiceModelControllerTest {
         /** When true, the fake throws AFTER writing the manifest (plain error, no cancellation). */
         var throwAfterWrite = false
 
+        /** Writes a complete verified release straight into the live dir (Robolectric's Os.rename shadow breaks atomic promote). */
+        fun seedVerifiedInstall() {
+            ttsDir.mkdirs()
+            val manifest = org.json.JSONObject()
+            manifest.put("version", "test")
+            val assets = org.json.JSONObject()
+            for (name in au.com.shiftyjelly.pocketcasts.voicecontrol.model.TTS_REQUIRED_FILES) {
+                val content = "bytes:$name"
+                File(ttsDir, name).writeText(content)
+                assets.put(
+                    name,
+                    org.json.JSONObject()
+                        .put("url", "https://example.invalid/$name")
+                        .put("bytes", content.length.toLong())
+                        .put("sha256", "0".repeat(64)),
+                )
+            }
+            manifest.put("assets", assets)
+            File(ttsDir, "manifest.json").writeText(manifest.toString())
+        }
+
         /** Staging content seen at download entry, per install (for resume assertions). */
         val stagingAtEntry = mutableListOf<Set<String>>()
 
@@ -60,8 +82,24 @@ class LocalVoiceModelControllerTest {
                 throw e
             }
             if (throwAfterWrite) throw java.io.IOException("installer exploded after writing")
-            File(staging, "voice.bin").writeText("voice-bytes")
-            return "{}"
+            // A complete, VERIFIED release: every required file at its
+            // manifest size, so the promoted install passes
+            // isLocalVoiceModelVerified (the state derives from disk).
+            val manifest = org.json.JSONObject()
+            manifest.put("version", "test")
+            val assets = org.json.JSONObject()
+            for (name in au.com.shiftyjelly.pocketcasts.voicecontrol.model.TTS_REQUIRED_FILES) {
+                val content = "bytes:$name"
+                File(staging, name).writeText(content)
+                val asset = org.json.JSONObject()
+                    .put("url", "https://example.invalid/$name")
+                    .put("bytes", content.length.toLong())
+                    .put("sha256", "0".repeat(64))
+                assets.put(name, asset)
+            }
+            manifest.put("assets", assets)
+            File(staging, "manifest.json").writeText(manifest.toString())
+            return manifest.toString()
         }
     }
 
@@ -84,6 +122,27 @@ class LocalVoiceModelControllerTest {
         override fun interrupt() {}
         override fun release() {
             events += "release"
+        }
+        override suspend fun warmUp(language: String) {}
+        override suspend fun speak(text: String, language: String) = true
+    }
+
+    /** Engine whose release() leaves a WORKER thread using the shared cache. */
+    private class CacheHammerEngine(private val cache: PhraseCache) : SupersessionAwareLocalTts {
+        @Volatile var stop = false
+        var worker: Thread? = null
+        override suspend fun speakOrSuperseded(text: String, language: String) = LocalSpeakOutcome.PLAYED
+        override fun prefill(texts: List<String>, language: String) {}
+        override fun interrupt() {}
+        override fun release() {
+            worker = Thread {
+                var i = 0
+                while (!stop && i < 200_000) {
+                    cache.put("hammer", "t$i", 0, PhraseCache.Entry(FloatArray(4), 16_000))
+                    cache.get("hammer", "t$i", 0)
+                    i++
+                }
+            }.also { it.start() }
         }
         override suspend fun warmUp(language: String) {}
         override suspend fun speak(text: String, language: String) = true
@@ -128,7 +187,7 @@ class LocalVoiceModelControllerTest {
         manager.holdDownload.complete(Unit)
         val result = withTimeout(10_000) { load.await() }
         assertNull("a revoked load must not return an engine", result)
-        assertEquals("a revoked load must settle, never stay Loading", TtsModelState.Released, controller.state.value)
+        assertEquals("a revoked load must settle, never stay Loading (nothing verified on disk)", TtsModelState.Absent, controller.state.value)
         assertNull(controller.loadedEngine())
     }
 
@@ -174,7 +233,7 @@ class LocalVoiceModelControllerTest {
     }
 
     @Test
-    fun `a delete sticks and only an explicit download loads again`() = runBlocking {
+    fun `a delete gates auto-load for the session and an explicit download loads again`() = runBlocking {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
@@ -182,7 +241,8 @@ class LocalVoiceModelControllerTest {
         withTimeout(10_000) { controller.ensureLoaded() }
         controller.delete()
         assertEquals(TtsModelState.Absent, controller.state.value)
-        // Routing's auto-load is never forced, so deletion sticks.
+        // Routing's auto-load is never forced, so the delete gates it for
+        // the session.
         assertNull(controller.ensureLoaded())
         assertNull(controller.loadedEngine())
         // An explicit download is the only way back.
@@ -195,21 +255,66 @@ class LocalVoiceModelControllerTest {
     }
 
     @Test
-    fun `delete survives controller recreation until an explicit re-download`() = runBlocking {
+    fun `a fresh controller derives its state from the verified install on disk`() = runBlocking {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
-        val controller = controller(manager, factory, context)
-        withTimeout(10_000) { controller.ensureLoaded() }
-        controller.delete()
-        // A RECREATED controller (process restart) reads the persisted flag.
+        manager.seedVerifiedInstall()
+        // A controller built AFTER a verified install exists (process
+        // restart) reads DISK, not a default: verified means Ready, not
+        // Not-downloaded.
         val recreated = controller(manager, factory, context)
-        assertNull(recreated.ensureLoaded())
-        assertEquals(TtsModelState.Absent, recreated.state.value)
-        // An explicit download clears the persisted flag and loads again.
-        manager.holdDownload = CompletableDeferred<Unit>().apply { complete(Unit) }
-        withTimeout(10_000) { recreated.downloadAndWait() }
-        assertTrue(recreated.loadedEngine() != null)
+        withTimeout(10_000) {
+            while (recreated.state.value != TtsModelState.Released) kotlinx.coroutines.delay(20)
+        }
+        assertEquals("verified install on disk derives Ready", TtsModelState.Released, recreated.state.value)
+        assertNotNull(recreated.installedSizeBytes())
+        // And delete derives Absent on recreation: state tracks disk there too.
+        recreated.delete()
+        val afterDelete = controller(manager, factory, context)
+        withTimeout(10_000) {
+            while (afterDelete.state.value != TtsModelState.Absent) kotlinx.coroutines.delay(20)
+        }
+        assertEquals(TtsModelState.Absent, afterDelete.state.value)
+    }
+
+    @Test
+    fun `release evicts the cache while the retired worker is still using it`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val cache = PhraseCache()
+        val engine = CacheHammerEngine(cache)
+        val controller = LocalVoiceModelController(
+            context = context,
+            modelManager = manager,
+            cache = cache,
+            playbackBufferRecorder = null,
+            engineFactory = { _, _ -> engine },
+        )
+        withTimeout(10_000) { controller.ensureLoaded() }
+        // A worker-sized population so the eviction iterates long enough to
+        // overlap the retired worker's writes.
+        val resident = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
+        repeat(20_000) { i -> cache.put(resident, "seed$i", 0, PhraseCache.Entry(FloatArray(4), 16_000)) }
+        // release() retires the engine (its worker keeps hammering the cache)
+        // and then evicts the model from the SAME cache on the owner thread.
+        controller.release()
+        // Deterministic: wait until the owner step has retired the engine
+        // (its worker exists), let the eviction overlap the hammering, then
+        // stop the worker.
+        withTimeout(30_000) {
+            while (engine.worker == null) kotlinx.coroutines.delay(5)
+            kotlinx.coroutines.delay(100)
+        }
+        engine.stop = true
+        engine.worker?.join(30_000)
+        // The cache survives concurrent use and stays usable and coherent.
+        cache.put("hammer", "probe", 0, PhraseCache.Entry(FloatArray(4), 16_000))
+        assertNotNull(cache.get("hammer", "probe", 0))
+        assertTrue("byte accounting never goes negative", cache.totalCachedBytes >= 0)
+        withTimeout(30_000) {
+            while (cache.get(resident, "seed0", 0) != null) kotlinx.coroutines.delay(5)
+        }
     }
 
     /** download() plus a deterministic wait for the load it triggers. */
@@ -269,7 +374,7 @@ class LocalVoiceModelControllerTest {
         manager.holdDownload.complete(Unit)
         val result = withTimeout(10_000) { load.await() }
         assertNull(result)
-        assertEquals(TtsModelState.Released, controller.state.value)
+        assertEquals("nothing verified on disk settles Absent (Download offered, resumable)", TtsModelState.Absent, controller.state.value)
         assertNull(controller.loadedEngine())
         assertEquals("nothing was ever built", 0, factory.built.size)
     }
@@ -312,12 +417,12 @@ class LocalVoiceModelControllerTest {
         controller.release()
         manager.holdDownload.complete(Unit)
         assertNull("a revoked load returns null", withTimeout(10_000) { a.await() })
-        assertEquals(TtsModelState.Released, controller.state.value)
+        assertEquals("nothing verified on disk settles Absent (Download offered, resumable)", TtsModelState.Absent, controller.state.value)
         assertEquals("no build", 0, factory.built.size)
     }
 
     @Test
-    fun `download then delete ends absent with the preference still set`() = runBlocking {
+    fun `download then delete ends absent`() = runBlocking {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val manager = FakeModelManager(context)
         val factory = RecordingFactory()
@@ -334,8 +439,6 @@ class LocalVoiceModelControllerTest {
         assertEquals(TtsModelState.Absent, controller.state.value)
         assertNull(controller.loadedEngine())
         assertEquals(0, factory.built.size)
-        val prefs = context.getSharedPreferences("auris_voice_control", Context.MODE_PRIVATE)
-        assertTrue("delete sticks after a racing download", prefs.getBoolean("local_voice_deleted", false))
     }
 
     @Test
@@ -354,7 +457,7 @@ class LocalVoiceModelControllerTest {
         // Ruling: a release keeps the staged bytes (resumable); only delete
         // discards staging.
         assertTrue("staging survives a release", manager.localVoiceStagingDir().exists())
-        assertEquals("Released while staged bytes wait", TtsModelState.Released, controller.state.value)
+        assertEquals("staged-but-unverified settles Absent: Download offered, resumable", TtsModelState.Absent, controller.state.value)
         // The next install starts fresh on the controller's scope and finds
         // the staged manifest (resume, not restart).
         manager.holdDownload = CompletableDeferred()
@@ -382,9 +485,9 @@ class LocalVoiceModelControllerTest {
         val b = CoroutineScope(Dispatchers.IO).async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { controller.ensureLoaded() }
         controller.release()
         withTimeout(10_000) {
-            while (controller.state.value !is TtsModelState.Released) kotlinx.coroutines.delay(20)
+            while (controller.state.value != TtsModelState.Absent) kotlinx.coroutines.delay(20)
         }
-        assertEquals("Released while the download is still held", TtsModelState.Released, controller.state.value)
+        assertEquals("unverified disk settles Absent while the download is still held", TtsModelState.Absent, controller.state.value)
         // The next load waits behind the old install, then starts its own.
         manager.holdDownload = CompletableDeferred()
         val c = CoroutineScope(Dispatchers.IO).async { controller.ensureLoaded(force = true) }
@@ -463,7 +566,7 @@ class LocalVoiceModelControllerTest {
             while (!manager.cancelledWhileHeld) kotlinx.coroutines.delay(20)
             kotlinx.coroutines.delay(200)
         }
-        assertEquals(TtsModelState.Released, controller.state.value)
+        assertEquals("nothing verified on disk settles Absent (Download offered, resumable)", TtsModelState.Absent, controller.state.value)
         assertEquals("revoked request builds nothing", 0, factory.built.size)
         assertFalse("revoked request never prefills", prefilled)
     }

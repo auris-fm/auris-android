@@ -353,6 +353,7 @@ private fun VoiceControlSettingsPage(
             item {
                 val downloadingTemplate = stringResource(LR.string.voice_control_model_downloading)
                 val downloadFailedText = stringResource(LR.string.voice_control_model_download_failed)
+                val localVoiceActions = localVoiceRowActionsFor(localVoiceState)
                 SettingRow(
                     primaryText = stringResource(LR.string.voice_control_local_voice_title),
                     secondaryText = localVoiceRowText(
@@ -364,12 +365,10 @@ private fun VoiceControlSettingsPage(
                     toggle = SettingRowToggle.None,
                     indent = false,
                 )
-                // Delete only when a verified copy exists; after a delete the row
-                // disappears and DOWNLOAD appears instead — deletion sticks until
-                // the user downloads again
-                if (localVoiceState != au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent &&
-                    localVoiceState !is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed
-                ) {
+                // Delete only when a verified copy exists; delete is not
+                // sticky — after a delete the row disappears and DOWNLOAD
+                // appears instead (it resumes).
+                if (localVoiceActions.showDelete) {
                     SettingRow(
                         primaryText = stringResource(LR.string.voice_control_local_voice_delete),
                         secondaryText = null,
@@ -378,7 +377,7 @@ private fun VoiceControlSettingsPage(
                         indent = false,
                     )
                 }
-                if (localVoiceState is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed) {
+                if (localVoiceActions.showDownload) {
                     SettingRow(
                         primaryText = stringResource(LR.string.voice_control_local_voice_retry),
                         secondaryText = null,
@@ -482,6 +481,27 @@ internal data class RecognitionRows(
     val recognitionText: String,
     val recognitionProgressText: String,
 )
+
+/** Which local-voice action rows the Settings page renders for [state]. */
+internal data class LocalVoiceRowActions(
+    /** The Download row (resumes an interrupted or deleted install). */
+    val showDownload: Boolean,
+    /** The Delete row (a verified install exists). */
+    val showDelete: Boolean,
+)
+
+internal fun localVoiceRowActionsFor(state: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState): LocalVoiceRowActions {
+    val verified = state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Loaded ||
+        state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Released
+    return LocalVoiceRowActions(
+        // Anything less than a verified install offers Download, which
+        // resumes: Absent (never installed or deleted — delete is not
+        // sticky) and Failed alike.
+        showDownload = state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed ||
+            state == au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent,
+        showDelete = verified,
+    )
+}
 
 internal fun localVoiceRowText(
     state: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState,

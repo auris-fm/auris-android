@@ -15,24 +15,30 @@ class PhraseCache(private val capacityBytes: Int = DEFAULT_CAPACITY_BYTES) {
 
     private data class Key(val model: String, val text: String, val speaker: Int)
 
+    // One monitor for the whole cache: a released engine's worker can still
+    // be reading or writing entries while the owner thread evicts the model,
+    // so every access — including the test-visible counters — is serialized
+    // and an eviction can never observe a concurrent structural change.
+    private val lock = Any()
+
     private val map = LinkedHashMap<Key, Entry>()
     private var totalBytes = 0
 
     /** Number of cached entries. Test visibility. */
-    val size: Int get() = map.size
+    val size: Int get() = synchronized(lock) { map.size }
 
-    val totalCachedBytes: Int get() = totalBytes
+    val totalCachedBytes: Int get() = synchronized(lock) { totalBytes }
 
-    fun get(model: String, text: String, speaker: Int): Entry? {
+    fun get(model: String, text: String, speaker: Int): Entry? = synchronized(lock) {
         val key = Key(model, text, speaker)
         val entry = map.remove(key) ?: return null
         // LRU: re-insert at the most-recently-used end.
         map[key] = entry
-        return entry
+        entry
     }
 
     /** Caches [entry]; evicts least-recently-used entries while over capacity. */
-    fun put(model: String, text: String, speaker: Int, entry: Entry) {
+    fun put(model: String, text: String, speaker: Int, entry: Entry) = synchronized(lock) {
         require(entry.sizeBytes <= capacityBytes) {
             "phrase audio (${entry.sizeBytes} B) exceeds the whole cache capacity ($capacityBytes B)"
         }
@@ -45,19 +51,23 @@ class PhraseCache(private val capacityBytes: Int = DEFAULT_CAPACITY_BYTES) {
 
     /** Drops every entry of one model (spec: deleting/resident-release scoping). */
     fun evictModel(model: String) {
-        val iterator = map.entries.iterator()
-        while (iterator.hasNext()) {
-            val e = iterator.next()
-            if (e.key.model == model) {
-                totalBytes -= e.value.sizeBytes
-                iterator.remove()
+        synchronized(lock) {
+            val iterator = map.entries.iterator()
+            while (iterator.hasNext()) {
+                val e = iterator.next()
+                if (e.key.model == model) {
+                    totalBytes -= e.value.sizeBytes
+                    iterator.remove()
+                }
             }
         }
     }
 
     fun clear() {
-        map.clear()
-        totalBytes = 0
+        synchronized(lock) {
+            map.clear()
+            totalBytes = 0
+        }
     }
 
     private fun evictWhileOverCapacity() {

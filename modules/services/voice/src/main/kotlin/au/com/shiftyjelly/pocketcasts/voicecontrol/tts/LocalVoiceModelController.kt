@@ -124,10 +124,12 @@ class LocalVoiceModelController(
         if (ticket() == t) mutableState.value = s
     }
 
-    /** Set by the Settings delete; suppresses auto-load until an explicit download. */
-    @Volatile private var userDeleted = runCatching { prefs.getBoolean(PREF_KEY_DELETED, false) }.getOrDefault(false)
-
-    private val prefs get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    /**
+     * Set by the Settings delete; suppresses auto-load for the REST OF THE
+     * SESSION only. Delete is not sticky (spec ruling): nothing is persisted,
+     * and the state always derives from the verified files on disk.
+     */
+    @Volatile private var userDeleted = false
 
     private val mutableState = MutableStateFlow<TtsModelState>(TtsModelState.Absent)
     val state: StateFlow<TtsModelState> = mutableState
@@ -148,8 +150,17 @@ class LocalVoiceModelController(
      */
     fun installedSizeBytes(): Long? = modelManager.localVoiceReleaseBytes()
 
-    /** The state ownership settles to after a revoke (never Loading). */
-    private fun settledState(): TtsModelState = if (userDeleted) TtsModelState.Absent else TtsModelState.Released
+    /**
+     * The state ownership settles to after a revoke (never Loading): derived
+     * from the verified files on disk — Ready when the full verified set is
+     * present, otherwise Absent so Settings offers Download (which resumes).
+     * An interrupted first download therefore settles to Absent, never to a
+     * Ready look-alike.
+     */
+    private fun settledState(): TtsModelState = derivedDiskState()
+
+    private fun derivedDiskState(): TtsModelState =
+        if (modelManager.isLocalVoiceModelVerified()) TtsModelState.Released else TtsModelState.Absent
 
     override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = load(ticket(), explicit = force)
 
@@ -195,11 +206,11 @@ class LocalVoiceModelController(
                     break
                 }
                 if (explicit) {
-                    // An explicit download clears the sticky delete (on the
-                    // owner, after the ticket check, so Download-then-Delete
-                    // cannot end loaded with the preference still set).
+                    // An explicit download clears the session delete guard
+                    // (on the owner, after the ticket check, so
+                    // Download-then-Delete cannot end loaded with the guard
+                    // still set).
                     userDeleted = false
-                    runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, false).apply() }
                 } else if (userDeleted) {
                     break
                 }
@@ -299,10 +310,11 @@ class LocalVoiceModelController(
 
     /**
      * Delete the model (Settings row): revokes in-flight installs, releases
-     * the resident engine, drops its cache entries, removes the verified
-     * files AND the staged download, and STICKS — the preference persists
-     * across process restarts, and nothing auto-downloads again until the
-     * user's row does. Returns only after every install write has ended, so
+     * the resident engine, drops its cache entries, and removes the verified
+     * files AND the staged download. Delete is NOT sticky (spec ruling): the
+     * state derives from the now-empty disk (Absent) and Settings offers
+     * Download, which resumes. Auto-load stays gated for the rest of the
+     * session only. Returns only after every install write has ended, so
      * nothing can reappear.
      */
     override suspend fun delete() {
@@ -311,7 +323,6 @@ class LocalVoiceModelController(
             scope.async {
                 val t = ticket()
                 userDeleted = true
-                runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, true).apply() }
                 releaseResident()
                 modelManager.ttsDir.deleteRecursively()
                 mutableState.value = TtsModelState.Absent
@@ -339,8 +350,15 @@ class LocalVoiceModelController(
         residentModelName = null
     }
 
-    private companion object {
-        const val PREFS_NAME = "auris_voice_control"
-        const val PREF_KEY_DELETED = "local_voice_deleted"
+    init {
+        // The state is DERIVED FROM DISK at construction (spec ruling): a
+        // verified install means Ready, anything else means Absent and
+        // Settings offers Download, which resumes. The write is ticket-fenced
+        // like every other; the owner runs it before any caller's step (FIFO),
+        // so a load admitted at construction still serializes behind it.
+        val initialTicket = ticket()
+        scope.launch { setState(initialTicket, derivedDiskState()) }
     }
+
+    private companion object
 }

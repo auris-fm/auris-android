@@ -1,0 +1,223 @@
+package au.com.shiftyjelly.pocketcasts.voicecontrol.benchmark
+
+import android.content.Context
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.SenseVoiceBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import java.util.Locale
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeVad
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.JniWakeWordNative
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Sherpa-onnx binary parity harness (before/after a runtime upgrade).
+ *
+ * Staged by the driver into filesDir/sherpa_parity/: parity_manifest.json plus
+ * the clips it lists. Per clip it records the production wake detector's score
+ * and decision, the native Silero VAD speech probabilities, and the ASR
+ * transcripts and decode times through the real sherpa JNI recognizers, then
+ * writes parity-result-<label>.json back into the staged directory. The
+ * upgrade is sound when every recorded value is identical (wake/VAD/ASR text)
+ * or within run noise (timings) across the two binaries and three runs.
+ */
+@RunWith(AndroidJUnit4::class)
+class SherpaParityBenchmark {
+
+    private lateinit var context: Context
+    private lateinit var benchDir: File
+    private lateinit var runLabel: String
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        benchDir = File(context.filesDir, "sherpa_parity")
+        val manifestFile = File(benchDir, "parity_manifest.json")
+        assertTrue("parity manifest not staged by the driver", manifestFile.isFile)
+        runLabel =
+            InstrumentationRegistry.getArguments()
+                .getString("runLabel") ?: "unlabeled"
+        assertTrue(
+            "wake word detector failed to initialize",
+            wakeDetector().isReady,
+        )
+    }
+
+    @Test
+    fun runParity() {
+        val manifest = JSONObject(File(benchDir, "parity_manifest.json").readText())
+        val clips = manifest.getJSONArray("clips")
+        val vad = NativeVad()
+        assertTrue("native VAD failed to initialize", vad.init(context.assets))
+        val senseVoice = SenseVoiceBackend()
+        val canary = CanaryFlashBackend { Locale.getDefault() }
+        val backends: List<Pair<String, Pair<AsrBackend, (File) -> Unit>>> = listOf(
+            "sensevoice" to (senseVoice to { dir -> senseVoice.setModelDir(dir) }),
+            "canary" to (canary to { dir -> canary.setModelDir(dir) }),
+        )
+        for ((_, pair) in backends) {
+            val dir = downloadModelFiles(pair.first)
+            pair.second(dir)
+            val ready = runBlocking { pair.first.ensureReady() }
+            assertTrue("backend model load failed: $ready", ready.isSuccess)
+        }
+
+        val results = JSONArray()
+        for (i in 0 until clips.length()) {
+            val entry = clips.getJSONObject(i)
+            val id = entry.getString("id")
+            val clipFile = File(benchDir, entry.getString("file"))
+            require(sha256OfFile(clipFile) == entry.getString("audio_sha256")) {
+                "staged clip SHA-256 mismatch: $id"
+            }
+            val samples = readWavMono16k(clipFile)
+            val result = JSONObject().put("id", id)
+
+            val wakeStart = SystemClock.elapsedRealtimeNanos()
+            val detection = runBlocking {
+                wakeDetector().detect(
+                    samples,
+                    sampleRateHz = 16000,
+                    speechOnsetSample = 0,
+                )
+            }
+            result
+                .put(
+                    "wake_ms",
+                    (SystemClock.elapsedRealtimeNanos() - wakeStart) / 1e6,
+                )
+                .put("wake_detected", detection.detected)
+                .put("wake_score", detection.confidence.toDouble())
+
+            val probs = JSONArray()
+            var vadStart = SystemClock.elapsedRealtimeNanos()
+            var offset = 0
+            while (offset + VAD_CHUNK <= samples.size) {
+                val chunk = ShortArray(VAD_CHUNK)
+                for (j in 0 until VAD_CHUNK) {
+                    chunk[j] = (samples[offset + j] * Short.MAX_VALUE)
+                        .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+                probs.put(vad.speechProbability(chunk).toDouble())
+                offset += VAD_CHUNK
+            }
+            result
+                .put("vad_ms", (SystemClock.elapsedRealtimeNanos() - vadStart) / 1e6)
+                .put("vad_probs", probs)
+
+            for ((name, pair) in backends) {
+                if (samples.size < MIN_ASR_SAMPLES) continue
+                val asrStart = SystemClock.elapsedRealtimeNanos()
+                val asr = runBlocking { pair.first.transcribe(samples, 16000) }
+                val asrMs = (SystemClock.elapsedRealtimeNanos() - asrStart) / 1e6
+                result
+                    .put("${name}_ms", asrMs)
+                    .put("${name}_text", asr.text)
+                    .put("${name}_lang", asr.detectedLanguage ?: "")
+            }
+            results.put(result)
+        }
+
+        val output = JSONObject()
+            .put("version", 1)
+            .put("run_label", runLabel)
+            .put(
+                "device",
+                JSONObject()
+                    .put("model", Build.MODEL)
+                    .put("os_version", Build.VERSION.SDK_INT)
+                    .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList())),
+            )
+            .put("results", results)
+        File(benchDir, "parity-result-$runLabel.json").writeText(output.toString())
+        Log.i(TAG, "Wrote ${results.length()} parity results ($runLabel)")
+    }
+
+    private fun wakeDetector(): OpenWakeWordDetector =
+        OpenWakeWordDetector(context, JniWakeWordNative())
+
+    /** Downloads each pinned model file unless a verified copy is already staged. */
+    private fun downloadModelFiles(backend: AsrBackend): File {
+        val spec = backend.requiredModel
+        val dir = File(context.filesDir, spec.targetDir)
+        dir.mkdirs()
+        for (file in spec.files) {
+            val target = File(dir, file.filename)
+            if (target.isFile && sha256OfFile(target) == file.sha256) continue
+            val bytes = URL(file.url).readBytes()
+            require(sha256(bytes) == file.sha256) {
+                "downloaded model content mismatch: ${file.filename}"
+            }
+            target.writeBytes(bytes)
+        }
+        return dir
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sha256OfFile(file: File): String = sha256(file.readBytes())
+
+    /** Minimal RIFF/WAVE reader: 16-bit PCM mono 16 kHz, as float samples in [-1, 1]. */
+    private fun readWavMono16k(file: File): FloatArray {
+        val bytes = file.readBytes()
+        require(bytes.size > 44 && String(bytes, 0, 4) == "RIFF" && String(bytes, 8, 4) == "WAVE") {
+            "not a RIFF/WAVE file: $file"
+        }
+        var pos = 12
+        var channels = 1
+        var sampleRate = 16000
+        var dataStart = -1
+        var dataLen = 0
+        while (pos + 8 <= bytes.size) {
+            val chunkId = String(bytes, pos, 4)
+            val chunkLen = java.lang.Integer.reverseBytes(
+                java.nio.ByteBuffer.wrap(bytes, pos + 4, 4).int,
+            )
+            if (chunkId == "fmt ") {
+                val fmt = java.nio.ByteBuffer.wrap(bytes, pos + 8, chunkLen)
+                fmt.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                channels = fmt.short.toInt()
+                fmt.position(fmt.position() + 2)
+                sampleRate = fmt.int
+            } else if (chunkId == "data") {
+                dataStart = pos + 8
+                dataLen = chunkLen
+                break
+            }
+            pos += 8 + chunkLen + (chunkLen and 1)
+        }
+        require(dataStart > 0 && channels == 1 && sampleRate == 16000) {
+            "expected 16 kHz mono PCM: $file"
+        }
+        val bb = java.nio.ByteBuffer.wrap(bytes, dataStart, dataLen)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val count = dataLen / 2
+        val out = FloatArray(count)
+        for (i in 0 until count) out[i] = bb.short / 32768.0f
+        return out
+    }
+
+    private companion object {
+        const val TAG = "SherpaParity"
+        const val VAD_CHUNK = 1024
+        const val MIN_ASR_SAMPLES = 3200
+    }
+}

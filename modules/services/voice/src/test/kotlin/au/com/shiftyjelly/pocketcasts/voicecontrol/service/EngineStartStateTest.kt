@@ -149,6 +149,67 @@ class EngineStartStateTest {
         assertFalse("a stale start must not be recorded as running", state.isStarted)
     }
 
+    /**
+     * The silent-death shape from the Pixel (thread dump: capture threads gone while the service
+     * still believed it was started): the engine session's job ends for any reason the service's
+     * termination callback never observes, and "already started" then suppresses every restart
+     * trigger. Derived liveness must clear as soon as the session job is no longer active —
+     * without waiting for the callback.
+     */
+    @Test
+    fun `a bound session that dies silently un-starts the engine before any callback`() = runTest {
+        val state = EngineStartState()
+        state.startIfNotRunning { true }
+        val session = launch { CompletableDeferred<Unit>().await() }
+        runCurrent()
+        state.bindSession(session)
+        assertTrue("a live session is the engine running", state.isStarted)
+
+        session.cancel()
+        advanceUntilIdle()
+
+        assertFalse("a dead session must not count as started", state.isStarted)
+    }
+
+    @Test
+    fun `a silently dead session does not suppress the next start`() = runTest {
+        val state = EngineStartState()
+        state.startIfNotRunning { true }
+        val session = launch { CompletableDeferred<Unit>().await() }
+        runCurrent()
+        state.bindSession(session)
+        session.cancel()
+        advanceUntilIdle()
+        var invocations = 0
+
+        val restarted = state.startIfNotRunning {
+            invocations++
+            true
+        }
+
+        assertTrue("a silently dead session must not suppress a restart", restarted)
+        assertEquals("start must actually run again, not be short-circuited", 1, invocations)
+        assertTrue(state.isStarted)
+    }
+
+    @Test
+    fun `stopping clears a bound session so a later start binds fresh`() = runTest {
+        val state = EngineStartState()
+        state.startIfNotRunning { true }
+        val session = launch { CompletableDeferred<Unit>().await() }
+        runCurrent()
+        state.bindSession(session)
+
+        state.onStopped()
+
+        assertFalse(state.isStarted)
+        session.cancel()
+        advanceUntilIdle()
+        // The dead old session must not influence the next start's liveness.
+        state.startIfNotRunning { true }
+        assertTrue(state.isStarted)
+    }
+
     @Test
     fun `invalidate only affects attempts that captured an older generation`() = runTest {
         val state = EngineStartState()

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import timber.log.Timber
 
 /**
@@ -18,9 +19,40 @@ internal class EngineStartState {
 
     private val startGeneration = AtomicInteger(0)
 
+    // LIVENESS IS DERIVED, NOT STORED (silent-death finding, Pixel thread dump): the committed
+    // flag alone can drift from reality when the engine session's job ends without the service's
+    // termination callback observing it — "already started" then suppresses every restart
+    // trigger. The bound session job is the authority: a dead job un-starts the engine even if
+    // no callback ever ran. No bound session (tests, or the window between commit and bind)
+    // falls back to the flag.
     @Volatile
-    var isStarted: Boolean = false
-        private set
+    private var session: Job? = null
+
+    @Volatile
+    private var committed: Boolean = false
+
+    /** The generation whose start actually committed a session; -1 until one does. */
+    @Volatile
+    private var committedGeneration: Int = -1
+
+    val isStarted: Boolean
+        get() = committed && session?.isActive != false
+
+    /**
+     * Binds the engine session's job so liveness is derived from it. Called by the service once
+     * the start committed and the engine handed back its session; binding an already-completed
+     * job immediately reports not-started.
+     */
+    fun bindSession(job: Job) {
+        session = job
+    }
+
+    /**
+     * True when [generation]'s start actually committed a session, even if that session has
+     * since died and liveness has already cleared. The termination handler gates on this: a
+     * start that FAILED never committed anything, so its job completion is not a termination.
+     */
+    fun everCommitted(generation: Int): Boolean = committedGeneration == generation
 
     /** The generation to capture before a start attempt; validate it with [isCurrent]. */
     fun generation(): Int = startGeneration.get()
@@ -44,7 +76,11 @@ internal class EngineStartState {
         if (isStarted) return true
         val started = start()
         if (started) {
-            isStarted = true
+            committed = true
+            committedGeneration = startGeneration.get()
+            // The new session is not bound yet: any stale job from a previous session must not
+            // keep reporting the freshly committed engine as dead.
+            session = null
             try {
                 onStarted()
             } catch (e: CancellationException) {
@@ -67,6 +103,7 @@ internal class EngineStartState {
     /** Marks the engine stopped and abandons any pending start. */
     fun onStopped() {
         startGeneration.incrementAndGet()
-        isStarted = false
+        committed = false
+        session = null
     }
 }

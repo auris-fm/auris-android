@@ -71,7 +71,11 @@ private const val WAKE_ONLY_TOLERANCE_MS = 120
  * hand the stream to the engine until [await] returns true; until then the stream is still the
  * caller's to close, so a start that never attaches cannot leave a hot microphone behind.
  */
-class CaptureAttachment internal constructor(private val attached: CompletableDeferred<Boolean>) {
+class CaptureAttachment internal constructor(
+    private val attached: CompletableDeferred<Boolean>,
+    /** The engine's session job; its liveness IS the engine running (see EngineStartState). */
+    val session: kotlinx.coroutines.Job,
+) {
     suspend fun await(): Boolean = attached.await()
 }
 
@@ -608,7 +612,7 @@ class VoiceAsrEngine @Inject constructor(
         ownedProcessingJobs[started] = Unit
         started.invokeOnCompletion { cause -> outcomes[started] = cause ?: CLEAN_COMPLETION }
         Timber.i("[VoicePipeline] engine start requested backend=%s mode=%s", backend::class.simpleName, listeningMode)
-        return CaptureAttachment(attached)
+        return CaptureAttachment(attached, started)
     }
 
     // THE EXECUTOR'S ACTUAL RESULT for a dispatched intent (spec audit): called by whoever ran the

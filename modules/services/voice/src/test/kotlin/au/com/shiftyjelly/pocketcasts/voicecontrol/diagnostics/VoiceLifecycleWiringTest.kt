@@ -279,7 +279,7 @@ class VoiceLifecycleWiringTest {
                 whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenAnswer { invocation ->
                         terminate = invocation.getArgument(7)
-                        CaptureAttachment(CompletableDeferred(true))
+                        CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
                     }
                 val backend = mock<AsrBackend>()
                 whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))
@@ -468,7 +468,7 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
                 whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any()))
-                    .thenReturn(CaptureAttachment(CompletableDeferred(true)))
+                    .thenReturn(CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job()))
                 val backend = mock<AsrBackend>()
                 whenever(backend.requiredModel).thenReturn(ModelSpec(files = emptyList(), targetDir = "test"))
                 whenever(backend.ensureReady()).thenReturn(Result.success(Unit))

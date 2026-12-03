@@ -1020,6 +1020,11 @@ class VoiceControlService : Service() {
                 }
                 // The engine owns the confirmed stream from here; release() must not close it.
                 routeAcquisition.handOffStream()
+                // DERIVED LIVENESS (silent-death finding): from here the engine's session job is
+                // the authority on "running". If the session ends without the termination
+                // callback ever observing it, isStarted goes false on its own and the next mode
+                // emission can restart instead of being suppressed by a stale "already started".
+                engineStart.bindSession(attachment.session)
                 true
             },
             // Post-start side effects run only after the coordinator has recorded the engine as
@@ -1067,7 +1072,13 @@ class VoiceControlService : Service() {
      * bumps it) is ignored.
      */
     private fun onPipelineTerminated(generation: Int) {
-        if (!engineStart.isCurrent(generation) || !engineStart.isStarted) return
+        // Generation only: derived liveness (EngineStartState) may ALREADY report the engine
+        // not-started by the time this callback runs — the session died silently. Bailing here
+        // would skip the budget, the mic_capture_stopped log and recoverCapture, which is
+        // exactly the silent death we must observe. A stale generation (stopEngine/onStopped or
+        // a gate loss bumped it), or a start that never committed — its job completion is a
+        // failed start, not a termination — remains the correct reason to ignore this callback.
+        if (!engineStart.isCurrent(generation) || !engineStart.everCommitted(generation)) return
         // Budget the automatic restarts before anything releases routing: the release fires
         // selection callbacks that re-enter acquisition and the start path, and they consult the
         // same budget.

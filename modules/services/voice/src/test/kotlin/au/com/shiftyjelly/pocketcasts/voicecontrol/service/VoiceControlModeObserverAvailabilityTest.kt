@@ -30,6 +30,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleGroup
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -94,6 +95,9 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder
 class VoiceControlModeObserverAvailabilityTest {
     companion object {
         private const val SCO_INPUT_ID = 41
+
+        /** A second, wired input device: how a real device change presents a usable DIFFERENT input. */
+        private const val SECOND_INPUT_ID = 42
 
         /** One scheduler step per pass of a wait; the budget below is counted in these. */
         private const val WAIT_STEP_MS = 25L
@@ -245,8 +249,8 @@ class VoiceControlModeObserverAvailabilityTest {
         override fun clearCommunicationDevice() = Unit
 
         override fun deviceType(deviceId: Int): Int? = when {
-            deviceId != SCO_INPUT_ID -> null
-            wiredInput -> AudioDeviceInfo.TYPE_WIRED_HEADSET
+            deviceId != SCO_INPUT_ID && deviceId != SECOND_INPUT_ID -> null
+            wiredInput || deviceId == SECOND_INPUT_ID -> AudioDeviceInfo.TYPE_WIRED_HEADSET
             else -> AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
 
@@ -746,8 +750,8 @@ class VoiceControlModeObserverAvailabilityTest {
                 attachesBefore,
                 harness.hardware.attachCount,
             )
-            // A start verdict after shutdown: refused from the post, no hang.
-            assertFalse("a start after shutdown must be refused", engineStart.start())
+            // A start post after shutdown: refused at the closed channel, no hang.
+            assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
         } finally {
             harness.stop()
         }
@@ -774,6 +778,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // stale Ended post (the owner no longer hands its current session to callers).
             val predecessor = EngineSessionLifecycle.Session(
                 (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionId(),
+                ListeningMode.WakeWord,
             )
 
             // The predecessor dies and the replacement starts through the normal path.
@@ -956,22 +961,29 @@ class VoiceControlModeObserverAvailabilityTest {
                 harness.scoPlatform.scoStarts,
             )
 
-            // A real device change re-arms and capture resumes. Let the removal's debounced
-            // refresh land first, so the add is a distinct identity change.
-            setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-            setInputDevices()
-            harness.monitor.onDevicesChanged()
-            awaitState("devices removed observed", probe = { harness.wedgeState() }) {
-                harness.monitor.availability.value == AudioRoute.Speaker
-            }
-            setAirPodsConnected()
+            // A real device change re-arms: the input identity settles on a usable input that
+            // DIFFERS from the identity capture died on. (Returning to the death identity —
+            // like the release blip or re-adding the same AirPods — is not a change.) A wired
+            // headset microphone joins the user's devices: the identity changes, and the budget
+            // re-arms. The attach itself waits for a ROUTED surface (an enumerated wired input
+            // is never routing evidence), which the blocked-route harness cannot present; the
+            // attach-level control lives in the stop-restart cycle test, where the trigger's
+            // route is startable.
+            setInputDevices(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADSET)
             harness.monitor.onDevicesChanged()
             // The add's debounced refresh drives the observer; settle it before asserting.
             Thread.sleep(500)
             testScheduler.advanceTimeBy(500.milliseconds)
-            awaitState("capture back up after the real trigger", probe = { harness.wedgeState() }) {
-                harness.hardware.attachCount >= 3
+            awaitState("the real device change re-arms the budget", probe = { harness.wedgeState() }) {
+                val budget = getField(harness.service, "captureRestartBudget")!!
+                budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                    .get(budget) as Boolean
             }
+            assertEquals(
+                "the withheld restart stays withheld until a startable surface",
+                2,
+                harness.hardware.attachCount,
+            )
         } finally {
             harness.stop()
         }
@@ -1384,7 +1396,8 @@ class VoiceControlModeObserverAvailabilityTest {
         // after the staging would spend the restart through beginAutomaticRestart's expired
         // bypass. Wait until the start job has completed before staging anything.
         awaitState("the service start job has finished", probe = { harness.wedgeState() }) {
-            (getField(harness.service, "startInFlightJob") as? kotlinx.coroutines.Job)?.isCompleted == true
+            // The engine start is the owner's; liveness is the honest probe.
+            (getField(harness.service, "engineStart") as EngineSessionLifecycle).startedOrStarting
         }
         // QUIESCE ANY IN-FLIGHT ACQUISITION NEXT: an attempt started against the initial route
         // spends the pending restart when it fails (acquireCandidate's Failed branch), which

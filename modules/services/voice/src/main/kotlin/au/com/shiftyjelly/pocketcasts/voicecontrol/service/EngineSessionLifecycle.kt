@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -8,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.coroutines.CoroutineContext
 import timber.log.Timber
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 
 /**
  * ONE OWNER of the engine session lifecycle, ON MAIN. The queue is a `Channel(UNLIMITED)`;
@@ -19,12 +19,16 @@ import timber.log.Timber
  * wakeup and no consumer coroutine whose stop could land after teardown has moved on. The
  * service's stop paths can assume a stop is applied when the posting call returns.
  *
- * The owner STARTS the engine: the caller does the suspending readiness wait, posts
- * `StartRequested` (via [start]) and awaits the Boolean outcome — used only for its failure
- * log. THE CALLER WRITES NOTHING: publication (capture flag, start clock, mode, cue,
- * notification, trace) happens only inside the owner's transitions, and cleanup (capture off,
- * release) happens in the owner's Idle transitions — a caller that resumes on a stale verdict
- * cannot overwrite a queued death.
+ * THE OWNER LAUNCHES THE START. An active-mode emission posts
+ * `StartRequested(mode)`; nothing launches starts from the collector. The owner admits from
+ * Idle only (`Idle → Starting`): the restart credit is spent at admission and the ONE start
+ * job — readiness, then the native start — is the job [Actions.admitStart] returns. A post
+ * while Starting or Live just updates the pending mode; attach uses the owner's current mode.
+ * An eligibility stop in Starting cancels that job and runs the Starting row; a late
+ * `BeginEngine` or callback from a cancelled job carries its session ticket and is ignored.
+ * That leaves one attempt by construction. THE CALLER WRITES NOTHING: publication (capture
+ * flag, start clock, mode, cue, notification, trace) happens only inside the owner's
+ * transitions, and cleanup (capture off, release) happens in the owner's Idle transitions.
  *
  * Shutdown (Main, the onDestroy path) sends `Shutdown`, closes the channel and drains: the
  * closed channel still hands out what it holds, in order, with `Shutdown` last; a
@@ -42,8 +46,22 @@ internal class EngineSessionLifecycle(
 ) {
     /** Main-confined side effects the owner invokes inside transitions; implemented by the service. */
     internal interface Actions {
-        /** Gate + route + confirm + engine start. Returns the engine job, or null when refused. */
-        fun startEngine(session: Session): Job?
+        /**
+         * Admission on Main, from Idle only: shutdown/gate checks, restart-budget decision
+         * (the credit is spent here), and the launch of THE one start job — readiness on the
+         * service scope, then [Event.BeginEngine] back to the owner. Returns that job, or null
+         * when the start is not admitted (nothing has been opened; the owner only resets the
+         * capture flag).
+         */
+        fun admitStart(session: Session): Job?
+
+        /**
+         * The native start, on Main, for a session whose readiness finished: shutdown/gate
+         * rechecks, stream confirmation, engine start. Returns the engine job, or null when
+         * refused or throwing — the attempt opened a stream and route, so the OWNER releases
+         * them (ONE cleanup site).
+         */
+        fun beginEngine(session: Session): Job?
 
         /** The `Starting → Live` publication: stream hand-off, capture ON, clock, mode, cue, trace. */
         fun publishLive(session: Session)
@@ -79,7 +97,11 @@ internal class EngineSessionLifecycle(
         val runOnMain: (() -> Unit) -> Unit,
     )
 
-    internal class Session(val id: Int) {
+    internal class Session(val id: Int, mode: ListeningMode) {
+        /** The owner's current mode for this session; updated when a newer active mode posts. */
+        var mode: ListeningMode = mode
+            internal set
+
         var job: Job? = null
             internal set
 
@@ -93,7 +115,7 @@ internal class EngineSessionLifecycle(
     /**
      * WHY capture stops. Data, not a closure: the eligibility log's reason string and
      * user-requested flag are caller-domain facts computed BEFORE posting; the OWNER decides the
-     * effects, keyed on the phase it held (spec round 8). [logReasons] is null when the stop has
+     * effects, keyed on the phase it held. [logReasons] is null when the stop has
      * no active-capture log (an intentional teardown stop), and set for an eligibility stop or
      * the destroy path.
      */
@@ -106,7 +128,10 @@ internal class EngineSessionLifecycle(
     }
 
     private sealed interface Event {
-        class StartRequested(val result: CompletableDeferred<Boolean>) : Event
+        class StartRequested(val mode: ListeningMode) : Event
+
+        /** The start job's readiness finished; the native start decision runs on Main. */
+        class BeginEngine(val session: Session) : Event
         class Attached(val session: Session) : Event
         class Ended(val session: Session) : Event
 
@@ -139,8 +164,6 @@ internal class EngineSessionLifecycle(
         runOnMain = { block -> drainScope.launch { block() } },
     )
 
-    /** The outstanding start's verdict; completed by whichever transition resolves the attempt. */
-    private var activeStart: CompletableDeferred<Boolean>? = null
 
     private fun post(event: Event): Boolean {
         // ONE admission boundary: after close, trySend fails and the caller settles false.
@@ -181,26 +204,50 @@ internal class EngineSessionLifecycle(
     private fun process(event: Event) {
         when (event) {
             is Event.StartRequested -> {
-                if (shuttingDown || phase != Phase.Idle || session != null) {
-                    event.result.complete(false)
-                    return
+                if (shuttingDown) return
+                val current = session
+                if (phase == Phase.Idle || current == null) {
+                    // Admission: the ONLY place a session is created and a start job launched.
+                    val next = Session(currentSessionId + 1, event.mode)
+                    val job = try {
+                        actions.admitStart(next)
+                    } catch (t: Throwable) {
+                        Timber.e(t, "[VoicePipeline] lifecycle admission failed")
+                        null
+                    }
+                    if (job == null) {
+                        // Not admitted — nothing was opened. Reset the capture flag only; the
+                        // route stays as the last transition left it.
+                        actions.publishCapture(false)
+                        return
+                    }
+                    next.job = job
+                    phase = Phase.Starting
+                    session = next
+                    liveOrStarting = true
+                    currentSessionId = next.id
+                } else {
+                    // Already Starting or Live: the newer active mode wins at attach.
+                    current.mode = event.mode
                 }
-                activeStart = event.result
-                val next = Session(currentSessionId + 1)
-                // A throwing startEngine settles the verdict false and leaves the state Idle;
-                // the generic drain catch keeps the queue alive.
+            }
+
+            is Event.BeginEngine -> {
+                // TICKET: a cancelled readiness job's late result is ignored — the id matches
+                // only while THIS session is still the owner's current one.
+                val current = session
+                if (phase != Phase.Starting || current !== event.session) return
                 val job = try {
-                    actions.startEngine(next)
+                    actions.beginEngine(current)
                 } catch (t: Throwable) {
-                    Timber.e(t, "[VoicePipeline] lifecycle start action failed")
+                    // THE ONE CLEANUP SITE: the native start threw — the
+                    // engine did not take the stream, so the owner releases what the attempt
+                    // opened. No service-side release exists.
+                    Timber.e(t, "[VoicePipeline] lifecycle engine start failed")
                     null
                 }
                 if (job == null) {
-                    // ONE cleanup path for refusal and throw (review round 9): the verdict
-                    // settles FIRST — even a throwing release must leave it settled — then the
-                    // attempt's opened stream and route are released exactly once, then capture
-                    // off. The caller writes nothing.
-                    settleStart(false)
+                    toIdle(current)
                     try {
                         actions.releaseRouting()
                     } catch (t: Throwable) {
@@ -209,11 +256,7 @@ internal class EngineSessionLifecycle(
                     actions.publishCapture(false)
                     return
                 }
-                next.job = job
-                phase = Phase.Starting
-                session = next
-                liveOrStarting = true
-                currentSessionId = next.id
+                current.job = job
             }
 
             is Event.Attached -> {
@@ -222,16 +265,12 @@ internal class EngineSessionLifecycle(
                 if (!actions.isGateAllowed()) {
                     // State first: a throwing stop can never leave the session Starting.
                     toIdle(current)
-                    settleStart(false)
                     actions.stopEngineAndRelease()
                     actions.publishCapture(false)
                     return
                 }
                 current.attachedAtMs = clock()
                 phase = Phase.Live
-                // STATE AND VERDICT BEFORE THE PUBLICATION EFFECTS: a caller that resumes on this
-                // verdict sees the committed state, and a throwing publication cannot strand it.
-                settleStart(true)
                 actions.publishLive(current)
             }
 
@@ -242,7 +281,6 @@ internal class EngineSessionLifecycle(
                     // Died before the native attach: a failed start, no accounting.
                     Phase.Starting -> {
                         toIdle(current)
-                        settleStart(false)
                         actions.releaseRouting()
                         actions.publishCapture(false)
                     }
@@ -269,7 +307,7 @@ internal class EngineSessionLifecycle(
     }
 
     /**
-     * ONE TABLE (spec round 8), keyed on the phase the session was in:
+     * ONE TABLE, keyed on the phase the session was in:
      * - Idle: nothing.
      * - Starting: stop the engine job, then release the route (no active-capture log); the
      *   attempt holds an engine that must stop even though capture never went live.
@@ -278,8 +316,12 @@ internal class EngineSessionLifecycle(
      */
     private fun applyStop(reason: StopReason) {
         val prior = phase
-        session?.let { toIdle(it) }
-        settleStart(false)
+        val stopping = session
+        // The start job is NOT cancelled here: a readiness job killed externally reads as an
+        // abandoned cancellation at teardown (the engine did not cause it), and it needs no
+        // cancellation anyway — its late posts carry the session ticket, and the owner has
+        // already left the session, so the ticket checks drop them.
+        stopping?.let { toIdle(it) }
         when (prior) {
             Phase.Idle -> Unit
             Phase.Starting -> {
@@ -290,19 +332,15 @@ internal class EngineSessionLifecycle(
         }
     }
 
-    private fun settleStart(accepted: Boolean) {
-        activeStart?.complete(accepted)
-        activeStart = null
-    }
-
     /**
-     * Posts `StartRequested` and awaits the owner's verdict. Used only for the caller's failure
-     * log — the caller publishes and cleans up NOTHING (the owner does, in its transitions).
+     * Posts `StartRequested(mode)`. Non-suspending: the owner launches the start itself; the
+     * collector never runs one. While Starting or Live the post only updates the pending mode.
      */
-    suspend fun start(): Boolean {
-        val result = CompletableDeferred<Boolean>()
-        if (!post(Event.StartRequested(result))) return false
-        return result.await()
+    fun requestStart(mode: ListeningMode): Boolean = post(Event.StartRequested(mode))
+
+    /** The start job posts this when readiness finished; the native start decision runs on Main. */
+    fun postReady(session: Session) {
+        post(Event.BeginEngine(session))
     }
 
     /** Posted by the engine's native attach path, just before the attachment completes. */
@@ -316,7 +354,7 @@ internal class EngineSessionLifecycle(
     }
 
     /**
-     * Posts a stop carrying ONLY the reason (spec round 8). Admission stays open — only
+     * Posts a stop carrying ONLY the reason. Admission stays open — only
      * [shutdown] closes it.
      */
     fun stop(reason: StopReason): Boolean = post(Event.Stop(reason))

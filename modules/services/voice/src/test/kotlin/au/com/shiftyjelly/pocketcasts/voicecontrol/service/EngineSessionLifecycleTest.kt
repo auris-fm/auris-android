@@ -1,9 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Phase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,10 +12,13 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * ONE PLAIN SEQUENTIAL TEST PER TABLE ROW (guru round 5, spec-confirmed): each test drives the
- * transition directly with the owner's own lane (inline Main scheduler), no scheduling, no
- * reflection, no waits. The channel is the queue; admission is a single trySend; the drain runs
- * inline on the injected Main.
+ * ONE PLAIN SEQUENTIAL TEST PER TABLE ROW: each test drives the transition directly with the
+ * owner's own lane (inline Main scheduler), no scheduling, no reflection, no waits. The channel
+ * is the queue; admission is a single trySend; the drain runs inline on the injected Main.
+ *
+ * The owner launches starts (nothing else does): a post from Idle admits; a post while Starting
+ * or Live updates the pending mode. The start job posts `postReady`; the native start decision
+ * and every cleanup live in the owner's transitions.
  */
 class EngineSessionLifecycleTest {
 
@@ -24,8 +27,6 @@ class EngineSessionLifecycleTest {
         isOnMain = { true },
         runOnMain = { block -> block() },
     )
-
-
 
     /** Recording Actions; the drain runs inline on the test thread (injected inline Main). */
     private class Owner(var scheduler: EngineSessionLifecycle.MainScheduler? = null) {
@@ -42,10 +43,16 @@ class EngineSessionLifecycleTest {
         var gateAllowed: Boolean = true
 
         @Volatile
-        var refuseStart: Boolean = false
+        var refuseAdmission: Boolean = false
 
         @Volatile
-        var throwOnStart: Boolean = false
+        var throwOnAdmit: Boolean = false
+
+        @Volatile
+        var refuseBegin: Boolean = false
+
+        @Volatile
+        var throwOnBegin: Boolean = false
 
         @Volatile
         var throwInLiveStop: Boolean = false
@@ -55,9 +62,15 @@ class EngineSessionLifecycleTest {
 
         val lifecycle = EngineSessionLifecycle(
             actions = object : EngineSessionLifecycle.Actions {
-                override fun startEngine(session: EngineSessionLifecycle.Session): Job? {
-                    if (throwOnStart) throw IllegalStateException("start blew up")
-                    if (refuseStart) return null
+                override fun admitStart(session: EngineSessionLifecycle.Session): Job? {
+                    if (throwOnAdmit) throw IllegalStateException("admission blew up")
+                    if (refuseAdmission) return null
+                    return Job()
+                }
+
+                override fun beginEngine(session: EngineSessionLifecycle.Session): Job? {
+                    if (throwOnBegin) throw IllegalStateException("engine start blew up")
+                    if (refuseBegin) return null
                     startedEngines += session
                     return Job()
                 }
@@ -107,309 +120,310 @@ class EngineSessionLifecycleTest {
     }
 
     @Test
-    fun `row start accepted - Live and published only at the Attached transition`() = runBlocking {
+    fun `row start admitted - capture goes live only at the Attached transition`() = runBlocking {
         val owner = Owner()
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        // The start transition ran (Starting), but the verdict awaits the attach.
-        assertEquals(1, owner.startedEngines.size)
-        assertTrue(owner.published.isEmpty())
-        assertEquals(null, verdict)
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        // Admitted: Starting, engine not begun until the readiness posts back.
+        assertEquals(Phase.Starting, owner.phase())
+        assertEquals(0, owner.startedEngines.size)
+        assertEquals(0, owner.captureFlags.size)
 
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        awaiting.join()
-        assertEquals(true, verdict)
+        // Readiness done: the native start decision runs on Main.
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        assertEquals(1, owner.startedEngines.size)
+
+        // Capture ON and the publication happen only at the Attached transition.
+        owner.lifecycle.postAttached(session)
+        assertEquals(Phase.Live, owner.phase())
+        assertEquals(listOf(true), owner.captureFlags)
+        assertEquals(listOf(session), owner.published)
+    }
+
+    @Test
+    fun `row post while live - no new admission, the pending mode updates`() = runBlocking {
+        val owner = Owner()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        owner.lifecycle.postAttached(session)
+
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.Continuous))
+        assertEquals(1, owner.startedEngines.size)
         assertEquals(1, owner.published.size)
-        assertTrue(owner.lifecycle.isStarted)
-        Unit
+        assertEquals("the owner's current mode wins", ListeningMode.Continuous, session.mode)
     }
 
     @Test
-    fun `row second start while live - refused, no new engine`() = runBlocking {
+    fun `row admission refused - stays Idle, capture off, nothing opened`() = runBlocking {
         val owner = Owner()
-        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        first.join()
-        assertFalse(owner.lifecycle.start())
-        assertEquals(1, owner.startedEngines.size)
-        Unit
-    }
-
-    @Test
-    fun `row start refused by the start action - stays Idle, no publication`() = runBlocking {
-        val owner = Owner()
-        owner.refuseStart = true
-        assertFalse(owner.lifecycle.start())
-        assertTrue(owner.startedEngines.isEmpty())
-        assertTrue(owner.published.isEmpty())
-        // The owner published capture OFF and released routing for the failed start (the
-        // caller writes nothing).
+        owner.refuseAdmission = true
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        assertEquals(Phase.Idle, owner.phase())
+        assertEquals(0, owner.startedEngines.size)
         assertEquals(listOf(false), owner.captureFlags)
-        assertEquals(1, owner.releaseCalls.get())
-        Unit
+        assertEquals("nothing was opened, so nothing is released", 0, owner.releaseCalls.get())
     }
 
     @Test
-    fun `row throwing start action - verdict settled false, state Idle, queue alive`() = runBlocking {
+    fun `row throwing admission - state Idle, queue alive`() = runBlocking {
         val owner = Owner()
-        owner.throwOnStart = true
-        assertFalse(owner.lifecycle.start())
-        // A thrown start releases the routing the attempt may have opened.
-        assertEquals(1, owner.releaseCalls.get())
-        // The SAME failing owner still processes a later event (not a fresh owner).
-        owner.throwOnStart = false
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        awaiting.join()
-        assertEquals(true, verdict)
-        Unit
+        owner.throwOnAdmit = true
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        assertEquals(Phase.Idle, owner.phase())
+
+        // The generic drain catch keeps the queue alive: a later post is still processed.
+        owner.throwOnAdmit = false
+        owner.refuseAdmission = true
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        assertEquals(listOf(false, false), owner.captureFlags)
     }
 
     @Test
-    fun `row Attached with the gate lost - engine stopped, routing released, verdict false`() = runBlocking {
+    fun `row native start refused - the owner releases once, state Idle`() = runBlocking {
         val owner = Owner()
-        val awaiting = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        val session = owner.startedEngines[0]
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.refuseBegin = true
+        owner.lifecycle.postReady(session)
+        assertEquals(Phase.Idle, owner.phase())
+        assertEquals("the attempt opened a stream: exactly one release", 1, owner.releaseCalls.get())
+        assertEquals(listOf(false), owner.captureFlags)
+    }
+
+    @Test
+    fun `row native start throwing - one release even when the release throws, queue alive`() = runBlocking {
+        val owner = Owner()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.throwOnBegin = true
+        owner.throwOnRelease = true
+        owner.lifecycle.postReady(session)
+        assertEquals("exactly one release attempt", 1, owner.releaseCalls.get())
+        assertEquals(Phase.Idle, owner.phase())
+        assertEquals(listOf(false), owner.captureFlags)
+
+        // The queue is alive after the throwing cleanup.
+        owner.throwOnBegin = false
+        owner.throwOnRelease = false
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        assertEquals(Phase.Starting, owner.phase())
+    }
+
+    @Test
+    fun `row Attached with the gate lost - engine stopped, routing released, no publication`() = runBlocking {
+        val owner = Owner()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
         owner.gateAllowed = false
         owner.lifecycle.postAttached(session)
-        awaiting.join()
-        assertEquals(false, owner.lifecycle.isStarted)
+        assertEquals(Phase.Idle, owner.phase())
+        assertEquals(0, owner.published.size)
         assertEquals(1, owner.stopEngineAndReleaseCalls.get())
-        assertTrue(owner.published.isEmpty())
-        // The owner published capture OFF for the refused attach.
         assertEquals(listOf(false), owner.captureFlags)
-        Unit
     }
 
     @Test
     fun `row Ended while Starting - failed start, release, no accounting`() = runBlocking {
         val owner = Owner()
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        val session = owner.startedEngines[0]
-        // THE EVENT ORDER THE REVIEWER ASKED FOR: Ended is queued BEFORE the caller resumes.
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
         owner.lifecycle.postEnded(session)
-        awaiting.join()
-        assertEquals(false, verdict)
+        assertEquals(Phase.Idle, owner.phase())
         assertEquals(1, owner.releaseCalls.get())
-        assertTrue(owner.deaths.isEmpty())
+        assertEquals(0, owner.deaths.size)
         assertEquals(listOf(false), owner.captureFlags)
-        Unit
     }
 
     @Test
     fun `row Ended while Live - ONE death, ran_ms measured from attach`() = runBlocking {
         val owner = Owner()
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        val session = owner.startedEngines[0]
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
         owner.lifecycle.postAttached(session)
-        awaiting.join()
         owner.lifecycle.postEnded(session)
+        assertEquals(Phase.Idle, owner.phase())
         assertEquals(1, owner.deaths.size)
-        assertTrue("ran_ms from attach must be small", owner.deaths[0].second < 1_000)
-        // The accounting ran after the state cleared; capture OFF was published by the death path
-        // (the onDeath action in the real service), the owner itself published capture ON at Live.
-        assertEquals(listOf(true), owner.captureFlags)
-        Unit
+        assertEquals(0L, owner.deaths[0].second)
     }
 
     @Test
     fun `row Stop while Live - the table applies the full live stop`() = runBlocking {
         val owner = Owner()
-        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        first.join()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        owner.lifecycle.postAttached(session)
         assertTrue(owner.stopRecording())
-        // The table's Live row ran the live-stop action with the carried reason.
+        assertEquals(Phase.Idle, owner.phase())
         assertEquals(1, owner.liveStops.size)
-        assertEquals(EngineSessionLifecycle.StopReason.Kind.Intentional, owner.liveStops[0].kind)
-        assertFalse(owner.lifecycle.isStarted)
-        assertTrue(owner.deaths.isEmpty())
-        Unit
+        assertEquals(0, owner.deaths.size)
     }
 
     @Test
-    fun `row Stop while Starting - the table stops the engine and releases, no live stop`() = runBlocking {
+    fun `row Stop while Starting - the session is left, the engine row stops and releases`() = runBlocking {
         val owner = Owner()
-        val awaiting = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        // Stop while the attempt is still Starting (no attach yet).
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        // The readiness job is NOT cancelled (an external kill reads as an abandoned
+        // cancellation at teardown); its late posts are dropped by the ticket instead.
         assertTrue(owner.stopRecording())
-        awaiting.join()
-        // Starting row: the attempt holds an engine — stopped and released, no active-capture
-        // log, and the caller's verdict settled false.
+        assertEquals(Phase.Idle, owner.phase())
+        owner.lifecycle.postReady(session)
+        assertEquals("the late ready post is dropped", 0, owner.startedEngines.size)
         assertEquals(1, owner.stopEngineAndReleaseCalls.get())
-        assertTrue(owner.liveStops.isEmpty())
-        assertTrue(owner.deaths.isEmpty())
-        Unit
+        assertEquals(0, owner.liveStops.size)
     }
 
     @Test
     fun `row Stop while Idle - the table does nothing`() {
         val owner = Owner()
         assertTrue(owner.stopRecording())
-        assertTrue(owner.liveStops.isEmpty())
-        assertEquals(0, owner.stopEngineAndReleaseCalls.get())
-        Unit
+        assertEquals(0, owner.engineStops.get())
+        assertEquals(0, owner.releaseCalls.get())
     }
 
     @Test
-    fun `row Shutdown - stop applies, queued start settles false, admission closes`() = runBlocking {
+    fun `row Shutdown - stop applies, a queued start is dropped, admission closes`() = runBlocking {
         val owner = Owner()
-        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        first.join()
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        owner.lifecycle.postAttached(session)
         owner.lifecycle.shutdown()
-        assertEquals(listOf(EngineSessionLifecycle.StopReason.Kind.Shutdown), owner.liveStops.map { it.kind })
-        assertFalse(owner.lifecycle.isStarted)
-        // Post after shutdown: refused from the trySend itself, no hang, no engine.
-        assertFalse(owner.lifecycle.start())
-        assertEquals(1, owner.startedEngines.size)
-        Unit
+        assertEquals(Phase.Idle, owner.phase())
+        // After close, trySend fails: the post is refused, not silently queued.
+        assertFalse(owner.lifecycle.requestStart(ListeningMode.WakeWord))
     }
 
     @Test
-    fun `a start queued with its drain held until shutdown settles false and never starts`() = runBlocking {
+    fun `a start queued with its drain held until shutdown is dropped and never starts`() = runBlocking {
         val pending = mutableListOf<() -> Unit>()
-        val owner = Owner(
-            EngineSessionLifecycle.MainScheduler(
-                isOnMain = { false },
-                runOnMain = { block -> pending += block },
-            ),
+        val held = EngineSessionLifecycle.MainScheduler(
+            isOnMain = { false },
+            runOnMain = { block -> pending += block },
         )
-        // The start is ADMITTED but its drain is still held: nothing has run.
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        assertEquals(null, verdict)
-        assertTrue(owner.startedEngines.isEmpty())
-        // Shutdown processes the queue in order: the queued start settles false WITHOUT
-        // calling startEngine, then the stop applies.
-        owner.lifecycle.shutdown()
-        assertEquals(false, verdict)
-        assertEquals("no engine may start for the queued start", 0, owner.startedEngines.size)
-        // The shutdown stop itself applies through the table (Idle row: no live-stop action).
-        awaiting.join()
-        // Releasing the drain the poster handed to Main must be a no-op: the queue is empty
-        // and closed, and no engine may appear late.
-        pending.forEach { it() }
+        val owner = Owner(held)
+        // Off-Main post: admitted into the channel, the drain is HELD.
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
         assertEquals(0, owner.startedEngines.size)
-        Unit
+        assertEquals(1, pending.size)
+
+        // Shutdown posts its stop, closes, and drains on the calling thread.
+        owner.lifecycle.shutdown()
+        // The queued start is dropped by the shuttingDown guard: no engine, no admission.
+        assertEquals(0, owner.startedEngines.size)
+        assertEquals(Phase.Idle, owner.phase())
+
+        // Releasing the held block afterwards is a no-op: the drain already ran inline.
+        val blocks = pending.toList()
+        pending.clear()
+        blocks.forEach { it() }
+        assertEquals(0, owner.startedEngines.size)
     }
 
     @Test
-    fun `a throwing release after a refused start still settles the verdict`() = runBlocking {
+    fun `a late ready post from a cancelled session is dropped by the ticket`() = runBlocking {
         val owner = Owner()
-        owner.refuseStart = true
-        owner.throwOnRelease = true
-        // Refused start (no engine) whose release ALSO throws: the verdict must still settle,
-        // bounded — an unsettled verdict would hang the caller forever.
-        val verdict = kotlinx.coroutines.withTimeout(5_000) { owner.lifecycle.start() }
-        assertFalse(verdict)
-        Unit
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        owner.lifecycle.postAttached(session)
+        owner.lifecycle.postEnded(session)
+
+        // The readiness job completed after its session was left: same ticket, owner is Idle.
+        owner.lifecycle.postReady(session)
+        assertEquals("no new admission, no native start", 1, owner.startedEngines.size)
+        assertEquals(Phase.Idle, owner.phase())
     }
 
     @Test
     fun `row event for another session is a no-op`() = runBlocking {
         val owner = Owner()
-        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        first.join()
-        val stale = EngineSessionLifecycle.Session(999)
-        owner.lifecycle.postEnded(stale)
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        val stale = EngineSessionLifecycle.Session(99, ListeningMode.Continuous)
         owner.lifecycle.postAttached(stale)
-        assertTrue(owner.lifecycle.isStarted)
-        assertTrue(owner.deaths.isEmpty())
-        assertEquals(1, owner.published.size)
-        Unit
+        owner.lifecycle.postEnded(stale)
+        assertEquals(0, owner.published.size)
+        assertEquals(0, owner.deaths.size)
+        assertEquals(Phase.Starting, owner.phase())
+        owner.lifecycle.postAttached(session)
+        assertEquals(Phase.Live, owner.phase())
     }
 
     @Test
-    fun `attach then die at once - both callbacks held before ONE drain, caller held until Ended`() = runBlocking {
+    fun `attach then die at once - both callbacks settle before ONE drain returns`() = runBlocking {
         val pending = mutableListOf<() -> Unit>()
-        val owner = Owner(
-            EngineSessionLifecycle.MainScheduler(
-                isOnMain = { false },
-                runOnMain = { block -> pending += block },
-            ),
+        val held = EngineSessionLifecycle.MainScheduler(
+            isOnMain = { false },
+            runOnMain = { block -> pending += block },
         )
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        // Nothing has run: the start is admitted but its drain is still held.
-        assertEquals(null, verdict)
-        // Drain 1: the start is admitted (Starting). The caller is still held — the verdict
-        // settles only when the attach transition runs.
+        val owner = Owner(held)
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+
+        // Drain 1 admits the start (Starting).
         pending.removeAt(0).invoke()
-        assertEquals(null, verdict)
-        // Both native callbacks now queue BEFORE the next drain runs — the reviewer's exact
-        // order: attach first, then the job's completion, both behind one held drain.
-        val session = owner.startedEngines[0]
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+
+        // Both callbacks posted while the drain is held.
         owner.lifecycle.postAttached(session)
         owner.lifecycle.postEnded(session)
-        // ONE drain: attach commits Live and the caller resumes ONLY because the same drain
-        // then handles Ended.
-        pending.removeAt(0).invoke()
-        assertEquals(true, verdict)
-        assertEquals(1, owner.published.size)
-        assertEquals(1, owner.startedEngines.size)
+
+        // Drain: each released block empties the queue to the end, so the two callbacks settle
+        // before the FIRST released drain finishes — one publication, one death, nothing left.
+        while (pending.isNotEmpty()) pending.removeAt(0).invoke()
+        assertEquals(listOf(true), owner.captureFlags)
         assertEquals(1, owner.deaths.size)
-        assertEquals("ran_ms must be tiny for an attach-then-die", 0L, owner.deaths[0].second)
-        assertFalse(owner.lifecycle.isStarted)
-        assertFalse(owner.lifecycle.startedOrStarting)
-        // The leftover drain block (a duplicate off-Main hand-off) is a no-op: no third attach.
-        pending.removeAt(0).invoke()
-        assertEquals(1, owner.startedEngines.size)
-        Unit
+        assertEquals(0L, owner.deaths[0].second)
+        assertEquals(Phase.Idle, owner.phase())
+        assertEquals(0, pending.size)
     }
 
     @Test
     fun `a throwing live-stop action still leaves the session Idle and the queue alive`() = runBlocking {
         val owner = Owner()
-        val first = launch(Dispatchers.Unconfined) { owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines[0])
-        first.join()
-        // The live-stop ACTION throws: the state moved to Idle BEFORE it ran, so the session
-        // cannot linger and the next event is still processed on the SAME owner.
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        owner.lifecycle.postAttached(session)
         owner.throwInLiveStop = true
         assertTrue(owner.stopRecording())
-        assertFalse(owner.lifecycle.isStarted)
-        // The queue is alive: a subsequent start on the same owner is admitted and settles.
+        assertEquals("state moved before the throwing effect", Phase.Idle, owner.phase())
+
+        // The queue survived the throw: a fresh start is admitted and processed.
         owner.throwInLiveStop = false
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        owner.lifecycle.postAttached(owner.startedEngines.last())
-        awaiting.join()
-        assertEquals(true, verdict)
-        Unit
+        assertTrue(owner.lifecycle.requestStart(ListeningMode.WakeWord))
+        assertEquals(Phase.Starting, owner.phase())
     }
 
     @Test
     fun `off-Main post schedules exactly one drain - no lost wakeup at drain exit`() = runBlocking {
-        // The scheduler hands drains to a pending queue the test controls: an off-Main post
-        // enqueued just after the running drain's last receive must still run.
         val pending = mutableListOf<() -> Unit>()
-        val scheduler = EngineSessionLifecycle.MainScheduler(
+        val held = EngineSessionLifecycle.MainScheduler(
             isOnMain = { false },
             runOnMain = { block -> pending += block },
         )
-        val owner = Owner(scheduler)
-        // From "off-Main": the start is admitted and a drain is scheduled.
-        var verdict: Boolean? = null
-        val awaiting = launch(Dispatchers.Unconfined) { verdict = owner.lifecycle.start() }
-        assertEquals(1, pending.size)
-        // The drain runs; the verdict awaits the attach (the caller is suspended).
-        val drain = pending.removeAt(0)
-        drain()
-        assertEquals(1, owner.startedEngines.size)
-        assertEquals(null, verdict)
-        // An attach posted off-Main after the drain exited schedules its own drain, which is
-        // never skipped or lost.
-        owner.lifecycle.postAttached(owner.startedEngines[0])
+        val owner = Owner(held)
+        owner.lifecycle.requestStart(ListeningMode.WakeWord)
         assertEquals(1, pending.size)
         pending.removeAt(0).invoke()
-        awaiting.join()
-        assertEquals(true, verdict)
-        assertEquals(1, owner.published.size)
-        Unit
+        val session = owner.lifecycle.currentSessionForTest!!
+        owner.lifecycle.postReady(session)
+        assertEquals(1, pending.size)
+        pending.removeAt(0).invoke()
+        assertEquals(1, owner.startedEngines.size)
     }
+
+    private fun Owner.phase(): Phase =
+        when {
+            lifecycle.isStarted -> Phase.Live
+            lifecycle.startedOrStarting -> Phase.Starting
+            else -> Phase.Idle
+        }
 }

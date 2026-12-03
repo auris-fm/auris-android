@@ -73,7 +73,7 @@ private const val WAKE_ONLY_TOLERANCE_MS = 120
  */
 class CaptureAttachment internal constructor(
     private val attached: CompletableDeferred<Boolean>,
-    /** The engine's session job; its liveness IS the engine running (see EngineStartState). */
+    /** The engine's session job; its liveness IS the engine running. */
     val session: kotlinx.coroutines.Job,
 ) {
     suspend fun await(): Boolean = attached.await()

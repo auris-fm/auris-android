@@ -64,6 +64,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -491,15 +492,37 @@ class VoiceControlCaptureRestartTest {
         assertTrue("the route read did not settle", settled(monitor.availability.value))
     }
 
-    @Test
-    fun `the observed stop-restart cycle reproduces and is pinned`() = runBlocking {
-        // Connected-but-unrouted AirPods: A2DP output enumerated, SCO input present, link off.
-        shadowOf(audioManager).setOutputDevices(
-            listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build()),
-        )
-        shadowOf(audioManager).setInputDevices(
-            listOf(AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()),
-        )
+/**
+ * The full-service harness shared by the stop-restart cycle tests: production conditions and
+ * observer, a real acquisition and engine, every injected field supplied by hand.
+ */
+private class CycleHarness {
+    lateinit var modelsReady: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
+    lateinit var otherAppRule: FakeRule
+    lateinit var hardware: FakeHardware
+    lateinit var scoPlatform: FakeScoPlatform
+    lateinit var monitor: AndroidAudioRouteMonitor
+    lateinit var acquisition: RouteAcquisition
+    lateinit var policy: ListeningModePolicy
+    lateinit var service: VoiceControlService
+    lateinit var microphoneCapture: MicrophoneCapture
+
+    /** The device set the monitor enumerates (injected source): the blip is published through it. */
+    val deviceSet = java.util.concurrent.atomic.AtomicReference(
+        AndroidAudioRouteMonitor.EnumeratedDevices(
+            outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+        ),
+    )
+
+    fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
+        deviceSet.set(devices)
+    }
+}
+
+private suspend fun buildCycleHarness(): CycleHarness {
+    val h = CycleHarness()
+    // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
 
         // The REAL condition: ensureModelsReady() flips it, and the gate must see models_loading ->
         // Allowed for the observer's composite to recompute. A mock's no-op update left the gate in
@@ -548,7 +571,7 @@ class VoiceControlCaptureRestartTest {
         // platform enumerates A2DP output plus the idle SCO input pair (the HFP input device exists
         // while the profile is idle; the mic becomes SELECTABLE only once startBluetoothSco brings
         // the link up). The monitor's ctor reads the tables as they are NOW, so seed them first.
-        val monitor = AndroidAudioRouteMonitor(context, GracePeriodSignal())
+        val monitor = AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { h.deviceSet.get() })
         val scoPlatform = FakeScoPlatform(microphoneCapture).also { scoLinkUp = { it.scoLinkUp } }
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = 6_000L, pollIntervalMs = 10L)
 
@@ -572,22 +595,23 @@ class VoiceControlCaptureRestartTest {
             "attachBaseContext",
             Context::class.java,
         ).apply { isAccessible = true }.invoke(service, context)
+        h.service = service
         // Grant both permissions the production path checks.
         shadowOf(context as android.app.Application).grantPermissions(
             android.Manifest.permission.RECORD_AUDIO,
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
-        setField(service, "gate", gate)
-        setField(service, "notificationManager", notificationManager)
-        setField(service, "voiceRecognizer", NoopRecognizer())
-        setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
-        setField(service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
-        setField(service, "playbackContextMonitor", mock(PlaybackContextMonitor::class.java))
-        setField(service, "audioRouteMonitor", monitor)
-        setField(service, "listeningModePolicy", policy)
-        setField(service, "voiceAsrEngine", Lazy { engine })
-        setField(service, "asrBackendSelector", backendSelector)
-        setField(service, "playbackBufferRecorder", playbackBufferRecorder)
+        setField(h.service, "gate", gate)
+        setField(h.service, "notificationManager", notificationManager)
+        setField(h.service, "voiceRecognizer", NoopRecognizer())
+        setField(h.service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
+        setField(h.service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
+        setField(h.service, "playbackContextMonitor", mock(PlaybackContextMonitor::class.java))
+        setField(h.service, "audioRouteMonitor", monitor)
+        setField(h.service, "listeningModePolicy", policy)
+        setField(h.service, "voiceAsrEngine", Lazy { engine })
+        setField(h.service, "asrBackendSelector", backendSelector)
+        setField(h.service, "playbackBufferRecorder", playbackBufferRecorder)
         val modelManager = mock(ModelManager::class.java)
         whenever(modelManager.isModelReady(any())).thenReturn(true)
         // EnsureModelsReady reads the digest-verified readiness, not the cached flag; an
@@ -597,13 +621,13 @@ class VoiceControlCaptureRestartTest {
         whenever(modelManager.isLfmModelReady()).thenReturn(true)
         whenever(modelManager.ensureModel(any())).thenReturn(Result.success(Unit))
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
-        setField(service, "modelManager", modelManager)
-        setField(service, "modelsReadyCondition", modelsReady)
-        setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
-        setField(service, "gracePeriodSignal", GracePeriodSignal())
-        setField(service, "routeAcquisition", acquisition)
-        setField(service, "captureStateHolder", VoiceControlCaptureStateHolder())
-        setField(service, "voiceControlServiceController", mock(VoiceControlServiceController::class.java))
+        setField(h.service, "modelManager", modelManager)
+        setField(h.service, "modelsReadyCondition", modelsReady)
+        setField(h.service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
+        setField(h.service, "gracePeriodSignal", GracePeriodSignal())
+        setField(h.service, "routeAcquisition", acquisition)
+        setField(h.service, "captureStateHolder", VoiceControlCaptureStateHolder())
+        setField(h.service, "voiceControlServiceController", mock(VoiceControlServiceController::class.java))
 
         // Drive the production entry point. Robolectric's ShadowService accepts startForeground on
         // an unattached-notification context, and the notification manager creates its channel.
@@ -612,8 +636,28 @@ class VoiceControlCaptureRestartTest {
         // when Main is not a TestDispatcher -- and that executor does not run while the Robolectric
         // main thread sits inside runBlocking. With the shared scheduler, acquisition's poll-delay
         // resumes on this thread during idle().
-        try {
-            // onStartCommand is package-private in android.app.Service; call it reflectively.
+    h.modelsReady = modelsReady
+    h.otherAppRule = otherAppRule
+    h.hardware = hardware
+    h.scoPlatform = scoPlatform
+    h.monitor = monitor
+    h.acquisition = acquisition
+    h.policy = policy
+    h.microphoneCapture = microphoneCapture
+    return h
+}
+
+    @Test
+    fun `the observed stop-restart cycle reproduces and is pinned`() = runBlocking {
+        val h = buildCycleHarness()
+        val service = h.service
+        val hardware = h.hardware
+        val scoPlatform = h.scoPlatform
+        val monitor = h.monitor
+        val policy = h.policy
+        val otherAppRule = h.otherAppRule
+        val microphoneCapture = h.microphoneCapture
+        try {            // onStartCommand is package-private in android.app.Service; call it reflectively.
             VoiceControlService::class.java.getDeclaredMethod(
                 "onStartCommand",
                 Intent::class.java,
@@ -707,6 +751,7 @@ class VoiceControlCaptureRestartTest {
             runCatching { microphoneCapture.stopCapture() }
         }
     }
+
 
     /**
      * A failed attempt is recorded against the surface it was tried on, and the next attempt is

@@ -16,7 +16,8 @@ object SlotRepair {
         var params = parsed?.params?.toMutableMap() ?: mutableMapOf()
         params = sanitizeParams(tool, action, params).toMutableMap()
         params = dropNoneLike(params).toMutableMap()
-        params = repairNumericParams(tool, action, params, utterance).toMutableMap()
+        val numericallyRepaired = repairNumericParams(tool, action, params, utterance) ?: return null
+        params = numericallyRepaired.toMutableMap()
         params = repairStringParams(tool, action, params, utterance).toMutableMap()
         params = sanitizeParams(tool, action, params).toMutableMap()
         params = dropNoneLike(params).toMutableMap()
@@ -195,10 +196,54 @@ object SlotRepair {
         action: String,
         params: Map<String, Any?>,
         utterance: String,
-    ): Map<String, Any?> {
+    ): Map<String, Any?>? {
         val allowed = allowedParams(tool, action)
         val extracted = extractNumericSlots(tool, action, utterance)
+        // A stated amount must be in range and integral for volume, or the whole repair
+        // refuses — a produced value does not rescue it, and repair may not discard a
+        // stated amount (core PR 280). The stated magnitude is checked before the
+        // direction branch, so a directionless utterance with an oversized amount also fails.
+        // THE CEILING IS SCOPED TO ACTIONS THAT TAKE `delta`: seek_relative states seconds,
+        // sleep add_time states minutes and set_speed states a level — amounts far past the
+        // speed bound that are perfectly valid for their own params. Gating them here refused
+        // commands repair must accept.
+        if ("delta" in allowed) {
+            namedDeltaValue(utterance)?.let { (magnitude, sign) ->
+                val oversized = !inDeltaBound(tool, magnitude)
+                // A directed fractional volume amount is refused; a directionless one binds
+                // nothing (the magnitude binding's integral check keeps the produced value).
+                val directedFractionalVolume =
+                    sign != 0 && tool == "volume" && magnitude != kotlin.math.floor(magnitude)
+                if (oversized || directedFractionalVolume) return null
+            }
+        }
         val out = params.toMutableMap()
+        if ("delta" in allowed) {
+            // Normalize the produced value before any repair step. A string is coerced
+            // (non-numeric omitted); bool, list, object, NaN, Infinity and overflowing
+            // numbers count as omitted — never crash, never coerce into a value. A
+            // produced value outside the tool's magnitude bound is invalid too and
+            // supplies neither an amount nor a sign (core PR 280): the call is treated
+            // as lacking delta, so the normal adjust rule applies.
+            when (val produced = out["delta"]) {
+                is String -> {
+                    val coerced = produced.trim().toDoubleOrNull()
+                    // A quoted non-finite ("-Infinity", "nan") coerces but is still omitted.
+                    if (coerced == null || !coerced.isFinite() || !inDeltaBound(tool, coerced)) {
+                        out.remove("delta")
+                    } else {
+                        out["delta"] = coerced
+                    }
+                }
+                is Number -> {
+                    val d = produced.toDouble()
+                    if (!d.isFinite() || !inDeltaBound(tool, d)) out.remove("delta")
+                }
+                else -> if (produced != null) out.remove("delta")
+            }
+            // Zero carries neither direction nor magnitude: treat it as omitted.
+            if ((out["delta"] as? Number)?.toDouble() == 0.0) out.remove("delta")
+        }
         for ((key, rawValue) in extracted) {
             if (key !in allowed) continue
             val existing = out[key]
@@ -235,11 +280,51 @@ object SlotRepair {
                     }
                 }
 
+                "delta" -> {
+                    // The adjust rule: delta carries the direction, so a produced NON-ZERO sign
+                    // is authoritative (repair corrects magnitude, never flips sign). A stated
+                    // signed amount must pass range validation BEFORE conversion or assignment
+                    // ("Turn it up by 500" is refused, leaving the produced value or the
+                    // refusal); a directed fractional volume amount is refused, not truncated.
+                    val existingNumber = existing as? Number
+                    val extractedNumber = rawValue as? Number
+                    val extractedValid = extractedNumber != null &&
+                        inDeltaBound(tool, extractedNumber.toDouble()) &&
+                        (tool != "volume" || extractedNumber.toDouble() == kotlin.math.floor(extractedNumber.toDouble()))
+                    if (existingNumber == null || existingNumber.toDouble() == 0.0) {
+                        if (extractedValid) out[key] = extractedNumber
+                    } else if (extractedValid) {
+                        val magnitude = kotlin.math.abs(extractedNumber.toDouble())
+                        out[key] = if (existingNumber.toDouble() < 0) -magnitude else magnitude
+                    }
+                }
+
                 else -> {
                     // For other numeric params, overwrite as before.
                     out[key] = rawValue
                 }
             }
+        }
+        if ("delta" in allowed) {
+            // A stated amount only corrects the magnitude of a non-zero produced delta,
+            // keeping its sign — and only when the corrected value passes validation
+            // (non-zero, in-range, integral for volume). An invalid amount leaves the
+            // produced value.
+            val current = out["delta"] as? Number
+            val amount = extractNamedAmount(utterance)
+            if (current != null && amount != null) {
+                val corrected = if (current.toDouble() < 0) -amount else amount
+                val inRange = corrected != 0.0 && inDeltaBound(tool, corrected)
+                val integral = tool != "volume" || corrected == kotlin.math.floor(corrected)
+                if (inRange && integral) out["delta"] = corrected
+            }
+        }
+        if ("delta" in allowed && "delta" !in out) {
+            // Direction-only adjust requests take the signed default step (±2 volume,
+            // ±0.25 speed); the sign comes from the utterance, never guessed. No stated
+            // direction stays a slot failure.
+            val default = defaultAdjustDelta(tool, utterance)
+            if (default != null) out["delta"] = default
         }
         return out
     }
@@ -250,8 +335,124 @@ object SlotRepair {
         if ("delta_seconds" in allowed) {
             extractDeltaSeconds(utterance)?.let { out["delta_seconds"] = it }
         }
+        if ("delta" in allowed) {
+            extractNamedDelta(tool, utterance)?.let { out["delta"] = it }
+        }
         return out
     }
+
+    /**
+     * The signed adjust step the utterance states, if any. `delta` carries the direction, so the
+     * sign must come from the utterance's direction words; the magnitude from a stated amount
+     * ("by five", "half a point") or a level/step count. No direction words, no value.
+     */
+    private fun extractNamedDelta(tool: String, utterance: String): Number? {
+        val (value, sign) = namedDeltaValue(utterance) ?: return null
+        if (sign == 0) return null
+        val signed = if (sign > 0) value else -kotlin.math.abs(value)
+        // No Int narrowing here: an out-of-range or fractional stated amount must reach
+        // the support gate and refuse the repair, never narrow into a wrong value.
+        return signed
+    }
+
+    /** Adjust delta magnitude bound (core PR 280): ≤100 volume, ≤4.5 speed, inclusive. */
+    private fun inDeltaBound(tool: String, value: Double): Boolean =
+        if (tool == "volume") kotlin.math.abs(value) <= 100.0 else kotlin.math.abs(value) <= 4.5
+
+    /** The unsigned magnitude a directionless adjust utterance states, if any. */
+    private fun extractNamedAmount(utterance: String): Double? =
+        namedDeltaValue(utterance)?.let { kotlin.math.abs(it.first) }
+
+    /** (magnitude, sign) from an adjust utterance; sign 0 = no stated direction. */
+    private fun namedDeltaValue(utterance: String): Pair<Double, Int>? {
+        val lower = utterance.lowercase()
+        val negative = NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
+        val positive = POSITIVE_DELTA_REGEX.containsMatchIn(lower)
+        val value: Double = when {
+            HALF_A_POINT_REGEX.containsMatchIn(lower) -> 0.5
+            else -> {
+                var parsed: Double? = null
+                BY_REGEX.find(lower)?.let { byMatch ->
+                    val rest = utterance.substring(byMatch.range.last + 1)
+                    iterNumbers(rest).firstOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
+                }
+                if (parsed == null) {
+                    val step = STEP_REGEX.find(lower)
+                    if (step != null) {
+                        val nums = iterNumbers(utterance).filter { it.range.last <= step.range.first }
+                        nums.lastOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
+                    }
+                }
+                if (parsed == null) {
+                    // A stated amount may ride a unit ("10 percent", "0.5x") or sit next to
+                    // the direction word ("down 7", "0.5 faster", "like 0.05").
+                    UNIT_AMOUNT_REGEX.find(lower)?.let { parsed = it.groupValues[1].toDouble() }
+                }
+                if (parsed == null) {
+                    ADJACENT_AMOUNT_REGEX.find(lower)?.let { m ->
+                        parsed = m.groupValues.filter { g -> g.isNotEmpty() && g.toDoubleOrNull() != null }
+                            .firstOrNull()?.toDouble()
+                    }
+                }
+                parsed ?: return null
+            }
+        }
+        val sign = if (negative) -1 else if (positive) 1 else 0
+        return if (sign == 0) value to 0 else (if (sign > 0) value else -kotlin.math.abs(value)) to sign
+    }
+
+    /** A direction-only utterance's signed default step: ±2 volume, ±0.25 speed. */
+    private fun defaultAdjustDelta(tool: String, utterance: String): Number? {
+        // A number that counts something ("episode 5") is not an adjustment amount, and does
+        // not block the direction default.
+        if (amountCandidates(utterance).isNotEmpty()) return null
+        val lower = utterance.lowercase()
+        val negative = DEFAULT_NEGATIVE_DELTA_REGEX.containsMatchIn(lower)
+        val positive = DEFAULT_POSITIVE_DELTA_REGEX.containsMatchIn(lower)
+        if (negative == positive) return null
+        return when (tool) {
+            "volume" -> if (negative) -2 else 2
+            "effects" -> if (negative) -0.25 else 0.25
+            else -> null
+        }
+    }
+
+    /** Numbers an adjust utterance might state as its amount: excludes counted nouns. */
+    private fun amountCandidates(utterance: String): List<MatchResult> =
+        iterNumbers(utterance).filter { m ->
+            val before = utterance.substring(0, m.range.first).lowercase()
+            !COUNTED_NOUN_BEFORE_REGEX.containsMatchIn(before)
+        }
+
+    private val COUNTED_NOUN_BEFORE_REGEX =
+        Regex("""\b(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?)\s+\z""")
+
+    private fun iterNumbers(utterance: String): List<MatchResult> =
+        NUMBER_REGEX.findAll(utterance).filter { m ->
+            val v = parseNumberPhrase(m.value) ?: return@filter false
+            val lower = utterance.lowercase()
+            val isFractionWord = m.value.lowercase() in FRACTION_WORDS
+            !(isFractionWord && QUANTITY_CONTEXT_REGEX.find(utterance, m.range.last + 1) == null)
+        }.toList()
+
+    private val FRACTION_WORDS = setOf("half", "quarter", "halves", "quarters", "thirds", "couple")
+    private val QUANTITY_CONTEXT_REGEX = Regex(
+        """(?i)(?:(?:times|speed|x)|(?:percent|percentage|points?|levels?|steps?))\b"""
+    )
+    private val NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer)\b""")
+    private val POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up)\b""")
+    private val DOWNISH_REGEX = Regex("""\b(down|decrease|slower|quieter)\b""")
+    private val HALF_A_POINT_REGEX = Regex("""\bhalf a point\b""")
+    private val BY_REGEX = Regex("""\bby\s+""")
+    private val STEP_REGEX = Regex("""\b(?:levels?|steps?|notches?)\b""")
+    private val UNIT_AMOUNT_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:percent|%|x)\b""")
+    private val ADJACENT_AMOUNT_REGEX = Regex(
+        """\b(?:up|down|louder|quieter|faster|slower|increase|decrease|raise|reduce)\b\s*(?:by\s+)?(\d+(?:\.\d+)?)\b""" +
+            """|(\d+(?:\.\d+)?)\s*(?:louder|quieter|faster|slower)\b""" +
+            """|\b(?:like|about|around)\s+(\d+(?:\.\d+)?)\b""",
+    )
+    private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
+    private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up|too quiet|too soft)\b""")
 
     private fun extractDeltaSeconds(utterance: String): Int? {
         val lower = utterance.lowercase()
@@ -361,7 +562,9 @@ object SlotRepair {
 
     // Simple number regex: matches digits or number words (no lookbehind/lookahead)
     private val NUMBER_REGEX = Regex(
-        """(?:\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))""",
+        // Digits ride an attached unit ("10minutes"); number words stay word-bounded so
+        // "listen" never matches "ten".
+        """(?<![.\w])(?:\d+(?:\.\d+)?)|\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
         RegexOption.IGNORE_CASE,
     )
     private val UNIT_REGEX = Regex("""\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""", RegexOption.IGNORE_CASE)

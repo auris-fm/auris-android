@@ -3,6 +3,10 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// Adjust delta magnitude bound (core PR 280), a second safety net behind repair.
+private const val VOLUME_DELTA_BOUND = 100.0
+private const val SPEED_DELTA_BOUND = 4.5
+
 @Singleton
 class ToolCallMapper @Inject constructor() {
 
@@ -54,7 +58,11 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_speed" -> {
-            val delta = call.doubleParam("delta") ?: return null
+            // delta carries the direction; zero carries neither direction nor magnitude,
+            // so it is a slot failure — never a no-op reaching the sink.
+            val delta = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            // Finite check: NaN fails every comparison and would slip past the bound.
+            if (!delta.isFinite() || kotlin.math.abs(delta) > SPEED_DELTA_BOUND) return null
             VoiceIntent.Effects.AdjustSpeed(delta)
         }
 
@@ -85,8 +93,16 @@ class ToolCallMapper @Inject constructor() {
         }
 
         "adjust_volume" -> {
-            val delta = call.intParam("delta") ?: return null
-            VoiceIntent.Volume.AdjustVolume(delta)
+            // Zero check on the RAW number: intParam truncates, so a fractional 0.5 would
+            // otherwise read as a literal zero and be refused as a no-op. Volume integrality
+            // is validated BEFORE conversion: a fractional volume delta is refused, never
+            // truncated into a silent zero.
+            val raw = call.doubleParam("delta")?.takeIf { it != 0.0 } ?: return null
+            if (raw != raw.toLong().toDouble()) return null
+            // Shared delta limit applied to the final executable value, BEFORE Int narrowing:
+            // a produced 4294967297 must never narrow into a saturated executable integer.
+            if (kotlin.math.abs(raw) > VOLUME_DELTA_BOUND) return null
+            VoiceIntent.Volume.AdjustVolume(raw.toInt())
         }
 
         "query" -> VoiceIntent.Volume.Query

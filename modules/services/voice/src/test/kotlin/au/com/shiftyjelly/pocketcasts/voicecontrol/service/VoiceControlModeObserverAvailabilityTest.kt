@@ -2801,6 +2801,11 @@ class VoiceControlModeObserverAvailabilityTest {
             // RELEASE the attach: the owner's Live transition runs with the session's CURRENT
             // mode.
             harness.hardware.holdAttachLatch!!.countDown()
+            // The hardware attach counter increments BEFORE the engine posts Attached, so the
+            // barrier is the owner's Live publication itself, not the attach count.
+            awaitState("the owner's Live publication ran", probe = { harness.wedgeState() }) {
+                getField(harness.service, "currentMode") == ListeningMode.Continuous
+            }
             awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
             val lazyEngine = getField(harness.service, "voiceAsrEngine")!!
             val engine = lazyEngine.javaClass.methods.first { it.name == "get" || it.name == "getValue" }.invoke(lazyEngine) as Any
@@ -2829,6 +2834,8 @@ class VoiceControlModeObserverAvailabilityTest {
             )
             assertTrue("the session is published live", harness.service.captureStateHolder.capturing.value)
         } finally {
+            // A pre-attach failure must not strand a native start held on the latch.
+            harness.hardware.holdAttachLatch?.countDown()
             harness.stop()
         }
     }
@@ -2875,8 +2882,24 @@ class VoiceControlModeObserverAvailabilityTest {
 
             @Suppress("UNCHECKED_CAST")
             val restartSignal = getField(harness.service, "captureRestartSignal") as MutableStateFlow<Long>
+
+            // OBSERVATION BARRIER: the settle rule runs in the observer's emission and records
+            // the input identity it saw in lastConnectedInputIdentity — awaiting THAT field is
+            // proof the rule processed this enumeration, before any no-change assertion.
+            fun lastIdentity(): String = getField(harness.service, "lastConnectedInputIdentity") as String
+
+            fun observe(bumps: Int): Int {
+                var b = bumps
+                restartSignal.value = restartSignal.value + 1L
+                Thread.sleep(600) // past the monitor's 500 ms debounce, so later steps see settled state
+                testScheduler.advanceTimeBy(600.milliseconds)
+                if (harness.hardware.attachCount < 2 && b < 5) {
+                    restartSignal.value = restartSignal.value + 1L
+                    b++
+                }
+                return b
+            }
             var bumps = 1
-            restartSignal.value = restartSignal.value + 1L
 
             // THE BLIP: the SCO input vanishes from the enumeration; the built-in mic stays.
             deviceSet.set(
@@ -2887,12 +2910,9 @@ class VoiceControlModeObserverAvailabilityTest {
                 ),
             )
             harness.monitor.onDevicesChanged()
-            awaitState("the blip observed", probe = { harness.wedgeState() }) { true }
-            Thread.sleep(400)
-            testScheduler.advanceTimeBy(400.milliseconds)
-            if (harness.hardware.attachCount < 2 && bumps < 5) {
-                restartSignal.value = restartSignal.value + 1L
-                bumps++
+            awaitState("the blip observed by the settle rule", probe = { harness.wedgeState() }) {
+                bumps = observe(bumps)
+                lastIdentity() == ""
             }
             assertFalse("the built-in-only blip does not re-arm", harness.restartAvailable())
             assertEquals("the built-in-only blip admits nothing", idAfterDeaths, harness.admittedSessionId())
@@ -2906,12 +2926,9 @@ class VoiceControlModeObserverAvailabilityTest {
                 ),
             )
             harness.monitor.onDevicesChanged()
-            awaitState("the return observed", probe = { harness.wedgeState() }) { true }
-            Thread.sleep(400)
-            testScheduler.advanceTimeBy(400.milliseconds)
-            if (harness.hardware.attachCount < 2 && bumps < 5) {
-                restartSignal.value = restartSignal.value + 1L
-                bumps++
+            awaitState("the return observed by the settle rule", probe = { harness.wedgeState() }) {
+                bumps = observe(bumps)
+                lastIdentity() == "41"
             }
             assertFalse("the return to the death set does not re-arm", harness.restartAvailable())
             assertEquals("the return admits nothing", idAfterDeaths, harness.admittedSessionId())

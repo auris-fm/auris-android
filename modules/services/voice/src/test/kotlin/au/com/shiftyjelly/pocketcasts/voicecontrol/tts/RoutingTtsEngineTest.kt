@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package au.com.shiftyjelly.pocketcasts.voicecontrol.tts
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
@@ -110,18 +112,38 @@ class PhraseCacheTest {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
+
+/** Owner-side default for [LocalModelOwner.requestLoad] in fakes: the ticket boundary is the call; run on Unconfined. */
+private fun LocalModelOwner.requestLoadForTest(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit) {
+    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+        val e = ensureLoaded() ?: return@launch
+        onLoaded(e)
+    }
+}
+
 class RoutingTtsEngineTest {
     private class RecordingEngine : TtsEngine {
         var warmed: String? = null
         val spoken = mutableListOf<Pair<String, String>>()
         var released = false
         var result = true
+
+        /** When set, speak parks here until completed — in-flight system audio. */
+        var speakGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+        /** True once interrupt() retired an in-flight utterance. */
+        @Volatile var interrupted = false
         override suspend fun warmUp(language: String) {
             warmed = language
         }
         override suspend fun speak(text: String, language: String): Boolean {
+            speakGate?.await()
             spoken += text to language
             return result
+        }
+        override fun interrupt() {
+            interrupted = true
+            speakGate?.complete(Unit)
         }
         override fun release() {
             released = true
@@ -137,8 +159,11 @@ class RoutingTtsEngineTest {
             LocalSpeakOutcome.PLAYED -> true
             else -> false
         }
+        /** When set, speakOrSuperseded parks here before returning [result] — a held continuation. */
+        var holdGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override suspend fun speakOrSuperseded(text: String, language: String): LocalSpeakOutcome {
             throwOnSpeak?.let { throw it }
+            holdGate?.await()
             events += "speak:$text"
             spoken += text to language
             return result
@@ -151,10 +176,26 @@ class RoutingTtsEngineTest {
         override fun prefill(texts: List<String>, language: String) {}
     }
 
+    /** Owner whose resident engine can be swapped mid-test (remove = release-style revoke). */
+    private class MutableModelOwner(local: SupersessionAwareLocalTts?) : LocalModelOwner {
+        @Volatile var local: SupersessionAwareLocalTts? = local
+        override fun loadedEngine(): SupersessionAwareLocalTts? = local
+        override val currentState: TtsModelState get() = if (local == null) TtsModelState.Absent else TtsModelState.Loaded
+        override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = local
+        override fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit) = requestLoadForTest(onLoaded)
+        override fun release() {
+            local = null
+        }
+        override suspend fun delete() {
+            local = null
+        }
+    }
+
     private class FakeModelOwner(val local: SupersessionAwareLocalTts?) : LocalModelOwner {
         override fun loadedEngine(): SupersessionAwareLocalTts? = local
         override val currentState: TtsModelState get() = if (local == null) TtsModelState.Absent else TtsModelState.Loaded
         override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = local
+        override fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit) = requestLoadForTest(onLoaded)
         override fun release() {}
         override suspend fun delete() {}
     }
@@ -174,6 +215,7 @@ class RoutingTtsEngineTest {
             loaded = local
             return loaded
         }
+        override fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit) = requestLoadForTest(onLoaded)
         override fun release() {
             loaded = null
         }
@@ -254,6 +296,56 @@ class RoutingTtsEngineTest {
         val routing = engine(system, local, backgroundScope)
         assertFalse(routing.speak("Paused.", "en"))
         assertTrue(system.spoken.isEmpty())
+    }
+
+    @Test
+    fun `a held released utterance never speaks over its replacement`() = runTest {
+        val system = RecordingEngine()
+        val local = FakeLocalEngine().apply {
+            result = LocalSpeakOutcome.RELEASED
+            holdGate = kotlinx.coroutines.CompletableDeferred()
+        }
+        val owner = MutableModelOwner(local)
+        val routing = RoutingTtsEngine(
+            systemEngine = system,
+            modelController = owner,
+            modelsReady = ModelsReadyCondition(isReady = true),
+            scope = backgroundScope,
+        )
+        // A is admitted, routed LOCAL, and parked mid-utterance.
+        val a = launch { routing.speak("first", "en") }
+        kotlinx.coroutines.yield() // A reaches the local engine and parks
+        // The engine is removed; B is admitted and speaks over the system voice.
+        owner.local = null
+        assertTrue(routing.speak("second", "en"))
+        assertEquals(listOf("second" to "en"), system.spoken)
+        // A's continuation resumes AFTER its replacement: no fallback — B speaks.
+        local.holdGate!!.complete(Unit)
+        a.join()
+        assertEquals("A must not speak over B", listOf("second" to "en"), system.spoken)
+    }
+
+    @Test
+    fun `switching to local retires in-flight system speech`() = runTest {
+        val system = RecordingEngine()
+        system.speakGate = kotlinx.coroutines.CompletableDeferred()
+        val local = FakeLocalEngine()
+        val owner = MutableModelOwner(null)
+        val routing = RoutingTtsEngine(
+            systemEngine = system,
+            modelController = owner,
+            modelsReady = ModelsReadyCondition(isReady = true),
+            scope = backgroundScope,
+        )
+        // A speaks on the SYSTEM voice and is parked mid-utterance.
+        val a = launch { routing.speak("first", "en") }
+        kotlinx.coroutines.yield() // A parks inside the system engine
+        // The model finishes loading; B routes LOCAL — the system reply retires.
+        owner.local = local
+        assertTrue(routing.speak("second", "en"))
+        assertTrue("in-flight system speech must be interrupted on the switch to local", system.interrupted)
+        assertEquals(listOf("second" to "en"), local.spoken)
+        a.join()
     }
 
     @Test

@@ -441,4 +441,30 @@ class LocalVoiceModelControllerTest {
         assertFalse("no staged bytes survive", manager.localVoiceStagingDir().exists())
         assertFalse("live dir empty", manager.ttsDir.exists() && manager.ttsDir.listFiles()?.isNotEmpty() == true)
     }
+
+    @Test
+    fun `a requestLoad admitted at the boundary is revoked by a release and never prefills`() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = FakeModelManager(context)
+        val factory = RecordingFactory()
+        val controller = controller(manager, factory, context)
+        manager.holdDownload = CompletableDeferred()
+        var prefilled = false
+        // The ticket is captured HERE (the router->owner request boundary),
+        // synchronously with the call.
+        controller.requestLoad {
+            prefilled = true
+        }
+        manager.enteredDownload.await()
+        kotlinx.coroutines.delay(200)
+        controller.release()
+        manager.holdDownload.complete(Unit)
+        withTimeout(10_000) {
+            while (!manager.cancelledWhileHeld) kotlinx.coroutines.delay(20)
+            kotlinx.coroutines.delay(200)
+        }
+        assertEquals(TtsModelState.Released, controller.state.value)
+        assertEquals("revoked request builds nothing", 0, factory.built.size)
+        assertFalse("revoked request never prefills", prefilled)
+    }
 }

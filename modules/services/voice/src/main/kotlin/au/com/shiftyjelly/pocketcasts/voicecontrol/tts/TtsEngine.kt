@@ -15,6 +15,15 @@ interface TtsEngine {
     suspend fun speak(text: String, language: String): Boolean
 
     fun release()
+
+    /**
+     * Retire any IN-FLIGHT utterance this engine is rendering (renderer
+     * interruption, not teardown): a newer utterance is taking over, so the
+     * old one stops as soon as its render loop notices and reports "did not
+     * speak". The engine stays usable for the next utterance. Default no-op
+     * for engines without in-flight state.
+     */
+    fun interrupt() {}
 }
 
 /**

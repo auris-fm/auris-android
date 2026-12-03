@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.tts
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -11,6 +12,17 @@ interface LocalModelOwner {
     fun loadedEngine(): SupersessionAwareLocalTts?
     val currentState: TtsModelState
     suspend fun ensureLoaded(force: Boolean = false): SupersessionAwareLocalTts?
+
+    /**
+     * Ask for a load WITHOUT the caller's dispatcher deciding when admission
+     * happens: the ticket is captured at THIS call — the router→owner request
+     * boundary — so a request already scheduled but not yet dispatched is
+     * still revoked by a release that lands before the dispatch (review round
+     * 6). [onLoaded] runs only when the load finished with this very ticket
+     * still current.
+     */
+    fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit)
+
     fun release()
     suspend fun delete()
 }
@@ -24,7 +36,6 @@ interface LocalModelOwner {
  *   other languages, model not yet downloaded, not loaded, released under
  *   memory pressure, or failed.
  *
- * Callers never choose an engine. A local failure for one utterance falls back
  * Callers never choose an engine. A local failure for one utterance falls back
  * to the system voice for THAT utterance (spec §Error Handling); a superseded
  * local job never falls back — the newer utterance is already speaking.
@@ -42,6 +53,19 @@ class RoutingTtsEngine(
 
     /** Reason already logged for the current load attempt (log once per attempt, spec). */
     @Volatile private var lastLoggedFailure: String? = null
+
+    /**
+     * ROUTER UTTERANCE TICKET (review round 6): bumped at every `speak`
+     * admission. An utterance's system-voice FALLBACK fires only if no newer
+     * utterance was admitted and its caller is still active — a released
+     * local utterance whose continuation resumes after its replacement
+     * started must not speak over it.
+     */
+    private val utteranceTicket = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** The utterance still owns the routing layer: nothing newer admitted, caller alive. */
+    private suspend fun utteranceCurrent(myTicket: Long): Boolean =
+        utteranceTicket.get() == myTicket && kotlinx.coroutines.currentCoroutineContext().isActive
 
     /** Language whose load was last requested, to coalesce duplicate triggers. */
     @Volatile private var loadRequestedFor: String? = null
@@ -61,8 +85,10 @@ class RoutingTtsEngine(
     private fun triggerLoad(language: String) {
         val family = TtsVoiceMapping.resolveLocalModel(language) ?: return
         loadRequestedFor = family
-        scope.launch {
-            val engine = modelController.ensureLoaded() ?: return@launch
+        // Admission happens HERE, at the request boundary — not when the
+        // owner's coroutine later runs (review round 6). The prefill follows
+        // on the owner side only if this very request survived.
+        modelController.requestLoad { engine ->
             // Spec: after a load, prefill the fixed confirmation lines in the
             // background so the common lines start at once.
             engine.prefill(LocalVoiceTtsEngine.PREFILL_PHRASES, language)
@@ -87,12 +113,16 @@ class RoutingTtsEngine(
     }
 
     override suspend fun speak(text: String, language: String): Boolean {
+        val myTicket = utteranceTicket.incrementAndGet()
         // CROSS-ENGINE SUPERSESSION: a newer utterance replaces any in-flight
         // local one EVEN WHEN this one routes to the system voice — the old
         // local audio must not keep speaking under or after the replacement.
         modelController.loadedEngine()?.interrupt()
         val local = localEngineFor(language)
         if (local != null) {
+            // SWITCH TO LOCAL: retire any in-flight SYSTEM reply so the local
+            // voice does not speak over it (review round 6).
+            systemEngine.interrupt()
             try {
                 val outcome = local.speakOrSuperseded(text, language)
                 return when (outcome) {
@@ -107,11 +137,16 @@ class RoutingTtsEngine(
                     // memory warning mid-answer): local failure, fall back.
                     LocalSpeakOutcome.RELEASED -> {
                         logFallbackOnce("local engine released mid-utterance")
+                        // Fallback only while this utterance still owns the
+                        // routing layer: its replacement was admitted while we
+                        // were parked → it speaks, we stay silent.
+                        if (!utteranceCurrent(myTicket)) return false
                         return systemEngine.speak(text, language)
                     }
 
                     LocalSpeakOutcome.FAILED -> {
                         logFallbackOnce("local generation failed or returned empty audio")
+                        if (!utteranceCurrent(myTicket)) return false
                         return systemEngine.speak(text, language)
                     }
                 }
@@ -123,6 +158,7 @@ class RoutingTtsEngine(
                 throw e
             } catch (e: Exception) {
                 logFallbackOnce("local engine error: ${e.message}")
+                if (!utteranceCurrent(myTicket)) return false
                 return systemEngine.speak(text, language)
             }
         }

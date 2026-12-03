@@ -137,6 +137,18 @@ class AndroidPlatformTtsEngine @Inject constructor(
     private val synthesisLock = java.util.concurrent.locks.ReentrantLock()
 
     /** Claims the synthesis slot under the boundary, as a starting utterance does. */
+    /**
+     * ROUTER INTERRUPTION (review round 6): a newer utterance switching to the
+     * local voice retires any in-flight system reply. Bumping the synthesis
+     * generation is the same supersession the engine's own loops use — the
+     * old utterance's play loop stops its track at the next check and the
+     * queued synthesis is abandoned — so ownership stays with the same locks
+     * the speak path uses. The engine remains usable.
+     */
+    override fun interrupt() {
+        synthesisLock.withLock { synthesisGeneration += 1 }
+    }
+
     internal fun claimSynthesisForTest() {
         synthesisLock.withLock { synthesisGeneration += 1 }
     }

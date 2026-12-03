@@ -633,5 +633,7 @@ enum class LocalSpeakOutcome {
 interface SupersessionAwareLocalTts : TtsEngine {
     suspend fun speakOrSuperseded(text: String, language: String): LocalSpeakOutcome
     fun prefill(texts: List<String>, language: String)
-    fun interrupt()
+
+    // interrupt() comes from TtsEngine now (review round 6); it stays part of
+    // this contract because supersession must reach in-flight audio.
 }

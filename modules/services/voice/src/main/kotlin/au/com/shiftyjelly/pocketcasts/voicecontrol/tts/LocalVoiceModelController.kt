@@ -93,6 +93,9 @@ class LocalVoiceModelController(
     /** The controller's own scope for installs: never a child of a caller. */
     private val scope = CoroutineScope(SupervisorJob() + ownerDispatcher)
 
+    /** Load requests ([requestLoad]): off the owner so prefill never blocks owner steps. */
+    private val requestScope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
     /** The resident engine, or null when no model is loaded. Written only on the owner. */
     @Volatile private var residentEngine: SupersessionAwareLocalTts? = null
 
@@ -130,8 +133,14 @@ class LocalVoiceModelController(
     val state: StateFlow<TtsModelState> = mutableState
     override val currentState: TtsModelState get() = mutableState.value
 
-    /** The engine when the model is loaded, for the routing layer. */
-    override fun loadedEngine(): SupersessionAwareLocalTts? = if (mutableState.value is TtsModelState.Loaded) residentEngine else null
+    /**
+     * The engine when the model is loaded, for the routing layer. The read is
+     * under the admission lock so a reader can never pair a Loaded state with
+     * a resident engine that a revoke is about to drop (review round 6).
+     */
+    override fun loadedEngine(): SupersessionAwareLocalTts? = synchronized(admission) {
+        if (mutableState.value is TtsModelState.Loaded) residentEngine else null
+    }
 
     /**
      * The verified release's total size in bytes (the Settings row's size), or
@@ -153,6 +162,21 @@ class LocalVoiceModelController(
     fun download() {
         val t = ticket()
         scope.launch { load(t, explicit = true) }
+    }
+
+    /**
+     * Ask for a load: the ticket is captured HERE — the router→owner request
+     * boundary, before any dispatch — and the load runs on the controller's
+     * own scope, so a release landing before the request is dispatched still
+     * revokes it. [onLoaded] runs only when the load finished with this very
+     * ticket still current.
+     */
+    override fun requestLoad(onLoaded: suspend (SupersessionAwareLocalTts) -> Unit) {
+        val t = ticket()
+        requestScope.launch {
+            val engine = load(t, explicit = false) ?: return@launch
+            onLoaded(engine)
+        }
     }
 
     /**
@@ -226,9 +250,20 @@ class LocalVoiceModelController(
                     built.release()
                     return@launch
                 }
-                residentEngine = built
-                residentModelName = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
-                mutableState.value = TtsModelState.Loaded
+                // ONE admission decision (review round 6): the epoch check
+                // and the resident/Loaded publication are one critical
+                // section under the admission lock, so no off-owner reader
+                // can pair a Loaded state with an engine a revoke drops.
+                synchronized(admission) {
+                    if (epoch != t) {
+                        built.release()
+                    } else {
+                        residentEngine = built
+                        residentModelName = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
+                        mutableState.value = TtsModelState.Loaded
+                    }
+                }
+                if (epoch != t) return@launch
             } catch (e: CancellationException) {
                 // The revoker already wrote the settled state.
                 throw e

@@ -5,16 +5,13 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import java.io.File
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,17 +43,29 @@ sealed interface TtsModelState {
  * At most one model is resident (spec tts.md §Load, release and cache); the
  * Supertonic model is the only one until the Chinese model slot fills in.
  *
- * ONE owner: admission, epoch, publish, release, delete and every state write
- * run on a single dedicated thread ([ownerDispatcher]). Release bumps the
- * epoch AT ADMISSION — synchronously, from any thread — so a running or
- * queued load sees the revocation; a revoked load destroys its own engine and
- * leaves a settled state (Released/Absent), never Loading. Because the owner
- * is single-threaded, the publish/release decision cannot interleave: a load
- * posted after a release runs after release settled, so a stale load can
- * never publish after ownership changed. `CancellationException` propagates —
- * a cancelled caller is never recorded as a failure.
+ * Concurrency design (one owner, one admission lock, no extra flags):
+ *
+ * - The **admission lock** guards the epoch. Every caller captures its ticket
+ *   under that lock on its own thread — the first line of [ensureLoaded] and
+ *   [download]; [release] and [delete] bump the epoch and post their owner
+ *   step inside the same lock. Owner steps therefore run in ticket order: a
+ *   revoker's step never meets an install newer than itself, and a load
+ *   holding a newer ticket always runs after it.
+ * - **One owner thread** ([ownerDispatcher]) runs every step and every
+ *   observable state write; a step suspends only to wait for the install job
+ *   and re-checks its ticket after the wait before touching anything.
+ * - **At most one install exists, and the controller owns it** (its own
+ *   scope, not a child of the first caller, so a cancelled caller only stops
+ *   waiting). A new install starts only after the previous one has completed,
+ *   cleanup included. Waiters join the job and read the answer from owner
+ *   state; nobody consumes a value from it, so there is no stale result.
+ *
+ * State writes are fenced with [setState]: a write whose ticket has been
+ * revoked is dropped, and a revoker's step — ordered after everything older —
+ * always writes the settled state. `CancellationException` propagates; a
+ * cancelled caller is never recorded as a failure.
  */
-open class LocalVoiceModelController(
+class LocalVoiceModelController(
     private val context: Context,
     private val modelManager: ModelManager,
     private val cache: PhraseCache,
@@ -81,14 +90,36 @@ open class LocalVoiceModelController(
     private val owner = Executors.newSingleThreadExecutor { r -> Thread(r, "local-voice-model-owner").apply { isDaemon = true } }
     private val ownerDispatcher = owner.asCoroutineDispatcher()
 
+    /** The controller's own scope for installs: never a child of a caller. */
+    private val scope = CoroutineScope(SupervisorJob() + ownerDispatcher)
+
     /** The resident engine, or null when no model is loaded. Written only on the owner. */
     @Volatile private var residentEngine: SupersessionAwareLocalTts? = null
 
     /** Which model the resident engine holds (release-version name). Written only on the owner. */
     @Volatile private var residentModelName: String? = null
 
-    /** Bumped by release/delete at admission; a load whose epoch is stale never publishes. */
-    private val epoch = AtomicLong()
+    /** The one install record; owner only. */
+    private class Install(val ticket: Long, val job: kotlinx.coroutines.Job) {
+        /** Set by delete before cancelling: only delete discards staging (a release keeps it for resume). */
+        var discardStaging = false
+    }
+
+    /** Guards the epoch; ticket capture and revocation admission are atomic under it. */
+    private val admission = Any()
+
+    /** Bumped by release/delete at admission. Guarded by [admission]. */
+    private var epoch = 0L
+
+    /** The install in flight (download + build), or null. Owner only. */
+    private var install: Install? = null
+
+    private fun ticket(): Long = synchronized(admission) { epoch }
+
+    /** A ticket-fenced state write; owner only. A revoked ticket writes nothing. */
+    private fun setState(t: Long, s: TtsModelState) {
+        if (ticket() == t) mutableState.value = s
+    }
 
     /** Set by the Settings delete; suppresses auto-load until an explicit download. */
     @Volatile private var userDeleted = runCatching { prefs.getBoolean(PREF_KEY_DELETED, false) }.getOrDefault(false)
@@ -108,170 +139,169 @@ open class LocalVoiceModelController(
      */
     fun installedSizeBytes(): Long? = modelManager.localVoiceReleaseBytes()
 
-    /**
-     * The one in-flight install (download + build). Further loads JOIN it
-     * instead of starting a second one; release/delete revoke its ticket at
-     * admission. Guarded by [inFlightLock].
-     */
-    private var inFlight: kotlinx.coroutines.Deferred<SupersessionAwareLocalTts?>? = null
-    private var inFlightTicket: Long = -1
-    private val inFlightLock = Any()
-
-    /** The state a revoked load must settle to (never Loading). */
+    /** The state ownership settles to after a revoke (never Loading). */
     private fun settledState(): TtsModelState = if (userDeleted) TtsModelState.Absent else TtsModelState.Released
 
+    override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = load(ticket(), explicit = force)
+
     /**
-     * Loads the Supertonic model if it is not resident: verifies the on-disk
-     * copy, downloads through [ModelManager] when missing, then constructs the
-     * native engine. Returns the resident engine, or null with the state set
-     * to [TtsModelState.Failed]. All of this runs on the owner thread, so a
-     * concurrent caller coalesces on the finished load and a [release]/[delete]
-     * revocation is observed at every checkpoint.
+     * Explicit download from the Settings row. The ticket is captured at
+     * admission; the load runs on the controller's owner scope (never a child
+     * of the caller) and clears the sticky delete on the owner after the
+     * ticket check.
      */
-    override suspend fun ensureLoaded(force: Boolean): SupersessionAwareLocalTts? = withContext(ownerDispatcher) {
-        loadedEngine()?.let { return@withContext it }
-        if (!force && userDeleted) return@withContext null
-        // ONE in-flight operation: a second load joins the running one instead
-        // of starting its own download/build (two publishes would leak an
-        // engine). The owner thread is released while joining.
-        val existing: kotlinx.coroutines.Deferred<SupersessionAwareLocalTts?>? = synchronized(inFlightLock) { inFlight }
-        if (existing != null && existing.isActive) {
-            val joined = existing.await()
-            // Revocation while joining: a settled, current answer only.
-            return@withContext if (epoch.get() != synchronized(inFlightLock) { inFlightTicket }) null else joined
-        }
-        val myEpoch = epoch.get()
-        synchronized(inFlightLock) { inFlightTicket = myEpoch }
-        mutableState.value = TtsModelState.Loading
-        val task = async(Dispatchers.IO) { runLoad(myEpoch) }
-        synchronized(inFlightLock) { inFlight = task }
-        try {
-            val engine = task.await()
-            if (epoch.get() != myEpoch) {
-                mutableState.value = settledState()
-                return@withContext null
-            }
-            engine
-        } finally {
-            synchronized(inFlightLock) { if (inFlight === task) inFlight = null }
-        }
+    fun download() {
+        val t = ticket()
+        scope.launch { load(t, explicit = true) }
     }
 
-    /** The staged download + build; runs OFF the owner, publishes via [publish]. */
-    private suspend fun runLoad(myEpoch: Long): SupersessionAwareLocalTts? {
-        try {
-            val staging = modelManager.localVoiceStagingDir(myEpoch)
-            if (!modelManager.isLocalVoiceModelVerified()) {
-                mutableState.value = TtsModelState.Downloading(0)
-                // Surface the downloader's real percent in the state (and the
-                // Settings row) while the install runs. A detached scope keeps
-                // the collector alive while the download runs; it is cancelled
-                // when the install result arrives.
-                val progressScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-                val progressJob = progressScope.launch {
-                    modelManager.ttsInstall.collect { progress ->
-                        if (progress != null) mutableState.value = TtsModelState.Downloading(progress.percent)
-                    }
+    /**
+     * The load/download loop. Ticket captured at admission (before the hop to
+     * the owner); every step re-checks it first, so a revoked caller writes
+     * nothing. Joins the one in-flight install; after it completes, re-checks
+     * and reads the answer from owner state.
+     */
+    private suspend fun load(admitted: Long, explicit: Boolean): SupersessionAwareLocalTts? {
+        var result: SupersessionAwareLocalTts? = null
+        withContext(ownerDispatcher) {
+            while (true) {
+                if (ticket() != admitted) break
+                loadedEngine()?.let {
+                    result = it
+                    break
                 }
-                val result = try {
-                    modelManager.downloadLocalVoiceModelInto(staging)
-                } finally {
-                    progressJob.cancel()
-                    progressScope.cancel()
+                if (explicit) {
+                    // An explicit download clears the sticky delete (on the
+                    // owner, after the ticket check, so Download-then-Delete
+                    // cannot end loaded with the preference still set).
+                    userDeleted = false
+                    runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, false).apply() }
+                } else if (userDeleted) {
+                    break
                 }
-                if (result.isFailure) {
-                    fail("download failed: ${result.exceptionOrNull()?.message}")
-                    return null
+                val op = install?.takeIf { !it.job.isCompleted } ?: startInstall(admitted)
+                op.job.join()
+                if (op.ticket == admitted) {
+                    // Our install finished: the answer is whatever is resident
+                    // now (still current).
+                    result = residentEngine.takeIf { ticket() == admitted }
+                    break
                 }
-            } else {
-                staging.deleteRecursively()
+                // An older, revoked install was still unwinding: go round and
+                // start ours.
             }
-            // PUBLISH on the owner thread, only while the ticket is current:
-            // promote the staged files into the live directory, build the
-            // native engine, and make it resident in one owner step.
-            var engine: SupersessionAwareLocalTts? = null
-            withContext(ownerDispatcher) {
-                if (epoch.get() != myEpoch) {
+        }
+        return result
+    }
+
+    /** Starts THE install for ticket [t]; owner only. */
+    private fun startInstall(t: Long): Install {
+        lateinit var record: Install
+        record = Install(t, scope.launch {
+            val staging = modelManager.localVoiceStagingDir()
+            try {
+                if (!modelManager.isLocalVoiceModelVerified()) {
+                    setState(t, TtsModelState.Downloading(0))
+                    val progress = launch {
+                        // Runs on the owner (the scope's dispatcher), so the
+                        // fenced write is safe.
+                        modelManager.ttsInstall.collect { p -> p?.let { setState(t, TtsModelState.Downloading(it.percent)) } }
+                    }
+                    try {
+                        modelManager.downloadLocalVoiceModelInto(staging)
+                    } finally {
+                        progress.cancel()
+                    }
+                    // Revoked mid-download: staging survives unless delete is
+                    // what revoked us (ruling: a release must not throw away a
+                    // download; the next install resumes from it).
+                    if (ticket() != t) return@launch
+                    modelManager.promoteLocalVoiceStaging(staging)
+                } else {
                     staging.deleteRecursively()
-                    mutableState.value = settledState()
-                    return@withContext
                 }
-                modelManager.promoteLocalVoiceStaging(staging)
+                setState(t, TtsModelState.Loading)
                 val built = engineFactory(modelManager.ttsDir, numThreads)
-                if (epoch.get() != myEpoch) {
-                    // Ownership changed between the checks and here: destroy,
-                    // settle, never publish.
+                if (ticket() != t) {
                     built.release()
-                    mutableState.value = settledState()
-                    return@withContext
+                    return@launch
                 }
                 residentEngine = built
                 residentModelName = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
                 mutableState.value = TtsModelState.Loaded
-                engine = built
+            } catch (e: CancellationException) {
+                // The revoker already wrote the settled state.
+                throw e
+            } catch (e: Throwable) {
+                setState(t, TtsModelState.Failed(e.message ?: e.javaClass.simpleName))
+            } finally {
+                if (record.discardStaging) staging.deleteRecursively()
+                synchronized(admission) { if (install === record) install = null }
             }
-            return engine
-        } catch (e: CancellationException) {
-            mutableState.value = settledState()
-            throw e
-        } catch (t: Throwable) {
-            fail(t.message ?: t.javaClass.simpleName)
-            return null
-        }
-    }
-
-    /** Explicit download from the Settings row (clears a sticky user delete). */
-    fun download() {
-        userDeleted = false
-        runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, false).apply() }
-        CoroutineScope(Dispatchers.IO).launch { ensureLoaded(force = true) }
+        })
+        install = record
+        return record
     }
 
     /** Release the resident model (voice-control stop or memory pressure). */
     override fun release() {
-        // Admission revocation: every checkpoint of a running or queued load
-        // observes this immediately, from any thread.
-        epoch.incrementAndGet()
-        // The clear runs on the owner, so it cannot interleave with a load's
-        // final check + publish (that decision lives on the same thread).
-        owner.execute {
-            residentEngine?.let { engine ->
-                engine.release()
-                cache.evictModel(residentModelName ?: "")
-            }
-            residentEngine = null
-            residentModelName = null
-            if (mutableState.value is TtsModelState.Loaded || mutableState.value is TtsModelState.Loading) {
-                mutableState.value = TtsModelState.Released
+        synchronized(admission) {
+            epoch++
+            owner.execute {
+                // Cancel any install: its staging SURVIVES (resumable), and
+                // its CancellationException writes nothing.
+                install?.job?.cancel()
+                releaseResident()
+                if (mutableState.value is TtsModelState.Loaded ||
+                    mutableState.value is TtsModelState.Loading ||
+                    mutableState.value is TtsModelState.Downloading
+                ) {
+                    mutableState.value = settledState()
+                }
             }
         }
     }
 
     /**
-     * Delete the model (Settings row): revokes in-flight loads, releases it if
-     * resident, drops its cache entries and removes the verified files, and
-     * STICKS — the preference persists across process restarts, and nothing
-     * auto-downloads again until the user's row does.
+     * Delete the model (Settings row): revokes in-flight installs, releases
+     * the resident engine, drops its cache entries, removes the verified
+     * files AND the staged download, and STICKS — the preference persists
+     * across process restarts, and nothing auto-downloads again until the
+     * user's row does. Returns only after every install write has ended, so
+     * nothing can reappear.
      */
-    override suspend fun delete() = withContext(ownerDispatcher) {
-        userDeleted = true
-        runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, true).apply() }
-        epoch.incrementAndGet()
+    override suspend fun delete() {
+        val step = synchronized(admission) {
+            epoch++
+            scope.async {
+                val t = ticket()
+                userDeleted = true
+                runCatching { prefs.edit().putBoolean(PREF_KEY_DELETED, true).apply() }
+                releaseResident()
+                modelManager.ttsDir.deleteRecursively()
+                mutableState.value = TtsModelState.Absent
+                val op = install?.job?.takeIf { !it.isCompleted }
+                if (op != null) {
+                    install?.discardStaging = true
+                    op.cancel()
+                } else {
+                    modelManager.discardLocalVoiceStaging()
+                }
+                op
+            }
+        }
+        // Nothing is written after this wait: the install's finally has run.
+        step.await()?.join()
+    }
+
+    /** Owner only. */
+    private fun releaseResident() {
         residentEngine?.let { engine ->
             engine.release()
             cache.evictModel(residentModelName ?: "")
         }
         residentEngine = null
         residentModelName = null
-        modelManager.ttsDir.deleteRecursively()
-        // Discard any staged download: nothing installed can reappear after
-        // the delete.
-        modelManager.discardLocalVoiceStaging()
-        mutableState.value = TtsModelState.Absent
-    }
-
-    private fun fail(reason: String) {
-        mutableState.value = TtsModelState.Failed(reason)
     }
 
     private companion object {

@@ -82,7 +82,8 @@ class LocalVoiceTtsEngineTest {
         val eng = engine(native)
         val thread = eng.workerThreadForTest()
         // Speech held mid-generation on the worker.
-        val speech = async { eng.speakOrSuperseded("Paused.", "en") }
+        // IO so the paused submit does not block runBlocking's only thread.
+        val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("Paused.", "en") }
         generationStarted.await()
         // Queued prefill that must never run once release lands.
         eng.prefill(listOf("Skipped."), "en")
@@ -91,7 +92,9 @@ class LocalVoiceTtsEngineTest {
         // task before the worker exits.
         eng.release()
         finishGeneration.complete(Unit)
-        assertEquals(LocalSpeakOutcome.SUPERSEDED, withTimeout(10_000) { speech.await() })
+        // Ruling: an utterance running when release lands returns RELEASED —
+        // the router falls back to the system voice (memory-warning case).
+        assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { speech.await() })
         // The worker exits: poll for thread death and the teardown event.
         withTimeout(10_000) {
             while (thread.isAlive) kotlinx.coroutines.delay(20)
@@ -101,6 +104,111 @@ class LocalVoiceTtsEngineTest {
         // Exactly once: a second release is a no-op.
         eng.release()
         assertEquals(1, events.count { it == "native-release" })
+    }
+
+    @Test
+    fun `a submit paused at the enqueue cannot slip past release`() = runBlocking {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val native = object : NativeOfflineTts {
+            override val sampleRate = 44_100
+            override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
+                events += "generate:$text"
+                return floatArrayOf(0.1f)
+            }
+            override fun release() {
+                events += "native-release"
+            }
+        }
+        // Queue seam: the FIRST offer blocks, holding submit inside the
+        // admission lock, until the test opens the gate.
+        val pauseOffer = java.util.concurrent.CountDownLatch(1)
+        val offerEntered = java.util.concurrent.CountDownLatch(1)
+        val gate = java.util.concurrent.atomic.AtomicBoolean(false)
+        val seam = object : java.util.concurrent.PriorityBlockingQueue<LocalVoiceTtsEngine.WorkerTask>() {
+            var first = true
+            override fun offer(e: LocalVoiceTtsEngine.WorkerTask): Boolean {
+                if (first) {
+                    first = false
+                    offerEntered.countDown()
+                    pauseOffer.await()
+                }
+                return super.offer(e)
+            }
+        }
+        val eng = LocalVoiceTtsEngine(
+            nativeTts = native,
+            audioSink = FakeSink(),
+            phraseCache = PhraseCache(),
+            playbackBufferRecorder = null,
+            taskQueue = seam,
+        )
+        // IO so the paused submit does not block runBlocking's only thread.
+        val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("Paused.", "en") }
+        assertTrue(offerEntered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        // Release on a second thread: it must BLOCK on the admission lock
+        // until the paused submit finishes, then drain the task.
+        val releaser = java.lang.Thread { eng.release() }
+        releaser.start()
+        java.lang.Thread.sleep(200) // let the releaser reach the lock
+        gate.set(true)
+        pauseOffer.countDown()
+        // The utterance settles RELEASED (engine gone), not hung, not played.
+        assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { speech.await() })
+        releaser.join(10_000)
+        withTimeout(10_000) {
+            while (eng.workerThreadForTest().isAlive) kotlinx.coroutines.delay(20)
+        }
+        // Whether the worker dequeued the task before the release landed or
+        // release drained it, the utterance settles (RELEASED) and nothing
+        // hangs: that is the boundary this test pins.
+        assertEquals("exactly one native destroy", 1, events.count { it == "native-release" })
+    }
+
+    @Test
+    fun `release during generation yields RELEASED for the newest and SUPERSEDED for an older queued utterance`() = runBlocking {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val started = CompletableDeferred<Unit>()
+        val hold = CompletableDeferred<Unit>()
+        val native = object : NativeOfflineTts {
+            override val sampleRate = 44_100
+            override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
+                events += "generate:$text"
+                if (text == "first") {
+                    started.complete(Unit)
+                    kotlinx.coroutines.runBlocking { hold.await() }
+                }
+                if (callback != null) {
+                    for (chunk in 0 until 3) {
+                        if (callback(floatArrayOf(0f)) == 0) break
+                        Thread.sleep(5)
+                    }
+                }
+                events += "generate-done:$text"
+                return floatArrayOf(0.1f)
+            }
+            override fun release() {
+                events += "native-release"
+            }
+        }
+        val eng = engine(native)
+        val first = async { eng.speakOrSuperseded("first", "en") }
+        started.await()
+        // A second speak supersedes the first, then queues behind it.
+        val second = async { eng.speakOrSuperseded("second", "en") }
+        kotlinx.coroutines.delay(100)
+        // Release mid-generation: the newest utterance is RELEASED (the router
+        // falls back); the older, already-superseded one stays SUPERSEDED.
+        eng.release()
+        hold.complete(Unit)
+        assertEquals(LocalSpeakOutcome.SUPERSEDED, withTimeout(10_000) { first.await() })
+        assertEquals(LocalSpeakOutcome.RELEASED, withTimeout(10_000) { second.await() })
+        // A speak arriving after release does not throw; it returns RELEASED.
+        assertEquals(LocalSpeakOutcome.RELEASED, eng.speakOrSuperseded("third", "en"))
+        withTimeout(10_000) {
+            while (eng.workerThreadForTest().isAlive) kotlinx.coroutines.delay(20)
+        }
+        assertEquals(1, events.count { it == "native-release" })
+        assertTrue(events.none { it.contains("second") })
     }
 
     @Test
@@ -217,10 +325,11 @@ class LocalVoiceTtsEngineTest {
         // before the QUEUED phrase2.
         val outcome = withTimeout(10_000) { eng.speakOrSuperseded("Done.", "en") }
         assertEquals(LocalSpeakOutcome.PLAYED, outcome)
-        // Speech completed BEFORE phrase2 ever started generating.
+        // Speech completed BEFORE phrase2 ever started generating (the queued
+        // phrase is stale at its ticket check and never generates at all).
         val speechDone = events.indexOf("generate-done:Done.")
         val phrase2Start = events.indexOf("generate:phrase2")
-        assertTrue("events: $events", speechDone in 0 until phrase2Start)
+        assertTrue("events: $events", speechDone >= 0 && (phrase2Start == -1 || speechDone < phrase2Start))
     }
 
     @Test

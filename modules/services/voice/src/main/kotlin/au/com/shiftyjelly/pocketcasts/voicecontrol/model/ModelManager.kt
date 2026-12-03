@@ -10,7 +10,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -154,7 +157,7 @@ open class ModelManager constructor(
      * installed manifest is re-parsed and EVERY asset must be present with
      * its manifest size (sizes were hash-verified at install time). A missing
      * or truncated asset — the model cannot load or repair from that state —
-     * reports not-ready, so [ensureLocalVoiceModel] re-downloads and repairs.
+     * reports not-ready, so the next install re-downloads and repairs.
      */
     open fun isLocalVoiceModelVerified(): Boolean {
         val manifestFile = ttsManifestFile
@@ -172,7 +175,6 @@ open class ModelManager constructor(
     }
 
     /** Kept as the on-disk marker check for tests of the write order. */
-    fun isLocalVoiceModelReady(): Boolean = ttsManifestFile.exists()
 
     /** The verified release's total size in bytes, or null when none is installed. */
     fun localVoiceReleaseBytes(): Long? {
@@ -192,49 +194,34 @@ open class ModelManager constructor(
      * verified by [downloadFile]), atomic per-file renames, manifest written
      * atomically last. Nothing about the release is pinned in the app.
      */
-    open suspend fun ensureLocalVoiceModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isLocalVoiceModelVerified()) {
-            return@withContext Result.success(Unit)
-        }
-        downloadMutex.withLock {
-            if (isLocalVoiceModelVerified()) {
-                return@withContext Result.success(Unit)
-            }
-            val staging = localVoiceStagingDir(0)
-            try {
-                val manifestResult = downloadLocalVoiceModelInto(staging)
-                if (manifestResult.isFailure) return@withContext Result.failure(manifestResult.exceptionOrNull() ?: Exception("download failed"))
-                promoteLocalVoiceStaging(staging)
-                Result.success(Unit)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // A cancelled caller is never recorded as a download failure.
-                throw e
-            } catch (e: Exception) {
-                // TTS install progress/failure is the CONTROLLER's state, never the
-                // recognition pipeline's shared download flow.
-                Timber.e(e, "TTS model download failed")
-                Result.failure(e)
-            }
-        }
-    }
+    /** The one staging directory (one install at a time). */
+    fun localVoiceStagingDir(): File = File(filesDir, "$TTS_DIRNAME-staging")
 
-    /** Staging directory for one install ticket; lives beside the live dir. */
-    fun localVoiceStagingDir(ticket: Long): File = File(filesDir, "${TTS_DIRNAME}-staging-$ticket")
-
-    /** Removes every staged download (delete path: nothing reappears). */
+    /** Removes the staged download (delete path: nothing reappears). */
     fun discardLocalVoiceStaging() {
-        filesDir.listFiles()?.filter { it.name.startsWith("$TTS_DIRNAME-staging-") }?.forEach { it.deleteRecursively() }
+        localVoiceStagingDir().deleteRecursively()
     }
 
     /**
      * Downloads the TTS release INTO [staging] (never the live directory):
      * discover via latest.json, verify each asset (size + SHA-256), report
-     * progress. Returns the verified manifest text for promotion.
+     * progress through [onProgress]. The install owns staging cleanup — this
+     * never deletes it, so a revoked install's staged bytes are resumed by
+     * the next install. Throws on failure; returns the verified manifest.
      */
-    open suspend fun downloadLocalVoiceModelInto(staging: File): Result<String> = withContext(Dispatchers.IO) {
-        try {
+    open suspend fun downloadLocalVoiceModelInto(staging: File, onProgress: ((percent: Int) -> Unit)? = null): String = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            _ttsInstall.value = null
             staging.mkdirs()
             val manifest = downloadText(ttsLatestUrl, "TTS manifest")
+            // Staging belongs to ONE release: the manifest is staged FIRST, and
+            // a staged copy from a different release is wiped before resuming.
+            val stagedManifest = File(staging, TTS_MANIFEST_FILENAME)
+            if (stagedManifest.exists() && stagedManifest.readText() != manifest) {
+                staging.deleteRecursively()
+                staging.mkdirs()
+            }
+            stagedManifest.writeText(manifest)
             val release = parseTtsManifest(manifest)
             val totalBytes = release.assets.sumOf { it.bytes }
             release.assets.forEachIndexed { index, asset ->
@@ -248,24 +235,12 @@ open class ModelManager constructor(
                 // Real progress for the Settings row: fraction of the
                 // release's total bytes after each verified asset.
                 val done = release.assets.take(index + 1).sumOf { it.bytes }
-                _ttsInstall.value = TtsInstallProgress(
-                    percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0,
-                    totalBytes = totalBytes,
-                )
+                val percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0
+                _ttsInstall.value = TtsInstallProgress(percent = percent, totalBytes = totalBytes)
+                onProgress?.invoke(percent)
             }
             _ttsInstall.value = TtsInstallProgress(percent = 100, totalBytes = totalBytes)
-            // The verified manifest is staged too: promotion writes it into
-            // the live directory LAST (its presence marks a complete install).
-            File(staging, TTS_MANIFEST_FILENAME).writeText(manifest)
-            Result.success(manifest)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // A cancelled caller is never recorded as a download failure.
-            staging.deleteRecursively()
-            throw e
-        } catch (e: Exception) {
-            Timber.e(e, "TTS model download into staging failed")
-            staging.deleteRecursively()
-            Result.failure(e)
+            manifest
         }
     }
 
@@ -459,12 +434,13 @@ open class ModelManager constructor(
         }
     }
 
-    private fun downloadFile(
+    private suspend fun downloadFile(
         urlStr: String,
         dest: File,
         label: String,
         expectedSha256: String,
         expectedBytes: Long = -1,
+        onProgress: ((percent: Int) -> Unit)? = null,
     ) {
         if (dest.exists()) {
             val sizeMatches = expectedBytes < 0 || dest.length() == expectedBytes
@@ -501,6 +477,9 @@ open class ModelManager constructor(
                         var read: Int
                         var downloaded = downloadedBeforeRequest
                         while (input.read(buffer).also { read = it } != -1) {
+                            // A cancelled install must stop pulling bytes, not
+                            // drain the whole release in the background.
+                            currentCoroutineContext().ensureActive()
                             output.write(buffer, 0, read)
                             downloaded += read
                             val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else 0
@@ -509,12 +488,9 @@ open class ModelManager constructor(
                                 Timber.i("$label download: %d%% (%d/%d MB)", pct, downloaded / 1_000_000, totalBytes / 1_000_000)
                                 lastProgressLog[0] = pct
                             }
-                            if (totalBytes > 0) {
-                                _downloadState.value = ModelDownloadState.Downloading(
-                                    progressPercent = pct,
-                                    modelLabel = label,
-                                )
-                            }
+                            // Caller-owned progress: a voice install must never
+                            // write the recognition download flow.
+                            if (totalBytes > 0) onProgress?.invoke(pct)
                         }
                     }
                 }
@@ -529,6 +505,7 @@ open class ModelManager constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 maxRetries--
                 if (maxRetries <= 0) {
                     Timber.e(e, "$label download failed after all retries")

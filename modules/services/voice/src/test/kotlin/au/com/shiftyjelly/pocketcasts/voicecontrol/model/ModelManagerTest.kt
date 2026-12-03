@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -162,7 +163,7 @@ class ModelManagerTest {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         val latestUrl = "http://127.0.0.1:${server.address.port}/latest.json"
         val manager = ModelManager(context, ttsLatestUrl = latestUrl).apply { filesDir = tempDir.root }
-        assertFalse(manager.isLocalVoiceModelReady())
+        assertFalse(manager.isLocalVoiceModelVerified())
 
         val fileBytes = mapOf(
             "tts.json" to "engine-manifest".toByteArray(),
@@ -197,9 +198,13 @@ class ModelManagerTest {
         }
         server.start()
         try {
-            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
-            assertTrue("ensure failed: " + result.exceptionOrNull(), result.isSuccess)
-            assertTrue("not ready: dir=" + manager.ttsDir.listFiles()?.joinToString { it.name }, manager.isLocalVoiceModelReady())
+            val staging = manager.localVoiceStagingDir()
+            kotlinx.coroutines.runBlocking { manager.downloadLocalVoiceModelInto(staging) }
+            manager.promoteLocalVoiceStaging(staging)
+            assertTrue(
+                "not ready: dir=" + manager.ttsDir.listFiles()?.joinToString { it.name },
+                manager.isLocalVoiceModelVerified(),
+            )
             assertEquals(
                 "tts.json content",
                 fileBytes["tts.json"]!!.decodeToString(),
@@ -230,9 +235,13 @@ class ModelManagerTest {
         }
         server.start()
         try {
-            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
-            assertTrue(result.isFailure)
-            assertFalse(manager.isLocalVoiceModelReady())
+            try {
+                kotlinx.coroutines.runBlocking { manager.downloadLocalVoiceModelInto(manager.localVoiceStagingDir()) }
+                fail("a bad manifest asset must be refused")
+            } catch (expected: Exception) {
+                // refused
+            }
+            assertFalse(manager.isLocalVoiceModelVerified())
         } finally {
             server.stop(0)
         }
@@ -259,9 +268,90 @@ class ModelManagerTest {
         }
         server.start()
         try {
-            val result = kotlinx.coroutines.runBlocking { manager.ensureLocalVoiceModel() }
-            assertTrue("partial manifest must be refused: " + result.getOrNull(), result.isFailure)
-            assertFalse(manager.isLocalVoiceModelReady())
+            try {
+                kotlinx.coroutines.runBlocking { manager.downloadLocalVoiceModelInto(manager.localVoiceStagingDir()) }
+                fail("partial manifest must be refused")
+            } catch (expected: Exception) {
+                // refused
+            }
+            assertFalse(manager.isLocalVoiceModelVerified())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    /** Builds a discovery server serving a Supertonic manifest for [fileBytes]. */
+    private fun ttsServer(fileBytes: Map<String, ByteArray>, version: String): com.sun.net.httpserver.HttpServer {
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val assets = org.json.JSONObject()
+        for ((name, bytes) in fileBytes) {
+            assets.put(name, org.json.JSONObject().put("url", "http://REPLACEHOST/$name").put("bytes", bytes.size.toLong()).put("sha256", sha(bytes)))
+        }
+        val manifestBody = org.json.JSONObject().put("version", version).put("assets", assets).toString()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/latest.json") { exchange ->
+            val body = manifestBody.replace("REPLACEHOST", "127.0.0.1:${server.address.port}").toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        for ((name, bytes) in fileBytes) {
+            server.createContext("/$name") { exchange ->
+                exchange.responseHeaders.add("Content-Length", bytes.size.toLong().toString())
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+        }
+        server.start()
+        return server
+    }
+
+    private val ttsFileBytes = mapOf(
+        "tts.json" to "engine-manifest".toByteArray(),
+        "voice.bin" to "voice-bytes".toByteArray(),
+        "duration_predictor.int8.onnx" to "dp".toByteArray(),
+        "text_encoder.int8.onnx" to "te".toByteArray(),
+        "vector_estimator.int8.onnx" to "ve".toByteArray(),
+        "vocoder.int8.onnx" to "voc".toByteArray(),
+        "unicode_indexer.bin" to "ui".toByteArray(),
+    )
+
+    @Test
+    fun `a voice install never writes recognition download state, even while its own progress advances`() {
+        val server = ttsServer(ttsFileBytes, "2026-05-11")
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:${server.address.port}/latest.json").apply { filesDir = tempDir.root }
+        val progress = mutableListOf<Int>()
+        try {
+            assertEquals(ModelDownloadState.NotStarted, manager.downloadState.value)
+            kotlinx.coroutines.runBlocking {
+                manager.downloadLocalVoiceModelInto(manager.localVoiceStagingDir()) { progress += it }
+            }
+            assertTrue("voice progress advanced", progress.isNotEmpty())
+            assertEquals(
+                "recognition state untouched by the shared downloader",
+                ModelDownloadState.NotStarted,
+                manager.downloadState.value,
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `staging a different release wipes the older release's staged bytes`() {
+        val server = ttsServer(ttsFileBytes, "2026-05-12")
+        val manager = ModelManager(context, ttsLatestUrl = "http://127.0.0.1:${server.address.port}/latest.json").apply { filesDir = tempDir.root }
+        try {
+            // Leftovers of release A: its manifest (different version) plus a
+            // partial asset — the install must not keep any of it.
+            val staging = manager.localVoiceStagingDir()
+            staging.mkdirs()
+            java.io.File(staging, "manifest.json").writeText("{\"version\":\"2026-05-11\"}")
+            java.io.File(staging, "voice.bin").writeText("stale-A-bytes")
+            kotlinx.coroutines.runBlocking { manager.downloadLocalVoiceModelInto(staging) }
+            val names = staging.listFiles()?.map { it.name }?.toSet() ?: emptySet()
+            assertTrue("new release staged", names.containsAll(ttsFileBytes.keys))
+            assertTrue("staged manifest is the new release", java.io.File(staging, "manifest.json").readText().contains("2026-05-12"))
+            assertTrue("no stale A asset bytes", java.io.File(staging, "voice.bin").readText() == "voice-bytes")
         } finally {
             server.stop(0)
         }

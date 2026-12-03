@@ -267,11 +267,17 @@ class LocalVoiceTtsEngine(
     private val modelName: String = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME,
     private val speakerId: Int = LocalVoiceModels.SPEAKER_ID,
     private val playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder? = null,
+    /** Queue seam for tests: a blocking subclass pauses submit at the enqueue. */
+    private val taskQueue: java.util.concurrent.BlockingQueue<WorkerTask>? = null,
 ) : TtsEngine,
     SupersessionAwareLocalTts {
 
-    /** Worker-task with a priority: lower runs first; seq keeps FIFO within a priority. */
-    private class WorkerTask(
+    /**
+     * One unit of the engine worker's queue: lower priority runs first; seq
+     * keeps FIFO within a priority. Top-level (internal) so tests can hand the
+     * engine a blocking queue subclass.
+     */
+    class WorkerTask(
         val priority: Int,
         val seq: Long,
         val block: () -> Unit,
@@ -289,7 +295,13 @@ class LocalVoiceTtsEngine(
      * foreground task is queued — and the ticket re-check kills a phrase that
      * was queued before speech was admitted.
      */
-    private val queue = java.util.concurrent.PriorityBlockingQueue<WorkerTask>()
+    /**
+     * Task queue seam: tests pass a blocking queue subclass to pause submit
+     * exactly AT the enqueue, inside the admission lock. Production default:
+     * a plain priority queue.
+     */
+    private val queue: java.util.concurrent.BlockingQueue<WorkerTask> =
+        taskQueue ?: java.util.concurrent.PriorityBlockingQueue()
     private var taskSeq = 0L
 
     /** For tests: the worker thread, to assert it exits on release. */
@@ -312,15 +324,28 @@ class LocalVoiceTtsEngine(
         start()
     }
 
-    @Synchronized private fun nextSeq(): Long = ++taskSeq
+    /**
+     * ONE admission boundary: the released check and the enqueue are one
+     * critical section under [lock], so a submit can never slip past a
+     * concurrent release's close-drain-sentinel. False after release.
+     */
+    private fun submit(priority: Int, settleWhenSkipped: (() -> Unit)? = null, block: () -> Unit): Boolean = synchronized(lock) {
+        if (released) return false
+        queue.add(WorkerTask(priority, ++taskSeq, block, settleWhenSkipped))
+        true
+    }
 
-    /** False after release: admission closed, nothing new reaches the worker. */
-    private val admissionOpen get() = !released
-
-    private fun submit(priority: Int, settleWhenSkipped: (() -> Unit)? = null, block: () -> Unit): Boolean {
-        if (!admissionOpen) return false
-        queue.add(WorkerTask(priority, nextSeq(), block, settleWhenSkipped))
-        return true
+    /**
+     * The one verdict helper: SUPERSEDED means "a newer speak replaced me"
+     * (no fallback), RELEASED means "the engine went away" (fallback to the
+     * system voice), null means still current.
+     */
+    private fun verdict(my: Int): LocalSpeakOutcome? = synchronized(lock) {
+        when {
+            generation != my -> LocalSpeakOutcome.SUPERSEDED
+            released -> LocalSpeakOutcome.RELEASED
+            else -> null
+        }
     }
 
     private val lock = Any()
@@ -388,12 +413,15 @@ class LocalVoiceTtsEngine(
         // a routing fallback (the newer utterance is already speaking).
         LocalSpeakOutcome.SUPERSEDED -> false
 
+        // FAILED and RELEASED both report "did not speak"; RELEASED is the
+        // engine-gone case, which the ROUTER treats as a local failure and
+        // falls back on — plain speak() has no router, so just false.
         LocalSpeakOutcome.FAILED -> false
+        LocalSpeakOutcome.RELEASED -> false
     }
 
     /** The three-way outcome the routing layer needs (superseded ≠ failure). */
     override suspend fun speakOrSuperseded(text: String, language: String): LocalSpeakOutcome {
-        check(!released) { "Engine is released" }
         // INVALIDATE ON ADMISSION — before this utterance reaches the worker:
         // a generation in flight stops through its progress callback, playback
         // in flight is stopped through the sink, and queued prefill phrases
@@ -413,12 +441,13 @@ class LocalVoiceTtsEngine(
         // any queued prefill phrase; a ticket check before generation start
         // kills a job superseded or cancelled while it waited in the queue.
         val outcome = kotlinx.coroutines.CompletableDeferred<LocalSpeakOutcome>()
-        val admitted = submit(PRIORITY_FOREGROUND, settleWhenSkipped = { outcome.complete(LocalSpeakOutcome.SUPERSEDED) }) {
-            if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) {
+        val admitted = submit(PRIORITY_FOREGROUND, settleWhenSkipped = { outcome.complete(verdict(myGeneration) ?: LocalSpeakOutcome.SUPERSEDED) }) {
+            val v = verdict(myGeneration)
+            if (v != null || myJob?.isCancelled == true) {
                 if (myJob?.isCancelled == true) {
                     outcome.completeExceptionally(kotlinx.coroutines.CancellationException("utterance cancelled before generation"))
                 } else {
-                    outcome.complete(LocalSpeakOutcome.SUPERSEDED)
+                    outcome.complete(v!!)
                 }
                 return@submit
             }
@@ -429,9 +458,9 @@ class LocalVoiceTtsEngine(
             }
         }
         if (!admitted) {
-            // Admission closed between the check above and the submit: settle
-            // without running.
-            outcome.complete(LocalSpeakOutcome.SUPERSEDED)
+            // Refused because the engine was released: a RELEASED outcome —
+            // the router falls back to the system voice.
+            outcome.complete(LocalSpeakOutcome.RELEASED)
         }
         return outcome.await()
     }
@@ -449,13 +478,15 @@ class LocalVoiceTtsEngine(
             NUM_STEPS,
             language,
             callback = { _ ->
-                // Progress callback stops generation once superseded,
+                // Progress callback stops generation once superseded or
                 // released, or the calling job was cancelled.
-                if (synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true) 0 else 1
+                if (verdict(myGeneration) != null || myJob?.isCancelled == true) 0 else 1
             },
         )
-        val superseded = synchronized(lock) { generation != myGeneration || released }
-        if (superseded) return LocalSpeakOutcome.SUPERSEDED
+        // RELEASED here is spec's memory-warning case: the answer was being
+        // generated when the engine went away; the router falls back.
+        val v = verdict(myGeneration)
+        if (v != null) return v
         if (myJob?.isCancelled == true) throw kotlinx.coroutines.CancellationException("utterance cancelled during generation")
         if (samples.isEmpty()) return LocalSpeakOutcome.FAILED
         phraseCache.put(modelName, text, speakerId, PhraseCache.Entry(samples, nativeTts.sampleRate))
@@ -485,15 +516,15 @@ class LocalVoiceTtsEngine(
                 samples,
                 sampleRate,
                 stopCheck = {
-                    synchronized(lock) { generation != myGeneration || released } || myJob?.isCancelled == true
+                    verdict(myGeneration) != null || myJob?.isCancelled == true
                 },
                 onWritten = { to ->
                     recordReference(samples, recordedTo, to, sampleRate, admission)
                     recordedTo = to
                 },
             )
-            val superseded = synchronized(lock) { generation != myGeneration || released }
-            if (superseded) return LocalSpeakOutcome.SUPERSEDED
+            val v = verdict(myGeneration)
+            if (v != null) return v
             if (myJob?.isCancelled == true) throw kotlinx.coroutines.CancellationException("utterance cancelled during playback")
             if (played < samples.size) {
                 throw TtsPlaybackIncompleteException(
@@ -514,25 +545,26 @@ class LocalVoiceTtsEngine(
     }
 
     override fun release() {
+        val skipped: List<WorkerTask>
         synchronized(lock) {
             if (released) return
-            generation += 1
+            // No generation bump: a stopped check must be able to tell "a
+            // newer speak replaced me" (SUPERSEDED) from "the engine went
+            // away" (RELEASED), and it reads `released` directly.
             released = true
+            // Close admission, drain and enqueue the sentinel in the SAME
+            // critical section: every task ever added is either run by the
+            // worker or returned by this drain, and the sentinel is the last
+            // add there will ever be — one native destroy, on the worker,
+            // after the running task has left the handle.
+            skipped = ArrayList<WorkerTask>().also { queue.drainTo(it) }
+            queue.add(WorkerTask(PRIORITY_FOREGROUND, ++taskSeq, { nativeTts.release() }, isTeardownSentinel = true))
         }
         audioSink.stop()
-        // Close admission, then settle queued speech WITHOUT running it: the
-        // queue is drained here, and each queued utterance's outcome completes
-        // as superseded (the caller unblocks; its phrase never generates).
-        val queued = mutableListOf<WorkerTask>()
-        queue.drainTo(queued)
-        for (task in queued) task.settleWhenSkipped?.invoke()
-        // Destroy the native handle on the worker, AFTER whatever generation is
-        // in flight has left it: the teardown sentinel enters the FOREGROUND
-        // slot of the (now empty) queue — admitted directly, past the closed
-        // gate, as the LAST task — so it runs as soon as the in-flight task
-        // finishes, and the worker loop then exits. Exactly once: the released
-        // flag guards the re-entry.
-        queue.add(WorkerTask(PRIORITY_FOREGROUND, nextSeq(), { nativeTts.release() }, isTeardownSentinel = true))
+        // Settle drained utterances outside the lock, each with its verdict:
+        // an utterance already superseded by a newer speak stays SUPERSEDED
+        // (no fallback), only the newest returns RELEASED.
+        for (task in skipped) task.settleWhenSkipped?.invoke()
     }
 
     companion object {
@@ -582,7 +614,16 @@ internal fun resampleFloat(samples: FloatArray, fromInclusive: Int, toExclusive:
 }
 
 /** Outcome of one local utterance, so the router can honor the no-fallback-on-supersession rule. */
-enum class LocalSpeakOutcome { PLAYED, SUPERSEDED, FAILED }
+enum class LocalSpeakOutcome {
+    PLAYED,
+
+    /** A newer utterance replaced this one; no system-voice fallback. */
+    SUPERSEDED,
+    FAILED,
+
+    /** The engine was released; the router falls back to the system voice. */
+    RELEASED,
+}
 
 /**
  * The routing seam for the local engine: lets `RoutingTtsEngine` treat a

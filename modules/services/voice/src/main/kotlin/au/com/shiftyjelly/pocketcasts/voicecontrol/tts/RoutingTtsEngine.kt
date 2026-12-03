@@ -103,6 +103,13 @@ class RoutingTtsEngine(
                     // the newer utterance is already speaking.
                     LocalSpeakOutcome.SUPERSEDED -> false
 
+                    // The engine was released under this utterance (e.g. a
+                    // memory warning mid-answer): local failure, fall back.
+                    LocalSpeakOutcome.RELEASED -> {
+                        logFallbackOnce("local engine released mid-utterance")
+                        return systemEngine.speak(text, language)
+                    }
+
                     LocalSpeakOutcome.FAILED -> {
                         logFallbackOnce("local generation failed or returned empty audio")
                         return systemEngine.speak(text, language)

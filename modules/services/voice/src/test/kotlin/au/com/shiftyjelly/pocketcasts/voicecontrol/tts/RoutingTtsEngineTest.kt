@@ -239,6 +239,15 @@ class RoutingTtsEngineTest {
     }
 
     @Test
+    fun `a released local engine falls back to the system voice`() = runTest {
+        val system = RecordingEngine()
+        val local = FakeLocalEngine().apply { result = LocalSpeakOutcome.RELEASED }
+        val routing = engine(system, local, backgroundScope)
+        assertTrue(routing.speak("Paused.", "en"))
+        assertEquals(listOf("Paused." to "en"), system.spoken)
+    }
+
+    @Test
     fun `superseded local job does not fall back`() = runTest {
         val system = RecordingEngine()
         val local = FakeLocalEngine().apply { result = LocalSpeakOutcome.SUPERSEDED }

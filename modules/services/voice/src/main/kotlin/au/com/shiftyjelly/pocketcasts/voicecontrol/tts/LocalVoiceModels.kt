@@ -5,7 +5,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.tts
  *
  * The release is discovered through `tts/supertonic-3-int8/latest.json` and
  * downloaded per the manifest it carries (spec tts.md §Hosting) — see
- * [au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager.ensureLocalVoiceModel].
+ * [au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager.downloadLocalVoiceModelInto].
  * Nothing about the release (files, hashes, sizes) is pinned in the app.
  */
 object LocalVoiceModels {

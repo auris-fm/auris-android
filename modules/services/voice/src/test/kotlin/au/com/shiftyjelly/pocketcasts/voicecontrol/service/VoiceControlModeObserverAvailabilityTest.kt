@@ -391,6 +391,27 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * A backend whose readiness is HELD FROM ITS SECOND CALL: the first `ensureReady` is the
+     * service's startup warm-up and must pass so the observer installs; the second is the
+     * START JOB's readiness, which suspends until released.
+     */
+    private class HeldBackend : AsrBackend {
+        val hold = java.util.concurrent.CountDownLatch(1)
+        private val calls = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var holdReached = false
+        override suspend fun ensureReady(): Result<Unit> {
+            if (calls.incrementAndGet() < 2) return Result.success(Unit)
+            holdReached = true
+            hold.await()
+            return Result.success(Unit)
+        }
+        override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult = AsrResult(text = "")
+        override val requiredModel = ModelSpec(files = emptyList(), targetDir = "test")
+        override val capabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+        override fun release() = Unit
+    }
+
     private class FakeBackend : AsrBackend {
         override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
         override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult = AsrResult(text = "")
@@ -523,12 +544,17 @@ class VoiceControlModeObserverAvailabilityTest {
         deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
         holdAttach: Boolean = false,
         graceTimeoutMs: Long? = null,
+        customBackend: AsrBackend? = null,
+        gateStateOverride: kotlinx.coroutines.flow.MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState>? = null,
     ): Harness {
         val userRule = FakeRule(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition.ID, VoiceControlRuleGroup.Setup)
         val gate = VoiceControlGate(
             listOf(userRule, otherAppRule, foregroundRule, modelsReady),
             CoroutineScope(Dispatchers.Main.immediate),
         )
+        // THE READY-BEFORE-STOP harness seam: the observer subscribes this flow, so the test
+        // controls exactly when the gate value moves relative to the owner's queue.
+        if (gateStateOverride != null) setField(gate, "state", gateStateOverride)
 
         var scoLinkUp: () -> Boolean = { false }
         // ONE grace window shared by the engine, the policy and the service, so a window the
@@ -562,7 +588,7 @@ class VoiceControlModeObserverAvailabilityTest {
         )
 
         val backendSelector = mock(AsrBackendSelector::class.java)
-        whenever(backendSelector.select()).thenReturn(FakeBackend())
+        whenever(backendSelector.select()).thenReturn(customBackend ?: FakeBackend())
 
         val playbackBufferRecorder = PlaybackBufferRecorder(FingerprintPcmTap())
         val monitor = if (deviceSet != null) {
@@ -635,6 +661,7 @@ class VoiceControlModeObserverAvailabilityTest {
             policy = policy,
             microphoneCapture = microphoneCapture,
             acquisition = acquisition,
+            otherAppRule = otherAppRule,
         )
     }
 
@@ -648,6 +675,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val policy: ListeningModePolicy,
         val microphoneCapture: MicrophoneCapture,
         val acquisition: RouteAcquisition,
+        val otherAppRule: FakeRule? = null,
     )
 
     /** Whether the service's engine coordinator has a live (committed) start. */
@@ -2933,6 +2961,98 @@ class VoiceControlModeObserverAvailabilityTest {
             assertFalse("the return to the death set does not re-arm", harness.restartAvailable())
             assertEquals("the return admits nothing", idAfterDeaths, harness.admittedSessionId())
         } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * THE READY-BEFORE-STOP WINDOW (reviewer): readiness is HELD, the gate closes, and the
+     * owner processes Ready while the observer's Stop is still pending. The owner's native
+     * start must re-check the gate BEFORE stream confirmation — capture must not start after
+     * eligibility has closed — and the refusal row releases the acquired stream.
+     */
+    @Test
+    fun `a Ready processed before the pending Stop does not start capture after the gate closed`() = runBlocking {
+        setAirPodsConnected()
+        val heldBackend = HeldBackend()
+        // THE ORDER IS THE PRODUCTION RACE, DETERMINISTICALLY. The start job suspends in the
+        // HELD readiness with its session Starting. Readiness is then released and the gate
+        // value closed INSIDE ONE unconfined main task, so the owner's Ready is queued first
+        // and the observer's Stop second: the owner processes Ready after eligibility has
+        // closed and while the Stop is still pending. (Delivering the Stop first would only
+        // exercise ticket invalidation.)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        fun fullRules(other: VoiceControlRuleState) = mapOf(
+            "enabled_by_user" to VoiceControlRuleState.Allowed,
+            "models_ready" to VoiceControlRuleState.Unknown("models_loading"),
+            "other_app_playing" to other,
+            "app_in_foreground" to VoiceControlRuleState.Allowed,
+        )
+        val blockedState = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState(
+            allowed = false,
+            rules = fullRules(VoiceControlRuleState.Blocked("other_app_playing")),
+            setupPassed = true,
+            conflictsPassed = false,
+            contextPassed = true,
+        )
+        val gateFlow = kotlinx.coroutines.flow.MutableStateFlow(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState(
+                allowed = true,
+                rules = fullRules(VoiceControlRuleState.Allowed),
+                setupPassed = true,
+                conflictsPassed = true,
+                contextPassed = true,
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            otherAppRule,
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            alwaysCaptureReady = true,
+            customBackend = heldBackend,
+            gateStateOverride = gateFlow,
+        )
+        try {
+            // The start job is suspended in the held readiness: the session exists, Starting.
+            awaitState("readiness held, session Starting", probe = { harness.wedgeState() }) {
+                heldBackend.holdReached &&
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest != null
+            }
+
+            // THE STREAM THE ATTEMPT WOULD RELEASE: staged as opened so the owner's native-start
+            // path is route-eligible at Ready (the observer's own acquisition trigger has not
+            // run) and a refusal has a real stream to release.
+            setField(harness.acquisition, "openedStream", true)
+            setField(harness.acquisition, "openedGeneration", 1L)
+
+            // ONE UNCONFINED TASK on the main scheduler: nested eager resumes (the readiness
+            // continuation's Ready, then the observer's Stop) queue behind it in the order they
+            // are triggered here, so Ready is processed with the gate value already closed and
+            // the Stop still pending behind it.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                heldBackend.hold.countDown()
+                gateFlow.value = blockedState
+            }
+
+            awaitState("the pending Stop landed", probe = { harness.wedgeState() }) {
+                harness.service.captureStateHolder.capturing.value.not() &&
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).isStarted.not()
+            }
+
+            // ZERO native starts: the gate re-check refused the ready start.
+            assertEquals(
+                "capture must not start after eligibility has closed",
+                0,
+                harness.hardware.attachCount,
+            )
+            assertEquals("nothing was published live", false, harness.service.captureStateHolder.capturing.value)
+            assertEquals(
+                "the refusal released the stream the attempt would have used exactly once",
+                1,
+                harness.hardware.closeCount,
+            )
+        } finally {
+            heldBackend.hold.countDown()
             harness.stop()
         }
     }

@@ -148,7 +148,6 @@ class VoiceControlService : Service() {
     private var offeredSurfaceJob: Job? = null
 
     /** The service-level start flow (onStartCommand); NOT an engine start — the owner launches those. */
-    private var serviceStartJob: Job? = null
 
     /** The teardown currently running, so a stop can return a job that really completes. */
     private var stopInFlightJob: Deferred<TeardownResult>? = null
@@ -270,7 +269,6 @@ class VoiceControlService : Service() {
      * past this bound the restart is attempted rather than left pending in silence.
      */
     private val restartReconfirmationBoundMs = 1_500L
-    private var captureStartedAtMs = 0L
 
     /**
      * The observer's restart wake-up: bumped to ask the mode observer to re-evaluate capture
@@ -845,7 +843,6 @@ class VoiceControlService : Service() {
         } else {
             startJob.invokeOnCompletion { shutdownBarrier.release(listOf(startJob)) }
         }
-        serviceStartJob = startJob
         startGate.complete(Unit)
 
         Timber.i("Voice control service started, observing listening mode")
@@ -1039,8 +1036,9 @@ class VoiceControlService : Service() {
     private fun readinessFailed(session: EngineSessionLifecycle.Session, spendingRestart: Boolean) {
         if (spendingRestart) {
             // voice-control-core.md > Microphone lifecycle logging: the restart was attempted
-            // and failed to start.
-            Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
+            // and failed to start. The link is CLEARED here so the owner's release seam —
+            // which reads the same link — does not log the same withheld restart a second time.
+            logWithheldIfRestart(session)
         }
         engineStart.postEnded(session)
     }
@@ -1075,6 +1073,14 @@ class VoiceControlService : Service() {
         // release the backend this start is about to use.
         if (stopInFlightJob != null) {
             Timber.i("[VoicePipeline] engine not started: teardown began while readying")
+            logWithheldIfRestart(session)
+            return null
+        }
+        // RECHECK THE GATE: readiness suspended, so eligibility may have closed meanwhile. The
+        // observer's Stop may still be pending (queued behind this Ready), so admission's check
+        // is not enough: the native start must not open capture after eligibility has closed.
+        if (!gate.state.value.allowed) {
+            Timber.i("[VoicePipeline] engine not started: eligibility closed during readiness")
             logWithheldIfRestart(session)
             return null
         }
@@ -1145,7 +1151,6 @@ class VoiceControlService : Service() {
     private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {
         // The engine owns the confirmed stream from here; release() must not close it.
         routeAcquisition.handOffStream()
-        captureStartedAtMs = SystemClock.elapsedRealtime()
         // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING" AND THE MODE: the mode reads
         // WakeWord/Continuous whenever the route is eligible, including when a start fails, so
         // settings must not equate the two. Written here, in the Live transition, never by the
@@ -1157,6 +1162,7 @@ class VoiceControlService : Service() {
         // notification and engine all agree on one mode.
         val mode = session.mode
         if (mode != currentMode) voiceAsrEngine.get().updateListeningMode(mode)
+        val previousMode = currentMode
         currentMode = mode
         updateListeningState()
         // A job that already finished between the attach post and this publication must not
@@ -1179,7 +1185,7 @@ class VoiceControlService : Service() {
             Event(
                 Kind.Capture, Reason.CaptureStarted, Source.ServiceObserver,
                 generation = gracePeriodSignal.currentGeneration, owner = session.id.toLong(), gate = Trace.gateMask(gate.state.value),
-                previousMode = currentMode, mode = mode, previousCapture = false, capture = true,
+                previousMode = previousMode, mode = mode, previousCapture = false, capture = true,
                 route = audioRouteMonitor.route.value, availability = audioRouteMonitor.availability.value,
             ),
         )
@@ -1198,7 +1204,6 @@ class VoiceControlService : Service() {
         // same budget. ran_ms measures from the OWNER's attach transition: an
         // attach-then-die loop counts as fast deaths and the budget withholds the restart,
         // instead of reading the previous capture's clock and granting forever.
-        captureStartedAtMs = 0L
         // Record what capture died on BEFORE anything releases routing: the release's transient
         // enumeration blip must not count as the death identity.
         deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()

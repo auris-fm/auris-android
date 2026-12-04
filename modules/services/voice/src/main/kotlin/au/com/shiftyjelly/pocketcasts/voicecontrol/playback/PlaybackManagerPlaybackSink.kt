@@ -58,18 +58,24 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // guard a slot: every caller's facts travel inside its own call frame.
     suspend fun duckReporting(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = duckMutex.withLock { duckInternal(onOutcome) }
 
-    // Which mechanism the current duck used: in-app volume (our own episode playing) or a
-    // transient may-duck focus request (nothing playing). Restore must undo the same mechanism.
-    private var duckedInApp = false
+    // The effects the CURRENT duck actually made, tracked individually: an in-app volume cause
+    // and/or an outstanding transient focus request. Both can be outstanding at once (a duck
+    // taken without playback, then playback starts and another duck goes in-app). Restore retires
+    // exactly what is outstanding. Handoff is safe without a transfer step: the route sink's
+    // ownership guard (turnMutex + activeTurnId) serializes restores to the CURRENT owner, so the
+    // successor's restore is the only one that runs, and it retires everything outstanding.
+    private var inAppDuckOutstanding = false
+    private var inAppFocusOutstanding = false
 
     @Suppress("DEPRECATION")
     private suspend fun duckInternal(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
-        // OUR OWN EPISODE IS PLAYING: we hold focus ourselves, so the answer ducks the episode's
+        // OUR OWN LOCAL EPISODE IS PLAYING AND WE HOLD FOCUS: the answer ducks the episode's
         // volume directly in-app. Requesting focus again would create a focus loss and pause the
-        // episode on the NEVER setting; third parties see nothing new.
-        if (playbackManager.isPlaying()) {
+        // episode on the NEVER setting; third parties see nothing new. A remote (Cast) player is
+        // NOT this path: its volume lives on the cast session, so the duck takes the focus path.
+        if (playbackManager.isLocalPlaybackWithFocus()) {
             playbackManager.duckEpisodeVolume()
-            duckedInApp = true
+            inAppDuckOutstanding = true
             onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
             return VoiceResponse.Silent
         }
@@ -82,6 +88,7 @@ class PlaybackManagerPlaybackSink @Inject constructor(
         // exists only here, at the focus result, so this is where the fact is emitted
         // (spec 03c96924). A consumer reading the response would see one identical value.
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            inAppFocusOutstanding = true
             Timber.i("[VoicePipeline] cloud audio ducked host player")
             onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
         } else {
@@ -93,17 +100,19 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     private val duckMutex = kotlinx.coroutines.sync.Mutex()
 
-    /** Restore by undoing the mechanism duck used: in-app volume, or abandoning the focus. */
+    /** Restore retires exactly the effects the duck actually made — volume, focus, or both. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
     override suspend fun restore(): VoiceResponse {
-        if (duckedInApp) {
-            duckedInApp = false
+        if (inAppDuckOutstanding) {
+            inAppDuckOutstanding = false
             playbackManager.restoreEpisodeVolume()
             Timber.i("[VoicePipeline] restored episode volume after cloud duck")
-            return VoiceResponse.Silent
         }
-        audioManager.abandonAudioFocus(duckFocusListener)
-        Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+        if (inAppFocusOutstanding) {
+            inAppFocusOutstanding = false
+            audioManager.abandonAudioFocus(duckFocusListener)
+            Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+        }
         return VoiceResponse.Silent
     }
 

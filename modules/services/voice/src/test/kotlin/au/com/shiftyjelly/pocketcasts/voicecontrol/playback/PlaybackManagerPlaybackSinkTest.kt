@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.times
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -46,8 +47,12 @@ class PlaybackManagerPlaybackSinkTest {
     @Test
     fun `restore abandons the same listener instance duck requested`() = runTest {
         val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
         val audioManager = mock<android.media.AudioManager>()
         val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         // The sink uses the CLASS-based extension getSystemService<AudioManager>(), which calls
         // getSystemService(Class), not the string overload.
         org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
@@ -69,7 +74,7 @@ class PlaybackManagerPlaybackSinkTest {
     @Test
     fun `an answer while our episode plays ducks it in-app without any focus request or pause`() = runTest {
         val manager = mock<PlaybackManager>()
-        org.mockito.kotlin.whenever(manager.isPlaying()).thenReturn(true)
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
         val audioManager = mock<android.media.AudioManager>()
         val context = mock<android.content.Context>()
         org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
@@ -93,7 +98,7 @@ class PlaybackManagerPlaybackSinkTest {
     @Test
     fun `with no episode playing the answer's duck still requests transient focus`() = runTest {
         val manager = mock<PlaybackManager>()
-        org.mockito.kotlin.whenever(manager.isPlaying()).thenReturn(false)
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
         val audioManager = mock<android.media.AudioManager>()
         val context = mock<android.content.Context>()
         org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
@@ -107,6 +112,82 @@ class PlaybackManagerPlaybackSinkTest {
 
         org.mockito.kotlin.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
         org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).duckEpisodeVolume()
+    }
+
+    /** THE IN-APP DUCK'S CONTRACT: the episode's volume cause is taken in-app, no focus request
+     *  is made, and the restore retires the volume WITHOUT resuming the episode. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `the in-app duck lowers volume and its restore never resumes the episode`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+        org.mockito.kotlin.verify(manager).duckEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never()).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+
+        sink.restore()
+        org.mockito.kotlin.verify(manager).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never()).abandonAudioFocus(any())
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).playQueueSuspend(any(), any())
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).resumeIfPlaying(org.mockito.kotlin.any(), org.mockito.kotlin.any())
+    }
+
+    /** CAST: a remote player's volume lives on the cast session, so the duck takes the old
+     *  transient-focus path instead of silently skipping both effects. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `while casting the duck takes the transient focus path`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).duckEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+
+        sink.restore()
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager).abandonAudioFocus(any())
+    }
+
+    /** BOTH EFFECTS OUTSTANDING: a focus duck taken with no playback, then an in-app duck once
+     *  playback starts. ONE restore retires both — volume AND the focus request. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun `a focus duck followed by an in-app duck is fully retired by one restore`() = runTest {
+        val manager = mock<PlaybackManager>()
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(false)
+        sink.duck() // focus path
+        org.mockito.kotlin.whenever(manager.isLocalPlaybackWithFocus()).thenReturn(true)
+        sink.duck() // in-app path
+
+        sink.restore()
+
+        org.mockito.kotlin.verify(manager).restoreEpisodeVolume()
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.times(1)).abandonAudioFocus(any())
     }
 
     @Test

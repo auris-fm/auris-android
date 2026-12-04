@@ -51,8 +51,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelp
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationOpenReceiverActivity
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_DUCK
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_NORMAL
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.PlaylistManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.AlternateEnclosureManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
@@ -188,6 +186,9 @@ open class PlaybackManager @Inject constructor(
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME = (MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES * 60 * 1000).toLong()
         private const val PAUSE_TIMER_DELAY = ((MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES + 1) * 60 * 1000).toLong()
         private const val HLS_ENGINE_EXOPLAYER = "exoplayer"
+
+        private const val CAUSE_VOICE_ANSWER = "voice_answer"
+        private const val CAUSE_THIRD_PARTY_DUCK = "third_party_duck"
     }
 
     private var notificationPermissionChecker: NotificationPermissionChecker? = null
@@ -2528,26 +2529,31 @@ open class PlaybackManager @Inject constructor(
             .launchIn(this)
     }
 
-    /**
-     * Lower the episode player's volume in-app, without touching audio focus: the voice answer's
-     * duck while our own episode is playing. The player responds to focus loss separately; this is
-     * the direct volume path so the episode ducks instead of pausing.
-     */
-    fun duckEpisodeVolume() {
+    // Effective-volume arbitration: every volume cause (our answer's duck, a third party's DUCK
+    // loss) is tracked separately, and the player's volume is computed from the set. The write
+    // goes to the CURRENT local player; a remote (Cast) player owns its own volume elsewhere.
+    private val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
         val player = player
-        if (player == null || player.isRemote) {
-            return
+        if (player != null && !player.isRemote) {
+            player.setVolume(volume)
         }
-        player.setVolume(LocalPlayer.VOLUME_DUCK)
     }
 
-    /** Undo [duckEpisodeVolume]: return the episode player to full volume in-app. */
+    /** TRUE while a LOCAL player is playing and WE hold audio focus: the in-app duck's admission. */
+    fun isLocalPlaybackWithFocus(): Boolean = isPlaying() && player?.isRemote != true && focusManager.isFocused
+
+    /**
+     * Lower the episode player's volume in-app as the VOICE ANSWER cause, without touching audio
+     * focus. Concurrent causes (a third party's DUCK loss) are honoured by the arbiter: ours ducks
+     * on top of theirs, and theirs lifting does not lift ours.
+     */
+    fun duckEpisodeVolume() {
+        episodeVolumeArbiter.acquire(CAUSE_VOICE_ANSWER)
+    }
+
+    /** Drop the VOICE ANSWER cause; full volume returns only when no other cause remains. */
     fun restoreEpisodeVolume() {
-        val player = player
-        if (player == null || player.isRemote) {
-            return
-        }
-        player.setVolume(LocalPlayer.VOLUME_NORMAL)
+        episodeVolumeArbiter.release(CAUSE_VOICE_ANSWER)
     }
 
     override fun onFocusGain(shouldResume: Boolean) {
@@ -2562,7 +2568,8 @@ open class PlaybackManager @Inject constructor(
             }
         }
 
-        player?.setVolume(VOLUME_NORMAL)
+        // The third-party focus loss is over; the voice answer's duck, if still held, stays.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         focusWasPlaying = null
     }
@@ -2596,11 +2603,11 @@ open class PlaybackManager @Inject constructor(
 
         // check if we need to reduce the volume
         if (playOverNotification == PlayOverNotificationSetting.DUCK) {
-            player.setVolume(VOLUME_DUCK)
+            // Through the arbiter: the third-party cause must not clobber a voice-answer duck that
+            // is still active, and releasing it later must not lift that duck either.
+            episodeVolumeArbiter.acquire(CAUSE_THIRD_PARTY_DUCK)
             return
         }
-
-        player.setVolume(VOLUME_NORMAL)
     }
 
     override fun onFocusRequestFailed() {

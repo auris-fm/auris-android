@@ -495,8 +495,9 @@ internal fun localVoiceRowActionsFor(state: au.com.shiftyjelly.pocketcasts.voice
         state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Released
     return LocalVoiceRowActions(
         // Anything less than a verified install offers Download, which
-        // resumes: Absent (never installed or deleted — delete is not
-        // sticky) and Failed alike.
+        // resumes: Absent (never installed, or deleted — the delete choice
+        // itself is durable and gates only the automatic download) and
+        // Failed alike.
         showDownload = state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed ||
             state == au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent,
         showDelete = verified,

@@ -35,9 +35,12 @@ class LocalVoiceTtsEngineTest {
         private val hold: CompletableDeferred<Unit>? = null,
         /** When set, the sample-rate getter parks until it completes. */
         private val rateGate: CompletableDeferred<Unit>? = null,
+        /** Completed by the getter immediately BEFORE it waits on [rateGate]. */
+        val rateEntered: CompletableDeferred<Unit>? = null,
     ) : NativeOfflineTts {
         override val sampleRate: Int
             get() {
+                rateEntered?.complete(Unit)
                 rateGate?.let { kotlinx.coroutines.runBlocking { it.await() } }
                 return 44_100
             }
@@ -515,36 +518,35 @@ class LocalVoiceTtsEngineTest {
         val entered = CompletableDeferred<Unit>()
         val hold = CompletableDeferred<Unit>()
         val rateGate = CompletableDeferred<Unit>()
+        val rateEntered = CompletableDeferred<Unit>()
         // The rate gate parks the worker at the sample-rate read. The FIXED
         // path reads the rate before the locked decision, so the worker parks
         // with no verdict taken and no lock held; the OLD path read the rate
         // only inside the put call, i.e. after the verdict had passed — so
         // the same hold sits strictly between verdict and insertion there.
-        val native = FakeNative(events, enterGenerate = entered, hold = hold, rateGate = rateGate)
+        val native = FakeNative(events, enterGenerate = entered, hold = hold, rateGate = rateGate, rateEntered = rateEntered)
         val cache = PhraseCache()
         val eng = engine(native, cache = cache)
         val model = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("RetiredPhrase", "en") }
-        withTimeout(10_000) { entered.await() }
-        hold.complete(Unit)
-        // Generation has returned; the worker is parked at the rate read.
-        withTimeout(10_000) {
-            while ("generate-done:RetiredPhrase" !in events) delay(5)
-        }
         try {
-            // Retirement + eviction land BEFORE the parked worker can reach
-            // its insertion point. In the fixed ordering the verdict inside
-            // the final locked decision then sees RELEASED and the retired
-            // utterance inserts nothing; the old ordering, whose verdict had
-            // already passed, inserts after this eviction and fails.
+            withTimeout(10_000) { entered.await() }
+            hold.complete(Unit)
+            // The worker itself signals that it is INSIDE the sample-rate
+            // getter, immediately before it parks — past the verdict in the
+            // old ordering, before the locked decision in the fixed one.
+            // Retirement and eviction land while it is parked there, so the
+            // fixed ordering's verdict then sees RELEASED and inserts
+            // nothing, while the old ordering — whose verdict had already
+            // passed — inserts after this eviction and fails.
+            withTimeout(10_000) { rateEntered.await() }
             eng.release()
             cache.evictModel(model)
         } finally {
             rateGate.complete(Unit)
         }
+        // Awaiting the speech orders the assertion after any old-path put.
         withTimeout(10_000) { speech.await() }
-        // Give a (broken) post-eviction insertion every chance to land.
-        delay(200)
         assertEquals("no retired phrase remains after eviction", null, cache.get(model, "RetiredPhrase", 0))
         eng.release()
     }

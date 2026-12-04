@@ -243,7 +243,11 @@ class EnrollmentController(
         // it and superseded older intents (the Settings entry point always passes [admission]), the
         // request carries THAT attempt: issuing a second intent here would supersede the admission
         // itself. Without an admission (legacy callers), this path writes and supersedes itself.
-        if (admission?.recorded != true) recordLocalWithdrawal(admission?.account)
+        if (admission?.recorded != true) {
+            // LEGACY CALL (no admission): the local stop still lands synchronously for the CURRENT
+            // account, exactly as it did before admissions existed.
+            recordLocalWithdrawal(admission?.account ?: liveAccount())
+        }
         mutableState.value = EnrollmentState.Pending
         val attempt = admission?.attempt ?: fence.supersedeAndIssue(ownerSession())
         // NOT serialized behind the enrollment lock. Serializing here would make the user's stop wait

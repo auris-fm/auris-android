@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedShari
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -46,9 +47,50 @@ class OffTapLocalRecordControlTest {
         },
         deleteOperation = { false },
         clearLocalPending = {},
-        recordLocalWithdrawal = { store.recordWithdrawn(account) },
+        // The writer honours the account it is handed (production semantics: the legacy path
+        // passes the CURRENT account; a bound admission passes the tapped account; null writes
+        // nothing).
+        recordLocalWithdrawal = { tapped -> if (tapped == account) store.recordWithdrawn(tapped) else false },
         ownerSession = { 1L },
+        liveAccount = { account },
     )
+
+    /**
+     * LEGACY CALL PATH: a plain `withdraw()` with no admission must still write the local stop
+     * for the CURRENT account before the request is awaited — the production null handling.
+     */
+    @Test
+    fun `a legacy withdrawal still writes the local stop for the current account before its answer`() = runBlocking {
+        val store = store()
+        assertTrue("PREMISE: enrolled with provenance", store.recordEnrolled(account, "epoch-1", EnrollmentDisclosure.VERSION))
+        val withdrawInvoked = CompletableDeferred<Unit>()
+        val withdrawAnswer = CompletableDeferred<VoiceSharingMutationResult>()
+        val controller = controller(store, withdrawAnswer, withdrawInvoked)
+
+        val w = async { controller.withdraw() }
+        withdrawInvoked.await()
+        assertEquals(
+            "the legacy local stop landed for the current account while the answer is held",
+            SharingChoiceState.WITHDRAWN,
+            store.read(account)?.state,
+        )
+        assertFalse(
+            "collection already refuses",
+            store.enrolledChoiceFor(account) != null,
+        )
+        withdrawAnswer.complete(
+            VoiceSharingMutationResult.Applied(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingAccountProjection(
+                    plan = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingPlan.FREE,
+                    voiceSharingEnrolled = false,
+                    enrollmentEpoch = "epoch-1",
+                    acceptedDisclosureVersion = null,
+                    withdrawalState = WithdrawalState.WITHDRAWN,
+                ),
+            ),
+        )
+        w.join()
+    }
 
     @Test
     fun `an off tap writes the WITHDRAWN record before the server answer resolves`() = runBlocking {

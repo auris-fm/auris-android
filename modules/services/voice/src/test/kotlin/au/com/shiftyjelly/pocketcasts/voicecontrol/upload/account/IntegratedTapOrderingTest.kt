@@ -174,7 +174,7 @@ class IntegratedTapOrderingTest {
      * answer is finally released, the fence refuses its effects — the stop stands.
      */
     /**
-     * BOUND-ACCOUNT RACE AT ISSUE (spec ruling): the identity snapshot taken inside issue is
+     * BOUND-ACCOUNT RACE AT ISSUE: the identity snapshot taken inside issue is
      * validated against the admitted account AND session, before credential acquisition and again
      * after it. Staged with a scripted identity: A at admission and at the entry check, B at the
      * issue snapshot — a switch in the gap must produce ZERO PUTs.
@@ -221,7 +221,7 @@ class IntegratedTapOrderingTest {
     }
 
     /**
-     * PRE-TAP ANSWER STAGED AT THE LATCH (spec ruling): the GET is observed IN FLIGHT, then the
+     * PRE-TAP ANSWER STAGED AT THE LATCH: the GET is observed IN FLIGHT, then the
      * tap-time write lands, then the answer is released — it must not republish ENROLLED.
      */
     @Test

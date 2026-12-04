@@ -1053,7 +1053,7 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     /**
-     * SIGNED-IN COLD START (reviewer evidence): the owner generation is still 0 on a normal
+     * SIGNED-IN COLD START : the owner generation is still 0 on a normal
      * signed-in start. Presence must come from the live ACCOUNT, not the generation, so the tap
      * still admits and refuses immediately.
      */
@@ -1091,7 +1091,7 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     /**
-     * FAILED DURABLE WRITE (spec ruling): the request still goes out, AND collection already
+     * FAILED DURABLE WRITE: the request still goes out, AND collection already
      * refuses while the actual request is held — production commit semantics (the preference's
      * in-memory value stands even when the disk commit fails).
      */
@@ -1144,7 +1144,7 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     /**
-     * SIGNED-OUT TAP (spec ruling): with no account there is nothing on the server to withdraw.
+     * SIGNED-OUT TAP: with no account there is nothing on the server to withdraw.
      * The tap sends NO request — not now, not later — even if an account signs in right after.
      */
     @Test

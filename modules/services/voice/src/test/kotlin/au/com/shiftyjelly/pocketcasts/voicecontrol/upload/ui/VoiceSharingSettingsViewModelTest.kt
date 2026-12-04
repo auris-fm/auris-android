@@ -144,7 +144,7 @@ class VoiceSharingSettingsViewModelTest {
                 onEnrollIssue?.invoke()
                 enrollGate.await()
             },
-            withdrawOperation = { _, _ ->
+            withdrawOperation = { _, _, _ ->
                 onWithdrawIssue?.invoke()
                 withdrawGate.await()
             },
@@ -568,7 +568,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -600,7 +600,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -641,7 +641,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -673,7 +673,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -747,7 +747,7 @@ class VoiceSharingSettingsViewModelTest {
         var deletions = 0
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = {
                 deletions++
                 deleteGate.await()
@@ -791,7 +791,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -824,7 +824,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -856,7 +856,7 @@ class VoiceSharingSettingsViewModelTest {
             projection = projection,
             enrollmentController = EnrollmentController(
                 enrollOperation = { _, _ -> enrollGate2.await() },
-                withdrawOperation = { _, _ -> withdrawGate2.await() },
+                withdrawOperation = { _, _, _ -> withdrawGate2.await() },
                 deleteOperation = { deleteGate2.await() },
                 clearLocalPending = {},
                 ownerSession = { session },
@@ -953,7 +953,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _ -> withdrawGate.await() },
+            withdrawOperation = { _, _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -1141,5 +1141,28 @@ class VoiceSharingSettingsViewModelTest {
         mainDispatcher.scheduler.advanceUntilIdle()
         assertEquals("the withdrawal request was issued despite the failed commit", 1, requestsIssued)
         assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
+    /**
+     * SIGNED-OUT TAP (spec ruling): with no account there is nothing on the server to withdraw.
+     * The tap sends NO request — not now, not later — even if an account signs in right after.
+     */
+    @Test
+    fun `a signed-out tap sends no request even when an account signs in afterwards`() = runTest {
+        var signedIn = false
+        var requestsIssued = 0
+        val vm = viewModel(
+            liveAccount = { if (signedIn) "user@example.com" else null },
+            onWithdrawIssue = { requestsIssued += 1 },
+        )
+        setProjection(null)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("PREMISE: signed out, the switch is off", vm.state.value.enrolled)
+
+        vm.withdraw()
+        signedIn = true // an account signs in immediately after the tap
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("a signed-out tap must never issue a withdrawal request", 0, requestsIssued)
+        assertFalse("the switch stays off", vm.state.value.enrolled)
     }
 }

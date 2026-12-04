@@ -79,6 +79,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             api = VoiceSharingAccountApi.create(retrofit.get()),
             state = state,
             currentAccountName = ::currentAccountName,
+            currentSession = ::ownerSessionGeneration,
             aurisToken = aurisToken, // the bearer SOURCE (Auris-issued only, no fallback branch)
             // A 401 here revokes only the AURIS credential (force a re-mint from the same account).
             // The upstream session is left alone -- clearing it would sign the user out of the
@@ -125,10 +126,11 @@ class VoiceSharingAccountStartup @Inject constructor(
         enrollOperation = { acceptedDisclosureVersion, applyUnderGuard ->
             operations.enroll(acceptedDisclosureVersion, applyUnderGuard)
         },
-        withdrawOperation = { applyUnderGuard, admittedAccount ->
+        withdrawOperation = { applyUnderGuard, admittedAccount, admittedSession ->
             // The epoch is captured from the fresh projection inside the account transaction. The
-            // admission's account rides through: a stale tap is refused at issue and at apply.
-            operations.withdraw(applyUnderGuard, admittedAccount)
+            // admission's account AND session ride through: a stale tap is refused at issue and at
+            // apply.
+            operations.withdraw(applyUnderGuard, admittedAccount, admittedSession)
         },
         deleteOperation = {
             operations.deleteData()

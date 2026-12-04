@@ -188,9 +188,18 @@ class VoiceSharingSettingsViewModel(
         val tappedSession = ownerSession()
         // THE TAP ITSELF CLOSES ADMISSION: synchronously, before this method
         // returns, the controller supersedes older enrollment effects and writes the durable
-        // WITHDRAWN record for the tapped account — under the account and intent fencing. The
-        // admission is carried into the request, which reuses the same attempt.
+        // WITHDRAWN record for the tapped account — under the account and intent fencing. A
+        // signed-out tap gets NO network path at all: there is nothing on the server to withdraw,
+        // so the local stop is the whole action and no request is ever issued for it, even if an
+        // account signs in afterwards. The admission is carried into the request, which reuses the
+        // same attempt.
         val admission = enrollmentController.admitWithdrawal()
+        if (admission == null) {
+            presentationStatus = SettingsOperationStatus.NONE
+            pendingOperation = PendingOperation.NONE
+            mutableState.value = renderFrom(isEnrolled())
+            return
+        }
         scope.launch {
             acceptChoiceRead(readChoiceFenced())
             if (generation != actionGeneration) return@launch

@@ -85,7 +85,7 @@ class EnrollmentController(
      * consults the fence at its effects, not trusting its issue.
      */
     private val enrollOperation: suspend (acceptedDisclosureVersion: String, applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
-    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?) -> VoiceSharingMutationResult,
+    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?, admittedSession: Long?) -> VoiceSharingMutationResult,
     private val deleteOperation: suspend () -> Boolean,
     private val clearLocalPending: () -> Unit,
     /**
@@ -257,6 +257,7 @@ class EnrollmentController(
                 fence.applyIfCurrent(attempt, ::sessionLive, effect = effect) != null
             },
             admission?.account,
+            admission?.ownerSession,
         )
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {

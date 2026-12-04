@@ -58,7 +58,7 @@ class SettingsSwitchEffectiveConsentTest {
         scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
         enrollmentController = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { 1L },

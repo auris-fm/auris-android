@@ -86,10 +86,11 @@ class IntegratedTapOrderingTest {
             onCredentialInvalid = { },
             onAurisCredentialRefused = { },
             savedSharingChoice = saved,
+            currentSession = { owner.sessionGeneration() },
         )
         controller = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
-            withdrawOperation = { mayApply, account -> operations.withdraw(mayApply, account) },
+            withdrawOperation = { mayApply, account, session -> operations.withdraw(mayApply, account, session) },
             deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },
@@ -172,12 +173,92 @@ class IntegratedTapOrderingTest {
      * the parked enrollment attempt and writes the durable WITHDRAWN record. When the enrollment's
      * answer is finally released, the fence refuses its effects — the stop stands.
      */
+    /**
+     * BOUND-ACCOUNT RACE AT ISSUE (spec ruling): the identity snapshot taken inside issue is
+     * validated against the admitted account AND session, before credential acquisition and again
+     * after it. Staged with a scripted identity: A at admission and at the entry check, B at the
+     * issue snapshot — a switch in the gap must produce ZERO PUTs.
+     */
+    @Test
+    fun `a withdrawal admitted for A sends nothing when the account switches to B before the request`() = runBlocking {
+        val savedStore = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        // Identity reads in order: admission (liveAccount, separate), the setVoiceSharing entry check (A),
+        // then the issue snapshot (B) — the switch lands in the check-to-snapshot gap, which the
+        // snapshot validation is what closes.
+        val identity = java.util.concurrent.ConcurrentLinkedQueue(listOf("a@example.com", "b@example.com"))
+        val ops = VoiceSharingAccountOperations(
+            api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
+            state = state,
+            currentAccountName = { identity.poll() ?: "b@example.com" },
+            aurisToken = ownerToken(owner),
+            onCredentialInvalid = { },
+            onAurisCredentialRefused = { },
+            savedSharingChoice = savedStore,
+            currentSession = { owner.sessionGeneration() },
+        )
+        val session = owner.sessionGeneration()
+        val boundController = EnrollmentController(
+            enrollOperation = { version, mayApply -> ops.enroll(version, mayApply) },
+            withdrawOperation = { mayApply, admittedAccount, admittedSession -> ops.withdraw(mayApply, admittedAccount, admittedSession) },
+            deleteOperation = { false },
+            clearLocalPending = { },
+            ownerSession = { session },
+            recordLocalWithdrawal = { tapped -> if (tapped == "a@example.com") savedStore.recordWithdrawn(tapped) else false },
+            liveAccount = { "a@example.com" },
+        )
+        val admission = boundController.admitWithdrawal()
+        assertTrue("PREMISE: the tap admitted for A", admission != null)
+
+        val outcome = boundController.withdraw(admission)
+        assertTrue("the stale admission must be refused", outcome is EnrollmentOutcome.Superseded || outcome is EnrollmentOutcome.Failed)
+        // setUp's seed GET was already consumed by the fixture (requestCount == 1). Anything MORE
+        // on the wire would be the withdrawal PUT going out for B.
+        assertEquals(
+            "a withdrawal admitted for A must not PUT anything for B (only the consumed seed GET exists)",
+            1,
+            server.requestCount,
+        )
+    }
+
+    /**
+     * PRE-TAP ANSWER STAGED AT THE LATCH (spec ruling): the GET is observed IN FLIGHT, then the
+     * tap-time write lands, then the answer is released — it must not republish ENROLLED.
+     */
+    @Test
+    fun `a refresh answer held at the latch cannot republish enrollment over the tap-time stop`() = runBlocking {
+        val account = owner.accountName!!
+        assertTrue("PREMISE: enrolled durably", saved.recordEnrolled(account, "epoch-1", "v3"))
+        val getLatch = CountDownLatch(1)
+        gated.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-1", disclosure = "v3")),
+            gate = getLatch,
+        )
+        val refresh = async(Dispatchers.IO) { operations.refreshProjection() }
+        assertEquals("GET", server.takeRequest(5, TimeUnit.SECONDS)!!.method) // the GET is in flight
+
+        // THE TAP: the admission's durable WITHDRAWN write while the answer is held.
+        assertTrue(saved.recordWithdrawn(account))
+
+        getLatch.countDown()
+        refresh.await()
+        assertEquals(
+            "the durable record still refuses",
+            SharingChoiceState.WITHDRAWN,
+            saved.read(account)?.state,
+        )
+        assertFalse(
+            "admission refuses",
+            saved.enrolledChoiceFor(account) != null,
+        )
+    }
+
     @Test
     fun `the tap-time admission supersedes a parked enrollment answer before it can apply`() = runBlocking {
         val account = owner.accountName!!
         val tapController = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
-            withdrawOperation = { mayApply, admitted -> operations.withdraw(mayApply, admitted) },
+            withdrawOperation = { mayApply, admitted, session -> operations.withdraw(mayApply, admitted, session) },
             deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },

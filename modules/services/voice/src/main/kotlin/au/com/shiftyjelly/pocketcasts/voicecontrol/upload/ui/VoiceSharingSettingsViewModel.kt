@@ -186,7 +186,7 @@ class VoiceSharingSettingsViewModel(
         presentationStatus = SettingsOperationStatus.NONE
         val generation = ++actionGeneration
         val tappedSession = ownerSession()
-        // THE TAP ITSELF CLOSES ADMISSION (PR 168 review): synchronously, before this method
+        // THE TAP ITSELF CLOSES ADMISSION: synchronously, before this method
         // returns, the controller supersedes older enrollment effects and writes the durable
         // WITHDRAWN record for the tapped account — under the account and intent fencing. The
         // admission is carried into the request, which reuses the same attempt.

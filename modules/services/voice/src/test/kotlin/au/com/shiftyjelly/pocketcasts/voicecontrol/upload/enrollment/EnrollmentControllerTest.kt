@@ -88,7 +88,7 @@ class EnrollmentControllerTest {
         onLocalWithdrawal: () -> Unit = {},
     ) = EnrollmentController(
         enrollOperation = { v, _ -> operations.enroll(v) },
-        withdrawOperation = { _ -> operations.withdraw() },
+        withdrawOperation = { _, _ -> operations.withdraw() },
         deleteOperation = { operations.deleteData() },
         clearLocalPending = onLocalWithdrawal,
         ownerSession = { session },
@@ -110,7 +110,7 @@ class EnrollmentControllerTest {
                 // BEFORE the result is inspected, which is exactly the property under test.
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session },
@@ -167,7 +167,7 @@ class EnrollmentControllerTest {
         // would be observed.
         val subject = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session },
@@ -240,7 +240,7 @@ class EnrollmentControllerTest {
         val session = java.util.concurrent.atomic.AtomicLong(7L)
         val subject = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session.get() },
@@ -300,7 +300,7 @@ class EnrollmentControllerTest {
                 // late success is allowed to reach the state flow at all.
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session },
@@ -347,7 +347,7 @@ class EnrollmentControllerTest {
                 mine.await()
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session },
@@ -386,7 +386,7 @@ class EnrollmentControllerTest {
                 gate.await()
                 VoiceSharingMutationResult.Failure
             },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { session },

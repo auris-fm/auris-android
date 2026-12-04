@@ -40,7 +40,7 @@ class OffTapLocalRecordControlTest {
         withdrawInvoked: CompletableDeferred<Unit>,
     ): EnrollmentController = EnrollmentController(
         enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-        withdrawOperation = { _ ->
+        withdrawOperation = { _, _ ->
             withdrawInvoked.complete(Unit)
             withdrawAnswer.await()
         },
@@ -110,7 +110,7 @@ class OffTapLocalRecordControlTest {
         // Offline is the same failure the operations layer reports: no network answer at all.
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
-            withdrawOperation = { _ -> VoiceSharingMutationResult.Failure },
+            withdrawOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             deleteOperation = { false },
             clearLocalPending = {},
             recordLocalWithdrawal = { store.recordWithdrawn(account) },

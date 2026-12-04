@@ -85,7 +85,7 @@ class EnrollmentController(
      * consults the fence at its effects, not trusting its issue.
      */
     private val enrollOperation: suspend (acceptedDisclosureVersion: String, applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
-    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
+    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?) -> VoiceSharingMutationResult,
     private val deleteOperation: suspend () -> Boolean,
     private val clearLocalPending: () -> Unit,
     /**
@@ -94,9 +94,15 @@ class EnrollmentController(
      * place while the request is in flight and after it fails, so no stale ENROLLED record resumes
      * admission. Returns true when the record is durably in place.
      */
-    private val recordLocalWithdrawal: () -> Boolean = { false },
+    private val recordLocalWithdrawal: (account: String?) -> Boolean = { false },
     /** Owner session each operation is issued under; a change drops in-flight results. */
     private val ownerSession: () -> Long,
+    /**
+     * The account name of the live session, or null. Presence is resolved from the ACTUAL account,
+     * never from the generation alone: a signed-in cold start has a live account while the
+     * generation is still 0, and a tap then must still be admitted.
+     */
+    private val liveAccount: () -> String? = { null },
     /**
      * Runs a block under the OWNER transaction, so an account/session transition cannot interleave
      * with a currency decision and its effect (reviewer e313b32c). Absent in tests that have no owner
@@ -196,7 +202,7 @@ class EnrollmentController(
     }
 
     /**
-     * THE TAP-TIME ADMISSION STEP (PR 168 review): supersede older enrollment effects, then write
+     * THE TAP-TIME ADMISSION STEP: supersede older enrollment effects, then write
      * the durable WITHDRAWN record — synchronously, bound to the tapped session, before any async
      * work starts. The returned admission MUST be carried into [withdraw] so the request reuses the
      * SAME attempt instead of issuing a second intent (a second supersede would invalidate the
@@ -206,9 +212,13 @@ class EnrollmentController(
         val scoped = underOwnerTransaction
         val step: () -> WithdrawalAdmission? = {
             val session = ownerSession()
-            if (session == 0L) null else {
+            // Presence comes from the REAL account: a signed-in cold start has generation 0.
+            val account = liveAccount()
+            if (session == 0L && account.isNullOrBlank()) {
+                null
+            } else {
                 val attempt = fence.supersedeAndIssue(session)
-                WithdrawalAdmission(attempt, session, recordLocalWithdrawal())
+                WithdrawalAdmission(attempt, session, account, recordLocalWithdrawal(account))
             }
         }
         return if (scoped != null) scoped { step() } as WithdrawalAdmission? else step()
@@ -231,18 +241,21 @@ class EnrollmentController(
         // it and superseded older intents (the Settings entry point always passes [admission]), the
         // request carries THAT attempt: issuing a second intent here would supersede the admission
         // itself. Without an admission (legacy callers), this path writes and supersedes itself.
-        if (admission?.recorded != true) recordLocalWithdrawal()
+        if (admission?.recorded != true) recordLocalWithdrawal(admission?.account)
         mutableState.value = EnrollmentState.Pending
         val attempt = admission?.attempt ?: fence.supersedeAndIssue(ownerSession())
         // NOT serialized behind the enrollment lock. Serializing here would make the user's stop wait
         // for the very request they are stopping — the deadlock this control produced. The withdrawal
         // is already the newest intent, and the fence guarantees the older enrollment cannot apply, so
         // the two requests need not be ordered against each other.
-        val result = withdrawOperation { effect ->
-            // Same critical-section guard as enroll: the withdrawal's effects also run under the
-            // fence lock, so its answer cannot interleave with a newer intent's either.
-            fence.applyIfCurrent(attempt, ::sessionLive, effect = effect) != null
-        }
+        val result = withdrawOperation(
+            { effect ->
+                // Same critical-section guard as enroll: the withdrawal's effects also run under
+                // the fence lock, so its answer cannot interleave with a newer intent's either.
+                fence.applyIfCurrent(attempt, ::sessionLive, effect = effect) != null
+            },
+            admission?.account,
+        )
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentState.Applied
@@ -277,5 +290,7 @@ class EnrollmentController(
 data class WithdrawalAdmission(
     val attempt: MutationFence.Attempt,
     val ownerSession: Long,
+    /** The account that received the tap; the request is issued for THIS identity or refused. */
+    val account: String?,
     val recorded: Boolean,
 )

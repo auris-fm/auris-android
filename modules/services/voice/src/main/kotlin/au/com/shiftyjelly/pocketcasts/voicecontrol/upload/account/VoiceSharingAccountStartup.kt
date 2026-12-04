@@ -104,15 +104,20 @@ class VoiceSharingAccountStartup @Inject constructor(
      */
     /**
      * The account-scoped durable WITHDRAWN writer, shared by the controller's withdrawal and the
-     * settings ViewModel's tap-time admission close (PR 168): ONE path, ONE record, no second flag.
+     * settings ViewModel's tap-time admission close: ONE path, ONE record, no second flag.
      */
-    fun localWithdrawalWriter(): () -> Boolean = {
-        // The account read and the durable write run under the publication lock, the same scope a
-        // refresh answer's check+persist takes (PR 168 review): the stop binds to the account that
-        // received the tap and cannot interleave with a refresh republishing enrollment.
+    fun localWithdrawalWriter(): (account: String?) -> Boolean = { tappedAccount ->
+        // The durable write runs under the publication lock, the same scope a refresh answer's
+        // check+persist takes: the stop binds to the account that received the tap and cannot
+        // interleave with a refresh republishing enrollment.
         state.underPublicationLock {
-            val account = currentAccountName()
-            if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
+            // A stale tap (the account changed under it) writes NOTHING: only the tapped account's
+            // own record is ever stopped, and never the replacement account's.
+            if (tappedAccount.isNullOrBlank() || currentAccountName() != tappedAccount) {
+                false
+            } else {
+                savedSharingChoice.recordWithdrawn(tappedAccount)
+            }
         }
     }
 
@@ -120,15 +125,17 @@ class VoiceSharingAccountStartup @Inject constructor(
         enrollOperation = { acceptedDisclosureVersion, applyUnderGuard ->
             operations.enroll(acceptedDisclosureVersion, applyUnderGuard)
         },
-        withdrawOperation = { applyUnderGuard ->
-            // The epoch is captured from the fresh projection inside the account transaction.
-            operations.withdraw(applyUnderGuard)
+        withdrawOperation = { applyUnderGuard, admittedAccount ->
+            // The epoch is captured from the fresh projection inside the account transaction. The
+            // admission's account rides through: a stale tap is refused at issue and at apply.
+            operations.withdraw(applyUnderGuard, admittedAccount)
         },
         deleteOperation = {
             operations.deleteData()
         },
         clearLocalPending = clearLocalPending,
         recordLocalWithdrawal = localWithdrawalWriter(),
+        liveAccount = ::currentAccountName,
         // Results are fenced to the account they were issued under, so an account switch
         // mid-flight cannot apply one account's outcome to another's screen.
         ownerSession = { ownerSessionGeneration() },

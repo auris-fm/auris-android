@@ -52,7 +52,7 @@ class VoiceSharingAccountState {
     /**
      * Runs [block] under the SAME lock [publish] takes. The tap-time durable WITHDRAWN write and a
      * refresh answer's consent check+persist run inside this scope, so a refresh that passed its
-     * WITHDRAWN check before the tap cannot persist ENROLLED after it (PR 168 review): the two
+     * WITHDRAWN check before the tap cannot persist ENROLLED after it: the two
      * sequences are totally ordered.
      */
     fun <T> underPublicationLock(block: () -> T): T = synchronized(lock) { block() }

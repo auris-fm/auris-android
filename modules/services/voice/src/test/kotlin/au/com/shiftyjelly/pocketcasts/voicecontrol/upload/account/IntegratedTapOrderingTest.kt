@@ -89,7 +89,7 @@ class IntegratedTapOrderingTest {
         )
         controller = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
-            withdrawOperation = { mayApply -> operations.withdraw(mayApply) },
+            withdrawOperation = { mayApply, account -> operations.withdraw(mayApply, account) },
             deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },

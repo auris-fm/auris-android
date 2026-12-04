@@ -105,7 +105,8 @@ class VoiceSharingSettingsViewModelTest {
         onWithdrawIssue: (() -> Unit)? = null,
         cancelInFlightUpload: () -> Unit = {},
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
-        recordLocalWithdrawal: () -> Boolean = { false },
+        recordLocalWithdrawal: (String?) -> Boolean = { false },
+        liveAccount: () -> String? = { "user@example.com" },
         savedChoice: (suspend () -> au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice?)? = null,
     ): VoiceSharingSettingsViewModel {
         // Mirrors what the production store holds given the projection the test published: apply()
@@ -143,7 +144,7 @@ class VoiceSharingSettingsViewModelTest {
                 onEnrollIssue?.invoke()
                 enrollGate.await()
             },
-            withdrawOperation = { _ ->
+            withdrawOperation = { _, _ ->
                 onWithdrawIssue?.invoke()
                 withdrawGate.await()
             },
@@ -151,6 +152,7 @@ class VoiceSharingSettingsViewModelTest {
             clearLocalPending = {},
             recordLocalWithdrawal = recordLocalWithdrawal,
             ownerSession = ownerSession,
+            liveAccount = liveAccount,
         )
         return VoiceSharingSettingsViewModel(
             projection = projection,
@@ -566,7 +568,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -598,7 +600,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -639,7 +641,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -671,7 +673,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -745,7 +747,7 @@ class VoiceSharingSettingsViewModelTest {
         var deletions = 0
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = {
                 deletions++
                 deleteGate.await()
@@ -789,7 +791,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -822,7 +824,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { session },
@@ -854,7 +856,7 @@ class VoiceSharingSettingsViewModelTest {
             projection = projection,
             enrollmentController = EnrollmentController(
                 enrollOperation = { _, _ -> enrollGate2.await() },
-                withdrawOperation = { _ -> withdrawGate2.await() },
+                withdrawOperation = { _, _ -> withdrawGate2.await() },
                 deleteOperation = { deleteGate2.await() },
                 clearLocalPending = {},
                 ownerSession = { session },
@@ -951,7 +953,7 @@ class VoiceSharingSettingsViewModelTest {
         lateinit var vm: VoiceSharingSettingsViewModel
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _ -> withdrawGate.await() },
+            withdrawOperation = { _, _ -> withdrawGate.await() },
             deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
@@ -994,7 +996,7 @@ class VoiceSharingSettingsViewModelTest {
         )
     }
     /**
-     * ENTRY-POINT ADMISSION (reviewer evidence, PR 168): the Off tap must close capture admission
+     * ENTRY-POINT ADMISSION: the Off tap must close capture admission
      * BEFORE the first async step. The choice read is held; the durable record must already
      * refuse (and nothing must have been cancelled) before that read is released.
      */
@@ -1011,7 +1013,7 @@ class VoiceSharingSettingsViewModelTest {
         )
         // The production account-scoped writer (VoiceSharingAccountStartup.enrollmentController's
         // recordLocalWithdrawal), pointed at the same durable store admission reads.
-        val writer = { store.recordWithdrawn(account) }
+        val writer: (String?) -> Boolean = { store.recordWithdrawn(account) }
         // The FIRST async step of the tap: the choice read. Armed just before withdraw(), it is
         // held, so everything after it cannot have run when the assertion below fires.
         val choiceReadReleased = CompletableDeferred<Unit>()
@@ -1050,4 +1052,87 @@ class VoiceSharingSettingsViewModelTest {
         assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
     }
 
+    /**
+     * SIGNED-IN COLD START (reviewer evidence): the owner generation is still 0 on a normal
+     * signed-in start. Presence must come from the live ACCOUNT, not the generation, so the tap
+     * still admits and refuses immediately.
+     */
+    @Test
+    fun `a signed-in cold start with owner generation zero is still admitted at the tap`() = runTest {
+        val account = "user@example.com"
+        val persistence =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        val writer: (String?) -> Boolean = { tapped -> if (tapped == account) store.recordWithdrawn(account) else false }
+        val vm = viewModel(
+            ownerSession = { 0L },
+            recordLocalWithdrawal = writer,
+            savedChoice = { store.enrolledChoiceFor(account) },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        vm.withdraw()
+        assertEquals(
+            "a signed-in cold start still closes admission synchronously",
+            null,
+            store.enrolledChoiceFor(account),
+        )
+        withdrawGate.release.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.WITHDRAWN))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
+    /**
+     * FAILED DURABLE WRITE (spec ruling): the request still goes out, and the stale record is
+     * retired by the applied withdrawal answer; the durable axis refuses once the answer lands.
+     */
+    @Test
+    fun `a failed durable write still sends the request and retires the stale record`() = runTest {
+        val account = "user@example.com"
+        val persistence =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        persistence.failWrites = true // every durable write now fails
+        var requests = 0
+        // SharedPreferences semantics: a failed commit leaves the NEW value in memory. Modeled as a
+        // memory projection that still answers ENROLLED until the applied answer's value lands.
+        var memoryAnswer: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice? = null
+        val vm = viewModel(
+            recordLocalWithdrawal = { tapped -> if (tapped == account) { requests += 1; false } else false },
+            savedChoice = { memoryAnswer ?: store.enrolledChoiceFor(account) },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        vm.withdraw()
+        assertEquals("the tap attempted the durable write once", 1, requests)
+        // PREMISE: the failed write left the stale durable record standing.
+        assertTrue(store.enrolledChoiceFor(account) != null)
+        // The request still goes out; its applied answer retires the stale record (in memory,
+        // since the commit failed).
+        memoryAnswer = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice(
+            account = account,
+            state = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.WITHDRAWN,
+            epoch = "epoch-2",
+            acceptedDisclosureVersion = null,
+        )
+        withdrawGate.release.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.WITHDRAWN))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
 }

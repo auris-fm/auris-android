@@ -99,12 +99,17 @@ class VoiceSharingAccountOperations(
         enrolled: Boolean,
         acceptedDisclosureVersion: String?,
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedAccount: String? = null,
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
+        // A stale admission is refused at the boundary, before anything goes on the wire.
+        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+            return VoiceSharingMutationResult.Failure
+        }
         val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null)
             ?: return VoiceSharingMutationResult.Failure
         return when (val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }) {
-            is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard)
+            is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard, admittedAccount)
             is Outcome.Done, is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
         }
     }
@@ -122,11 +127,25 @@ class VoiceSharingAccountOperations(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
     ): VoiceSharingMutationResult = setVoiceSharing(enrolled = true, acceptedDisclosureVersion = acceptedDisclosureVersion, applyUnderGuard = applyUnderGuard)
 
-    suspend fun withdraw(applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() }): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard)
+    /**
+     * [admittedAccount] is the account the user's tap was admitted for. The withdrawal is issued and
+     * applied ONLY while that account still owns the session — the identity is resolved once here at
+     * issue time and checked again at apply time, so an account switch after the tap can never send
+     * or persist a withdrawal for the replacement account.
+     */
+    suspend fun withdraw(
+        applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedAccount: String? = null,
+    ): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount)
 
-    private fun appliedOrFailure(json: String, issued: Issued, applyUnderGuard: (() -> Boolean) -> Boolean): VoiceSharingMutationResult {
+    private fun appliedOrFailure(
+        json: String,
+        issued: Issued,
+        applyUnderGuard: (() -> Boolean) -> Boolean,
+        admittedAccount: String? = null,
+    ): VoiceSharingMutationResult {
         val projection = state.parseProjection(json) ?: return VoiceSharingMutationResult.Failure
-        return if (apply(json, issued, fromRefresh = false, applyUnderGuard = applyUnderGuard)) {
+        return if (apply(json, issued, fromRefresh = false, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount)) {
             VoiceSharingMutationResult.Applied(projection)
         } else {
             VoiceSharingMutationResult.Failure
@@ -145,13 +164,14 @@ class VoiceSharingAccountOperations(
         issued: Issued,
         fromRefresh: Boolean,
         applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
+        admittedAccount: String? = null,
     ): Boolean {
         // A REFRESH answer is checked and persisted under the publication lock, the same scope the
-        // tap-time WITHDRAWN write takes (PR 168 review): without it, a refresh that passed its
+        // tap-time WITHDRAWN write takes: without it, a refresh that passed its
         // WITHDRAWN check just before the tap could persist ENROLLED just after it and reopen
         // collection. Mutation answers keep the fence as their guard (see below).
         if (fromRefresh) return state.underPublicationLock { applyInternal(json, issued, fromRefresh = true, applyUnderGuard) }
-        return applyInternal(json, issued, fromRefresh = false, applyUnderGuard)
+        return applyInternal(json, issued, fromRefresh = false, applyUnderGuard, admittedAccount)
     }
 
     private fun applyInternal(
@@ -159,7 +179,11 @@ class VoiceSharingAccountOperations(
         issued: Issued,
         fromRefresh: Boolean,
         applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
+        admittedAccount: String? = null,
     ): Boolean {
+        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+            return false // the tap's account no longer owns the session: never apply onto it
+        }
         // ONE account read for the whole decision (bot review 5f2dd8e55b): a second read could
         // land after an account switch and persist the old account's answer under the new one.
         val account = currentAccountName()

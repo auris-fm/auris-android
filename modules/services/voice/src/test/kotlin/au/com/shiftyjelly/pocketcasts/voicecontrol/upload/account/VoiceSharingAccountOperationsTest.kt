@@ -438,6 +438,49 @@ class VoiceSharingAccountOperationsTest {
         )
     }
 
+    /**
+     * TAP-TIME STOP vs PRE-TAP ANSWER: the durable WITHDRAWN record is written at the
+     * tap, BEFORE any request. A refresh answer that was issued before the tap and resolves after
+     * it must not republish ENROLLED over the record.
+     */
+    @Test
+    fun `a refresh answering ENROLLED after the tap-time withdrawal write cannot reopen admission`() = runTest {
+        val saved = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence(),
+        )
+        val ops = VoiceSharingAccountOperations(
+            api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
+            state = state,
+            currentAccountName = { owner.accountName },
+            aurisToken = ownerToken(owner),
+            onCredentialInvalid = {},
+            onAurisCredentialRefused = {},
+            savedSharingChoice = saved,
+        )
+        issueBearer("token-a")
+        assertTrue(
+            "PREMISE: enrolled durably",
+            saved.recordEnrolled(owner.accountName!!, "epoch-2", "v3"),
+        )
+        // THE TAP-TIME WRITE lands first (the admission step), THEN the pre-tap GET's ENROLLED
+        // answer resolves.
+        assertTrue(saved.recordWithdrawn(owner.accountName!!))
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-2", disclosure = "v3")),
+        )
+        assertFalse("the pre-tap ENROLLED answer must not be applied over the stop", ops.refreshProjection())
+        assertEquals(
+            "the durable record still refuses",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.WITHDRAWN,
+            saved.read(owner.accountName!!)?.state,
+        )
+        assertFalse(
+            "admission refuses",
+            saved.enrolledChoiceFor(owner.accountName) != null,
+        )
+    }
+
     @Test
     fun `a tap's PUT answer wins over a refresh issued before it and delivered before the answer`() = runTest {
         val saved = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(

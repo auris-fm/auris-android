@@ -146,6 +146,21 @@ class FocusManager(
             .setAudioAttributes(attributes).build()
     }
 
+    // Set by the voice pipeline just before its own duckable focus request: the transient
+    // can-duck loss this causes is ours, so the episode must duck, not pause. Consumed by the
+    // first can-duck loss; a third party's loss after a cleared or consumed mark is unaffected.
+    private var voiceAnswerDuckLossExpected = false
+
+    /** Mark the next transient can-duck loss as caused by our own voice answer's duck request. */
+    fun expectVoiceAnswerDuckLoss() {
+        voiceAnswerDuckLossExpected = true
+    }
+
+    /** Withdraw the mark when the duck request never landed (the request was rejected). */
+    fun clearVoiceAnswerDuckLossExpectation() {
+        voiceAnswerDuckLossExpected = false
+    }
+
     override fun onAudioFocusChange(focusChange: Int) {
         val focusString = androidAudioFocusToString(focusChange)
         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "On audio focus change: $focusString")
@@ -172,17 +187,24 @@ class FocusManager(
                 timeFocusLost = System.currentTimeMillis()
                 deviceRemovedWhileFocusLost = false
 
+                // OUR OWN ANSWER'S DUCK: the episode must lower its volume, never pause, no matter
+                // what the play-over-notification setting says. Consumed at arrival, so a later
+                // third-party loss follows the setting again.
+                val voiceAnswerDuck = voiceAnswerDuckLossExpected && focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+                if (voiceAnswerDuckLossExpected) {
+                    voiceAnswerDuckLossExpected = false
+                }
                 if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && previousAudioFocus == AUDIO_FOCUSED) {
                     LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Audio focus lost (can duck). Delaying notification by ${DUCK_LOSS_DELAY_MS}ms")
                     pendingDuckLossJob?.cancel()
                     pendingDuckLossJob = coroutineScope.launch(mainThreadContext) {
                         delay(DUCK_LOSS_DELAY_MS)
-                        val playOverNotification = canDuck()
+                        val playOverNotification = if (voiceAnswerDuck) PlayOverNotificationSetting.DUCK else canDuck()
                         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Audio focus lost (can duck) after delay. Play over notification: $playOverNotification, is transient: $isLostTransient")
                         focusChangeListener.onFocusLoss(playOverNotification, isLostTransient)
                     }
                 } else {
-                    val playOverNotification = canDuck()
+                    val playOverNotification = if (voiceAnswerDuck) PlayOverNotificationSetting.DUCK else canDuck()
                     LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Audio focus lost. Play over notification: $playOverNotification, is transient: $isLostTransient")
                     focusChangeListener.onFocusLoss(playOverNotification, isLostTransient)
                 }

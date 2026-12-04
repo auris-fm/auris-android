@@ -6934,46 +6934,60 @@ class CloudRouteSinkTest {
             }
         }
         timber.log.Timber.plant(tree)
+        // Each turn gets its OWN live socket; the driver feeds the frame while that turn's
+        // listener is still the live one — a frame pushed into a retired listener proves nothing
+        // about the production path.
+        // The factory reads the CURRENT turn's socket; the test sets it before launching each turn.
+        var currentClient: CapturingWebSocketClient? = null
+        val hostileWireId = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
         try {
-            val wireClient = CapturingWebSocketClient()
             val deps = TestDeps(
                 templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
                 transportFactory = { _, _, observer ->
                     au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
                         "https://example.invalid",
-                        wireClient,
+                        currentClient!!,
                         observer,
                     )
                 },
             )
-            val driver = Thread {
-                try {
-                    val deadline = System.currentTimeMillis() + 5_000
-                    while (wireClient.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    wireClient.listener!!.onOpen(wireClient.socket, upgrading)
-                    while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    // A KNOWN protocol kind whose payload still fails decoding: the persisted line
-                    // must name `action`, not collapse it into the unknown marker.
-                    wireClient.listener!!.onMessage(wireClient.socket, """{"type":"action","tool":"playback"}""")
-                    Thread.sleep(100)
-                    wireClient.listener!!.onMessage(wireClient.socket, """{"type":"seek\u0000to\u00e9villain","x":1}""")
-                } catch (t: Throwable) {
-                    t.printStackTrace()
-                }
-            }
-            val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-            val turn = turnScope.launch {
-                runCatching {
-                    kotlinx.coroutines.withTimeout(8_000) {
-                        deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+            suspend fun drive(client: CapturingWebSocketClient, frame: String): Thread {
+                val driver = Thread {
+                    try {
+                        val deadline = System.currentTimeMillis() + 5_000
+                        while (client.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        client.listener!!.onOpen(client.socket, upgrading)
+                        while (client.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+                        client.listener!!.onMessage(client.socket, frame)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
                     }
                 }
+                driver.start()
+                return driver
             }
-            driver.start()
-            turn.join()
-            turnScope.cancel()
-            driver.join()
+            suspend fun runTurn(wireId: String, frame: String) {
+                val client = CapturingWebSocketClient()
+                currentClient = client
+                val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+                lateinit var driver: Thread
+                val turn = turnScope.launch {
+                    runCatching {
+                        kotlinx.coroutines.withTimeout(8_000) {
+                            deps.sink().routeToCloud("question", playbackContext, admitted = wireId)
+                        }
+                    }
+                }
+                driver = drive(client, frame)
+                turn.join()
+                turnScope.cancel()
+                driver.join()
+            }
+            runTurn(testWireId, """{"type":"action","tool":"playback"}""")
+            runTurn(hostileWireId, """{"type":"seek\u0000to\u00e9villain","x":1}""")
+            Unit
+
             val warnings = lines.filter { it.startsWith("Cloud route frame could not be decoded") }
             assertEquals(
                 "both decode failures must be logged: $warnings",
@@ -6981,21 +6995,27 @@ class CloudRouteSinkTest {
                 warnings,
             )
             assertFalse("raw frame text must stay out: $warnings", warnings.any { it.contains("villain") })
-            // PERSISTED support log, not just logcat: both decode failures must be visible there
-            // with the bounded origin, and the allowlisted protocol token must survive verbatim
-            // while the hostile kind collapses to the fixed marker.
+            // PERSISTED support log, awaited per token — persistence is asynchronous, so each
+            // exact token is awaited in its own capture poll.
             val knownKind = awaitCaptureLine(
                 capture,
                 "reason=TurnTerminalReceived",
                 testWireId,
-                alsoContains = "terminal_origin=LOCAL_PARSE_ERROR",
+                alsoContains = "error_code=action",
             )
-            assertTrue("the known kind must persist verbatim: $knownKind", knownKind.contains("error_code=action"))
-            val unknownKind = capture.lines().lastOrNull {
-                it.contains("reason=TurnTerminalReceived") && it.contains("request_id=$testWireId") && it.contains("terminal_origin=LOCAL_PARSE_ERROR")
-            }
-            assertNotNull("the hostile frame must also reach the persisted log", unknownKind)
-            assertTrue("the hostile kind must collapse to the marker: $unknownKind", unknownKind!!.contains("error_code=unrecognized"))
+            assertTrue("the known kind must persist with the parse-failure origin: $knownKind", knownKind.contains("terminal_origin=LOCAL_PARSE_ERROR"))
+            val unknownKind = awaitCaptureLine(
+                capture,
+                "reason=TurnTerminalReceived",
+                hostileWireId,
+                alsoContains = "error_code=unrecognized",
+            )
+            assertTrue("the hostile kind must persist with the parse-failure origin: $unknownKind", unknownKind.contains("terminal_origin=LOCAL_PARSE_ERROR"))
+            // Raw frame text must stay out of the PERSISTED capture as well as debug output.
+            assertFalse(
+                "raw frame text must stay out of the persisted log",
+                capture.lines().any { it.contains("villain") },
+            )
         } finally {
             timber.log.Timber.uproot(tree)
             capture.close()

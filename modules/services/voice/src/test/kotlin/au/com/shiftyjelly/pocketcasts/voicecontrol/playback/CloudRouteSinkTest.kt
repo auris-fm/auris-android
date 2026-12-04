@@ -6971,6 +6971,89 @@ class CloudRouteSinkTest {
         }
     }
 
+    @Test
+    @Suppress("DEPRECATION_ERROR")
+    fun `the estimated seek call boundary is visible while the owner call is still suspended`() {
+        // The unmapped-timing fake forces the estimated-correction path. REAL TIME: the assertion
+        // is about the line existing WHILE the owner call is parked inside the fake seek.
+        kotlinx.coroutines.runBlocking {
+            val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+            try {
+                val deps = TestDeps(
+                    fingerprintTimingManager = mock<FingerprintTimingManager>(),
+                    events = flowOf(
+                        CloudRouteEvent.Action(
+                            tool = "playback",
+                            action = "seek_to",
+                            params = mapOf("reference_position_ms" to 45_000_000L),
+                        ),
+                        CloudRouteEvent.Done(1, 0),
+                    ),
+                )
+                deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
+                val scope = kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+                )
+                val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
+                try {
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (capture.lines().none {
+                                it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") && it.contains("call/seek_to/reference")
+                            }
+                        ) kotlinx.coroutines.delay(10)
+                    }
+                    assertTrue(
+                        "a suspended owner call must not carry a dispatch line",
+                        capture.lines().none { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") },
+                    )
+                    deps.playback.seekGate?.complete(Unit)
+                    turn.join()
+                    val dispatched = capture.lines().firstOrNull { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") }
+                    assertNotNull("the released estimated seek must dispatch: $dispatched", dispatched)
+                } finally {
+                    deps.playback.seekGate?.complete(Unit)
+                    scope.cancel()
+                }
+            } finally {
+                capture.close()
+            }
+        }
+    }
+
+    @Test
+    fun `a seek with no episode binding emits no call marker`() = runTest {
+        // The call boundary must stay BELOW the guards: an action refused before the owner is
+        // invoked leaves no ActionCalling line, so a missing marker can never be mistaken for a
+        // call that threw or hung.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                fingerprintTimingManager = mock<FingerprintTimingManager>(),
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", PlaybackContext(episodeId = "", clientPositionMs = 0L), admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=episode_binding_missing",
+            )
+            assertTrue(
+                "no call marker may precede the guard refusal: ${capture.lines().filter { it.contains("ActionCalling") }}",
+                capture.lines().none { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
     /** Deadline-bounded persisted-line lookup by reason and request ID, with an optional extra token. */
     private suspend fun awaitCaptureLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,

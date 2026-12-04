@@ -106,13 +106,18 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         override fun supportsVideo() = false
         override fun setPodcast(podcast: Podcast?) {}
         override fun setEpisode(episode: BaseEpisode, preferStream: Boolean) {}
+        /** Thread of the last volume write: the give-up release must write on the player's main thread. */
+        var volumeWriteThreadName: String? = null
         override fun setVolume(volume: Float) {
+            installedVolumeWriteThreadName = Thread.currentThread().name
             duckVolume = volume
             playerVolume = volume
         }
     }
 
     private var playerPaused = false
+    /** Thread name captured by the currently installed (outer) fake player's setVolume. */
+    private var installedVolumeWriteThreadName: String? = null
 
     /**
      * The PRODUCTION factory seam: the manager calls createSimplePlayer and, in production, gets a
@@ -123,13 +128,17 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     private inner class RecordingPlayerFactory : PlayerFactory {
         var created: FakeLocalPlayer? = null
         var createCalls = 0
+        val createdPlayers = mutableListOf<FakeLocalPlayer>()
         override fun createCastPlayer(onPlayerEvent: (Player, PlayerEvent) -> Unit): Player = error("cast player not expected")
         override fun createSimplePlayer(
             onPlayerEvent: (Player, PlayerEvent) -> Unit,
             startVolume: () -> Float,
         ): Player {
             createCalls++
-            return FakeLocalPlayer(onPlayerEvent, startVolume).also { created = it }
+            return FakeLocalPlayer(onPlayerEvent, startVolume).also {
+                created = it
+                createdPlayers += it
+            }
         }
     }
 
@@ -307,6 +316,8 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         var handlePlayVolume = LocalPlayer.VOLUME_NORMAL
         var handlePlayCalls = 0
         var handleVolume = LocalPlayer.VOLUME_NORMAL
+        /** The thread of the last volume write: the player's own setVolume runs on its thread. */
+        var volumeWriteThreadName: String? = null
         val playingEvents = localPlayingEvents
         override fun handlePrepare() {}
         override fun handleStop() {}
@@ -331,6 +342,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         override val isRemote = false
         override suspend fun isPlaying() = playingEvents.isNotEmpty()
         override fun setVolume(volume: Float) {
+            volumeWriteThreadName = Thread.currentThread().name
             handleVolume = volume
             playerVolume = volume
         }
@@ -449,9 +461,19 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         // Focus is then given UP by an outright pause: no GAIN callback will arrive, so the
-        // cause must be released on the give-up path itself.
-        kotlinx.coroutines.runBlocking { manager.pauseSuspend() }
+        // cause must be released on the give-up path itself. Launched on Default — this thread
+        // IS the Robolectric main thread, and pauseSuspend now hops to it for the release.
+        manager.launch { manager.pauseSuspend() }
+        awaitPlayerPaused()
         shadowOf(android.os.Looper.getMainLooper()).idle()
+        // The give-up release reaches the player's setVolume synchronously; a real player
+        // refuses off-thread writes, so it must land on MAIN (red while the release ran on
+        // the caller's dispatcher).
+        assertTrue(
+            "the pause's give-up release must write volume on the player's main thread; was: " +
+                installedVolumeWriteThreadName,
+            installedVolumeWriteThreadName!!.startsWith(Thread.currentThread().name),
+        )
 
         // The next play must start at NORMAL: the arbiter must not be holding the stale cause.
         manager.player = null
@@ -478,6 +500,13 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             LocalPlayer.VOLUME_NORMAL,
             resumed.handlePlayVolume,
             0f,
+        )
+        // The arbiter's release reaches the player's setVolume synchronously, and a real player
+        // refuses off-thread writes: the write must have run on MAIN, the player's own thread.
+        assertTrue(
+            "the resumed play's volume write must run on the player's main thread; was: " +
+                resumed.volumeWriteThreadName,
+            resumed.volumeWriteThreadName!!.startsWith("SDK 23 Main Thread"),
         )
         // Stop the manager's background timers and the resume launch so no uncaught completion
         // leaks into other tests in this JVM.

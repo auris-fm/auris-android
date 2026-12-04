@@ -1101,8 +1101,10 @@ open class PlaybackManager @Inject constructor(
             focusManager.giveUpAudioFocus()
             // Focus is abandoned outright: no GAIN will arrive, so the third-party DUCK cause
             // must be released here or the arbiter would hold it forever and every later play
-            // would start at the ducked volume. A held voice-answer cause is untouched.
-            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
+            // would start at the ducked volume. A held voice-answer cause is untouched. Ordered
+            // on MAIN, the player's thread: an effective-volume change reaches the player's
+            // setVolume synchronously, and the player refuses off-thread writes.
+            withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
             playbackStateRelay.blockingFirst().let { playbackState ->
                 // The pause's source rides ON this emission, so an observer processing it later
                 // attributes the stop to the command that caused it rather than to whatever command
@@ -1196,10 +1198,11 @@ open class PlaybackManager @Inject constructor(
 
         audioNoisyManager.unregister()
         focusManager.giveUpAudioFocus()
-        // Shutdown abandons focus permanently; release the third-party DUCK cause (see pause).
-        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         withContext(Dispatchers.Main) {
+            // Shutdown abandons focus permanently; release the third-party DUCK cause on the
+            // player's thread (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -3092,8 +3095,10 @@ open class PlaybackManager @Inject constructor(
         }
         // A synchronously granted focus request delivers no GAIN callback, so the stale
         // third-party DUCK cause is released here: the play that follows must start at NORMAL
-        // (the start volume reads the arbiter). A held voice-answer cause is untouched.
-        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
+        // (the start volume reads the arbiter). A held voice-answer cause is untouched. Awaited
+        // on MAIN, not posted: it must land BEFORE the player reads its start volume, and it
+        // writes the player's setVolume, which refuses off-thread calls.
+        withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
 
         cancelPauseTimer()
         setupBufferUpdateTimer(episode)

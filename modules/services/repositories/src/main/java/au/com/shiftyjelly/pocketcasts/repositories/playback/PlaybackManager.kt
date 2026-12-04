@@ -2542,18 +2542,22 @@ open class PlaybackManager @Inject constructor(
     /** TRUE while a LOCAL player is playing and WE hold audio focus: the in-app duck's admission. */
     fun isLocalPlaybackWithFocus(): Boolean = isPlaying() && player?.isRemote != true && focusManager.isFocused
 
+    private val mainThreadWrites = android.os.Handler(android.os.Looper.getMainLooper())
+
     /**
      * Lower the episode player's volume in-app as the VOICE ANSWER cause, without touching audio
      * focus. Concurrent causes (a third party's DUCK loss) are honoured by the arbiter: ours ducks
-     * on top of theirs, and theirs lifting does not lift ours.
+     * on top of theirs, and theirs lifting does not lift ours. Routed onto the MAIN thread: the
+     * player's volume is written on the player's application thread, the same thread FocusManager
+     * delivers focus changes on, so all cause arrivals are ordered.
      */
     fun duckEpisodeVolume() {
-        episodeVolumeArbiter.acquire(CAUSE_VOICE_ANSWER)
+        mainThreadWrites.post { episodeVolumeArbiter.acquire(CAUSE_VOICE_ANSWER) }
     }
 
     /** Drop the VOICE ANSWER cause; full volume returns only when no other cause remains. */
     fun restoreEpisodeVolume() {
-        episodeVolumeArbiter.release(CAUSE_VOICE_ANSWER)
+        mainThreadWrites.post { episodeVolumeArbiter.release(CAUSE_VOICE_ANSWER) }
     }
 
     override fun onFocusGain(shouldResume: Boolean) {
@@ -2608,6 +2612,11 @@ open class PlaybackManager @Inject constructor(
             episodeVolumeArbiter.acquire(CAUSE_THIRD_PARTY_DUCK)
             return
         }
+
+        // UPSTREAM RESET (kept verbatim): a non-DUCK setting (a pause loss) leaves the player's
+        // volume at normal. A voice-answer duck held across this loss has nothing to lower — the
+        // episode is paused — and our restore releases the cause without resuming.
+        player.setVolume(LocalPlayer.VOLUME_NORMAL)
     }
 
     override fun onFocusRequestFailed() {

@@ -12,28 +12,33 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companio
  * duck from clobbering a third party's DUCK loss, and a focus GAIN from lifting our answer's
  * duck while it is still held.
  *
- * [apply] is the player's volume write. It runs on the caller's thread, like every other
- * `setVolume` call site today; the causes set is concurrent-safe, and per-cause acquire/release
- * are expected to be serialized by the caller that owns that cause.
+ * [apply] is the player's volume write. Callers route acquire/release onto the player's owning
+ * (main/application) thread — [PlaybackManager] does this for the voice-answer cause — so
+ * `setVolume` never runs off the player's thread, and the lock above only orders concurrent
+ * arrivals.
  */
 class EpisodeVolumeArbiter(private val apply: (Float) -> Unit) {
 
-    private val causes: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    // ONE lock around set-update AND apply: a cause release computes "was that the last cause"
+    // and writes the volume inside the same critical section, so a concurrent acquire's DUCK
+    // write can never be overtaken by an already-decided NORMAL write.
+    private val lock = Any()
+    private val causes = HashSet<String>()
 
     /** Claim a duck cause; the first active cause ducks the player. Returns TRUE if newly added. */
-    fun acquire(cause: String): Boolean {
+    fun acquire(cause: String): Boolean = synchronized(lock) {
         val added = causes.add(cause)
         if (added) apply(VOLUME_DUCK)
-        return added
+        added
     }
 
     /** Drop a duck cause; the player returns to full volume only when the LAST cause releases. */
-    fun release(cause: String): Boolean {
+    fun release(cause: String): Boolean = synchronized(lock) {
         val removed = causes.remove(cause)
         if (removed && causes.isEmpty()) apply(VOLUME_NORMAL)
-        return removed
+        removed
     }
 
     /** TRUE while any cause holds the player's volume down. */
-    fun ducked(): Boolean = causes.isNotEmpty()
+    fun ducked(): Boolean = synchronized(lock) { causes.isNotEmpty() }
 }

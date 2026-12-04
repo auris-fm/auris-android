@@ -76,7 +76,9 @@ class PlaybackManagerPlaybackSink @Inject constructor(
         if (playbackManager.isLocalPlaybackWithFocus()) {
             playbackManager.duckEpisodeVolume()
             inAppDuckOutstanding = true
-            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
+            // The mechanism fact names what actually happened: an in-app volume change, NOT a
+            // focus request. The distinction exists only here, at the effect.
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("in_app_volume"))
             return VoiceResponse.Silent
         }
         val result = audioManager.requestAudioFocus(
@@ -102,7 +104,10 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     /** Restore retires exactly the effects the duck actually made — volume, focus, or both. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
-    override suspend fun restore(): VoiceResponse {
+    override suspend fun restore(): VoiceResponse = duckMutex.withLock { restoreInternal() }
+
+    @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
+    private fun restoreInternal(): VoiceResponse {
         if (inAppDuckOutstanding) {
             inAppDuckOutstanding = false
             playbackManager.restoreEpisodeVolume()

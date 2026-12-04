@@ -972,10 +972,14 @@ class CloudRouteSink internal constructor(
                         // the episode never plays over the answer's buffered tail. An interrupted
                         // turn (or one whose audio never started) discards without draining and
                         // restores here, at the terminal.
-                        if (ducked && (interrupted || !audioPlayed)) {
-                            playbackSink.restore()
-                            ducked = false
-                            duckReserved = false
+                        turnMutex.withLock {
+                            // Only the CURRENT owner retires the duck: a superseded turn's
+                            // terminal must not release the focus its successor holds.
+                            if (activeTurnId == myId && ducked && (interrupted || !audioPlayed)) {
+                                playbackSink.restore()
+                                ducked = false
+                                duckReserved = false
+                            }
                         }
                         // Wait for the output to be OBSERVED to have played the submitted frames.
                         // drainAndStop submitted the frames and stopped immediately -- submission is

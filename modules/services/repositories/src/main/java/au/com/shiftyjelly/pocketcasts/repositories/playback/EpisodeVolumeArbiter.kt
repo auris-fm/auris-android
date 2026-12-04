@@ -39,6 +39,16 @@ class EpisodeVolumeArbiter(private val apply: (Float) -> Unit) {
         removed
     }
 
+    /**
+     * Re-apply the CURRENT effective volume. A local player resets its own volume to NORMAL when
+     * it (re)starts ([LocalPlayer.playIfAllowed]); the manager calls this on the player's thread
+     * right after a player-playing event so the (re)start lands at the arbiter's volume instead:
+     * ducked while a cause (our answer's included) is still held, NORMAL only when none is.
+     */
+    fun applyCurrent(): Unit = synchronized(lock) {
+        apply(if (causes.isEmpty()) VOLUME_NORMAL else VOLUME_DUCK)
+    }
+
     /** TRUE while any cause holds the player's volume down. */
     fun ducked(): Boolean = synchronized(lock) { causes.isNotEmpty() }
 }

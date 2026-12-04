@@ -24,9 +24,12 @@ import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,10 +55,16 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     private lateinit var manager: PlaybackManager
     private lateinit var player: FakePlayer
     private var playerVolume = LocalPlayer.VOLUME_NORMAL
+    private val localPlayingEvents = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+    private lateinit var managerScope: kotlinx.coroutines.CoroutineScope
+    private var backgroundLaunchFailure: Throwable? = null
 
     @Before
     fun setUp() {
         playerVolume = LocalPlayer.VOLUME_NORMAL
+        localPlayingEvents.clear()
+        managerScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        backgroundLaunchFailure = null
         player = FakePlayer()
     }
 
@@ -91,12 +100,12 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         override fun supportsTrimSilence() = false
         override fun supportsVolumeBoost() = false
         override fun supportsVideo() = false
+        override fun setPodcast(podcast: Podcast?) {}
+        override fun setEpisode(episode: BaseEpisode, preferStream: Boolean) {}
         override fun setVolume(volume: Float) {
             duckVolume = volume
             playerVolume = volume
         }
-        override fun setPodcast(podcast: Podcast?) {}
-        override fun setEpisode(episode: BaseEpisode, preferStream: Boolean) {}
     }
 
     private var playerPaused = false
@@ -109,8 +118,20 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         val playOverNotificationSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting> = mock {
             on { value } doReturn setting
         }
+        val warnOnMeteredNetworkSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean> = mock {
+            on { value } doReturn false
+        }
         val settings: Settings = mock {
             on { playOverNotification }.doReturn(playOverNotificationSetting)
+            on { warnOnMeteredNetwork }.doReturn(warnOnMeteredNetworkSetting)
+        }
+        // onPlayerPlaying() needs a current episode to get past its early return.
+        val duckTestEpisode: BaseEpisode = au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode(
+            uuid = "duck-volume-episode",
+            publishedDate = java.util.Date(),
+        )
+        val upNextQueue: UpNextQueue = mock {
+            on { currentEpisode } doReturn duckTestEpisode
         }
         return PlaybackManager(
             settings = settings,
@@ -122,7 +143,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             application = context,
             playlistManager = mock(),
             downloadQueue = mock(),
-            upNextQueue = mock(),
+            upNextQueue = upNextQueue,
             notificationHelper = mock(),
             userEpisodeManager = mock(),
             eventHorizon = mock<EventHorizon>(),
@@ -184,6 +205,9 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
+        // Stop the manager's background timers (started by the player-playing hook) so no
+        // uncaught completion leaks into other tests in this JVM.
+        managerScope.cancel()
     }
 
     @Test
@@ -202,6 +226,79 @@ class PlaybackManagerEpisodeDuckVolumeTest {
 
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
+        // Stop the manager's background timers (started by the player-playing hook) so no
+        // uncaught completion leaks into other tests in this JVM.
+        managerScope.cancel()
+    }
+
+    /** A LOCAL player, through its own play path: load() -> handlePrepare -> playIfAllowed,
+     *  which really runs the VOLUME_NORMAL reset. Everything else is stubbed at the handle*
+     *  seams; isPlaying() is a real override so the reset path's state checks are honest. */
+    private inner class FakeLocalPlayer : au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer({ player_, event ->
+        if (event is au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent.PlayerPlaying) {
+            localPlayingEvents.add(true)
+            // The production wiring delivers this event to the manager, whose player-playing
+            // hook re-applies the arbiter's volume; route it the same way.
+            manager.onPlayerPlaying()
+        }
+    }) {
+        var handleVolume = LocalPlayer.VOLUME_NORMAL
+        val playingEvents = localPlayingEvents
+        override fun handlePrepare() {}
+        override fun handleStop() {}
+        override fun handlePause() {}
+        override fun handlePlay() {}
+        override fun handleSeekToTimeMs(positionMs: Int) {}
+        override fun handleIsBuffering() = false
+        override fun handleIsPrepared() = true
+        override fun handleCurrentPositionMs() = 0
+        override suspend fun durationMs(): Int? = null
+        override suspend fun bufferedUpToMs(): Int = 0
+        override suspend fun bufferedPercentage(): Int = 0
+        override fun supportsTrimSilence() = false
+        override fun supportsVolumeBoost() = false
+        override fun supportsVideo() = false
+        override fun setPodcast(podcast: au.com.shiftyjelly.pocketcasts.models.entity.Podcast?) {}
+        override fun setEpisode(episode: au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode, preferStream: Boolean) {}
+        override var isPip: Boolean = false
+        override val isRemote = false
+        override suspend fun isPlaying() = playingEvents.isNotEmpty()
+        override fun setVolume(volume: Float) {
+            handleVolume = volume
+            playerVolume = volume
+        }
+    }
+
+    /** A NEVER loss during our held answer pauses the episode; the reset is the arbiter's
+     *  release (NORMAL only when no cause is held), so the duck holds and the pause holds. */
+    @Test
+    fun `a NEVER loss during our held answer pauses the episode and our restore neither lowers volume nor resumes`() {
+        manager = buildManager()
+        val playing = manager.playbackStateRelay.blockingFirst().copy(
+            state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+        )
+        manager.playbackStateRelay.accept(playing)
+        manager.duckEpisodeVolume()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(LocalPlayer.VOLUME_DUCK, playerVolume, 0f)
+
+        manager.onFocusLoss(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER, transientLoss = true)
+        awaitPlayerPaused()
+        assertTrue(
+            "the episode must be paused by the NEVER loss",
+            playerPaused,
+        )
+        assertEquals(
+            "the NEVER pause must not lift the held answer's duck",
+            LocalPlayer.VOLUME_DUCK,
+            playerVolume,
+            0f,
+        )
+
+        manager.restoreEpisodeVolume()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("the answer's restore must not resume the episode", !player.resumed)
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
     }
 
@@ -233,10 +330,49 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             playerVolume,
             0f,
         )
+
+        // THE REAL RESUME: the local player restarts through its own play path — playIfAllowed
+        // runs its VOLUME_NORMAL reset, the manager's player-playing hook re-applies the
+        // arbiter's volume — and the episode comes back DUCKED under the still-held answer.
+        val local = FakeLocalPlayer()
+        manager.player = local
+        // play() hops to Dispatchers.Main (playIfAllowed: the real VOLUME_NORMAL reset), so drive it from a background thread and pump the
+        // main looper by polling WITHOUT coroutines on this thread: this IS the Robolectric main
+        // thread, and a blocked coroutine here would starve the very queue load()'s hop needs.
+        val playScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        playScope.launch {
+            try {
+                local.play(0)
+            } catch (t: Throwable) {
+                // Record, never leak: an uncaught exception here would poison the next runTest
+                // in this JVM (kotlinx-coroutines-test flags leftovers before the test starts).
+                backgroundLaunchFailure = t
+            } finally {
+                playScope.cancel()
+            }
+        }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (localPlayingEvents.isEmpty() && System.currentTimeMillis() < deadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        assertTrue("the local play path ran", localPlayingEvents.isNotEmpty())
+        assertNull("the background play must not have thrown", backgroundLaunchFailure)
+        assertEquals(
+            "the resume must land at the arbiter's ducked volume, not the play path's reset",
+            LocalPlayer.VOLUME_DUCK,
+            playerVolume,
+            0f,
+        )
+
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
-        assertTrue("the answer's restore must not resume the episode", !player.resumed)
+        // Stop the manager's background timers (started by the player-playing hook) so no
+        // uncaught completion leaks into other tests in this JVM.
+        managerScope.cancel()
     }
 
     @Test

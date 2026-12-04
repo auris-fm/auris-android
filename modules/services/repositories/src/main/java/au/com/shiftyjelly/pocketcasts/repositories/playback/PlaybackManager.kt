@@ -2201,6 +2201,13 @@ open class PlaybackManager @Inject constructor(
 
         if (player is CastPlayer) {
             launch(Dispatchers.Main) { updateCastMediaSessionState() }
+        } else {
+            // A local player resets its own volume to NORMAL when it (re)starts
+            // (LocalPlayer.playIfAllowed). That reset must not speak over the arbiter: re-apply
+            // the current effective volume on the player's thread, so a (re)start during a held
+            // answer — a voice play, an auto-advance, the resume after a focus gain — comes back
+            // DUCKED, and comes back NORMAL only when no cause is held.
+            mainThreadWrites.post { episodeVolumeArbiter.applyCurrent() }
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)

@@ -107,8 +107,13 @@ class VoiceSharingAccountStartup @Inject constructor(
      * settings ViewModel's tap-time admission close (PR 168): ONE path, ONE record, no second flag.
      */
     fun localWithdrawalWriter(): () -> Boolean = {
-        val account = currentAccountName()
-        if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
+        // The account read and the durable write run under the publication lock, the same scope a
+        // refresh answer's check+persist takes (PR 168 review): the stop binds to the account that
+        // received the tap and cannot interleave with a refresh republishing enrollment.
+        state.underPublicationLock {
+            val account = currentAccountName()
+            if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
+        }
     }
 
     fun enrollmentController(clearLocalPending: () -> Unit): EnrollmentController = EnrollmentController(

@@ -65,7 +65,6 @@ object VoiceSharingSettingsModule {
             cancelInFlightUpload = uploaderLoop::cancelInFlight,
             savedChoice = effectiveConsentProvider(savedChoice) { accountStartup.currentAccountName() },
             knownChoice = knownChoiceProvider(savedChoice) { accountStartup.currentAccountName() },
-            recordLocalWithdrawal = accountStartup.localWithdrawalWriter(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )
     }

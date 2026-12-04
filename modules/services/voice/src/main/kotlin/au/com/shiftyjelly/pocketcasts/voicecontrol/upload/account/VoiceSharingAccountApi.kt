@@ -146,6 +146,20 @@ class VoiceSharingAccountOperations(
         fromRefresh: Boolean,
         applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
     ): Boolean {
+        // A REFRESH answer is checked and persisted under the publication lock, the same scope the
+        // tap-time WITHDRAWN write takes (PR 168 review): without it, a refresh that passed its
+        // WITHDRAWN check just before the tap could persist ENROLLED just after it and reopen
+        // collection. Mutation answers keep the fence as their guard (see below).
+        if (fromRefresh) return state.underPublicationLock { applyInternal(json, issued, fromRefresh = true, applyUnderGuard) }
+        return applyInternal(json, issued, fromRefresh = false, applyUnderGuard)
+    }
+
+    private fun applyInternal(
+        json: String,
+        issued: Issued,
+        fromRefresh: Boolean,
+        applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
+    ): Boolean {
         // ONE account read for the whole decision (bot review 5f2dd8e55b): a second read could
         // land after an account switch and persist the old account's answer under the new one.
         val account = currentAccountName()

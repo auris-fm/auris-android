@@ -52,14 +52,6 @@ class VoiceSharingSettingsViewModel(
      * must show offline — while the switch VALUE stays on the stricter consent read.
      */
     private val knownChoice: (suspend () -> au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice?)? = null,
-    /**
-     * THE TAP ITSELF CLOSES ADMISSION. Wired to the same durable WITHDRAWN writer the enrollment
-     * controller uses, so a withdrawal opt-out stops collection from the instant of the tap —
-     * before the first suspension in this class (the choice read, then upload cancellation), not
-     * only once the controller's own withdrawal runs. Idempotent: the controller writes the same
-     * record again before its request.
-     */
-    private val recordLocalWithdrawal: () -> Boolean = { false },
 ) {
     private var lastFailedOperation = FailedOperation.NONE
     private var pendingOperation = PendingOperation.NONE
@@ -194,11 +186,12 @@ class VoiceSharingSettingsViewModel(
         presentationStatus = SettingsOperationStatus.NONE
         val generation = ++actionGeneration
         val tappedSession = ownerSession()
+        // THE TAP ITSELF CLOSES ADMISSION (PR 168 review): synchronously, before this method
+        // returns, the controller supersedes older enrollment effects and writes the durable
+        // WITHDRAWN record for the tapped account — under the account and intent fencing. The
+        // admission is carried into the request, which reuses the same attempt.
+        val admission = enrollmentController.admitWithdrawal()
         scope.launch {
-            // Close admission BEFORE the first async step (reviewer evidence, PR 168): between the
-            // tap and the controller's withdrawal there used to be a window where the saved
-            // ENROLLED record still admitted captures.
-            recordLocalWithdrawal()
             acceptChoiceRead(readChoiceFenced())
             if (generation != actionGeneration) return@launch
             mutableState.value = renderFrom(isEnrolled())
@@ -213,7 +206,7 @@ class VoiceSharingSettingsViewModel(
             }
 
             mutableState.value = renderFrom(isEnrolled())
-            val outcome = withContext(ioDispatcher) { enrollmentController.withdraw() }
+            val outcome = withContext(ioDispatcher) { enrollmentController.withdraw(admission) }
             if (ownerSession() != tappedSession) {
                 acceptChoiceRead(readChoiceFenced())
                 retireTapPresentation(generation, isEnrolled())

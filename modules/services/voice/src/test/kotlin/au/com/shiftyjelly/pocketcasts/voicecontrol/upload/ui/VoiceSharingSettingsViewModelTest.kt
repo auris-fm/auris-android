@@ -160,7 +160,6 @@ class VoiceSharingSettingsViewModelTest {
             cancelInFlightUpload = cancelInFlightUpload,
             ioDispatcher = ioDispatcher,
             savedChoice = effectiveChoice,
-            recordLocalWithdrawal = recordLocalWithdrawal,
         )
     }
 
@@ -1032,15 +1031,17 @@ class VoiceSharingSettingsViewModelTest {
 
         armed.set(true)
         vm.withdraw()
-        // The launch body runs up to its first suspension (the held choice read).
-        mainDispatcher.scheduler.runCurrent()
-
+        // PINNED SYNCHRONOUSLY: the tap must close admission BEFORE withdraw() returns — before
+        // the dispatcher advances at all, so no async step (choice read, upload cancellation) has
+        // started, and no scheduler hop can slip a capture in.
         assertEquals(
-            "the tap itself must close admission: the durable record refuses before any async step",
+            "the tap itself must close admission: the durable record refuses as soon as withdraw() returns",
             null,
             store.enrolledChoiceFor(account),
         )
         assertTrue("no upload cancellation may run before the stop is durable", cancelCalled.isEmpty())
+        // The launch body then runs up to its first suspension (the held choice read).
+        mainDispatcher.scheduler.runCurrent()
         // Then the rest of the withdrawal runs to completion as usual.
         choiceReadReleased.complete(Unit)
         withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection())

@@ -196,6 +196,25 @@ class EnrollmentController(
     }
 
     /**
+     * THE TAP-TIME ADMISSION STEP (PR 168 review): supersede older enrollment effects, then write
+     * the durable WITHDRAWN record — synchronously, bound to the tapped session, before any async
+     * work starts. The returned admission MUST be carried into [withdraw] so the request reuses the
+     * SAME attempt instead of issuing a second intent (a second supersede would invalidate the
+     * admission itself). Returns null when no live session exists to bind the stop to.
+     */
+    fun admitWithdrawal(): WithdrawalAdmission? {
+        val scoped = underOwnerTransaction
+        val step: () -> WithdrawalAdmission? = {
+            val session = ownerSession()
+            if (session == 0L) null else {
+                val attempt = fence.supersedeAndIssue(session)
+                WithdrawalAdmission(attempt, session, recordLocalWithdrawal())
+            }
+        }
+        return if (scoped != null) scoped { step() } as WithdrawalAdmission? else step()
+    }
+
+    /**
      * Withdraw the CURRENT enrollment. The epoch is deliberately not a parameter: the account layer
      * captures it from the fresh projection inside its owner transaction, so the withdrawal always
      * targets the enrollment that was current at issue time rather than one the caller remembered.
@@ -204,19 +223,17 @@ class EnrollmentController(
      * already stopped collecting, and the failure is reported as a server-side status rather than as
      * a reason collection might resume.
      */
-    suspend fun withdraw(): EnrollmentOutcome {
+    suspend fun withdraw(admission: WithdrawalAdmission? = null): EnrollmentOutcome {
         // ORDER MATTERS: before the request, not after. A later clear would keep collecting for the
         // duration of the round trip, which is exactly the state the user just asked to leave.
         clearLocalPending()
-        // THE LOCAL STOP IS THE DURABLE WITHDRAWN RECORD, written at tap time (before the server
-        // answers). A failed write still leaves the in-memory preference value in place.
-        recordLocalWithdrawal()
-        // SUPERSEDE BEFORE ANYTHING ELSE. An in-flight enrollment must lose here rather than complete
-        // and restore the UI to "on"; waiting for it (or for the serialization lock it holds) would
-        // make the user's decision queue behind a request they have already changed their mind about.
+        // THE LOCAL STOP IS THE DURABLE WITHDRAWN RECORD. When the tap-time admission already wrote
+        // it and superseded older intents (the Settings entry point always passes [admission]), the
+        // request carries THAT attempt: issuing a second intent here would supersede the admission
+        // itself. Without an admission (legacy callers), this path writes and supersedes itself.
+        if (admission?.recorded != true) recordLocalWithdrawal()
         mutableState.value = EnrollmentState.Pending
-        // ONE atomic step: kill every earlier attempt and make this withdrawal the authoritative one.
-        val attempt = fence.supersedeAndIssue(ownerSession())
+        val attempt = admission?.attempt ?: fence.supersedeAndIssue(ownerSession())
         // NOT serialized behind the enrollment lock. Serializing here would make the user's stop wait
         // for the very request they are stopping — the deadlock this control produced. The withdrawal
         // is already the newest intent, and the fence guarantees the older enrollment cannot apply, so
@@ -255,3 +272,10 @@ class EnrollmentController(
         return EnrollmentOutcome.DataDeleted(DeletionState.Done)
     }
 }
+
+/** A tap-time withdrawal admission: the fence attempt the request must carry, its session, and whether the durable WITHDRAWN record landed. */
+data class WithdrawalAdmission(
+    val attempt: MutationFence.Attempt,
+    val ownerSession: Long,
+    val recorded: Boolean,
+)

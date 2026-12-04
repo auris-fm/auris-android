@@ -167,6 +167,60 @@ class IntegratedTapOrderingTest {
      * landing after the newer enroll applied. A superseded withdrawal's answer must not republish
      * WITHDRAWN — neither in the projection nor over the newer ENROLLED durable record.
      */
+    /**
+     * THE TAP-TIME ADMISSION vs AN IN-FLIGHT ENROLLMENT: the Off tap's admission step supersedes
+     * the parked enrollment attempt and writes the durable WITHDRAWN record. When the enrollment's
+     * answer is finally released, the fence refuses its effects — the stop stands.
+     */
+    @Test
+    fun `the tap-time admission supersedes a parked enrollment answer before it can apply`() = runBlocking {
+        val account = owner.accountName!!
+        val tapController = EnrollmentController(
+            enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
+            withdrawOperation = { mayApply, admitted -> operations.withdraw(mayApply, admitted) },
+            deleteOperation = { false },
+            clearLocalPending = { },
+            ownerSession = { owner.sessionGeneration() },
+            recordLocalWithdrawal = { tapped ->
+                if (tapped == account) saved.recordWithdrawn(account) else false
+            },
+            liveAccount = { owner.accountName },
+        )
+        assertTrue("PREMISE: enrolled durably", saved.recordEnrolled(account, "epoch-1", "v3"))
+
+        // The enroll PUT is parked at a latch; the admission happens while it is in flight.
+        val enrollLatch = CountDownLatch(1)
+        gated.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-tap", disclosure = "v3")),
+            gate = enrollLatch,
+        )
+        val enroll = async(Dispatchers.IO) { tapController.enroll(EnrollmentDisclosure.VERSION) }
+        assertEquals("PUT", server.takeRequest(5, TimeUnit.SECONDS)!!.method)
+
+        // THE TAP: synchronous admission — supersede + durable WITHDRAWN write.
+        val admission = tapController.admitWithdrawal()
+        assertTrue("PREMISE: the tap admitted", admission != null)
+        assertEquals(
+            "the tap-time write closed admission",
+            SharingChoiceState.WITHDRAWN,
+            saved.read(account)?.state,
+        )
+
+        // The parked enrollment answer is released: the fence must refuse its effects.
+        enrollLatch.countDown()
+        enroll.await()
+        assertFalse(
+            "the superseded enrollment must not re-enable the durable choice",
+            saved.enrolledChoiceFor(account) != null,
+        )
+        assertEquals(
+            "the durable record still refuses",
+            SharingChoiceState.WITHDRAWN,
+            saved.read(account)?.state,
+        )
+    }
+
     @Test
     fun `a superseded withdrawal's answer cannot republish withdrawn over a newer enrollment`() = runBlocking {
         // Seed ENROLLED so the withdraw tap is a real on→off.

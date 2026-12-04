@@ -106,7 +106,7 @@ class VoiceSharingAccountOperations(
         if (admittedAccount != null && currentAccountName() != admittedAccount) {
             return VoiceSharingMutationResult.Failure
         }
-        val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null)
+        val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null, admittedAccount)
             ?: return VoiceSharingMutationResult.Failure
         return when (val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }) {
             is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard, admittedAccount)
@@ -252,8 +252,13 @@ class VoiceSharingAccountOperations(
         val publication: Long,
     )
 
-    private suspend fun issue(route: Route, disclosureVersion: String?): IssuedRequest? {
+    private suspend fun issue(route: Route, disclosureVersion: String?, admittedAccount: String? = null): IssuedRequest? {
+        // ONE identity snapshot for the whole issue: the admitted account (when bound) must equal
+        // the snapshot BEFORE credential acquisition, and the snapshot must still be live after the
+        // acquisition suspension — otherwise a switch in the gap would put another account's
+        // credential on the wire for this account's request.
         val accountName = currentAccountName()
+        if (admittedAccount != null && accountName != admittedAccount) return null
         val bearer = aurisBearer() ?: return null
         // The account can change while the bearer is being obtained; never rebind one account's
         // credential to another.

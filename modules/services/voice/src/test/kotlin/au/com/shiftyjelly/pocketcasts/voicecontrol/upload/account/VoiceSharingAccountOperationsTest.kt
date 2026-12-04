@@ -462,14 +462,17 @@ class VoiceSharingAccountOperationsTest {
             "PREMISE: enrolled durably",
             saved.recordEnrolled(owner.accountName!!, "epoch-2", "v3"),
         )
-        // THE TAP-TIME WRITE lands first (the admission step), THEN the pre-tap GET's ENROLLED
-        // answer resolves.
-        assertTrue(saved.recordWithdrawn(owner.accountName!!))
+        // THE PRE-TAP GET IS ALREADY ISSUED AND IN FLIGHT when the tap-time write lands.
         server.enqueue(
             MockResponse().setResponseCode(200)
-                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-2", disclosure = "v3")),
+                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-2", disclosure = "v3"))
+                .setHeadersDelay(500, TimeUnit.MILLISECONDS),
         )
-        assertFalse("the pre-tap ENROLLED answer must not be applied over the stop", ops.refreshProjection())
+        val staleGet = async(Dispatchers.IO) { ops.refreshProjection() }
+        withContext(Dispatchers.IO) { Thread.sleep(150) } // the GET is in flight now
+        // THE TAP: the admission's durable WITHDRAWN write, before the answer resolves.
+        assertTrue(saved.recordWithdrawn(owner.accountName!!))
+        assertFalse("the pre-tap ENROLLED answer must not be applied over the stop", staleGet.await())
         assertEquals(
             "the durable record still refuses",
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.WITHDRAWN,
@@ -477,7 +480,7 @@ class VoiceSharingAccountOperationsTest {
         )
         assertFalse(
             "admission refuses",
-            saved.enrolledChoiceFor(owner.accountName) != null,
+            saved.enrolledChoiceFor(owner.accountName!!) != null,
         )
     }
 

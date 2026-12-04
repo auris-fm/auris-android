@@ -1091,48 +1091,55 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     /**
-     * FAILED DURABLE WRITE (spec ruling): the request still goes out, and the stale record is
-     * retired by the applied withdrawal answer; the durable axis refuses once the answer lands.
+     * FAILED DURABLE WRITE (spec ruling): the request still goes out, AND collection already
+     * refuses while the actual request is held — production commit semantics (the preference's
+     * in-memory value stands even when the disk commit fails).
      */
     @Test
-    fun `a failed durable write still sends the request and retires the stale record`() = runTest {
+    fun `a failed durable write still refuses collection while the request is held and still sends it`() = runTest {
         val account = "user@example.com"
-        val persistence =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        // Prefs-like persistence: the write ALWAYS updates the in-memory value; the DISK commit
+        // can fail. Production commit semantics (the store's own contract: "Prefs keep the new
+        // value in memory even on a failed commit").
+        val prefsLike = object : au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence {
+            private val mem = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice>()
+            @Volatile var commitFails = false
+            override fun read(account: String) = mem[account]
+            override fun write(choice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice): Boolean {
+                mem[choice.account] = choice
+                return !commitFails
+            }
+        }
         val store =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(prefsLike)
         assertTrue(
             "PREMISE: enrolled with a real epoch and disclosure",
             store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
         )
-        persistence.failWrites = true // every durable write now fails
-        var requests = 0
-        // SharedPreferences semantics: a failed commit leaves the NEW value in memory. Modeled as a
-        // memory projection that still answers ENROLLED until the applied answer's value lands.
-        var memoryAnswer: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice? = null
+        prefsLike.commitFails = true // every DISK commit now fails; memory still moves
+        var requestsIssued = 0
         val vm = viewModel(
-            recordLocalWithdrawal = { tapped -> if (tapped == account) { requests += 1; false } else false },
-            savedChoice = { memoryAnswer ?: store.enrolledChoiceFor(account) },
+            recordLocalWithdrawal = { tapped -> if (tapped == account) store.recordWithdrawn(tapped) else false },
+            onWithdrawIssue = { requestsIssued += 1 },
+            savedChoice = { store.enrolledChoiceFor(account) },
         )
         setProjection(enrolledProjection())
         mainDispatcher.scheduler.advanceUntilIdle()
         assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
 
         vm.withdraw()
-        assertEquals("the tap attempted the durable write once", 1, requests)
-        // PREMISE: the failed write left the stale durable record standing.
-        assertTrue(store.enrolledChoiceFor(account) != null)
-        // The request still goes out; its applied answer retires the stale record (in memory,
-        // since the commit failed).
-        memoryAnswer = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice(
-            account = account,
-            state = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.WITHDRAWN,
-            epoch = "epoch-2",
-            acceptedDisclosureVersion = null,
+        // The launch body runs up to the withdrawal request itself, which is HELD at the gate.
+        mainDispatcher.scheduler.runCurrent()
+        assertEquals(
+            "collection already refuses while the request is held: the in-memory stop stands",
+            null,
+            store.enrolledChoiceFor(account),
         )
+        // Then the request is released and IS issued exactly once.
         withdrawGate.release.complete(Unit)
         withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.WITHDRAWN))
         mainDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("the withdrawal request was issued despite the failed commit", 1, requestsIssued)
         assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
     }
 }

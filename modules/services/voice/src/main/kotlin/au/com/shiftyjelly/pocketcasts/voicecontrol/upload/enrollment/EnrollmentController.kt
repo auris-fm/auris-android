@@ -212,9 +212,11 @@ class EnrollmentController(
         val scoped = underOwnerTransaction
         val step: () -> WithdrawalAdmission? = {
             val session = ownerSession()
-            // Presence comes from the REAL account: a signed-in cold start has generation 0.
+            // Presence comes from the REAL account: a signed-in cold start has generation 0. A tap
+            // WITHOUT a live account never becomes a bound admission — it falls back to the
+            // unbound legacy path, so it can never bind the request to a user who signs in later.
             val account = liveAccount()
-            if (session == 0L && account.isNullOrBlank()) {
+            if (account.isNullOrBlank()) {
                 null
             } else {
                 val attempt = fence.supersedeAndIssue(session)

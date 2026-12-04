@@ -4986,7 +4986,12 @@ class CloudRouteSinkTest {
             // MIRRORS THE PRODUCTION REFUSAL. The fake used to record every call unconditionally, so a
             // mutation removing the episode binding left it unchanged and the case could not fail for
             // the defect. The binding is part of the contract now, so the fake honours it.
-            seekGate?.let { it.await() }
+            seekGate?.let {
+                // ENTRY, then park: the test must know the owner call has been entered before it
+                // releases the gate, or it could assert on a log written before seekTo was reached.
+                seekEntered?.complete(Unit)
+                it.await()
+            }
             seekOutcomeForTest?.let { return it }
             if (!accepts(expectedEpisodeId)) {
                 calls += "seekToRefused:$positionSeconds"
@@ -5022,6 +5027,9 @@ class CloudRouteSinkTest {
 
         /** When set, every seek parks here before doing anything, so a test can hold the owner call. */
         var seekGate: CompletableDeferred<Unit>? = null
+
+        /** Completed by the fake the moment it ENTERS `seekTo`, before the gate is awaited. */
+        var seekEntered: CompletableDeferred<Unit>? = null
 
         /** When set, each seek also emits here, mirroring the real manager's seek stream. */
         var userSeekFeedback: kotlinx.coroutines.flow.MutableStateFlow<Unit?>? = null
@@ -6884,13 +6892,17 @@ class CloudRouteSinkTest {
                     ),
                 )
                 deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
+                deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
                 val scope = kotlinx.coroutines.CoroutineScope(
                     kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
                 )
                 val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
                 try {
-                    // Parked inside the fake seek: the call boundary must already be in the log,
-                    // and the dispatch line must NOT be -- the owner has not answered.
+                    // The owner call is ENTERED (the fake signalled), so a missing marker now is a
+                    // real defect rather than a race the assertion could win early.
+                    kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
+                    // Parked inside the fake seek: the call boundary must be in the log, and the
+                    // dispatch line must NOT be -- the owner has not answered.
                     kotlinx.coroutines.withTimeout(5_000) {
                         while (capture.lines().none { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") }) kotlinx.coroutines.delay(10)
                     }
@@ -6991,11 +7003,15 @@ class CloudRouteSinkTest {
                     ),
                 )
                 deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
+                deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
                 val scope = kotlinx.coroutines.CoroutineScope(
                     kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
                 )
                 val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
                 try {
+                    // The owner call is ENTERED (the fake signalled), so a missing marker now is a
+                    // real defect rather than a race the assertion could win early.
+                    kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
                     kotlinx.coroutines.withTimeout(5_000) {
                         while (capture.lines().none {
                                 it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") && it.contains("call/seek_to/reference")

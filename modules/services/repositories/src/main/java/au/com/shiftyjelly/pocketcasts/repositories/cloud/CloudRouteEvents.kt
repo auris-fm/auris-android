@@ -11,7 +11,15 @@ import okio.Buffer
  */
 internal object CloudRouteEvents {
 
-    /** The frame's `type` discriminator, or null — all a failed decode can still name. */
+    /** The protocol's `type` discriminators — the only values a log may carry. */
+    private val KNOWN_TYPES = setOf("connected", "action", "result", "pending_resolution", "done", "error")
+
+    /**
+     * The frame's `type` discriminator, mapped to a known protocol token. A
+     * failed decode can still name the frame's kind, but the persisted log
+     * must never carry arbitrary frame text: anything outside the protocol
+     * vocabulary collapses to a fixed marker.
+     */
     fun typeOf(text: String): String? = runCatching {
         val json = JsonReader.of(Buffer().writeUtf8(text))
         json.beginObject()
@@ -20,7 +28,7 @@ internal object CloudRouteEvents {
             if (json.selectName(TYPE_OPTIONS) == 0) type = json.nextString() else json.skipValue()
         }
         json.endObject()
-        type
+        type?.takeIf { it in KNOWN_TYPES } ?: "unrecognized"
     }.getOrNull()
 
     @Suppress("UNCHECKED_CAST") // The flexible map adapter yields Any? for the nested params map.

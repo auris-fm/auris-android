@@ -50,6 +50,7 @@ object VoiceLifecycleDiagnostics {
         TurnConnectionFailed,
         TurnSocketClosedAfterEnd,
         ActionReceived,
+        ActionCalling,
         ActionDispatched,
         ActionRefused,
         ActionUnknown,

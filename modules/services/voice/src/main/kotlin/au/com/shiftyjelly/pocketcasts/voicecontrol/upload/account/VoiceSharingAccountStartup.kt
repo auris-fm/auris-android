@@ -98,14 +98,18 @@ class VoiceSharingAccountStartup @Inject constructor(
      * sweep, so "stop everything now" uses the same ownership-locked path as every other revocation.
      * The caller supplies it because the store belongs to the upload composition; when nothing has
      * composed the queue yet, the no-op is correct — there is no pending work to stop.
-     *
-     * The withdrawal TAP also writes the durable WITHDRAWN record BEFORE the server answer: the
-     * saved WITHDRAWN record IS the local stop, and it must be in place while the request is in
-     * flight or if it fails, so the next capture never admits under a stale ENROLLED record.
      */
     /**
      * The account-scoped durable WITHDRAWN writer, shared by the controller's withdrawal and the
      * settings ViewModel's tap-time admission close: ONE path, ONE record, no second flag.
+     *
+     * The withdrawal TAP also writes the durable WITHDRAWN record BEFORE the server answer: the
+     * saved WITHDRAWN record IS the local stop, and it must be in place while the request is in
+     * flight or if it fails, so the next capture never admits under a stale ENROLLED record.
+     *
+     * SYNCHRONOUS COMMIT COST: the record commits on the caller's frame, before `withdraw()` even
+     * issues its request. That is the point — the stop exists at tap time — and the write is one
+     * small prefs commit; it never awaits the network and cannot be deferred behind the request.
      */
     fun localWithdrawalWriter(): (account: String?) -> Boolean = { tappedAccount ->
         // The durable write runs under the publication lock, the same scope a refresh answer's

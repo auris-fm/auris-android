@@ -1,9 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account
 
+import dagger.Lazy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentController
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentOutcome
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
 import java.util.concurrent.CountDownLatch
@@ -11,6 +14,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -51,6 +55,7 @@ class IntegratedTapOrderingTest {
     private lateinit var operations: VoiceSharingAccountOperations
     private lateinit var controller: EnrollmentController
     private lateinit var saved: SavedSharingChoiceStore
+    private lateinit var savedPersistence: SharingChoicePersistence
 
     /** Every reply is a SPEC: an optional latch that parks it, then the response. FIFO order. */
     private class GatedDispatcher : Dispatcher() {
@@ -77,7 +82,8 @@ class IntegratedTapOrderingTest {
         server.start()
         owner = TestOwner()
         state = VoiceSharingAccountState()
-        saved = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        savedPersistence = InMemoryChoicePersistence()
+        saved = SavedSharingChoiceStore(savedPersistence)
         operations = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
             state = state,
@@ -251,6 +257,84 @@ class IntegratedTapOrderingTest {
             "admission refuses",
             saved.enrolledChoiceFor(account) != null,
         )
+    }
+
+    /**
+     * THE INTERLEAVING THE LOCK EXISTS FOR: a refresh apply that has ALREADY read the old
+     * ENROLLED choice (it passed the WITHDRAWN check) while the tap's durable WITHDRAWN write
+     * commits. The production tap-time writer and the refresh apply take the SAME publication
+     * lock, so the two critical sections cannot interleave: either the refresh persists first and
+     * the tap's WITHDRAWN lands after it, or the tap lands first and the refresh's own WITHDRAWN
+     * check discards it. Either way the durable record ends WITHDRAWN. Removing the lock lets the
+     * paused refresh persist ENROLLED over the tap's WITHDRAWN.
+     */
+    @Test
+    fun `a refresh paused after reading the old choice cannot interleave with the tap's commit`() = runBlocking {
+        val account = owner.accountName!!
+        assertTrue("PREMISE: enrolled durably", saved.recordEnrolled(account, "epoch-1", "v3"))
+
+        // Gate INSIDE the refresh apply: the wrapper store pauses the refresh at its durable-choice
+        // read, i.e. after it has read ENROLLED and decided to persist it.
+        val refreshReadReached = CountDownLatch(1)
+        val releaseRefreshRead = CountDownLatch(1)
+        // Gate INSIDE the refresh apply: the wrapper persistence pauses the refresh at its
+        // durable-choice read, i.e. after it has read ENROLLED and decided to persist it.
+        val realPersistence = savedPersistence
+        val gatedPersistence = object : SharingChoicePersistence {
+            var armed = true
+            override fun read(account: String): SavedSharingChoice? {
+                if (armed && account == owner.accountName) {
+                    armed = false
+                    refreshReadReached.countDown()
+                    releaseRefreshRead.await(10, TimeUnit.SECONDS)
+                }
+                return realPersistence.read(account)
+            }
+            override fun write(choice: SavedSharingChoice): Boolean = realPersistence.write(choice)
+        }
+        val gatedStore = SavedSharingChoiceStore(gatedPersistence)
+        // ONE production composition: the refresh operations and the tap-time writer must share the
+        // SAME publication lock (the startup's state), or the staging proves nothing.
+        val startup = VoiceSharingAccountStartup(
+            syncAccountManager = org.mockito.kotlin.mock {
+                org.mockito.kotlin.whenever(it.getEmail()).thenReturn(owner.accountName)
+            },
+            context = org.mockito.kotlin.mock(),
+            retrofit = Lazy { Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient()).build() },
+            aurisToken = ownerToken(owner),
+            savedSharingChoice = gatedStore,
+        )
+        val gatedOperations = startup.operations
+        gated.enqueue(
+            MockResponse().setResponseCode(200)
+                .setBody(projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-1", disclosure = "v3")),
+        )
+        var refresh: kotlinx.coroutines.Job? = null
+        var tap: kotlinx.coroutines.Job? = null
+        try {
+            refresh = launch(Dispatchers.IO) { gatedOperations.refreshProjection() }
+            withTimeout(10_000) { refreshReadReached.await() }
+            assertEquals("PREMISE: the refresh read the old ENROLLED choice", SharingChoiceState.ENROLLED, saved.read(account)?.state)
+
+            // THE TAP: the production tap-time writer, while the refresh is paused after its read.
+            val writer = startup.localWithdrawalWriter()
+            tap = launch(Dispatchers.IO) { writer(account) }
+            // With the lock, the tap cannot complete while the refresh holds the scope; without it
+            // the tap completes now, before the refresh persists.
+            withTimeout(10_000) { releaseRefreshRead.countDown(); tap.join() }
+            refresh.join()
+
+            assertEquals(
+                "the tap's durable stop outlasts the paused refresh",
+                SharingChoiceState.WITHDRAWN,
+                saved.read(account)?.state,
+            )
+            assertFalse("admission refuses", saved.enrolledChoiceFor(account) != null)
+        } finally {
+            releaseRefreshRead.countDown()
+            refresh?.cancel()
+            tap?.cancel()
+        }
     }
 
     @Test

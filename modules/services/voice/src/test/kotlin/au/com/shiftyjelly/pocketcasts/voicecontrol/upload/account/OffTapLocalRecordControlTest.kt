@@ -171,6 +171,43 @@ class OffTapLocalRecordControlTest {
         assertNull("and it stays refused after the failed answer", store.enrolledChoiceFor(account))
     }
 
+    @Test
+    fun `a fresh opt-in is the only path that releases the stop`() = runBlocking {
+        // The WITHDRAWN record is the local stop. Only an explicit new opt-in tap may release it:
+        // the enrollment PUT's own answer carries the ENROLLED projection the user asked for, and
+        // persisting it turns admission back on. Everything else (failed answers, offline, stale
+        // refreshes) is covered by the cases above and must leave the stop standing.
+        val store = store()
+        assertTrue("PREMISE: enrolled with provenance", store.recordEnrolled(account, "epoch-1", EnrollmentDisclosure.VERSION))
+        assertTrue("PREMISE: the user opted out", store.recordWithdrawn(account))
+        assertNull("PREMISE: the stop refuses admission", store.enrolledChoiceFor(account))
+
+        val state = VoiceSharingAccountState()
+        val ops = VoiceSharingAccountOperations(
+            api = FakeVoiceSharingApi(
+                "{\"schema_version\":1,\"plan\":\"free\",\"voice_sharing_enrolled\":true," +
+                    "\"enrollment_epoch\":\"epoch-2\",\"accepted_disclosure_version\":\"${EnrollmentDisclosure.VERSION}\"," +
+                    "\"withdrawal_state\":\"active\"}",
+            ),
+            state = state,
+            currentAccountName = { account },
+            aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+                override suspend fun currentToken(): String? = "auris-token"
+                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+            },
+            onCredentialInvalid = {},
+            savedSharingChoice = store,
+        )
+
+        assertTrue("the fresh opt-in applies", ops.enroll(EnrollmentDisclosure.VERSION) is VoiceSharingMutationResult.Applied)
+        assertEquals(
+            "the opt-in's own answer releases the durable stop",
+            SharingChoiceState.ENROLLED,
+            store.read(account)?.state,
+        )
+        assertTrue("admission admits again on the released record", store.enrolledChoiceFor(account) != null)
+    }
+
     /** A real Retrofit-shaped API that serves one fixed projection without a server. */
     private class FakeVoiceSharingApi(private val projectionBody: String) : VoiceSharingAccountApi {
         private val jsonMediaType = "application/json; charset=utf-8".toMediaType()

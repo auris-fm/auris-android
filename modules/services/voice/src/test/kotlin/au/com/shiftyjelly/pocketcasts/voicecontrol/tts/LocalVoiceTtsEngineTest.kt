@@ -42,15 +42,12 @@ class LocalVoiceTtsEngineTest {
             get() {
                 rateEntered?.complete(Unit)
                 rateGate?.let {
-                    // Bounded: a regression that moves this read under the
-                    // retirement lock must fail within the test's limits, not
-                    // deadlock the release that waits on the same lock.
+                    // Bounded and PROPAGATING: a regression that moves this
+                    // read under the retirement lock times out, the exception
+                    // surfaces through speech.await(), and the test fails
+                    // within its limits instead of deadlocking or passing.
                     kotlinx.coroutines.runBlocking {
-                        try {
-                            kotlinx.coroutines.withTimeout(30_000) { it.await() }
-                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                            // bounded: proceed so the test reports within its limits
-                        }
+                        kotlinx.coroutines.withTimeout(30_000) { it.await() }
                     }
                 }
                 return 44_100

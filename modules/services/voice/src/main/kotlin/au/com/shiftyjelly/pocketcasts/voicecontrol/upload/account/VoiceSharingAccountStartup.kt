@@ -102,6 +102,15 @@ class VoiceSharingAccountStartup @Inject constructor(
      * saved WITHDRAWN record IS the local stop, and it must be in place while the request is in
      * flight or if it fails, so the next capture never admits under a stale ENROLLED record.
      */
+    /**
+     * The account-scoped durable WITHDRAWN writer, shared by the controller's withdrawal and the
+     * settings ViewModel's tap-time admission close (PR 168): ONE path, ONE record, no second flag.
+     */
+    fun localWithdrawalWriter(): () -> Boolean = {
+        val account = currentAccountName()
+        if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
+    }
+
     fun enrollmentController(clearLocalPending: () -> Unit): EnrollmentController = EnrollmentController(
         enrollOperation = { acceptedDisclosureVersion, applyUnderGuard ->
             operations.enroll(acceptedDisclosureVersion, applyUnderGuard)
@@ -114,10 +123,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             operations.deleteData()
         },
         clearLocalPending = clearLocalPending,
-        recordLocalWithdrawal = {
-            val account = currentAccountName()
-            if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
-        },
+        recordLocalWithdrawal = localWithdrawalWriter(),
         // Results are fenced to the account they were issued under, so an account switch
         // mid-flight cannot apply one account's outcome to another's screen.
         ownerSession = { ownerSessionGeneration() },

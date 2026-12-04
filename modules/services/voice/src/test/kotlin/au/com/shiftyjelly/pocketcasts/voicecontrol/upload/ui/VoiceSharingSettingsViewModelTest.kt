@@ -160,6 +160,7 @@ class VoiceSharingSettingsViewModelTest {
             cancelInFlightUpload = cancelInFlightUpload,
             ioDispatcher = ioDispatcher,
             savedChoice = effectiveChoice,
+            recordLocalWithdrawal = recordLocalWithdrawal,
         )
     }
 
@@ -993,4 +994,59 @@ class VoiceSharingSettingsViewModelTest {
             vm.state.value.enrolled,
         )
     }
+    /**
+     * ENTRY-POINT ADMISSION (reviewer evidence, PR 168): the Off tap must close capture admission
+     * BEFORE the first async step. The choice read is held; the durable record must already
+     * refuse (and nothing must have been cancelled) before that read is released.
+     */
+    @Test
+    fun `the Off tap closes collection admission before the first async step`() = runTest {
+        val account = "user@example.com"
+        val persistence =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence()
+        val store =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(persistence)
+        assertTrue(
+            "PREMISE: enrolled with a real epoch and disclosure",
+            store.recordEnrolled(account, "epoch-2", au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure.VERSION),
+        )
+        // The production account-scoped writer (VoiceSharingAccountStartup.enrollmentController's
+        // recordLocalWithdrawal), pointed at the same durable store admission reads.
+        val writer = { store.recordWithdrawn(account) }
+        // The FIRST async step of the tap: the choice read. Armed just before withdraw(), it is
+        // held, so everything after it cannot have run when the assertion below fires.
+        val choiceReadReleased = CompletableDeferred<Unit>()
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancelCalled = mutableListOf<Int>()
+        val vm = viewModel(
+            recordLocalWithdrawal = writer,
+            cancelInFlightUpload = { cancelCalled += 1 },
+            savedChoice = {
+                if (armed.get()) choiceReadReleased.await()
+                store.enrolledChoiceFor(account)
+            },
+        )
+        setProjection(enrolledProjection())
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("PREMISE: the switch shows sharing on", vm.state.value.enrolled)
+
+        armed.set(true)
+        vm.withdraw()
+        // The launch body runs up to its first suspension (the held choice read).
+        mainDispatcher.scheduler.runCurrent()
+
+        assertEquals(
+            "the tap itself must close admission: the durable record refuses before any async step",
+            null,
+            store.enrolledChoiceFor(account),
+        )
+        assertTrue("no upload cancellation may run before the stop is durable", cancelCalled.isEmpty())
+        // Then the rest of the withdrawal runs to completion as usual.
+        choiceReadReleased.complete(Unit)
+        withdrawGate.result = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult.Applied(enrolledProjection())
+        withdrawGate.release.complete(Unit)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("the switch is off once the withdrawal applies", vm.state.value.enrolled)
+    }
+
 }

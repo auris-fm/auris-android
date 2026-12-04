@@ -95,6 +95,14 @@ class VoiceControlServiceAcquisitionTest {
         override fun closeInputStream(generation: Long?) = Unit
     }
 
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `the off branch acquires the availability candidate although the observed route is unknown`() = runTest {
         setOutputDevices(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
@@ -109,7 +117,7 @@ class VoiceControlServiceAcquisitionTest {
         )
 
         val platform = RecordingPlatform()
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             gate = VoiceControlGate(rules = emptyList(), scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
             audioRouteMonitor = monitor
             routeAcquisition = RouteAcquisition(platform, timeoutMs = 500, pollIntervalMs = 10)
@@ -131,7 +139,7 @@ class VoiceControlServiceAcquisitionTest {
         setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         val monitor = AndroidAudioRouteMonitor(context, GracePeriodSignal())
         val platform = RecordingPlatform()
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             gate = VoiceControlGate(rules = emptyList(), scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
             audioRouteMonitor = monitor
             routeAcquisition = RouteAcquisition(platform, timeoutMs = 500, pollIntervalMs = 10)

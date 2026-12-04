@@ -56,6 +56,14 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class VoiceLifecycleWiringTest {
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `the injected cloud sink correlates its real hold and cancellation without request text`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -190,7 +198,7 @@ class VoiceLifecycleWiringTest {
     fun `the actual service observer exports context loss and capture stop`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         var pendingCloud: kotlinx.coroutines.Job? = null
         try {
             LifecycleLogCapture().use { log ->
@@ -421,7 +429,7 @@ class VoiceLifecycleWiringTest {
     fun `a call starting stops capture with mic_capture_stopped (reason on_call) and a call ending allows capture again`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val scope = CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()

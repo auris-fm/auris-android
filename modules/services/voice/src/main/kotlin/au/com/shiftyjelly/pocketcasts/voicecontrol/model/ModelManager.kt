@@ -9,9 +9,11 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,9 +76,62 @@ internal fun parseLfmManifest(json: String): LfmRelease {
     )
 }
 
+internal data class TtsAsset(
+    val name: String,
+    val url: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+internal data class TtsRelease(
+    val version: String,
+    val assets: List<TtsAsset>,
+)
+
+/**
+ * Every file a Supertonic release must contain; a manifest missing any of
+ * them is refused — readiness can never describe a partial install.
+ */
+internal val TTS_REQUIRED_FILES = setOf(
+    "duration_predictor.int8.onnx",
+    "text_encoder.int8.onnx",
+    "vector_estimator.int8.onnx",
+    "vocoder.int8.onnx",
+    "tts.json",
+    "unicode_indexer.bin",
+    "voice.bin",
+)
+
+internal fun parseTtsManifest(json: String): TtsRelease {
+    val manifest = JSONObject(json)
+    val version = manifest.getString("version")
+    val assets = manifest.getJSONObject("assets")
+    val parsed = assets.keys().asSequence().map { name ->
+        require(name == File(name).name) { "Invalid TTS asset name: $name" }
+        val asset = assets.getJSONObject(name)
+        val bytes = asset.getLong("bytes")
+        val sha256 = asset.getString("sha256")
+        require(bytes > 0) { "TTS asset $name declares non-positive size" }
+        require(sha256.length == 64 && sha256.all { it in '0'..'9' || it in 'a'..'f' }) {
+            "TTS asset $name has an invalid sha256"
+        }
+        TtsAsset(
+            name = name,
+            url = asset.getString("url"),
+            bytes = bytes,
+            sha256 = sha256,
+        )
+    }.toList()
+    val missing = TTS_REQUIRED_FILES - parsed.map { it.name }.toSet()
+    require(missing.isEmpty()) { "TTS manifest is missing required files: $missing" }
+    return TtsRelease(version = version, assets = parsed)
+}
+
 @Singleton
-class ModelManager @Inject constructor(
+open class ModelManager constructor(
     @ApplicationContext private val context: Context,
+    /** Discovery manifest URL (spec tts.md §Hosting). A test passes its fixture server's URL. */
+    internal val ttsLatestUrl: String = TTS_LATEST_URL,
 ) {
     private val downloadMutex = Mutex()
     companion object {
@@ -86,6 +141,130 @@ class ModelManager @Inject constructor(
         private const val LFM_MANIFEST_FILENAME = "manifest.json"
         private const val LFM_LATEST_URL =
             "https://download.auris.fm/function-call/latest.json"
+
+        internal const val TTS_DIRNAME = "tts-supertonic-3-int8"
+        internal const val TTS_MANIFEST_FILENAME = "manifest.json"
+
+        /** The TTS release is discovered through this manifest document (spec tts.md §Hosting). */
+        const val TTS_LATEST_URL = "https://download.auris.fm/tts/supertonic-3-int8/latest.json"
+    }
+
+    internal val ttsDir: File get() = File(filesDir, TTS_DIRNAME)
+    private val ttsManifestFile: File get() = File(ttsDir, TTS_MANIFEST_FILENAME)
+
+    /**
+     * Readiness requires the full verified set, not a marker alone: the
+     * installed manifest is re-parsed and EVERY asset must be present with
+     * its manifest size (sizes were hash-verified at install time). A missing
+     * or truncated asset — the model cannot load or repair from that state —
+     * reports not-ready, so the next install re-downloads and repairs.
+     */
+    open fun isLocalVoiceModelVerified(): Boolean {
+        val manifestFile = ttsManifestFile
+        if (!manifestFile.exists()) return false
+        val release = try {
+            parseTtsManifest(manifestFile.readText())
+        } catch (e: Exception) {
+            Timber.w(e, "Installed TTS manifest unreadable; model needs repair")
+            return false
+        }
+        return release.assets.all { asset ->
+            val f = File(ttsDir, asset.name)
+            f.exists() && f.length() == asset.bytes
+        }
+    }
+
+    /** Kept as the on-disk marker check for tests of the write order. */
+
+    /** The verified release's total size in bytes, or null when none is installed. */
+    fun localVoiceReleaseBytes(): Long? {
+        val manifestFile = ttsManifestFile
+        if (!manifestFile.exists()) return null
+        return try {
+            parseTtsManifest(manifestFile.readText()).assets.sumOf { it.bytes }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Local voice download (spec tts.md §Hosting, "Function-call Release
+     * Hosting" shape): discover the release through `latest.json`, download
+     * each asset the manifest lists (resumable, retried, size + SHA-256
+     * verified by [downloadFile]), atomic per-file renames, manifest written
+     * atomically last. Nothing about the release is pinned in the app.
+     */
+    /** The one staging directory (one install at a time). */
+    fun localVoiceStagingDir(): File = File(filesDir, "$TTS_DIRNAME-staging")
+
+    /** Removes the staged download (delete path: nothing reappears). */
+    fun discardLocalVoiceStaging() {
+        localVoiceStagingDir().deleteRecursively()
+    }
+
+    /**
+     * Downloads the TTS release INTO [staging] (never the live directory):
+     * discover via latest.json, verify each asset (size + SHA-256), report
+     * progress through [onProgress]. The install owns staging cleanup — this
+     * never deletes it, so a revoked install's staged bytes are resumed by
+     * the next install. Throws on failure; returns the verified manifest.
+     */
+    open suspend fun downloadLocalVoiceModelInto(staging: File, onProgress: ((percent: Int) -> Unit)? = null): String = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            _ttsInstall.value = null
+            staging.mkdirs()
+            val manifest = downloadText(ttsLatestUrl, "TTS manifest")
+            // Staging belongs to ONE release: the manifest is staged FIRST, and
+            // a staged copy from a different release is wiped before resuming.
+            val stagedManifest = File(staging, TTS_MANIFEST_FILENAME)
+            if (stagedManifest.exists() && stagedManifest.readText() != manifest) {
+                staging.deleteRecursively()
+                staging.mkdirs()
+            }
+            stagedManifest.writeText(manifest)
+            val release = parseTtsManifest(manifest)
+            val totalBytes = release.assets.sumOf { it.bytes }
+            release.assets.forEachIndexed { index, asset ->
+                downloadFile(
+                    urlStr = asset.url,
+                    dest = File(staging, asset.name),
+                    label = "TTS/${asset.name}",
+                    expectedSha256 = asset.sha256,
+                    expectedBytes = asset.bytes,
+                )
+                // Real progress for the Settings row: fraction of the
+                // release's total bytes after each verified asset.
+                val done = release.assets.take(index + 1).sumOf { it.bytes }
+                val percent = if (totalBytes > 0) ((done * 100) / totalBytes).toInt() else 0
+                _ttsInstall.value = TtsInstallProgress(percent = percent, totalBytes = totalBytes)
+                onProgress?.invoke(percent)
+            }
+            _ttsInstall.value = TtsInstallProgress(percent = 100, totalBytes = totalBytes)
+            manifest
+        }
+    }
+
+    /**
+     * Promotes a verified staging directory into the live one: atomic
+     * per-file moves, then the manifest written atomically LAST. Called only
+     * while the owning ticket is current (the controller's owner thread).
+     */
+    fun promoteLocalVoiceStaging(staging: File) {
+        ttsDir.mkdirs()
+        staging.listFiles()?.forEach { file ->
+            if (file.name == TTS_MANIFEST_FILENAME) return@forEach
+            val dest = File(ttsDir, file.name)
+            dest.delete()
+            if (!file.renameTo(dest)) {
+                file.copyTo(dest, overwrite = true)
+                file.delete()
+            }
+        }
+        val manifestText = File(staging, TTS_MANIFEST_FILENAME)
+        if (manifestText.exists()) {
+            writeAtomically(ttsManifestFile, manifestText.readBytes())
+        }
+        staging.deleteRecursively()
     }
 
     @VisibleForTesting
@@ -93,6 +272,12 @@ class ModelManager @Inject constructor(
 
     private val _downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val downloadState: StateFlow<ModelDownloadState> = _downloadState.asStateFlow()
+
+    /** TTS install progress; null when no TTS download is running. */
+    data class TtsInstallProgress(val percent: Int, val totalBytes: Long)
+
+    private val _ttsInstall = MutableStateFlow<TtsInstallProgress?>(null)
+    val ttsInstall: StateFlow<TtsInstallProgress?> = _ttsInstall.asStateFlow()
 
     // -- LFM router model --------------------------------------------------
 
@@ -249,12 +434,13 @@ class ModelManager @Inject constructor(
         }
     }
 
-    private fun downloadFile(
+    private suspend fun downloadFile(
         urlStr: String,
         dest: File,
         label: String,
         expectedSha256: String,
         expectedBytes: Long = -1,
+        onProgress: ((percent: Int) -> Unit)? = null,
     ) {
         if (dest.exists()) {
             val sizeMatches = expectedBytes < 0 || dest.length() == expectedBytes
@@ -291,6 +477,9 @@ class ModelManager @Inject constructor(
                         var read: Int
                         var downloaded = downloadedBeforeRequest
                         while (input.read(buffer).also { read = it } != -1) {
+                            // A cancelled install must stop pulling bytes, not
+                            // drain the whole release in the background.
+                            currentCoroutineContext().ensureActive()
                             output.write(buffer, 0, read)
                             downloaded += read
                             val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else 0
@@ -299,12 +488,9 @@ class ModelManager @Inject constructor(
                                 Timber.i("$label download: %d%% (%d/%d MB)", pct, downloaded / 1_000_000, totalBytes / 1_000_000)
                                 lastProgressLog[0] = pct
                             }
-                            if (totalBytes > 0) {
-                                _downloadState.value = ModelDownloadState.Downloading(
-                                    progressPercent = pct,
-                                    modelLabel = label,
-                                )
-                            }
+                            // Caller-owned progress: a voice install must never
+                            // write the recognition download flow.
+                            if (totalBytes > 0) onProgress?.invoke(pct)
                         }
                     }
                 }
@@ -316,7 +502,10 @@ class ModelManager @Inject constructor(
                 replaceAtomically(tmpFile, dest)
                 Timber.i("$label model download complete")
                 maxRetries = 0
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 maxRetries--
                 if (maxRetries <= 0) {
                     Timber.e(e, "$label download failed after all retries")

@@ -314,6 +314,28 @@ abstract class VoiceControlModule {
 
         @Provides
         @Singleton
+        fun provideModelManager(@ApplicationContext context: Context): ModelManager = ModelManager(context)
+
+        @Provides
+        @Singleton
+        fun localVoiceModelController(
+            @ApplicationContext context: Context,
+            modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+            cache: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+                context = context.applicationContext,
+                modelManager = modelManager,
+                cache = cache,
+            )
+
+        @Provides
+        @Singleton
+        fun providePhraseCache(): au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache()
+
+        @Provides
+        @Singleton
         fun provideAudioFeedbackRenderer(
             earconPlayer: EarconPlayer,
             ttsEngine: TtsEngine,
@@ -352,13 +374,26 @@ abstract class VoiceControlModule {
         fun provideTtsEngine(
             @ApplicationContext context: Context,
             playbackBufferRecorder: PlaybackBufferRecorder,
-        ): TtsEngine = AndroidPlatformTtsEngine(
-            context,
-            playbackBufferRecorder,
-        ) { onInitialized ->
-            TextToSpeech(context.applicationContext) { status ->
-                onInitialized(status == TextToSpeech.SUCCESS)
-            }
+            modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+            modelController: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController,
+            modelsReady: ModelsReadyCondition,
+            @ApplicationScope scope: CoroutineScope,
+        ): TtsEngine {
+            val systemEngine = AndroidPlatformTtsEngine(
+                context = context,
+                playbackBufferRecorder = playbackBufferRecorder,
+                synthesizerFactory = { onInitialized ->
+                    TextToSpeech(context.applicationContext) { status ->
+                        onInitialized(status == TextToSpeech.SUCCESS)
+                    }
+                },
+            )
+            return au.com.shiftyjelly.pocketcasts.voicecontrol.tts.RoutingTtsEngine(
+                systemEngine = systemEngine,
+                modelController = modelController,
+                modelsReady = modelsReady,
+                scope = scope,
+            )
         }
 
         /**

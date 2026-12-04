@@ -491,6 +491,14 @@ class VoiceControlCaptureRestartTest {
         assertTrue("the route read did not settle", settled(monitor.availability.value))
     }
 
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `the observed stop-restart cycle reproduces and is pinned`() = runBlocking {
         // Connected-but-unrouted AirPods: A2DP output enumerated, SCO input present, link off.
@@ -565,7 +573,7 @@ class VoiceControlCaptureRestartTest {
         // would run Hilt's onCreate injection, which needs an @HiltAndroidApp application; this
         // harness supplies every injected field itself. attachBaseContext via reflection so
         // filesDir/checkSelfPermission work.
-        val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // android.app.Service overrides attachBaseContext (final); ContextWrapper's is the one
         // that actually stores the base.
         android.content.ContextWrapper::class.java.getDeclaredMethod(
@@ -716,7 +724,7 @@ class VoiceControlCaptureRestartTest {
         val scoPlatform = FakeScoPlatform(microphoneCapture).also { scoLinkUp = { it.scoLinkUp } }
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = 1_200L, pollIntervalMs = 10L)
 
-        val service = VoiceControlService().also { it.voiceSessionGate = VoiceSessionGate() }
+        val service = VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = VoiceSessionGate() }
         android.content.ContextWrapper::class.java.getDeclaredMethod(
             "attachBaseContext",
             Context::class.java,

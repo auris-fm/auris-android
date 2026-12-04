@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -92,6 +93,13 @@ class VoiceControlSettingsFragment : BaseFragment() {
 
     @Inject lateinit var voiceSharingSettings: VoiceSharingSettingsViewModel
 
+    // Local voice (Supertonic 3) resident-model owner; the row below shows its
+    // download/load state and offers deletion (spec tts.md §Settings).
+    @Inject lateinit var localVoiceModelController: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController
+
+    // Local voice (Supertonic 3) resident-model owner; the row below shows its
+    // download/load state and offers deletion (spec tts.md §Settings).
+
     private fun Context.isRecordAudioGranted() = ContextCompat.checkSelfPermission(
         this,
         Manifest.permission.RECORD_AUDIO,
@@ -135,6 +143,7 @@ class VoiceControlSettingsFragment : BaseFragment() {
             val backendReadyTemplate = stringResource(LR.string.voice_control_backend_ready)
             val backendMissingTemplate = stringResource(LR.string.voice_control_backend_model_missing)
             val notForLanguageText = stringResource(LR.string.voice_control_model_not_for_language)
+            val localVoiceState by localVoiceModelController.state.collectAsStateWithLifecycle()
             val recognitionRows = remember(selectedBackend, modelState, readinessRevision) {
                 recognitionRowsFor(
                     selectedBackend = selectedBackend,
@@ -236,12 +245,26 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)
                 },
                 sharing = sharing,
+                localVoiceState = localVoiceState,
+                localVoiceSizeBytes = produceState<Long?>(null, localVoiceState) {
+                    value = kotlinx.coroutines.withContext(Dispatchers.IO) { localVoiceModelController.installedSizeBytes() }
+                }.value,
                 onSharingChange = { checked ->
                     // The ViewModel owns the ordering: withdraw records the LOCAL stop at the tap
                     // (before any request) and enrolls release the stop only inside the fence.
                     if (checked) voiceSharingSettings.enroll() else voiceSharingSettings.withdraw()
                 },
                 onDeleteSharedData = { voiceSharingSettings.requestDelete() },
+                onDeleteLocalVoice = {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        kotlinx.coroutines.MainScope().launch { localVoiceModelController.delete() }
+                    }
+                },
+                onDownloadLocalVoice = {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        kotlinx.coroutines.MainScope().launch { localVoiceModelController.download() }
+                    }
+                },
                 onBackPress = { activity?.onBackPressedDispatcher?.onBackPressed() },
                 bottomInset = bottomInset.value.pxToDp(LocalContext.current).dp,
             )
@@ -257,9 +280,13 @@ private fun VoiceControlSettingsPage(
     wakeWordReady: Boolean,
     statusText: String,
     sharing: VoiceSharingSettingsUiState?,
+    localVoiceState: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState,
+    localVoiceSizeBytes: Long?,
     onEnabledChange: (Boolean) -> Unit,
     onSharingChange: (Boolean) -> Unit,
     onDeleteSharedData: () -> Unit,
+    onDeleteLocalVoice: () -> Unit,
+    onDownloadLocalVoice: () -> Unit,
     onBackPress: () -> Unit,
     bottomInset: Dp,
 ) {
@@ -321,6 +348,45 @@ private fun VoiceControlSettingsPage(
                     indent = false,
                 )
             }
+            // LOCAL VOICE row — the Supertonic 3 model's download/load state,
+            // with deletion (spec tts.md §Load, release and cache).
+            item {
+                val downloadingTemplate = stringResource(LR.string.voice_control_model_downloading)
+                val downloadFailedText = stringResource(LR.string.voice_control_model_download_failed)
+                val localVoiceActions = localVoiceRowActionsFor(localVoiceState)
+                SettingRow(
+                    primaryText = stringResource(LR.string.voice_control_local_voice_title),
+                    secondaryText = localVoiceRowText(
+                        state = localVoiceState,
+                        downloadingTemplate = downloadingTemplate,
+                        downloadFailedTemplate = downloadFailedText,
+                        sizeBytes = localVoiceSizeBytes,
+                    ),
+                    toggle = SettingRowToggle.None,
+                    indent = false,
+                )
+                // Delete only when a verified copy exists. The delete choice
+                // is durable: the automatic download stays off until this
+                // row's Download tap, which resumes into the same row.
+                if (localVoiceActions.showDelete) {
+                    SettingRow(
+                        primaryText = stringResource(LR.string.voice_control_local_voice_delete),
+                        secondaryText = null,
+                        toggle = SettingRowToggle.None,
+                        modifier = Modifier.rowModifier(onDeleteLocalVoice),
+                        indent = false,
+                    )
+                }
+                if (localVoiceActions.showDownload) {
+                    SettingRow(
+                        primaryText = stringResource(LR.string.voice_control_local_voice_retry),
+                        secondaryText = null,
+                        toggle = SettingRowToggle.None,
+                        modifier = Modifier.rowModifier(onDownloadLocalVoice),
+                        indent = false,
+                    )
+                }
+            }
             // SHARING SURFACE — one surface, bound to the reviewed ViewModel. Only rendered once
             // an account projection has been observed and the policy allows the setting.
             if (sharing != null) {
@@ -379,9 +445,13 @@ private fun VoiceControlSettingsPagePreview(
             wakeWordReady = true,
             statusText = "Active (wake word required)",
             sharing = null,
+            localVoiceState = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent,
+            localVoiceSizeBytes = null,
             onEnabledChange = {},
             onSharingChange = {},
             onDeleteSharedData = {},
+            onDeleteLocalVoice = {},
+            onDownloadLocalVoice = {},
             onBackPress = {},
             bottomInset = 0.dp,
         )
@@ -412,7 +482,58 @@ internal data class RecognitionRows(
     val recognitionProgressText: String,
 )
 
+/** Which local-voice action rows the Settings page renders for [state]. */
+internal data class LocalVoiceRowActions(
+    /** The Download row (resumes an interrupted or deleted install). */
+    val showDownload: Boolean,
+    /** The Delete row (a verified install exists). */
+    val showDelete: Boolean,
+)
+
+internal fun localVoiceRowActionsFor(state: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState): LocalVoiceRowActions {
+    val verified = state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Loaded ||
+        state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Released
+    return LocalVoiceRowActions(
+        // Anything less than a verified install offers Download, which
+        // resumes: Absent (never installed, or deleted — the delete choice
+        // itself is durable and gates only the automatic download) and
+        // Failed alike.
+        showDownload = state is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed ||
+            state == au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent,
+        showDelete = verified,
+    )
+}
+
+internal fun localVoiceRowText(
+    state: au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState,
+    downloadingTemplate: String,
+    downloadFailedTemplate: String,
+    sizeBytes: Long? = null,
+): String = when (state) {
+    is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Downloading ->
+        downloadingTemplate.format(state.progress)
+
+    au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Loading ->
+        downloadingTemplate.format(0)
+
+    au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Loaded,
+    au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Released,
+    -> if (sizeBytes != null) "Ready · %s".format(formatBytes(sizeBytes)) else "Ready"
+
+    is au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Failed ->
+        downloadFailedTemplate
+
+    au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsModelState.Absent ->
+        "Not downloaded"
+}
+
 internal fun recognitionRowSecondaryText(rows: RecognitionRows): String = rows.recognitionProgressText.ifEmpty { rows.recognitionText }
+
+/** Row-friendly size: MB with one decimal, GB when at or above 1024 MB. */
+internal fun formatBytes(bytes: Long): String {
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024) String.format("%.2f GB", mb / 1024) else String.format("%.1f MB", mb)
+}
 
 // Resolve the provider inside IO: eager injection would load native models on the main thread.
 internal suspend fun readWakeWordReadiness(detector: Provider<WakeWordDetector>): Boolean = withContext(Dispatchers.IO) { detector.get().isReady }

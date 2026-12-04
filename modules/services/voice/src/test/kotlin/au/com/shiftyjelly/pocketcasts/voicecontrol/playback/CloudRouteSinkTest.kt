@@ -70,6 +70,14 @@ class CloudRouteSinkTest {
         clientPositionMs = 50_000L,
     )
 
+
+    /** A controller with no resident model: release() on stop is a no-op here. */
+    private fun noLocalVoiceController() = au.com.shiftyjelly.pocketcasts.voicecontrol.tts.LocalVoiceModelController(
+        androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        org.mockito.kotlin.mock(),
+        au.com.shiftyjelly.pocketcasts.voicecontrol.tts.PhraseCache(),
+    )
+
     @Test
     fun `a prepared turn carries the UI locale's primary subtag, so the server can answer in it`() = runTest {
         // M6: the server picks the reply language before inference and the app's UI locale is its
@@ -5763,7 +5771,7 @@ class CloudRouteSinkTest {
                 playbackManager = mock(),
                 playbackContextMonitor = mock(),
             )
-            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
                 audioFeedbackRenderer = renderer
                 voicePlaybackIntentExecutor = executor
             }
@@ -6039,7 +6047,7 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal, playbackManager = mock(),
                 playbackContextMonitor = mock(),
             )
-            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
                 audioFeedbackRenderer = renderer
                 voicePlaybackIntentExecutor = executor
             }
@@ -6156,7 +6164,7 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal, playbackManager = mock(),
                 playbackContextMonitor = mock(),
             )
-            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
                 audioFeedbackRenderer = renderer
                 voicePlaybackIntentExecutor = executor
             }
@@ -6291,7 +6299,7 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal, playbackManager = mock(),
                 playbackContextMonitor = mock(),
             )
-            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+            val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
                 audioFeedbackRenderer = renderer
                 voicePlaybackIntentExecutor = executor
             }
@@ -6377,7 +6385,7 @@ class CloudRouteSinkTest {
             graceSignal.transferHoldToOutput(testWireId, hold)
             throw kotlinx.coroutines.CancellationException("caller withdrew at the boundary")
         }
-        val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
+        val service = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService().also { it.localVoiceModelController = noLocalVoiceController(); it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }.apply {
             voicePlaybackIntentExecutor = executor
             audioFeedbackRenderer = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer(
                 mock(),

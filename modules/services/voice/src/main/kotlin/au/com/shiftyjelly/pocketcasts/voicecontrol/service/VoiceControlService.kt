@@ -739,8 +739,8 @@ class VoiceControlService : Service() {
                                 failedAttemptSkipLogged = false
                             }
                             if (engineStart.startedOrStarting) {
-                                // Eligibility stops are delivered in Starting too (review round
-                                // 10): a gate closing while an engine is starting must stop it —
+                                // Eligibility stops are delivered in Starting too: a gate
+                                // closing while an engine is starting must stop it —
                                 // the attach callback that would otherwise stop it need never
                                 // arrive. The started read is BEFORE the post (no owner-state
                                 // read after posting); the stop carries only the reason and the
@@ -1103,10 +1103,11 @@ class VoiceControlService : Service() {
             return null
         }
         val attachment = try {
-            // RECORD_AUDIO is verified once per start at the door: onStartCommand refuses the
-            // service start without it (canStartVoiceControl), so every admitted session holds
-            // it. The engine's own @RequiresPermission annotation cannot see that check across
-            // the lifecycle boundary.
+            // RECORD_AUDIO and FOREGROUND_SERVICE_MICROPHONE are checked by
+            // hasRequiredPermissions() once, when the service is admitted: onStartCommand
+            // refuses the start without them, and automatic restarts reuse the
+            // already-admitted service. The engine's @RequiresPermission annotation cannot
+            // see that check across the lifecycle boundary.
             @android.annotation.SuppressLint("MissingPermission")
             voiceAsrEngine.get().start(
                 backend = backend,

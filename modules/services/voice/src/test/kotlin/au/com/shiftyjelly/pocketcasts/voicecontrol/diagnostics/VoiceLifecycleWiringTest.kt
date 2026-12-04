@@ -167,7 +167,7 @@ class VoiceLifecycleWiringTest {
     }
 
     /**
-     * PRODUCTION ENTRY (review round 8, test 1): onDestroy with a start still held in Starting —
+     * PRODUCTION ENTRY (onDestroy): onDestroy with a start still held in Starting —
      * the engine never attached. The owner's table stops the engine BEFORE onDestroy returns,
      * with no death accounting, and capture ends up off.
      */
@@ -299,7 +299,7 @@ class VoiceLifecycleWiringTest {
     }
 
     /**
-     * PRODUCTION ENTRY (review round 8, test 3): the gate closes during readiness while the
+     * PRODUCTION ENTRY (readiness): the gate closes during readiness while the
      * acquisition already holds a confirmed stream. The owner's refused-start path releases it:
      * the unowned stream must be closed by the owner, not stranded.
      */
@@ -456,7 +456,7 @@ class VoiceLifecycleWiringTest {
     }
 
     /**
-     * PRODUCTION ENTRY (review round 10, gap 1): the gate closes while the engine is STARTING —
+     * PRODUCTION ENTRY (starting gap): the gate closes while the engine is STARTING —
      * started but its attachment never confirmed. The observer's eligibility stop must be
      * delivered through the owner's Starting row (engine stopped, route released, capture off,
      * no live-stop log), not wait for an attach callback that may never arrive.
@@ -604,7 +604,7 @@ class VoiceLifecycleWiringTest {
 
     @Test
     fun `the foreground monitor only publishes the transition and never closes grace`() = runTest {
-        // spec #28 round 2: the backgrounded close keys on the gate's own result, observed by the
+        // the backgrounded close keys on the gate's own result, observed by the
         // service's Off observer (onCaptureDisallowed). The monitor is a publisher: closing grace
         // from a separate collector raced the gate's observation of the same flow. Its transition
         // is visible in the published foreground flow, and grace is untouched.

@@ -14,7 +14,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
  * admission is a single `trySend` — failure (channel closed) returns false, so admission and
  * close share one boundary and there is NO closed flag and no cross-thread drain flag.
  *
- * The drain runs INLINE on Main (guru, round 6): a Main poster calls [drain] directly, an
+ * The drain runs INLINE on Main: a Main poster calls [drain] directly, an
  * off-Main poster always hands [drain] to the Main hook and never skips — so there is no lost
  * wakeup and no consumer coroutine whose stop could land after teardown has moved on. The
  * service's stop paths can assume a stop is applied when the posting call returns.

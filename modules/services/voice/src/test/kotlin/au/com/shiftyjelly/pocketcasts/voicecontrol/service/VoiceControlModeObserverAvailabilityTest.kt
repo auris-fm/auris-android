@@ -748,7 +748,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SERVICE PATH, reviewer ordering (1): the session job dies right after attachment — commit
+     * SERVICE PATH (commit-order): the session job dies right after attachment — commit
      * has happened, liveness has already cleared — and the termination callback still arrives.
      * The handler must process the death through the session-identity gate: the withheld log and
      * the mic_capture_stopped for the death both land, even though `engineStarted()` is false by
@@ -788,7 +788,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SERVICE PATH (guru round 5): shutdown through the real wiring. Admission closes, the stop
+     * SERVICE PATH: shutdown through the real wiring. Admission closes, the stop
      * applies inline on Main, the capture stops with the STOP path's log (never a runtime-death
      * accounting), no restart is armed, and a start verdict after shutdown is refused without
      * hanging.
@@ -822,7 +822,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SERVICE PATH, reviewer ordering (2): a predecessor's termination callback arrives AFTER a
+     * SERVICE PATH (late callback): a predecessor's termination callback arrives AFTER a
      * replacement start is live. The session-identity gate makes it a no-op by construction —
      * no double budget spend, no extra withheld log, no second restart.
      */
@@ -937,7 +937,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SERVICE PATH (guru round 5, the restart-loop proof): the capture dies immediately at
+     * SERVICE PATH (the restart-loop proof): the capture dies immediately at
      * attach (attach-then-die). ran_ms is measured from the OWNER'S attach transition, so the
      * death counts as a fast one against the restart budget: the first self-end still gets one
      * granted restart, the second quick death is WITHHELD. The final observable state is
@@ -2628,7 +2628,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SETTLE RULE, id level (reviewer): the input identity is the SET of eligible input device
+     * SETTLE RULE, id level: the input identity is the SET of eligible input device
      * IDs — sorted, outputs excluded. A SAME-TYPE REPLACEMENT (a different microphone, same
      * type) changes the id set and admits a new start; under the previous ordered-TYPES compare
      * it looked unchanged and did not.
@@ -2695,7 +2695,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * SETTLE RULE, id level (reviewer): an OUTPUT-ONLY callback never admits, even while the
+     * SETTLE RULE, id level: an OUTPUT-ONLY callback never admits, even while the
      * input set already differs from the death snapshot — the input id set is unchanged from
      * the last observed one, and that is the FIRST condition of the rule. Under the previous
      * compare the differing input types alone re-armed on this callback.
@@ -2873,7 +2873,7 @@ class VoiceControlModeObserverAvailabilityTest {
     /**
      * The built-in mic is ALWAYS there and is never a change: the input identity counts
      * EXTERNAL microphones only. A SCO release blip that leaves the built-in-only set behind
-     * must not re-arm the budget and must not admit. Red control (reviewer): under the
+     * must not re-arm the budget and must not admit. Red control: under the
      * unfiltered id compare the blip's built-in-only set differed from the death set and
      * re-armed the budget on its own.
      */
@@ -2968,7 +2968,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * THE READY-BEFORE-STOP WINDOW (reviewer): readiness is HELD, the gate closes, and the
+     * THE READY-BEFORE-STOP WINDOW: readiness is HELD, the gate closes, and the
      * owner processes Ready while the observer's Stop is still pending. The owner's native
      * start must re-check the gate BEFORE stream confirmation — capture must not start after
      * eligibility has closed — and the refusal row releases the acquired stream.

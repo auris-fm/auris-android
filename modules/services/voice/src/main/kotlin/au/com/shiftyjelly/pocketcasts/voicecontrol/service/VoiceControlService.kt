@@ -164,7 +164,7 @@ class VoiceControlService : Service() {
     private var teardownSession: VoiceSessionGate.Session? = null
     private var lastIntentType: String? = null
     private var lastCommandTime: Long = 0L
-    // ONE OWNER of the session lifecycle (spec, PR 163 round 3): start/attached/committed/ended
+    // ONE OWNER of the session lifecycle: start/attached/committed/ended
     // are queued events on a single lane; the state machine is Starting -> Live(job) -> Ended and
     // Live requires an active job. A session's Ended is the only thing the job's completion
     // handler posts; the accounting runs serialized on Main (budget, log, recovery nudge).
@@ -564,7 +564,7 @@ class VoiceControlService : Service() {
         // coroutine is cancelled BEFORE its body first runs (a launch finally does not), and the
         // try/catch below covers a launch that fails before the Job exists. Settlement is one-shot
         // in the engine, so every exit path converges on exactly one publication.
-        // ADMIT THE START TO THE SHUTDOWN BARRIER (round 35). Until now this barrier was only ever
+        // ADMIT THE START TO THE SHUTDOWN BARRIER. Until now this barrier was only ever
         // CLOSED, never admitted to: `beginStart` had no production caller, so `close()` always
         // returned an empty set and the owned-job join below looped over nothing. A start is the one
         // place the pipeline takes ownership of work, so that is where admission must happen.

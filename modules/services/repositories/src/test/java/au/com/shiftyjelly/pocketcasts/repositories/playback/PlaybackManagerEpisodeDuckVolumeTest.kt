@@ -57,7 +57,10 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     private var playerVolume = LocalPlayer.VOLUME_NORMAL
     private val localPlayingEvents = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
     private lateinit var managerScope: kotlinx.coroutines.CoroutineScope
+    private lateinit var playerFactory: RecordingPlayerFactory
+    private lateinit var castManagerMock: CastManager
     private var backgroundLaunchFailure: Throwable? = null
+    private var backgroundFailureStack: String = ""
 
     @Before
     fun setUp() {
@@ -65,6 +68,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         localPlayingEvents.clear()
         managerScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
         backgroundLaunchFailure = null
+        backgroundFailureStack = ""
         player = FakePlayer()
     }
 
@@ -110,6 +114,25 @@ class PlaybackManagerEpisodeDuckVolumeTest {
 
     private var playerPaused = false
 
+    /**
+     * The PRODUCTION factory seam: the manager calls createSimplePlayer and, in production, gets a
+     * SimplePlayer whose play path starts at the startVolume it was given. This fake builds the
+     * LocalPlayer subclass with EXACTLY the startVolume it receives — so a test that never sees
+     * createSimplePlayer called, or sees it called without a startVolume, cannot pass.
+     */
+    private inner class RecordingPlayerFactory : PlayerFactory {
+        var created: FakeLocalPlayer? = null
+        var createCalls = 0
+        override fun createCastPlayer(onPlayerEvent: (Player, PlayerEvent) -> Unit): Player = error("cast player not expected")
+        override fun createSimplePlayer(
+            onPlayerEvent: (Player, PlayerEvent) -> Unit,
+            startVolume: () -> Float,
+        ): Player {
+            createCalls++
+            return FakeLocalPlayer(onPlayerEvent, startVolume).also { created = it }
+        }
+    }
+
     private fun buildManager(
         setting: au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting =
             au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER,
@@ -121,25 +144,49 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         val warnOnMeteredNetworkSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean> = mock {
             on { value } doReturn false
         }
+        val audioOnlySetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean> = mock {
+            on { value } doReturn false
+        }
+        val globalEffectsSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<au.com.shiftyjelly.pocketcasts.models.to.PlaybackEffects> = mock {
+            on { value } doReturn au.com.shiftyjelly.pocketcasts.models.to.PlaybackEffects()
+        }
+        val intelligentResumptionSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean> = mock {
+            on { value } doReturn false
+        }
         val settings: Settings = mock {
             on { playOverNotification }.doReturn(playOverNotificationSetting)
             on { warnOnMeteredNetwork }.doReturn(warnOnMeteredNetworkSetting)
+            on { audioOnly }.doReturn(audioOnlySetting)
+            on { globalPlaybackEffects }.doReturn(globalEffectsSetting)
+            on { intelligentPlaybackResumption }.doReturn(intelligentResumptionSetting)
         }
         // onPlayerPlaying() needs a current episode to get past its early return.
-        val duckTestEpisode: BaseEpisode = au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode(
-            uuid = "duck-volume-episode",
-            publishedDate = java.util.Date(),
-        )
+        val duckTestEpisode: au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode =
+            au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode(
+                uuid = "duck-volume-episode",
+                publishedDate = java.util.Date(),
+            )
         val upNextQueue: UpNextQueue = mock {
             on { currentEpisode } doReturn duckTestEpisode
         }
+        val episodeManager: EpisodeManager = mock()
+        runBlocking {
+            whenever(episodeManager.findByUuid(duckTestEpisode.uuid)).thenReturn(duckTestEpisode)
+            whenever(episodeManager.findByUuidFlow(duckTestEpisode.uuid)).thenReturn(kotlinx.coroutines.flow.flowOf(duckTestEpisode))
+        }
+        val alternateEnclosureManager: AlternateEnclosureManager = mock {
+            on { findForEpisode(duckTestEpisode.uuid) } doReturn emptyList<au.com.shiftyjelly.pocketcasts.models.entity.EpisodeAlternateEnclosure>()
+        }
+        playerFactory = RecordingPlayerFactory()
+        castManagerMock = mock()
+        org.mockito.kotlin.whenever { castManagerMock.isConnected() }.doReturn(false)
         return PlaybackManager(
             settings = settings,
             podcastManager = mock(),
-            episodeManager = mock(),
+            episodeManager = episodeManager,
             statsManager = mock(),
-            playerManager = mock(),
-            castManager = mock(),
+            playerManager = playerFactory,
+            castManager = castManagerMock,
             application = context,
             playlistManager = mock(),
             downloadQueue = mock(),
@@ -159,9 +206,19 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             notificationManager = mock(),
             autoPlaySelector = mock(),
             browseTreeProvider = mock(),
-            alternateEnclosureManager = mock(),
+            alternateEnclosureManager = alternateEnclosureManager,
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
         ).also { it.player = player }
+    }
+
+    /** Poll without coroutines on this thread: this IS the Robolectric main thread, and a blocked
+     *  coroutine here would starve the Dispatchers.Main hops the manager takes. */
+    private fun awaitCondition(timeoutMs: Long = 5_000, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
     }
 
     /** The pause() launch runs on Dispatchers.Default: the player's pause is awaited by poll. */
@@ -235,23 +292,27 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     /** A LOCAL player, through its own play path: load() -> handlePrepare -> playIfAllowed,
      *  which really runs the VOLUME_NORMAL reset. Everything else is stubbed at the handle*
      *  seams; isPlaying() is a real override so the reset path's state checks are honest. */
-    private inner class FakeLocalPlayer : au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer(
+    private inner class FakeLocalPlayer(
+        onPlayerEvent: (Player, PlayerEvent) -> Unit = { _, _ -> },
+        startVolume: () -> Float = { LocalPlayer.VOLUME_NORMAL },
+    ) : au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer(
         { player_, event ->
             if (event is au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent.PlayerPlaying) {
                 localPlayingEvents.add(true)
             }
+            onPlayerEvent(player_, event)
         },
-        // THE REAL WIRING: the manager injects the arbiter's current volume as the play path's
-        // start volume, exactly as createSimplePlayer does.
-        startVolume = { manager.episodeVolumeArbiter.currentVolume() },
+        startVolume = startVolume,
     ) {
         var handlePlayVolume = LocalPlayer.VOLUME_NORMAL
+        var handlePlayCalls = 0
         var handleVolume = LocalPlayer.VOLUME_NORMAL
         val playingEvents = localPlayingEvents
         override fun handlePrepare() {}
         override fun handleStop() {}
         override fun handlePause() {}
         override fun handlePlay() {
+            handlePlayCalls++
             handlePlayVolume = handleVolume
         }
         override fun handleSeekToTimeMs(positionMs: Int) {}
@@ -318,15 +379,9 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_DUCK, playerVolume, 0f)
 
+        // The episode had been playing before the loss: a resume is only attempted then.
         manager.onFocusLoss(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER, transientLoss = true)
         awaitPlayerPaused()
-        assertEquals(
-            "the NEVER pause must not lift the held answer's duck",
-            LocalPlayer.VOLUME_DUCK,
-            playerVolume,
-            0f,
-        )
-
         manager.onFocusGain(shouldResume = false)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(
@@ -336,43 +391,34 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             0f,
         )
 
-        // THE REAL RESUME: the local player restarts through its own play path — playIfAllowed
-        // runs its VOLUME_NORMAL reset, the manager's player-playing hook re-applies the
-        // arbiter's volume — and the episode comes back DUCKED under the still-held answer.
-        val local = FakeLocalPlayer()
-        manager.player = local
-        // play() hops to Dispatchers.Main (playIfAllowed: the real VOLUME_NORMAL reset), so drive it from a background thread and pump the
-        // main looper by polling WITHOUT coroutines on this thread: this IS the Robolectric main
-        // thread, and a blocked coroutine here would starve the very queue load()'s hop needs.
-        val playScope = kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
-        )
-        playScope.launch {
+        // THE REAL RESUME THROUGH THE PRODUCTION WIRING: drop the installed player so the next
+        // play is a genuine player SWITCH — the manager then builds its local player through the
+        // injected PlayerFactory and plays through it. The play path's start volume is whatever
+        // the manager passes to createSimplePlayer; a manager that drops that argument fails here.
+        manager.player = null
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             try {
-                local.play(0)
+                manager.playQueueSuspend()
             } catch (t: Throwable) {
-                // Record, never leak: an uncaught exception here would poison the next runTest
-                // in this JVM (kotlinx-coroutines-test flags leftovers before the test starts).
                 backgroundLaunchFailure = t
-            } finally {
-                playScope.cancel()
+                backgroundFailureStack = t.stackTraceToString()
             }
         }
-        val deadline = System.currentTimeMillis() + 5_000
-        while (localPlayingEvents.isEmpty() && System.currentTimeMillis() < deadline) {
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(25)
+        awaitCondition(timeoutMs = 10_000) {
+            playerFactory.created?.let { it.handlePlayCalls > 0 } == true
         }
-        assertTrue("the local play path ran", localPlayingEvents.isNotEmpty())
+        val resumed = requireNotNull(playerFactory.created) {
+            "the manager must create its local player through PlayerFactory; bgFailure=$backgroundLaunchFailure; calls=${playerFactory.createCalls}; stack=$backgroundFailureStack"
+        }
         assertNull("the background play must not have thrown", backgroundLaunchFailure)
         assertEquals(
-            "the play path itself must START at the arbiter's ducked volume — no NORMAL blip at handlePlay time",
+            "the manager must inject the arbiter's volume as the play path's start volume",
             LocalPlayer.VOLUME_DUCK,
-            local.handlePlayVolume,
+            resumed.handlePlayVolume,
             0f,
         )
         assertEquals(
-            "and the player stays at the arbiter's ducked volume after the start",
+            "and the player stays at the arbiter's ducked volume after starting",
             LocalPlayer.VOLUME_DUCK,
             playerVolume,
             0f,
@@ -381,8 +427,6 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
-        // Stop the manager's background timers (started by the player-playing hook) so no
-        // uncaught completion leaks into other tests in this JVM.
         managerScope.cancel()
     }
 

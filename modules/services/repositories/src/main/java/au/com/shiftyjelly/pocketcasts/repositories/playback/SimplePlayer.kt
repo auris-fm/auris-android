@@ -48,7 +48,8 @@ class SimplePlayer(
     private val episodeReferenceEligibility: EpisodeReferenceEligibility? = null,
     private val fingerprintDecodePolicy: FingerprintDecodePolicy,
     override val onPlayerEvent: (au.com.shiftyjelly.pocketcasts.repositories.playback.Player, PlayerEvent) -> Unit,
-) : LocalPlayer(onPlayerEvent) {
+    startVolume: () -> Float = { au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.VOLUME_NORMAL },
+) : LocalPlayer(onPlayerEvent, startVolume) {
     private val reducedBufferManufacturers = listOf("mercedes-benz")
     private val useReducedBuffer = reducedBufferManufacturers.contains(Build.MANUFACTURER.lowercase()) || Util.isWearOs(context)
     private val isTv = Util.isTv(context)

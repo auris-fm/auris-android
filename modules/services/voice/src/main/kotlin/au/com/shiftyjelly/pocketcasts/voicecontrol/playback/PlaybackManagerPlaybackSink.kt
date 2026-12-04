@@ -58,8 +58,31 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // guard a slot: every caller's facts travel inside its own call frame.
     suspend fun duckReporting(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = duckMutex.withLock { duckInternal(onOutcome) }
 
+    // The effects the CURRENT duck actually made, tracked individually: an in-app volume cause
+    // and/or an outstanding transient focus request. Both can be outstanding at once (a duck
+    // taken without playback, then playback starts and another duck goes in-app). Restore retires
+    // exactly what is outstanding. Handoff is safe without a transfer step: the route sink's
+    // ownership guard (turnMutex + activeTurnId) serializes restores to the CURRENT owner, so the
+    // successor's restore is the only one that runs, and it retires everything outstanding.
+    private var inAppDuckOutstanding = false
+    private var inAppFocusOutstanding = false
+
     @Suppress("DEPRECATION")
     private suspend fun duckInternal(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
+        // OUR OWN LOCAL EPISODE IS PLAYING AND WE HOLD FOCUS: the answer ducks the episode's
+        // volume directly in-app. Requesting focus again would create a focus loss and pause the
+        // episode on the NEVER setting; third parties see nothing new. A remote (Cast) player is
+        // NOT this path: its volume lives on the cast session, so the duck takes the focus path.
+        // The manager posts the volume write to the main thread, so the drop may land just after
+        // this call returns; the outcome reported here is "requested and tracked", not "applied".
+        if (playbackManager.isLocalPlaybackWithFocus()) {
+            playbackManager.duckEpisodeVolume()
+            inAppDuckOutstanding = true
+            // The mechanism fact names what actually happened: an in-app volume change, NOT a
+            // focus request. The distinction exists only here, at the effect.
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("in_app_volume"))
+            return VoiceResponse.Silent
+        }
         val result = audioManager.requestAudioFocus(
             duckFocusListener,
             AudioManager.STREAM_MUSIC,
@@ -69,6 +92,7 @@ class PlaybackManagerPlaybackSink @Inject constructor(
         // exists only here, at the focus result, so this is where the fact is emitted
         // (spec 03c96924). A consumer reading the response would see one identical value.
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            inAppFocusOutstanding = true
             Timber.i("[VoicePipeline] cloud audio ducked host player")
             onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
         } else {
@@ -80,11 +104,22 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     private val duckMutex = kotlinx.coroutines.sync.Mutex()
 
-    /** Restore by abandoning the duckable focus so the host player regains full volume. */
+    /** Restore retires exactly the effects the duck actually made — volume, focus, or both. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
-    override suspend fun restore(): VoiceResponse {
-        audioManager.abandonAudioFocus(duckFocusListener)
-        Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+    override suspend fun restore(): VoiceResponse = duckMutex.withLock { restoreInternal() }
+
+    @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
+    private fun restoreInternal(): VoiceResponse {
+        if (inAppDuckOutstanding) {
+            inAppDuckOutstanding = false
+            playbackManager.restoreEpisodeVolume()
+            Timber.i("[VoicePipeline] restored episode volume after cloud duck")
+        }
+        if (inAppFocusOutstanding) {
+            inAppFocusOutstanding = false
+            audioManager.abandonAudioFocus(duckFocusListener)
+            Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
+        }
         return VoiceResponse.Silent
     }
 

@@ -28,7 +28,10 @@ class PlayerFactoryImpl @Inject constructor(
         )
     }
 
-    override fun createSimplePlayer(onPlayerEvent: (Player, PlayerEvent) -> Unit): Player {
+    override fun createSimplePlayer(
+        onPlayerEvent: (Player, PlayerEvent) -> Unit,
+        startVolume: () -> Float,
+    ): Player {
         return SimplePlayer(
             settings = settings,
             statsManager = statsManager,
@@ -39,6 +42,7 @@ class PlayerFactoryImpl @Inject constructor(
             episodeReferenceEligibility = episodeReferenceEligibility,
             fingerprintDecodePolicy = fingerprintDecodePolicy,
             onPlayerEvent = onPlayerEvent,
+            startVolume = startVolume,
         )
     }
 }

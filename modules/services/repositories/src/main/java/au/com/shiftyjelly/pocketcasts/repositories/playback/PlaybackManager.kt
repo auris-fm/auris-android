@@ -51,8 +51,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelp
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationOpenReceiverActivity
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_DUCK
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_NORMAL
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.PlaylistManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.AlternateEnclosureManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
@@ -188,6 +186,9 @@ open class PlaybackManager @Inject constructor(
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME = (MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES * 60 * 1000).toLong()
         private const val PAUSE_TIMER_DELAY = ((MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES + 1) * 60 * 1000).toLong()
         private const val HLS_ENGINE_EXOPLAYER = "exoplayer"
+
+        private const val CAUSE_VOICE_ANSWER = "voice_answer"
+        private const val CAUSE_THIRD_PARTY_DUCK = "third_party_duck"
     }
 
     private var notificationPermissionChecker: NotificationPermissionChecker? = null
@@ -1098,6 +1099,12 @@ open class PlaybackManager @Inject constructor(
         notePlaybackCommand(sourceView)
         if (!transientLoss) {
             focusManager.giveUpAudioFocus()
+            // Focus is abandoned outright: no GAIN will arrive, so the third-party DUCK cause
+            // must be released here or the arbiter would hold it forever and every later play
+            // would start at the ducked volume. A held voice-answer cause is untouched. Ordered
+            // on MAIN, the player's thread: an effective-volume change reaches the player's
+            // setVolume synchronously, and the player refuses off-thread writes.
+            withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
             playbackStateRelay.blockingFirst().let { playbackState ->
                 // The pause's source rides ON this emission, so an observer processing it later
                 // attributes the stop to the command that caused it rather than to whatever command
@@ -1193,6 +1200,9 @@ open class PlaybackManager @Inject constructor(
         focusManager.giveUpAudioFocus()
 
         withContext(Dispatchers.Main) {
+            // Shutdown abandons focus permanently; release the third-party DUCK cause on the
+            // player's thread (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -2528,6 +2538,37 @@ open class PlaybackManager @Inject constructor(
             .launchIn(this)
     }
 
+    // Effective-volume arbitration: every volume cause (our answer's duck, a third party's DUCK
+    // loss) is tracked separately, and the player's volume is computed from the set. The write
+    // goes to the CURRENT local player; a remote (Cast) player owns its own volume elsewhere.
+    private val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
+        val player = player
+        if (player != null && !player.isRemote) {
+            player.setVolume(volume)
+        }
+    }
+
+    /** TRUE while a LOCAL player is playing and WE hold audio focus: the in-app duck's admission. */
+    fun isLocalPlaybackWithFocus(): Boolean = isPlaying() && player?.isRemote != true && focusManager.isFocused
+
+    private val mainThreadWrites = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * Lower the episode player's volume in-app as the VOICE ANSWER cause, without touching audio
+     * focus. Concurrent causes (a third party's DUCK loss) are honoured by the arbiter: ours ducks
+     * on top of theirs, and theirs lifting does not lift ours. Routed onto the MAIN thread: the
+     * player's volume is written on the player's application thread, the same thread FocusManager
+     * delivers focus changes on, so all cause arrivals are ordered.
+     */
+    fun duckEpisodeVolume() {
+        mainThreadWrites.post { episodeVolumeArbiter.acquire(CAUSE_VOICE_ANSWER) }
+    }
+
+    /** Drop the VOICE ANSWER cause; full volume returns only when no other cause remains. */
+    fun restoreEpisodeVolume() {
+        mainThreadWrites.post { episodeVolumeArbiter.release(CAUSE_VOICE_ANSWER) }
+    }
+
     override fun onFocusGain(shouldResume: Boolean) {
         val lastPlayingTime = focusWasPlaying
         if (shouldResume && lastPlayingTime != null) {
@@ -2540,7 +2581,8 @@ open class PlaybackManager @Inject constructor(
             }
         }
 
-        player?.setVolume(VOLUME_NORMAL)
+        // The third-party focus loss is over; the voice answer's duck, if still held, stays.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         focusWasPlaying = null
     }
@@ -2556,6 +2598,8 @@ open class PlaybackManager @Inject constructor(
             LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Focus lost permanently, stopping playback")
             focusWasPlaying = null
             focusManager.giveUpAudioFocus()
+            // A permanent Automotive loss abandons focus; no GAIN follows (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             stopAsync(sourceView = SourceView.AUTO_PAUSE)
             return
         }
@@ -2574,11 +2618,18 @@ open class PlaybackManager @Inject constructor(
 
         // check if we need to reduce the volume
         if (playOverNotification == PlayOverNotificationSetting.DUCK) {
-            player.setVolume(VOLUME_DUCK)
+            // Through the arbiter: the third-party cause must not clobber a voice-answer duck that
+            // is still active, and releasing it later must not lift that duck either.
+            episodeVolumeArbiter.acquire(CAUSE_THIRD_PARTY_DUCK)
             return
         }
 
-        player.setVolume(VOLUME_NORMAL)
+        // UPSTREAM INTENT, THROUGH THE ARBITER: a loss with a non-DUCK setting holds no duck of
+        // its own, so the third-party cause is released and NORMAL is written only when NO cause
+        // — the answer's included — is still held. A held answer's duck therefore survives a
+        // NEVER pause (the episode resumes ducked) and an ALWAYS-setting loss alike; the direct
+        // reset it replaces would have lifted our duck while our answer was still playing.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
     }
 
     override fun onFocusRequestFailed() {
@@ -3042,6 +3093,12 @@ open class PlaybackManager @Inject constructor(
         if (!hasAudioFocus) {
             return
         }
+        // A synchronously granted focus request delivers no GAIN callback, so the stale
+        // third-party DUCK cause is released here: the play that follows must start at NORMAL
+        // (the start volume reads the arbiter). A held voice-answer cause is untouched. Awaited
+        // on MAIN, not posted: it must land BEFORE the player reads its start volume, and it
+        // writes the player's setVolume, which refuses off-thread calls.
+        withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
 
         cancelPauseTimer()
         setupBufferUpdateTimer(episode)
@@ -3132,7 +3189,14 @@ open class PlaybackManager @Inject constructor(
                     mediaSessionManager.installCastPlayer()
                     Timber.i("Creating media player of type CastPlayer.")
                 } else {
-                    player = playerManager.createSimplePlayer(this@PlaybackManager::onPlayerEvent)
+                    // The play path itself starts at the arbiter's current volume (see
+                    // LocalPlayer.startVolume): a (re)start during a held answer — a voice play,
+                    // an auto-advance, the resume after a focus gain — comes back DUCKED from the
+                    // first frame, not after a player-playing event corrects it.
+                    player = playerManager.createSimplePlayer(
+                        this@PlaybackManager::onPlayerEvent,
+                        startVolume = { episodeVolumeArbiter.currentVolume() },
+                    )
                     // Start the service early so it's ready when we install the player later.
                     // The ExoPlayer doesn't exist yet — SimplePlayer creates it lazily in prepare().
                     mediaSessionManager.startServiceIfNeeded(application)

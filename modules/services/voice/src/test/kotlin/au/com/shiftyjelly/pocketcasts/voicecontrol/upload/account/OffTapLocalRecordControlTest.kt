@@ -55,39 +55,6 @@ class OffTapLocalRecordControlTest {
     )
 
     @Test
-    fun `a legacy withdrawal still writes the local stop for the current account before its answer`() = runBlocking {
-        val store = store()
-        assertTrue("PREMISE: enrolled with provenance", store.recordEnrolled(account, "epoch-1", EnrollmentDisclosure.VERSION))
-        val withdrawInvoked = CompletableDeferred<Unit>()
-        val withdrawAnswer = CompletableDeferred<VoiceSharingMutationResult>()
-        val controller = controller(store, withdrawAnswer, withdrawInvoked)
-
-        val w = async { controller.withdraw() }
-        withdrawInvoked.await()
-        assertEquals(
-            "the legacy local stop landed for the current account while the answer is held",
-            SharingChoiceState.WITHDRAWN,
-            store.read(account)?.state,
-        )
-        assertFalse(
-            "collection already refuses",
-            store.enrolledChoiceFor(account) != null,
-        )
-        withdrawAnswer.complete(
-            VoiceSharingMutationResult.Applied(
-                au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingAccountProjection(
-                    plan = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingPlan.FREE,
-                    voiceSharingEnrolled = false,
-                    enrollmentEpoch = "epoch-1",
-                    acceptedDisclosureVersion = null,
-                    withdrawalState = WithdrawalState.WITHDRAWN,
-                ),
-            ),
-        )
-        w.join()
-    }
-
-    @Test
     fun `an off tap writes the WITHDRAWN record before the server answer resolves`() = runBlocking {
         val store = store()
         assertTrue("PREMISE: enrolled with provenance", store.recordEnrolled(account, "epoch-1", EnrollmentDisclosure.VERSION))

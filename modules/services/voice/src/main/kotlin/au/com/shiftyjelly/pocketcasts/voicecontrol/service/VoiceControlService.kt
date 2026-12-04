@@ -1103,6 +1103,11 @@ class VoiceControlService : Service() {
             return null
         }
         val attachment = try {
+            // RECORD_AUDIO is verified once per start at the door: onStartCommand refuses the
+            // service start without it (canStartVoiceControl), so every admitted session holds
+            // it. The engine's own @RequiresPermission annotation cannot see that check across
+            // the lifecycle boundary.
+            @android.annotation.SuppressLint("MissingPermission")
             voiceAsrEngine.get().start(
                 backend = backend,
                 audioRoute = audioRouteMonitor.route.value,

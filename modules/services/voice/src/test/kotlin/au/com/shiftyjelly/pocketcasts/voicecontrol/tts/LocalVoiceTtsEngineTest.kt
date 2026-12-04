@@ -41,7 +41,18 @@ class LocalVoiceTtsEngineTest {
         override val sampleRate: Int
             get() {
                 rateEntered?.complete(Unit)
-                rateGate?.let { kotlinx.coroutines.runBlocking { it.await() } }
+                rateGate?.let {
+                    // Bounded: a regression that moves this read under the
+                    // retirement lock must fail within the test's limits, not
+                    // deadlock the release that waits on the same lock.
+                    kotlinx.coroutines.runBlocking {
+                        try {
+                            kotlinx.coroutines.withTimeout(30_000) { it.await() }
+                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                            // bounded: proceed so the test reports within its limits
+                        }
+                    }
+                }
                 return 44_100
             }
         override fun generate(text: String, sid: Int, speed: Float, numSteps: Int, language: String, callback: ((FloatArray) -> Int)?): FloatArray {
@@ -516,7 +527,6 @@ class LocalVoiceTtsEngineTest {
     fun `a retired engine never re-inserts its phrase after eviction`() = runBlocking {
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val entered = CompletableDeferred<Unit>()
-        val hold = CompletableDeferred<Unit>()
         val rateGate = CompletableDeferred<Unit>()
         val rateEntered = CompletableDeferred<Unit>()
         // The rate gate parks the worker at the sample-rate read. The FIXED
@@ -524,14 +534,16 @@ class LocalVoiceTtsEngineTest {
         // with no verdict taken and no lock held; the OLD path read the rate
         // only inside the put call, i.e. after the verdict had passed — so
         // the same hold sits strictly between verdict and insertion there.
-        val native = FakeNative(events, enterGenerate = entered, hold = hold, rateGate = rateGate, rateEntered = rateEntered)
+        // No generation hold: awaiting rateEntered is the single
+        // deterministic reach, so a failed precondition can never leave the
+        // worker parked forever.
+        val native = FakeNative(events, enterGenerate = entered, rateGate = rateGate, rateEntered = rateEntered)
         val cache = PhraseCache()
         val eng = engine(native, cache = cache)
         val model = LocalVoiceModels.SUPER_TONIC_RELEASE_NAME
         val speech = async(kotlinx.coroutines.Dispatchers.IO) { eng.speakOrSuperseded("RetiredPhrase", "en") }
         try {
             withTimeout(10_000) { entered.await() }
-            hold.complete(Unit)
             // The worker itself signals that it is INSIDE the sample-rate
             // getter, immediately before it parks — past the verdict in the
             // old ordering, before the locked decision in the fixed one.

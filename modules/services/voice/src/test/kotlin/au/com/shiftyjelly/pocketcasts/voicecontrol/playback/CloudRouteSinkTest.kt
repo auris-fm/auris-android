@@ -6874,6 +6874,125 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a resume whose outcome is unknown traces ActionUnknown, not owner_refused`() = runTest {
+        // An Unknown resume is NOT a refusal: collapsing it made an unestablished attempt read as
+        // "nothing happened, safe to retry". The line must name the attempt as unknown.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.resumeOutcomeForTest = EpisodeOperationResult.Unknown(
+                episodeId = null,
+                preActionPositionMs = null,
+            )
+            deps.sink().routeToCloud("resume", playbackContext, admitted = testWireId)
+            val line = awaitCaptureLine(
+                capture,
+                "reason=ActionUnknown",
+                testWireId,
+                alsoContains = "feedback_kind=resume",
+            )
+            assertTrue(
+                "an unknown resume must not carry a refusal line",
+                capture.lines().none {
+                    it.contains("reason=ActionRefused") && it.contains("request_id=$testWireId")
+                },
+            )
+            assertTrue(line.contains("terminal_origin=-"))
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a resume traces its call marker`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("resume", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                testWireId,
+                alsoContains = "feedback_kind=call/resume",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a pause traces its call marker`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "pause",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("pause", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                testWireId,
+                alsoContains = "feedback_kind=call/pause",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a stated zero delta names its no-op decision`() = runTest {
+        // delta_seconds=0 is a deliberate stay-put decision, not a silent delivery: the trace
+        // must carry a reason token, or a jump that moved nobody reads as performed.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_relative",
+                        params = mapOf("delta_seconds" to 0),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionNoOp",
+                testWireId,
+                alsoContains = "feedback_kind=seek_relative/zero_delta_stated",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
     fun `a resume the owner refuses names owner_refused`() = runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {

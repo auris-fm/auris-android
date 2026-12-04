@@ -6953,6 +6953,10 @@ class CloudRouteSinkTest {
                     val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
                     wireClient.listener!!.onOpen(wireClient.socket, upgrading)
                     while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+                    // A KNOWN protocol kind whose payload still fails decoding: the persisted line
+                    // must name `action`, not collapse it into the unknown marker.
+                    wireClient.listener!!.onMessage(wireClient.socket, """{"type":"action","tool":"playback"}""")
+                    Thread.sleep(100)
                     wireClient.listener!!.onMessage(wireClient.socket, """{"type":"seek\u0000to\u00e9villain","x":1}""")
                 } catch (t: Throwable) {
                     t.printStackTrace()
@@ -6970,13 +6974,28 @@ class CloudRouteSinkTest {
             turn.join()
             turnScope.cancel()
             driver.join()
-            val warning = lines.singleOrNull { it.startsWith("Cloud route frame could not be decoded") }
-            assertNotNull("the decode failure must be logged, got: $lines", warning)
-            assertTrue(
-                "the type must collapse to the marker: $warning",
-                warning!!.endsWith("type=unrecognized"),
+            val warnings = lines.filter { it.startsWith("Cloud route frame could not be decoded") }
+            assertEquals(
+                "both decode failures must be logged: $warnings",
+                listOf("Cloud route frame could not be decoded type=action", "Cloud route frame could not be decoded type=unrecognized"),
+                warnings,
             )
-            assertFalse("raw frame text must stay out: $warning", warning.contains("villain"))
+            assertFalse("raw frame text must stay out: $warnings", warnings.any { it.contains("villain") })
+            // PERSISTED support log, not just logcat: both decode failures must be visible there
+            // with the bounded origin, and the allowlisted protocol token must survive verbatim
+            // while the hostile kind collapses to the fixed marker.
+            val knownKind = awaitCaptureLine(
+                capture,
+                "reason=TurnTerminalReceived",
+                testWireId,
+                alsoContains = "terminal_origin=LOCAL_PARSE_ERROR",
+            )
+            assertTrue("the known kind must persist verbatim: $knownKind", knownKind.contains("error_code=action"))
+            val unknownKind = capture.lines().lastOrNull {
+                it.contains("reason=TurnTerminalReceived") && it.contains("request_id=$testWireId") && it.contains("terminal_origin=LOCAL_PARSE_ERROR")
+            }
+            assertNotNull("the hostile frame must also reach the persisted log", unknownKind)
+            assertTrue("the hostile kind must collapse to the marker: $unknownKind", unknownKind!!.contains("error_code=unrecognized"))
         } finally {
             timber.log.Timber.uproot(tree)
             capture.close()

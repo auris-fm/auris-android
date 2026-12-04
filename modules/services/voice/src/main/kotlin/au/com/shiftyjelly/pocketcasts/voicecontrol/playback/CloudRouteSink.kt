@@ -1310,7 +1310,16 @@ class CloudRouteSink internal constructor(
                 origin: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.TerminalOrigin,
                 errorCode: String?,
             ) {
-                val boundedCode = errorCode?.let { if (isPersistableErrorCode(it)) it else "unknown" }
+                val boundedCode = when {
+                    errorCode == null -> null
+                    isPersistableErrorCode(errorCode) -> errorCode
+                    // A parse failure carries the frame's type token from the transport, which
+                    // bounds it to the protocol vocabulary before this sees it (the transport
+                    // passes CloudRouteEvents.typeOf output and nothing else on this origin).
+                    origin == au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.TerminalOrigin.LOCAL_PARSE_ERROR &&
+                        errorCode in PERSISTABLE_PARSE_TYPES -> errorCode
+                    else -> "unknown"
+                }
                 Trace.record(Event(Kind.Turn, Reason.TurnTerminalReceived, Source.Cloud, requestId = requestId, errorCode = boundedCode, terminalOrigin = origin.name))
             }
             override fun onConnectionEnded(
@@ -2222,6 +2231,10 @@ class CloudRouteSink internal constructor(
             if (value in KNOWN_TOOLS || value in KNOWN_ACTIONS) value else "unrecognized"
 
         private fun isPersistableErrorCode(code: String): Boolean = CloudRouteErrorCodes.isRecognised(code) || code in PERSISTABLE_TERMINAL_MARKERS
+
+        /** The frame-type vocabulary a LOCAL_PARSE_ERROR line may carry verbatim; anything else is [unknown]. */
+        private val PERSISTABLE_PARSE_TYPES: Set<String> =
+            setOf("connected", "action", "result", "pending_resolution", "done", "error", "unrecognized")
 
         private const val KEY_CLOUD_COMING_SOON = "general.cloud_coming_soon"
         private const val KEY_CLOUD_ERROR_PREFIX = "cloud_error_"

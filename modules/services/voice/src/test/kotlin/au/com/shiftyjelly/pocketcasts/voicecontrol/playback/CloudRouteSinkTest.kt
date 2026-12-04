@@ -6624,6 +6624,131 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a seek dispatched through the prepared path executes against the binding captured at prepare`() = runTest {
+        // EVERY production first dispatch goes through dispatchPreparedReporting, which used to pass
+        // an EMPTY PlaybackContext into routeTurn: the wire carried the episode the app captured at
+        // prepare (prepared.context), but executeAction read plannedEpisodeId from the parameter —
+        // always null — so every seek_to was refused episode_binding_missing on the device while the
+        // server had seen a perfectly bound context. The prepared turn's OWN context is the binding
+        // the action must run against: one capture, used for both the wire and the execution.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "go back to the funding",
+                context = playbackContext,
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "9f8c5d32-1a4b-4e7f-9c2d-6b3e8a1f5d47",
+            )!!
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                prepared.requestId,
+                alsoContains = "feedback_kind=call/seek_to/reference",
+            )
+            awaitCaptureLine(
+                capture,
+                "reason=ActionReceived",
+                prepared.requestId,
+                alsoContains = "feedback_kind=playback/seek_to/ep=episode-id",
+            )
+            assertTrue(
+                "a seek whose turn was prepared against a playing episode must reach the player " +
+                    "(calls=${deps.playback.calls})",
+                deps.playback.calls.any { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a prepared resume planned for A is refused when the selection has moved to B`() = runTest {
+        // THE FIX BINDS RESUME TOO. On main the prepared dispatch passed an empty context, so resume
+        // ran with a null binding, which the contract reads as episode-independent — a resume planned
+        // for A proceeded against B. Through the same prepared path, the binding captured at prepare
+        // must refuse a selection that has moved, before any player call.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                episodeId = "A",
+                events = flowOf(
+                    CloudRouteEvent.Action(tool = "playback", action = "resume", params = emptyMap()),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "resume",
+                context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "3c2a7e91-5d48-4b6f-8a20-1e9f4c7b2d03",
+            )!!
+            // The selection moves to B BETWEEN prepare and dispatch.
+            deps.selectEpisodeForTest("B")
+            deps.playback.currentEpisodeIdForTest = "B"
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                prepared.requestId,
+                alsoContains = "feedback_kind=episode_binding_moved",
+            )
+            assertTrue(
+                "a resume planned for A must not reach the player holding B (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it == "resume" },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a prepared pause still executes when the selection has moved`() = runTest {
+        // PAUSE IS BINDING-INDEPENDENT BY DESIGN: stopping whatever is playing is safe under any
+        // selection, so the binding fix must not make a prepared pause refuse when the episode has
+        // changed — the same prepare-on-A, move-to-B setup as the resume refusal.
+        val deps = TestDeps(
+            episodeId = "A",
+            events = flowOf(
+                CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
+                CloudRouteEvent.Done(1, 0),
+            ),
+        )
+        val sink = deps.sink()
+        deps.conversationAdmission.beginOrigin(1)
+        val prepared = sink.prepareTurn(
+            request = "pause",
+            context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+            capturedOrigin = 1,
+            isWakeOriginated = true,
+            logicalRequestId = "7d4b1f26-9e30-4c85-a163-2b8d5e6a9f14",
+        )!!
+        deps.selectEpisodeForTest("B")
+        deps.playback.currentEpisodeIdForTest = "B"
+        sink.dispatchPrepared(prepared)
+        assertTrue(
+            "a pause must stop whatever is playing regardless of the binding (calls=${deps.playback.calls})",
+            deps.playback.calls.contains("pause"),
+        )
+    }
+
+    @Test
     fun `an owner-refused seek is traced by name`() = runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {

@@ -2532,7 +2532,7 @@ open class PlaybackManager @Inject constructor(
     // Effective-volume arbitration: every volume cause (our answer's duck, a third party's DUCK
     // loss) is tracked separately, and the player's volume is computed from the set. The write
     // goes to the CURRENT local player; a remote (Cast) player owns its own volume elsewhere.
-    internal val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
+    private val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
         val player = player
         if (player != null && !player.isRemote) {
             player.setVolume(volume)

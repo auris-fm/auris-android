@@ -396,7 +396,10 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         // injected PlayerFactory and plays through it. The play path's start volume is whatever
         // the manager passes to createSimplePlayer; a manager that drops that argument fails here.
         manager.player = null
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+        val resumeScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        resumeScope.launch {
             try {
                 manager.playQueueSuspend()
             } catch (t: Throwable) {
@@ -427,7 +430,10 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
+        // Stop the manager's background timers and the resume launch so no uncaught completion
+        // leaks into other tests in this JVM.
         managerScope.cancel()
+        resumeScope.cancel()
     }
 
     @Test

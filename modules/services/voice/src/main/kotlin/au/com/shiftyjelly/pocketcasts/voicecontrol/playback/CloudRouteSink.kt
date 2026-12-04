@@ -971,10 +971,18 @@ class CloudRouteSink internal constructor(
                                     CloudAudioPlayer.Completion.Unknown
                                 }
                             } ?: CloudAudioPlayer.Completion.Unknown
+                            // The drain suspends; ownership can move across it. Check CURRENT
+                            // turn ownership under the same mutex that serializes the successor's
+                            // registration and duck, so a drain returning across a handoff can
+                            // never release the focus the successor now holds.
                             if (ducked) {
-                                playbackSink.restore()
-                                ducked = false
-                                duckReserved = false
+                                turnMutex.withLock {
+                                    if (activeTurnId == myId) {
+                                        playbackSink.restore()
+                                        ducked = false
+                                        duckReserved = false
+                                    }
+                                }
                             }
                             if (completion != CloudAudioPlayer.Completion.Consumed &&
                                 completion != CloudAudioPlayer.Completion.Interrupted

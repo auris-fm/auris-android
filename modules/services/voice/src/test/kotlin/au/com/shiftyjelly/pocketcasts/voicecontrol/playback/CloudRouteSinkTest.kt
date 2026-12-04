@@ -398,6 +398,85 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a superseded turn's drain cannot restore a successor's duck focus`() = runTest(UnconfinedTestDispatcher()) {
+        // THE HANDOFF CONTROL (review blocker on the post-drain restore): while A's drain is
+        // still held, B registers and ducks. When A's drain returns across that handoff, A must
+        // NOT release the focus B holds -- the restore is checked against CURRENT turn ownership
+        // under the same mutex the successor's registration and duck use. B restores exactly
+        // once, for its own turn.
+        val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        val drainGate = CompletableDeferred<Unit>()
+        var drains = 0
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            kotlinx.coroutines.runBlocking {
+                drains += 1
+                if (drains == 1) drainGate.await()
+            }
+            au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.Completion.Consumed
+        }
+        val bTerminal = CompletableDeferred<Unit>()
+        val entered = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val deps = TestDeps(
+            audioPlayer = player,
+            routeInvoker = { turn ->
+                kotlinx.coroutines.flow.flow {
+                    entered.send(Unit)
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+                    if (turn.capturedOrigin == 1L) {
+                        emit(CloudRouteEvent.Done(3, 4))
+                    } else {
+                        bTerminal.await()
+                        emit(CloudRouteEvent.Done(5, 6))
+                    }
+                }
+            },
+        )
+        val sink = deps.sink()
+        deps.conversationAdmission.beginOrigin(1)
+        val first = sink.prepareTurn("old question", playbackContext, capturedOrigin = 1, logicalRequestId = "one-utterance")!!
+        val oldOwner = launch(kotlinx.coroutines.Dispatchers.Default) { sink.dispatchPrepared(first) }
+        entered.receive()
+        // A ducked at its first frame and is now holding its drain.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                while (!deps.playback.calls.contains("duck")) kotlinx.coroutines.delay(50)
+            }
+        }
+        assertTrue("PREMISE: A ducked", deps.playback.calls.count { it == "duck" } == 1)
+
+        // B takes ownership while A's drain is still held and ducks at its own first frame.
+        deps.conversationAdmission.endWindow(1)
+        deps.conversationAdmission.beginOrigin(2)
+        val successor = sink.prepareTurn("new question", playbackContext, capturedOrigin = 2, logicalRequestId = "b2f5e9a1-7c34-4d80-9e11-6a4b8c0d2f35")!!
+        val newOwner = launch(kotlinx.coroutines.Dispatchers.Default) { sink.dispatchPrepared(successor) }
+        entered.receive()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                while (deps.playback.calls.count { it == "duck" } < 2) kotlinx.coroutines.delay(50)
+            }
+        }
+
+        // A's drain returns ACROSS the handoff. A must not touch the focus B holds.
+        drainGate.complete(Unit)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { oldOwner.join() }
+        }
+        assertTrue(
+            "a superseded turn's drain must not restore the successor's duck focus (calls=${deps.playback.calls})",
+            !deps.playback.calls.contains("restore"),
+        )
+
+        // B finishes its own turn and restores exactly once.
+        bTerminal.complete(Unit)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { newOwner.join() }
+        }
+        assertEquals(1, deps.playback.calls.count { it == "restore" })
+    }
+
+    @Test
     fun `interrupted terminal discards output while completed terminal drains it`() = runTest {
         for (terminal in CloudRouteEvent.Outcome.entries) {
             val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()

@@ -906,6 +906,34 @@ internal class CloudRouteSinkBargeInTest {
         predecessor.cancel()
         followUp.cancel()
     }
+
+    /** The owner restores exactly once even when the drain cannot confirm consumption. */
+    @Test
+    fun `the current owner restores once when the drain reports Unconsumed`() = runBlocking<Unit> {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Unconsumed)
+        val playbackSink = mock<VoicePlaybackSink>()
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = flowOf(
+                CloudRouteEvent.Connected("pcm_s16le@24k"),
+                CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+                CloudRouteEvent.Done(3, 4),
+            ),
+            playbackSinkOverride = playbackSink,
+        )
+        val sink = deps.sink(mutableListOf(), mutableListOf())
+
+        withTimeout(5_000) {
+            sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
+        }
+        org.mockito.kotlin.inOrder(player, playbackSink) {
+            verify(player).drainAndAwaitCompletion()
+            verify(playbackSink).restore()
+        }
+        org.mockito.kotlin.verify(playbackSink, times(1)).restore()
+    }
 }
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
@@ -923,6 +951,8 @@ private class CloudRouteSinkBargeInDeps(
     /** Read per turn, so a case can fail a turn closed and restore the credential after. */
     val tokenForTurn: () -> String? = { "user_test" },
     private val analyticsOverride: CloudRouteAnalytics? = null,
+    /** Override so a case can observe duck/restore focus calls the sink makes. */
+    val playbackSinkOverride: VoicePlaybackSink? = null,
 ) {
     val conversationAdmission = CloudConversationAdmission()
 
@@ -943,7 +973,7 @@ private class CloudRouteSinkBargeInDeps(
         tokenProvider = object : CloudTokenProviding {
             override suspend fun currentToken(): String? = tokenForTurn()
         },
-        playbackSink = mock<VoicePlaybackSink>(),
+        playbackSink = playbackSinkOverride ?: mock<VoicePlaybackSink>(),
         fingerprintTimingManager = mock<FingerprintTimingManager>(),
         playbackContextProvider = object : PlaybackContextProvider {
             override fun current(): PlaybackContext = playbackContext

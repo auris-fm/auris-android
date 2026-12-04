@@ -277,20 +277,30 @@ class IntegratedTapOrderingTest {
         // read, i.e. after it has read ENROLLED and decided to persist it.
         val refreshReadReached = CountDownLatch(1)
         val releaseRefreshRead = CountDownLatch(1)
-        // Gate INSIDE the refresh apply: the wrapper persistence pauses the refresh at its
-        // durable-choice read, i.e. after it has read ENROLLED and decided to persist it.
+        val tapWriteArrived = CountDownLatch(1)
         val realPersistence = savedPersistence
+        // The wrapper lets the refresh READ the real ENROLLED value first, THEN blocks it: the
+        // refresh is paused holding ENROLLED, past its WITHDRAWN check, ready to persist. The
+        // write hook signals when the tap's WITHDRAWN write lands, so the test can observe the
+        // lock blocking it during the pause.
         val gatedPersistence = object : SharingChoicePersistence {
-            var armed = true
+            var readArmed = true
             override fun read(account: String): SavedSharingChoice? {
-                if (armed && account == owner.accountName) {
-                    armed = false
+                val value = realPersistence.read(account)
+                if (readArmed && account == owner.accountName) {
+                    readArmed = false
                     refreshReadReached.countDown()
                     releaseRefreshRead.await(10, TimeUnit.SECONDS)
                 }
-                return realPersistence.read(account)
+                return value
             }
-            override fun write(choice: SavedSharingChoice): Boolean = realPersistence.write(choice)
+            override fun write(choice: SavedSharingChoice): Boolean {
+                val written = realPersistence.write(choice)
+                if (choice.state == SharingChoiceState.WITHDRAWN) {
+                    tapWriteArrived.countDown()
+                }
+                return written
+            }
         }
         val gatedStore = SavedSharingChoiceStore(gatedPersistence)
         // ONE production composition: the refresh operations and the tap-time writer must share the
@@ -319,10 +329,21 @@ class IntegratedTapOrderingTest {
             // THE TAP: the production tap-time writer, while the refresh is paused after its read.
             val writer = startup.localWithdrawalWriter()
             tap = launch(Dispatchers.IO) { writer(account) }
-            // With the lock, the tap cannot complete while the refresh holds the scope; without it
-            // the tap completes now, before the refresh persists.
-            withTimeout(10_000) { releaseRefreshRead.countDown(); tap.join() }
+            // With the lock, the tap CANNOT write while the refresh is paused inside its scope:
+            // bounded wait for the write signal, and it must not arrive. Without the lock the
+            // write lands during the pause, the refresh then persists its stale ENROLLED, and the
+            // final assertion goes red.
+            assertFalse(
+                "the publication lock must block the tap's write while the refresh holds the scope",
+                tapWriteArrived.await(1, TimeUnit.SECONDS),
+            )
+            releaseRefreshRead.countDown()
+            withTimeout(10_000) { tap.join() }
             refresh.join()
+            assertTrue(
+                "the tap's write must land once the refresh's scope is over",
+                tapWriteArrived.await(5, TimeUnit.SECONDS),
+            )
 
             assertEquals(
                 "the tap's durable stop outlasts the paused refresh",

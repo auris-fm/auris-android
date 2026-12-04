@@ -58,8 +58,21 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // guard a slot: every caller's facts travel inside its own call frame.
     suspend fun duckReporting(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = duckMutex.withLock { duckInternal(onOutcome) }
 
+    // Which mechanism the current duck used: in-app volume (our own episode playing) or a
+    // transient may-duck focus request (nothing playing). Restore must undo the same mechanism.
+    private var duckedInApp = false
+
     @Suppress("DEPRECATION")
     private suspend fun duckInternal(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
+        // OUR OWN EPISODE IS PLAYING: we hold focus ourselves, so the answer ducks the episode's
+        // volume directly in-app. Requesting focus again would create a focus loss and pause the
+        // episode on the NEVER setting; third parties see nothing new.
+        if (playbackManager.isPlaying()) {
+            playbackManager.duckEpisodeVolume()
+            duckedInApp = true
+            onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
+            return VoiceResponse.Silent
+        }
         val result = audioManager.requestAudioFocus(
             duckFocusListener,
             AudioManager.STREAM_MUSIC,
@@ -80,9 +93,15 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     private val duckMutex = kotlinx.coroutines.sync.Mutex()
 
-    /** Restore by abandoning the duckable focus so the host player regains full volume. */
+    /** Restore by undoing the mechanism duck used: in-app volume, or abandoning the focus. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
     override suspend fun restore(): VoiceResponse {
+        if (duckedInApp) {
+            duckedInApp = false
+            playbackManager.restoreEpisodeVolume()
+            Timber.i("[VoicePipeline] restored episode volume after cloud duck")
+            return VoiceResponse.Silent
+        }
         audioManager.abandonAudioFocus(duckFocusListener)
         Timber.i("[VoicePipeline] abandoned cloud duck focus, host player restored")
         return VoiceResponse.Silent

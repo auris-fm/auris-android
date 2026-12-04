@@ -17,8 +17,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 
@@ -59,6 +61,52 @@ class PlaybackManagerPlaybackSinkTest {
 
         sink.restore()
         org.mockito.kotlin.verify(audioManager).abandonAudioFocus(org.mockito.kotlin.same(requested))
+    }
+
+    /** IN-APP DUCK: while our own episode is playing, our answer's duck must lower the episode's
+     *  volume without creating a focus loss — no focus request, and no pause. */
+    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
+    @Test
+    fun `an answer while our episode plays ducks it in-app without any focus request or pause`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isPlaying()).thenReturn(true)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        // No focus loss may be created for our own answer while we hold the focus ourselves.
+        org.mockito.kotlin.verify(audioManager, org.mockito.kotlin.never())
+            .requestAudioFocus(org.mockito.kotlin.any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+        // And the episode must not be paused: ducking is the answer's own in-app volume change.
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).pauseSuspend(
+            org.mockito.kotlin.any(), org.mockito.kotlin.any(), org.mockito.kotlin.any(),
+        )
+    }
+
+    /** CONTROL: with no episode playing we don't hold focus ourselves, so the answer's duck still
+     *  goes through the transient may-duck request, exactly as before. */
+    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
+    @Test
+    fun `with no episode playing the answer's duck still requests transient focus`() = runTest {
+        val manager = mock<PlaybackManager>()
+        org.mockito.kotlin.whenever(manager.isPlaying()).thenReturn(false)
+        val audioManager = mock<android.media.AudioManager>()
+        val context = mock<android.content.Context>()
+        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
+            .thenReturn(audioManager)
+        org.mockito.kotlin.whenever(
+            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
+        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val sink = PlaybackManagerPlaybackSink(manager, context)
+
+        sink.duck()
+
+        org.mockito.kotlin.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
+        org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).duckEpisodeVolume()
     }
 
     @Test

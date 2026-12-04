@@ -2528,6 +2528,28 @@ open class PlaybackManager @Inject constructor(
             .launchIn(this)
     }
 
+    /**
+     * Lower the episode player's volume in-app, without touching audio focus: the voice answer's
+     * duck while our own episode is playing. The player responds to focus loss separately; this is
+     * the direct volume path so the episode ducks instead of pausing.
+     */
+    fun duckEpisodeVolume() {
+        val player = player
+        if (player == null || player.isRemote) {
+            return
+        }
+        player.setVolume(LocalPlayer.VOLUME_DUCK)
+    }
+
+    /** Undo [duckEpisodeVolume]: return the episode player to full volume in-app. */
+    fun restoreEpisodeVolume() {
+        val player = player
+        if (player == null || player.isRemote) {
+            return
+        }
+        player.setVolume(LocalPlayer.VOLUME_NORMAL)
+    }
+
     override fun onFocusGain(shouldResume: Boolean) {
         val lastPlayingTime = focusWasPlaying
         if (shouldResume && lastPlayingTime != null) {

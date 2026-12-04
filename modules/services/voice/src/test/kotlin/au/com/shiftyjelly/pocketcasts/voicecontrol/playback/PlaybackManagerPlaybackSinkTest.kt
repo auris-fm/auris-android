@@ -17,8 +17,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mockito.kotlin.any
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -61,47 +59,6 @@ class PlaybackManagerPlaybackSinkTest {
 
         sink.restore()
         org.mockito.kotlin.verify(audioManager).abandonAudioFocus(org.mockito.kotlin.same(requested))
-    }
-
-    /** THE SELF-DUCK MARK: our own answer's duck request must tell the focus owner the upcoming
-     *  transient can-duck loss is ours, so the episode ducks instead of pausing. */
-    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
-    @Test
-    fun `duck marks the pending focus loss as our own voice answer's duck`() = runTest {
-        val manager = mock<PlaybackManager>()
-        val audioManager = mock<android.media.AudioManager>()
-        val context = mock<android.content.Context>()
-        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
-            .thenReturn(audioManager)
-        org.mockito.kotlin.whenever(
-            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
-        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        val sink = PlaybackManagerPlaybackSink(manager, context)
-
-        sink.duck()
-
-        val order = org.mockito.kotlin.inOrder(manager, audioManager)
-        order.verify(manager).expectVoiceAnswerDuckLoss()
-        order.verify(audioManager).requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
-    }
-
-    @Suppress("DEPRECATION") // Same deprecated overloads production uses; see the note in the sink.
-    @Test
-    fun `a rejected duck request clears the voice-answer expectation`() = runTest {
-        val manager = mock<PlaybackManager>()
-        val audioManager = mock<android.media.AudioManager>()
-        val context = mock<android.content.Context>()
-        org.mockito.kotlin.whenever(context.getSystemService(android.media.AudioManager::class.java))
-            .thenReturn(audioManager)
-        org.mockito.kotlin.whenever(
-            audioManager.requestAudioFocus(any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)),
-        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        val sink = PlaybackManagerPlaybackSink(manager, context)
-
-        sink.duck()
-
-        org.mockito.kotlin.verify(manager).expectVoiceAnswerDuckLoss()
-        org.mockito.kotlin.verify(manager).clearVoiceAnswerDuckLossExpectation()
     }
 
     @Test

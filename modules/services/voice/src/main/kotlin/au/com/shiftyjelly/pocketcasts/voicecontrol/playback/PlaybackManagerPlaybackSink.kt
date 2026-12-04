@@ -60,9 +60,6 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     @Suppress("DEPRECATION")
     private suspend fun duckInternal(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
-        // OUR OWN ANSWER: the loss this request inflicts on our own focus owner must duck the
-        // episode, not pause it. Third parties see the same transient may-duck request as before.
-        playbackManager.expectVoiceAnswerDuckLoss()
         val result = audioManager.requestAudioFocus(
             duckFocusListener,
             AudioManager.STREAM_MUSIC,
@@ -75,8 +72,6 @@ class PlaybackManagerPlaybackSink @Inject constructor(
             Timber.i("[VoicePipeline] cloud audio ducked host player")
             onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed("audio_focus"))
         } else {
-            // No self-inflicted loss is coming, so the mark must not leak onto a third party's loss.
-            playbackManager.clearVoiceAnswerDuckLossExpectation()
             Timber.w("[VoicePipeline] cloud duck request rejected")
             onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPreconditionFailed("audio_focus", "audio_focus_denied"))
         }

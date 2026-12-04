@@ -10,33 +10,43 @@
 # daemon's heap matters.
 #
 # WHAT IS MEASURED, NOT GUESSED: a full :app:bundleRelease on this machine under
-# the lane's own 3 GB caps COMPLETES (5m25s, :app:signReleaseBundle included).
-# The lane's failure is therefore headroom, not a broken task: the same build on
-# a busier agent, with the Kotlin compiler daemon (1.5 GB) and four workers
-# resident, has no room to grow a GC that is already close to its ceiling. The
-# caps below keep the whole release step inside an 8 GB agent by construction:
-#   daemon heap + metaspace/code-cache overhead + Kotlin daemon + workers
-# and any budget that does not fit is a hard failure here, in seconds, instead
-# of an OOM ten minutes into signing.
+# the lane's own 3 GB caps COMPLETES (5m25s, :app:signReleaseBundle included),
+# so 3 GB of daemon heap is ENOUGH for this bundle. Build 126's OOM was
+# headroom, not a broken task: the same build on the shared mini, with the
+# Kotlin daemon (1.5 GB), four workers and whatever else the agent was running,
+# had no room left for a GC already near its ceiling. The lane cannot control
+# its co-tenants, so it does the two things it can: it runs alone-capable
+# (--no-daemon: one single-use daemon, no resident one) and it BUDGETS the whole
+# release against the agent's actual RAM, refusing in seconds when the terms do
+# not fit:
+#   daemon heap + metaspace + Kotlin daemon + workers + reserved headroom
+# The defaults below are sized for the 8 GB mini the release stays on, at the
+# measured 3 GB heap: 3 + 1 + 1.5 + 2x0.25 + 2 headroom = exactly 8 GB. Any
+# change that pushes the sum past the agent fails HERE, not ten minutes into
+# signing.
 #
 # Contract: pure arithmetic over sizes, no network, no Gradle. Prints every
 # number it uses, so a failure names the term that did not fit.
 
-# Headroom kept free on the agent (GB) for the OS, Xcode/Gradle caches and the
-# other jobs the mini runs concurrently. build 126 was the evidence that 0 is
-# not enough headroom on a shared agent.
+# Headroom kept free on the agent (GB) for the OS, caches and whatever else the
+# mini runs concurrently. build 126 was the evidence that 0 is not enough
+# headroom on a shared agent.
 AURIS_RELEASE_AGENT_FREE_GB="${AURIS_RELEASE_AGENT_FREE_GB:-2}"
 
-# Sizes in GB. Daemon heap is the FinalizeBundleTask ceiling; the JVM also needs
-# metaspace + reserved code cache on top of -Xmx, which count against RAM too.
-AURIS_RELEASE_GRADLE_HEAP_GB="${AURIS_RELEASE_GRADLE_HEAP_GB:-5}"
+# Sizes in GB, sized for the 8 GB mini at the MEASURED 3 GB heap (see above):
+#   3 heap + 1 metaspace + 1.5 Kotlin + 2x0.25 workers + 2 headroom = 8.0 GB.
+# Daemon heap is the FinalizeBundleTask ceiling; the JVM also needs metaspace +
+# reserved code cache on top of -Xmx, which count against RAM too. Two workers,
+# not four: build 126 ran four, and the workers are the term the budget can
+# give back cheapest.
+AURIS_RELEASE_GRADLE_HEAP_GB="${AURIS_RELEASE_GRADLE_HEAP_GB:-3}"
 AURIS_RELEASE_GRADLE_METASPACE_GB="${AURIS_RELEASE_GRADLE_METASPACE_GB:-1}"
-AURIS_RELEASE_KOTLIN_HEAP_GB="${AURIS_RELEASE_KOTLIN_HEAP_GB:-2}"
-AURIS_RELEASE_WORKERS="${AURIS_RELEASE_WORKERS:-3}"
+AURIS_RELEASE_KOTLIN_HEAP_GB="${AURIS_RELEASE_KOTLIN_HEAP_GB:-1.5}"
+AURIS_RELEASE_WORKERS="${AURIS_RELEASE_WORKERS:-2}"
 
 # Per-worker allowance on top of the daemons (GB): a worker is a separate JVM or
-# a slice of the daemon; three 250 MB slices is the ceiling observed on this tree
-# and keeps the sum exact rather than hand-waved.
+# a slice of the daemon; a 250 MB slice keeps the sum exact rather than
+# hand-waved.
 AURIS_RELEASE_PER_WORKER_GB="0.25"
 
 auris_release_agent_ram_gb() {

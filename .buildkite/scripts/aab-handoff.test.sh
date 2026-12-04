@@ -41,6 +41,7 @@ cd "$WORK"
 mkdir -p repo && cd repo
 mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
@@ -52,6 +53,8 @@ chmod +x .buildkite/scripts/native-deps.sh
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags.
 chmod +x .buildkite/commands/auris-release-aab.sh
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 mkdir -p pin-bin
 cat > pin-bin/ruby <<'STUB'

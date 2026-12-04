@@ -12,11 +12,15 @@ cd "$(dirname "$0")/../.."
 . .buildkite/commands/auris-require-interpreter.sh
 auris_require_interpreter
 
-# JVM caps: the repo's gradle.properties defaults (10 GB Gradle heap, 4 GB
-# Kotlin compiler daemon, 8 workers) exceed an 8 GB agent. A properties file
-# keeps the last value for a repeated key, so appending overrides without
-# touching the repo's lines. Confirm the daemon `-Xmx` in `ps` on first run.
-printf '\norg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:ReservedCodeCacheSize=512m\nkotlin.daemon.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m\norg.gradle.workers.max=4\n' >> gradle.properties
+# JVM caps, computed by a control that also proves them against the agent's
+# RAM: bundletool's FinalizeBundleTask runs INSIDE the Gradle daemon JVM, so
+# org.gradle.jvmargs (not a task-level setting) is what decides whether
+# :app:signReleaseBundle survives. The repo's gradle.properties defaults (10 GB
+# Gradle heap, 8 workers) exceed the 8 GB agent, so the lane's caps are
+# appended -- a properties file keeps the last value for a repeated key.
+# Never silent: the step prints each value and the headroom it leaves.
+. .buildkite/commands/auris-release-jvm-caps.sh
+auris_append_release_jvm_caps gradle.properties || exit 1
 echo "--- effective caps in gradle.properties"
 tail -n 3 gradle.properties
 
@@ -157,10 +161,14 @@ AURIS_NATIVE_CMAKE_ARGS="$(printf '%s ' "${NATIVE_CMAKE_ARGS[@]}")"
 export AURIS_NATIVE_CMAKE_ARGS
 echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 
-# The release secrets carry the Sentry token/org/project, and CI=true is set
-# on the agent, so the Sentry gradle plugin uploads the ProGuard mapping and
-# source context during this build. No skip flag: without the upload, crash
-# reports arrive as unsymbolicated stack traces.
+# The release secrets carry the Sentry token/org/project IN secret.properties.
+# The plugin (io.sentry.android.gradle 6.19.0) reads them from the Gradle
+# extension, which the root build feeds from that file (dependencies.gradle.kts
+# copies the keys into the root extras); the Gradle JVM's environment is not a
+# source. CI=true is set on the agent, so with the keys present the plugin
+# uploads the ProGuard mapping and source context during this build -- and the "Sentry configuration
+# not found" warning is gone by construction (one decision, one file). No skip
+# flag: without the upload, crash reports arrive as unsymbolicated traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing
 # parser was unidentifiable. A failed run must say exactly where it threw.
 # Proxy variables are stripped for THIS command only: sentry-cli dies with

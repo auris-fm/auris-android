@@ -6425,6 +6425,189 @@ class CloudRouteSinkTest {
         assertFalse("local playback failure must derive succeeded=false", result2.succeeded)
     }
 
+    // ------------------------------------------------------------------
+    // Cloud action observability: a server action the app drops must be
+    // visible BY NAME in the persisted log. Every test below asserts the
+    // trace line the refusal path writes; against a sink that returned
+    // silent ActionOutcome.None values, all of them fail for want of the
+    // line -- which is the red that names the seek-retest blindness.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `every decoded cloud action is traced before any guard runs`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionReceived",
+                testWireId,
+                alsoContains = "feedback_kind=playback/seek_to",
+            )
+            awaitCaptureLine(
+                capture,
+                "reason=ActionDispatched",
+                testWireId,
+                alsoContains = "feedback_kind=seek_to/reference",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek from an unknown tool is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "seek_to_passage",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=unknown_tool",
+            )
+            assertTrue(
+                "an unknown tool must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek carrying both param forms is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("position_seconds" to 100, "reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=param_form_violation",
+            )
+            assertTrue(
+                "a both-forms seek must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an unparseable reference value is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to "45000000"),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=reference_parse_failed",
+            )
+            assertTrue(
+                "an unparseable reference must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek with no episode binding is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", PlaybackContext(episodeId = "", clientPositionMs = 0L), admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=episode_binding_missing",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an owner-refused seek is traced by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.seekOutcomeForTest = EpisodeOperationResult.Refused
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=owner_refused",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
     /** Deadline-bounded persisted-line lookup by reason and request ID, with an optional extra token. */
     private suspend fun awaitCaptureLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,

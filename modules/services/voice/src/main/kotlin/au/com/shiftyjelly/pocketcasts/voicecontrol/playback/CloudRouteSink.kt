@@ -837,6 +837,17 @@ class CloudRouteSink internal constructor(
                         // distinguishable from a taken hold: an unactivated reservation is dropped at
                         // the turn's end without a pause ever having happened, and nothing auto-resumes
                         // it.
+                        // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
+                        // decoded action frame is traced here, before any guard, so a drop further
+                        // down is provably a DROP rather than a frame that never arrived.
+                        Trace.record(
+                            Event(
+                                Kind.Turn, Reason.ActionReceived, Source.Cloud,
+                                generation = diagnosticOrigin, owner = myId,
+                                requestId = diagnosticRequestId,
+                                feedbackKind = "${event.tool}/${event.action}",
+                            )
+                        )
                         if (event.turnId != null && event.action == "pause") {
                             turnMutex.withLock {
                                 if (activeTurnId == myId && pauseReserved && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
@@ -860,6 +871,8 @@ class CloudRouteSink internal constructor(
                             event.params,
                             myId,
                             plannedEpisodeId = context.episodeId,
+                            requestId = diagnosticRequestId,
+                            origin = diagnosticOrigin,
                         )
                         // THE BOOLEAN IS NOT EVIDENCE OF CONFIRMATION. `executeAction` returns true
                         // for an action it DISPATCHED, including one whose outcome is unknown -- so
@@ -1593,8 +1606,24 @@ class CloudRouteSink internal constructor(
         params: Map<String, Any?>,
         myId: Long,
         plannedEpisodeId: String?,
+        requestId: String? = null,
+        origin: Long? = null,
     ): ActionOutcome {
-        if (tool != "playback") return ActionOutcome.None
+        // A refusal is a DECISION the support log must be able to name: every
+        // guard below traces its own reason token before returning. A silent
+        // ActionOutcome.None reads in the server's record as a delivered
+        // action nobody executed -- the exact failure the seek retests hit.
+        fun refused(reason: String): ActionOutcome {
+            Trace.record(
+                Event(
+                    Kind.Turn, Reason.ActionRefused, Source.Cloud,
+                    generation = origin, owner = myId,
+                    requestId = requestId, feedbackKind = reason,
+                )
+            )
+            return ActionOutcome.None
+        }
+        if (tool != "playback") return refused("unknown_tool")
 
         // AN ACTION BELONGS TO THE EPISODE IT WAS PLANNED AGAINST. Turn ownership is not enough:
         // selecting another episode opens NO new cloud turn, so `activeTurnId` still names this one and
@@ -1612,7 +1641,7 @@ class CloudRouteSink internal constructor(
         // Player-state changes are serialized with ownership: a superseded
         // turn must not seek/resume/pause the player its successor now owns.
         return turnMutex.withLock {
-            if (activeTurnId != myId) return@withLock ActionOutcome.None
+            if (activeTurnId != myId) return@withLock refused("stale_turn")
             when (action) {
                 "seek_to" -> {
                     // The two forms are MUTUALLY EXCLUSIVE, not ordered: `position_seconds` is sink
@@ -1626,7 +1655,7 @@ class CloudRouteSink internal constructor(
                     // unparseable field as absent and execute the other one.
                     val hasPositionField = params.containsKey("position_seconds")
                     val hasReferenceField = params.containsKey("reference_position_ms")
-                    if (hasPositionField == hasReferenceField) return@withLock ActionOutcome.None
+                    if (hasPositionField == hasReferenceField) return@withLock refused("param_form_violation")
                     val positionSeconds = params.positionSeconds()
                     val referenceMs = params.referencePositionMs()
                     if (hasPositionField && positionSeconds != null) {
@@ -1650,7 +1679,7 @@ class CloudRouteSink internal constructor(
                         // an ordinary seek is followed by a reference seek. The branch must RETURN its
                         // typed outcome.
                         return@withLock when (outcome) {
-                            is EpisodeOperationResult.Refused -> ActionOutcome.None
+                            is EpisodeOperationResult.Refused -> refused("owner_refused")
 
                             is EpisodeOperationResult.Accepted -> {
                                 capturePreActionPosition(
@@ -1658,25 +1687,68 @@ class CloudRouteSink internal constructor(
                                     outcome.episodeId,
                                     outcome.preActionPositionMs,
                                 )
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                        generation = origin, owner = myId,
+                                        requestId = requestId, feedbackKind = "seek_to/position",
+                                    )
+                                )
                                 ActionOutcome.Confirmed
                             }
 
                             // AN UNKNOWN OUTCOME RECORDS NOTHING: nothing established where the
                             // player ended up, so this attempt contributes no history.
-                            is EpisodeOperationResult.Unknown -> ActionOutcome.Unknown
+                            is EpisodeOperationResult.Unknown -> {
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                        generation = origin, owner = myId,
+                                        requestId = requestId, feedbackKind = "seek_to/position",
+                                    )
+                                )
+                                ActionOutcome.Unknown
+                            }
                         }
                     }
                     // The reference branch is reached only when that form was supplied, so a null
                     // here means the value did not parse and the call is refused.
-                    if (referenceMs == null) return@withLock ActionOutcome.None
+                    if (referenceMs == null) return@withLock refused("reference_parse_failed")
                     // A reference target with no usable mapping, or no episode to be a position IN, is
                     // refused rather than approximated -- and history is committed ONLY when the seek
                     // was ACCEPTED, against the episode it was bound to.
-                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId) ?: return@withLock ActionOutcome.None
+                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId)
+                    // THE ONLY NULL: no episode binding. An uncovered mapping does not refuse --
+                    // it seeks the estimate and schedules its correction -- so a null here names
+                    // exactly one decision, and the line says it.
+                    if (outcome == null) return@withLock refused("episode_binding_missing")
                     // THE REFERENCE FORM PRESERVES ALL THREE OUTCOMES TOO -- it previously narrowed to
                     // Accepted, which COLLAPSED Unknown into a refusal. History comes from the result,
                     // never a live re-read, and only an OBSERVED outcome records the target.
-                    return@withLock handleSeekOutcome(outcome, referenceMs)
+                    return@withLock when (outcome) {
+                        is EpisodeOperationResult.Refused -> refused("owner_refused")
+                        is EpisodeOperationResult.Accepted -> {
+                            capturePreActionPosition(referenceMs, outcome.episodeId, outcome.preActionPositionMs)
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_to/reference",
+                                )
+                            )
+                            ActionOutcome.Confirmed
+                        }
+                        is EpisodeOperationResult.Unknown -> {
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_to/reference",
+                                )
+                            )
+                            ActionOutcome.Unknown
+                        }
+                    }
                 }
 
                 "pause" -> {
@@ -1698,7 +1770,7 @@ class CloudRouteSink internal constructor(
                     if (turnEpisodeId != null &&
                         playbackContextProvider.current().episodeId != turnEpisodeId
                     ) {
-                        return@withLock ActionOutcome.None
+                        return@withLock refused("episode_binding_moved")
                     }
                     // Cleared before the suspending call so a throw cannot leave
                     // the flag describing a state we failed to reach.
@@ -1786,25 +1858,6 @@ class CloudRouteSink internal constructor(
      *               unknowable execution as "nothing happened".
      *   Refused  -> nothing happened; record nothing.
      */
-    private fun handleSeekOutcome(
-        outcome: EpisodeOperationResult,
-        targetReferenceMs: Long,
-    ): ActionOutcome = when (outcome) {
-        is EpisodeOperationResult.Refused -> ActionOutcome.None
-
-        is EpisodeOperationResult.Accepted -> {
-            capturePreActionPosition(
-                targetReferenceMs = targetReferenceMs,
-                acceptedEpisodeId = outcome.episodeId,
-                preActionPositionMs = outcome.preActionPositionMs,
-            )
-            ActionOutcome.Confirmed
-        }
-
-        // AN UNKNOWN OUTCOME IS ITS OWN ANSWER: dispatched, and nothing observed it. No history.
-        is EpisodeOperationResult.Unknown -> ActionOutcome.Unknown
-    }
-
     private fun capturePreActionPosition(
         targetReferenceMs: Long,
         acceptedEpisodeId: String?,

@@ -10,6 +10,19 @@ import okio.Buffer
  * a line prefix; the existing [CloudRouteJson] adapters do the decoding.
  */
 internal object CloudRouteEvents {
+
+    /** The frame's `type` discriminator, or null — all a failed decode can still name. */
+    fun typeOf(text: String): String? = runCatching {
+        val json = JsonReader.of(Buffer().writeUtf8(text))
+        json.beginObject()
+        var type: String? = null
+        while (json.hasNext()) {
+            if (json.selectName(TYPE_OPTIONS) == 0) type = json.nextString() else json.skipValue()
+        }
+        json.endObject()
+        type
+    }.getOrNull()
+
     @Suppress("UNCHECKED_CAST") // The flexible map adapter yields Any? for the nested params map.
     fun decode(text: String): CloudRouteEvent? {
         val json = runCatching { JsonReader.of(Buffer().writeUtf8(text)) }.getOrNull() ?: return null

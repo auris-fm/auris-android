@@ -1809,6 +1809,18 @@ class CloudRouteSink internal constructor(
                     // leave us thinking we still own a pause the user asked for.
                     releaseAutoPause()
                     pauseReserved = false
+                    // CALL BOUNDARY, same contract as the seeks: the line proves the sink
+                    // REACHED the pause call. A successful pause emits no outcome line of its
+                    // own, so marker-absence-of-later-lines does not by itself mean the call
+                    // never returned -- only the seeks pair the marker with a guaranteed
+                    // dispatch/refusal line.
+                    Trace.record(
+                        Event(
+                            Kind.Turn, Reason.ActionCalling, Source.Cloud,
+                            generation = origin, owner = myId,
+                            requestId = requestId, feedbackKind = "call/pause",
+                        )
+                    )
                     playbackSink.pause()
                     ActionOutcome.Confirmed
                 }
@@ -1828,20 +1840,42 @@ class CloudRouteSink internal constructor(
                     // the flag describing a state we failed to reach.
                     releaseAutoPause()
                     pauseReserved = false
+                    // CALL BOUNDARY, same contract as the seeks: this line without a later
+                    // outcome line means the resume call itself never came back.
+                    Trace.record(
+                        Event(
+                            Kind.Turn, Reason.ActionCalling, Source.Cloud,
+                            generation = origin, owner = myId,
+                            requestId = requestId, feedbackKind = "call/resume",
+                        )
+                    )
                     // Both the guard above and the sink's own binding decide, and the OUTCOME is what is
                     // reported: returning true unconditionally made a refused resume a delivered
                     // action, which is the same "counting a refusal as performed" defect as the seek.
-                    if (playbackSink.resume(turnEpisodeId) is EpisodeOperationResult.Accepted) {
-                        Trace.record(
-                            Event(
-                                Kind.Turn, Reason.ActionDispatched, Source.Cloud,
-                                generation = origin, owner = myId,
-                                requestId = requestId, feedbackKind = "resume",
+                    // UNKNOWN IS NOT A REFUSAL (the seeks already honour this): collapsing it made an
+                    // unestablished attempt read as "nothing happened, safe to retry".
+                    when (val result = playbackSink.resume(turnEpisodeId)) {
+                        is EpisodeOperationResult.Accepted -> {
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "resume",
+                                )
                             )
-                        )
-                        ActionOutcome.Confirmed
-                    } else {
-                        refused("owner_refused")
+                            ActionOutcome.Confirmed
+                        }
+                        is EpisodeOperationResult.Refused -> refused("owner_refused")
+                        is EpisodeOperationResult.Unknown -> {
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "resume",
+                                )
+                            )
+                            ActionOutcome.Unknown
+                        }
                     }
                 }
 
@@ -1896,7 +1930,20 @@ class CloudRouteSink internal constructor(
                             }
                         }
 
-                        delta == 0 -> ActionOutcome.Confirmed
+                        delta == 0 -> {
+                            // A DELIBERATE STAY-PUT, traced: without a line, a jump that moved
+                            // nobody reads exactly like a delivered one. The outcome stays
+                            // Confirmed -- the player IS where the user asked -- so this is a
+                            // vocabulary line, not a refusal.
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionNoOp, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_relative/zero_delta_stated",
+                                )
+                            )
+                            ActionOutcome.Confirmed
+                        }
 
                         // Neither amount nor direction stated: the spec explicitly permits the
                         // configured skip interval here, and the sink's own comment says null means

@@ -54,6 +54,7 @@ object VoiceLifecycleDiagnostics {
         ActionDispatched,
         ActionRefused,
         ActionUnknown,
+        ActionNoOp,
         Observed,
         ContextLost,
         CaptureStarted,

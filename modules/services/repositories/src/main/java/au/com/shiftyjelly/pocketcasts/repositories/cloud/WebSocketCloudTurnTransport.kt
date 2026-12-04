@@ -242,7 +242,18 @@ class WebSocketCloudTurnTransport(
             fun acceptText(text: String) {
                 val event = CloudRouteEvents.decode(text)
                 if (event == null) {
-                    Timber.w("Cloud route frame could not be decoded")
+                    // The `type` token is the one thing a failed decode can still name
+                    // safely: a dropped action frame must be distinguishable from a
+                    // dropped done frame in the persisted log.
+                    Timber.w("Cloud route frame could not be decoded type=%s", CloudRouteEvents.typeOf(text))
+                    // PERSISTED support log, not just debug logcat: a dropped action frame must be
+                    // distinguishable from a dropped done frame there too. Only the bounded type
+                    // token passes — never the frame itself.
+                    observer?.onTerminalReceived(
+                        frame.requestId,
+                        CloudTurnTransportObserver.TerminalOrigin.LOCAL_PARSE_ERROR,
+                        CloudRouteEvents.typeOf(text),
+                    )
                     emitTerminal(
                         channel,
                         CloudRouteEvent.Error(code = CloudRouteErrorCodes.INVALID_RESPONSE, message = ""),

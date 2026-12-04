@@ -837,7 +837,19 @@ class CloudRouteSink internal constructor(
                         // distinguishable from a taken hold: an unactivated reservation is dropped at
                         // the turn's end without a pause ever having happened, and nothing auto-resumes
                         // it.
+                        // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
+                        // decoded action frame is traced here, before any guard, so a drop further
+                        // down is provably a DROP rather than a frame that never arrived.
+                        Trace.record(
+                            Event(
+                                Kind.Turn, Reason.ActionReceived, Source.Cloud,
+                                generation = diagnosticOrigin, owner = myId,
+                                requestId = diagnosticRequestId,
+                                feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}",
+                            )
+                        )
                         if (event.turnId != null && event.action == "pause") {
+                            var holdTaken = false
                             turnMutex.withLock {
                                 if (activeTurnId == myId && pauseReserved && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
                                     pauseReserved = false
@@ -846,7 +858,18 @@ class CloudRouteSink internal constructor(
                                     // user's own pause reaches the player through the same
                                     // VOICE_COMMANDS interface.
                                     playbackSink.pauseAsHold()
+                                    holdTaken = true
                                 }
+                            }
+                            if (!holdTaken) {
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn, Reason.ActionRefused, Source.Cloud,
+                                        generation = diagnosticOrigin, owner = myId,
+                                        requestId = diagnosticRequestId,
+                                        feedbackKind = "pause_hold_skipped",
+                                    )
+                                )
                             }
                             return@collect
                         }
@@ -860,6 +883,8 @@ class CloudRouteSink internal constructor(
                             event.params,
                             myId,
                             plannedEpisodeId = context.episodeId,
+                            requestId = diagnosticRequestId,
+                            origin = diagnosticOrigin,
                         )
                         // THE BOOLEAN IS NOT EVIDENCE OF CONFIRMATION. `executeAction` returns true
                         // for an action it DISPATCHED, including one whose outcome is unknown -- so
@@ -1285,7 +1310,16 @@ class CloudRouteSink internal constructor(
                 origin: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.TerminalOrigin,
                 errorCode: String?,
             ) {
-                val boundedCode = errorCode?.let { if (isPersistableErrorCode(it)) it else "unknown" }
+                val boundedCode = when {
+                    errorCode == null -> null
+                    isPersistableErrorCode(errorCode) -> errorCode
+                    // A parse failure carries the frame's type token from the transport, which
+                    // bounds it to the protocol vocabulary before this sees it (the transport
+                    // passes CloudRouteEvents.typeOf output and nothing else on this origin).
+                    origin == au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.TerminalOrigin.LOCAL_PARSE_ERROR &&
+                        errorCode in PERSISTABLE_PARSE_TYPES -> errorCode
+                    else -> "unknown"
+                }
                 Trace.record(Event(Kind.Turn, Reason.TurnTerminalReceived, Source.Cloud, requestId = requestId, errorCode = boundedCode, terminalOrigin = origin.name))
             }
             override fun onConnectionEnded(
@@ -1593,8 +1627,24 @@ class CloudRouteSink internal constructor(
         params: Map<String, Any?>,
         myId: Long,
         plannedEpisodeId: String?,
+        requestId: String? = null,
+        origin: Long? = null,
     ): ActionOutcome {
-        if (tool != "playback") return ActionOutcome.None
+        // A refusal is a DECISION the support log must be able to name: every
+        // guard below traces its own reason token before returning. A silent
+        // ActionOutcome.None reads in the server's record as a delivered
+        // action nobody executed -- the exact failure the seek retests hit.
+        fun refused(reason: String): ActionOutcome {
+            Trace.record(
+                Event(
+                    Kind.Turn, Reason.ActionRefused, Source.Cloud,
+                    generation = origin, owner = myId,
+                    requestId = requestId, feedbackKind = reason,
+                )
+            )
+            return ActionOutcome.None
+        }
+        if (tool != "playback") return refused("unknown_tool")
 
         // AN ACTION BELONGS TO THE EPISODE IT WAS PLANNED AGAINST. Turn ownership is not enough:
         // selecting another episode opens NO new cloud turn, so `activeTurnId` still names this one and
@@ -1612,7 +1662,7 @@ class CloudRouteSink internal constructor(
         // Player-state changes are serialized with ownership: a superseded
         // turn must not seek/resume/pause the player its successor now owns.
         return turnMutex.withLock {
-            if (activeTurnId != myId) return@withLock ActionOutcome.None
+            if (activeTurnId != myId) return@withLock refused("stale_turn")
             when (action) {
                 "seek_to" -> {
                     // The two forms are MUTUALLY EXCLUSIVE, not ordered: `position_seconds` is sink
@@ -1626,13 +1676,27 @@ class CloudRouteSink internal constructor(
                     // unparseable field as absent and execute the other one.
                     val hasPositionField = params.containsKey("position_seconds")
                     val hasReferenceField = params.containsKey("reference_position_ms")
-                    if (hasPositionField == hasReferenceField) return@withLock ActionOutcome.None
+                    if (hasPositionField == hasReferenceField) return@withLock refused("param_form_violation")
                     val positionSeconds = params.positionSeconds()
                     val referenceMs = params.referencePositionMs()
+                    // A POSITION field that does not parse is its own decision, distinct from the
+                    // reference branch's parse failure: the log must name the form that failed.
+                    if (hasPositionField && positionSeconds == null) return@withLock refused("position_parse_failed")
                     if (hasPositionField && positionSeconds != null) {
                         // The signed semantics belong to the sink: a negative is an offset back from
                         // the episode end. Clamping it here would turn "seek back 30 s from the end"
                         // into "seek to the beginning", a different instruction.
+                        // CALL BOUNDARY: traced before the owner is invoked, so a call that
+                        // throws or never returns is distinguishable from a guard refusal --
+                        // this line present without a dispatch/refusal line means the call
+                        // itself never came back.
+                        Trace.record(
+                            Event(
+                                Kind.Turn, Reason.ActionCalling, Source.Cloud,
+                                generation = origin, owner = myId,
+                                requestId = requestId, feedbackKind = "call/seek_to/position",
+                            )
+                        )
                         val outcome = playbackSink.seekTo(positionSeconds, episodeDurationSeconds(), turnEpisodeId)
                         // HISTORY IS COMMITTED FROM THE ACCEPTED RESULT'S OWN PROVENANCE. Recording first
                         // meant a refused seek still appended its pre-action position; re-reading the live
@@ -1650,7 +1714,7 @@ class CloudRouteSink internal constructor(
                         // an ordinary seek is followed by a reference seek. The branch must RETURN its
                         // typed outcome.
                         return@withLock when (outcome) {
-                            is EpisodeOperationResult.Refused -> ActionOutcome.None
+                            is EpisodeOperationResult.Refused -> refused("owner_refused")
 
                             is EpisodeOperationResult.Accepted -> {
                                 capturePreActionPosition(
@@ -1658,25 +1722,68 @@ class CloudRouteSink internal constructor(
                                     outcome.episodeId,
                                     outcome.preActionPositionMs,
                                 )
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                        generation = origin, owner = myId,
+                                        requestId = requestId, feedbackKind = "seek_to/position",
+                                    )
+                                )
                                 ActionOutcome.Confirmed
                             }
 
                             // AN UNKNOWN OUTCOME RECORDS NOTHING: nothing established where the
                             // player ended up, so this attempt contributes no history.
-                            is EpisodeOperationResult.Unknown -> ActionOutcome.Unknown
+                            is EpisodeOperationResult.Unknown -> {
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                        generation = origin, owner = myId,
+                                        requestId = requestId, feedbackKind = "seek_to/position",
+                                    )
+                                )
+                                ActionOutcome.Unknown
+                            }
                         }
                     }
                     // The reference branch is reached only when that form was supplied, so a null
                     // here means the value did not parse and the call is refused.
-                    if (referenceMs == null) return@withLock ActionOutcome.None
+                    if (referenceMs == null) return@withLock refused("reference_parse_failed")
                     // A reference target with no usable mapping, or no episode to be a position IN, is
                     // refused rather than approximated -- and history is committed ONLY when the seek
                     // was ACCEPTED, against the episode it was bound to.
-                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId) ?: return@withLock ActionOutcome.None
+                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId, requestId, origin)
+                    // THE ONLY NULL: no episode binding. An uncovered mapping does not refuse --
+                    // it seeks the estimate and schedules its correction -- so a null here names
+                    // exactly one decision, and the line says it.
+                    if (outcome == null) return@withLock refused("episode_binding_missing")
                     // THE REFERENCE FORM PRESERVES ALL THREE OUTCOMES TOO -- it previously narrowed to
                     // Accepted, which COLLAPSED Unknown into a refusal. History comes from the result,
                     // never a live re-read, and only an OBSERVED outcome records the target.
-                    return@withLock handleSeekOutcome(outcome, referenceMs)
+                    return@withLock when (outcome) {
+                        is EpisodeOperationResult.Refused -> refused("owner_refused")
+                        is EpisodeOperationResult.Accepted -> {
+                            capturePreActionPosition(referenceMs, outcome.episodeId, outcome.preActionPositionMs)
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_to/reference",
+                                )
+                            )
+                            ActionOutcome.Confirmed
+                        }
+                        is EpisodeOperationResult.Unknown -> {
+                            Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_to/reference",
+                                )
+                            )
+                            ActionOutcome.Unknown
+                        }
+                    }
                 }
 
                 "pause" -> {
@@ -1698,7 +1805,7 @@ class CloudRouteSink internal constructor(
                     if (turnEpisodeId != null &&
                         playbackContextProvider.current().episodeId != turnEpisodeId
                     ) {
-                        return@withLock ActionOutcome.None
+                        return@withLock refused("episode_binding_moved")
                     }
                     // Cleared before the suspending call so a throw cannot leave
                     // the flag describing a state we failed to reach.
@@ -1708,9 +1815,16 @@ class CloudRouteSink internal constructor(
                     // reported: returning true unconditionally made a refused resume a delivered
                     // action, which is the same "counting a refusal as performed" defect as the seek.
                     if (playbackSink.resume(turnEpisodeId) is EpisodeOperationResult.Accepted) {
+                        Trace.record(
+                            Event(
+                                Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                generation = origin, owner = myId,
+                                requestId = requestId, feedbackKind = "resume",
+                            )
+                        )
                         ActionOutcome.Confirmed
                     } else {
-                        ActionOutcome.None
+                        refused("owner_refused")
                     }
                 }
 
@@ -1729,6 +1843,29 @@ class CloudRouteSink internal constructor(
                     // direction string is unrecognised is NOT refused — it seeks by sign.
                     val delta = (params["delta_seconds"] as? Number)?.toInt()
                     val direction = params["direction"] as? String
+                    // A skip's three outcomes are traced like a seek's: REFUSED names the
+                    // owner's refusal, UNKNOWN the unestablished attempt, and an ACCEPTED skip
+                    // dispatches. The mapping keeps `outcomeOf`'s outcomes exactly.
+                    fun skip(result: EpisodeOperationResult): ActionOutcome {
+                        when (result) {
+                            is EpisodeOperationResult.Refused -> refused("owner_refused")
+                            is EpisodeOperationResult.Unknown -> Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_relative",
+                                )
+                            )
+                            is EpisodeOperationResult.Accepted -> Trace.record(
+                                Event(
+                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
+                                    generation = origin, owner = myId,
+                                    requestId = requestId, feedbackKind = "seek_relative",
+                                )
+                            )
+                        }
+                        return outcomeOf(result)
+                    }
                     when {
                         delta != null && delta != 0 -> {
                             // THE NESTED RESULT IS RETURNED, NOT DISCARDED. Ending this arm with a bare
@@ -1736,9 +1873,9 @@ class CloudRouteSink internal constructor(
                             // a REFUSED or UNKNOWN skip read as a confirmed one. `outcomeOf` maps all
                             // three.
                             if (delta > 0) {
-                                outcomeOf(playbackSink.skipForward(delta, turnEpisodeId))
+                                skip(playbackSink.skipForward(delta, turnEpisodeId))
                             } else {
-                                outcomeOf(playbackSink.skipBackward(-delta, turnEpisodeId))
+                                skip(playbackSink.skipBackward(-delta, turnEpisodeId))
                             }
                         }
 
@@ -1748,15 +1885,15 @@ class CloudRouteSink internal constructor(
                         // configured skip interval here, and the sink's own comment says null means
                         // exactly that.
                         delta == null && direction == null -> {
-                            outcomeOf(playbackSink.skipForward(null, turnEpisodeId))
+                            skip(playbackSink.skipForward(null, turnEpisodeId))
                         }
 
                         delta == null && direction == "backward" -> {
-                            outcomeOf(playbackSink.skipBackward(null, turnEpisodeId))
+                            skip(playbackSink.skipBackward(null, turnEpisodeId))
                         }
 
                         delta == null && direction == "forward" -> {
-                            outcomeOf(playbackSink.skipForward(null, turnEpisodeId))
+                            skip(playbackSink.skipForward(null, turnEpisodeId))
                         }
 
                         // An unstated amount with a stated unrecognised direction: refused rather
@@ -1764,13 +1901,13 @@ class CloudRouteSink internal constructor(
                         // for nothing recognisable. The `when` value IS the return value — it must
                         // not be discarded, or the sink reports the turn as delivered while
                         // nothing moved.
-                        else -> ActionOutcome.None
+                        else -> refused("relative_direction_unrecognized")
                     }
                 }
 
                 // An action this build does not know: nothing happened, and the turn must not be
                 // counted as delivered on the strength of it.
-                else -> ActionOutcome.None
+                else -> refused("unsupported_action")
             }
         }
     }
@@ -1786,25 +1923,6 @@ class CloudRouteSink internal constructor(
      *               unknowable execution as "nothing happened".
      *   Refused  -> nothing happened; record nothing.
      */
-    private fun handleSeekOutcome(
-        outcome: EpisodeOperationResult,
-        targetReferenceMs: Long,
-    ): ActionOutcome = when (outcome) {
-        is EpisodeOperationResult.Refused -> ActionOutcome.None
-
-        is EpisodeOperationResult.Accepted -> {
-            capturePreActionPosition(
-                targetReferenceMs = targetReferenceMs,
-                acceptedEpisodeId = outcome.episodeId,
-                preActionPositionMs = outcome.preActionPositionMs,
-            )
-            ActionOutcome.Confirmed
-        }
-
-        // AN UNKNOWN OUTCOME IS ITS OWN ANSWER: dispatched, and nothing observed it. No history.
-        is EpisodeOperationResult.Unknown -> ActionOutcome.Unknown
-    }
-
     private fun capturePreActionPosition(
         targetReferenceMs: Long,
         acceptedEpisodeId: String?,
@@ -1877,6 +1995,8 @@ class CloudRouteSink internal constructor(
         referenceMs: Long,
         expectedEpisodeId: String?,
         turnId: Long,
+        requestId: String? = null,
+        origin: Long? = null,
     ): EpisodeOperationResult? {
         if (expectedEpisodeId == null) return null
         val referenceSeconds = referenceMs / 1000.0
@@ -1885,12 +2005,29 @@ class CloudRouteSink internal constructor(
             // The mapping does not cover the target. The request still acts: seek to the target plus
             // the already-observed offset, and let the correction loop refine it once matching
             // converges (`seekAndCorrect`).
-            return seekAndCorrect(referenceMs, expectedEpisodeId, turnId)
+            return seekAndCorrect(referenceMs, expectedEpisodeId, turnId, requestId, origin)
         }
+        callSeekBoundary(turnId, requestId, origin, "call/seek_to/reference")
         return playbackSink.seekTo(
             (playbackMs / 1000).coerceAtLeast(0),
             episodeDurationSeconds(),
             expectedEpisodeId,
+        )
+    }
+
+    /**
+     * THE CALL BOUNDARY, not the guard boundary: traced immediately before the owner is invoked,
+     * on the mapped and estimated paths alike, so a call that throws or never returns leaves this
+     * line without a dispatch/refusal line -- the log then names the call itself as the point of
+     * silence, which no guard refusal can be mistaken for.
+     */
+    private fun callSeekBoundary(owner: Long, requestId: String?, origin: Long?, form: String) {
+        Trace.record(
+            Event(
+                Kind.Turn, Reason.ActionCalling, Source.Cloud,
+                generation = origin, owner = owner,
+                requestId = requestId, feedbackKind = form,
+            )
         )
     }
 
@@ -1910,6 +2047,8 @@ class CloudRouteSink internal constructor(
         referenceMs: Long,
         expectedEpisodeId: String?,
         turnId: Long,
+        requestId: String? = null,
+        origin: Long? = null,
     ): EpisodeOperationResult {
         val targetSeconds = referenceMs / 1000.0
         val estimateMs = fingerprintTimingManager.mappingSnapshot
@@ -1919,6 +2058,7 @@ class CloudRouteSink internal constructor(
             ?.toInt()
             ?.coerceAtLeast(0)
             ?: referenceMs.toInt().coerceAtLeast(0)
+        callSeekBoundary(turnId, requestId, origin, "call/seek_to/reference")
         val result = playbackSink.seekTo(
             estimateMs / 1000,
             episodeDurationSeconds(),
@@ -2078,7 +2218,23 @@ class CloudRouteSink internal constructor(
          */
         private val PERSISTABLE_TERMINAL_MARKERS: Set<String> = setOf("done", "interrupted")
 
+        /**
+         * The wire vocabulary a trace line may carry verbatim. The decoder only
+         * requires nonblank strings, so raw tool/action values could put
+         * arbitrary frame text into the persisted log; anything outside this
+         * set collapses to a fixed marker.
+         */
+        private val KNOWN_TOOLS = setOf("playback")
+        private val KNOWN_ACTIONS = setOf("seek_to", "pause", "resume", "seek_relative")
+
+        private fun actionToken(value: String): String =
+            if (value in KNOWN_TOOLS || value in KNOWN_ACTIONS) value else "unrecognized"
+
         private fun isPersistableErrorCode(code: String): Boolean = CloudRouteErrorCodes.isRecognised(code) || code in PERSISTABLE_TERMINAL_MARKERS
+
+        /** The frame-type vocabulary a LOCAL_PARSE_ERROR line may carry verbatim; anything else is [unknown]. */
+        private val PERSISTABLE_PARSE_TYPES: Set<String> =
+            setOf("connected", "action", "result", "pending_resolution", "done", "error", "unrecognized")
 
         private const val KEY_CLOUD_COMING_SOON = "general.cloud_coming_soon"
         private const val KEY_CLOUD_ERROR_PREFIX = "cloud_error_"

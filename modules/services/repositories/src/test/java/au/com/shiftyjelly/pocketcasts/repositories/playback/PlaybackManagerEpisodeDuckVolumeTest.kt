@@ -101,10 +101,13 @@ class PlaybackManagerEpisodeDuckVolumeTest {
 
     private var playerPaused = false
 
-    private fun buildManager(): PlaybackManager {
+    private fun buildManager(
+        setting: au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting =
+            au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER,
+    ): PlaybackManager {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val playOverNotificationSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting> = mock {
-            on { value } doReturn au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER
+            on { value } doReturn setting
         }
         val settings: Settings = mock {
             on { playOverNotification }.doReturn(playOverNotificationSetting)
@@ -203,29 +206,57 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     @Test
-    fun `a NEVER loss during our held answer pauses the episode and our restore neither lowers volume nor resumes`() {
+    fun `a NEVER loss then the focus gain while the answer is held resumes the episode still ducked`() {
         manager = buildManager()
-        // mark the episode playing, as during an answer
-        val playing = manager.playbackStateRelay.blockingFirst().copy(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING)
+        val playing = manager.playbackStateRelay.blockingFirst().copy(
+            state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+        )
         manager.playbackStateRelay.accept(playing)
-
         manager.duckEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(LocalPlayer.VOLUME_DUCK, playerVolume, 0f)
 
         manager.onFocusLoss(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER, transientLoss = true)
         awaitPlayerPaused()
-        assertTrue("the NEVER loss pauses the episode", playerPaused)
         assertEquals(
-            "the upstream reset leaves the paused player at normal volume",
-            LocalPlayer.VOLUME_NORMAL,
+            "the NEVER pause must not lift the held answer's duck",
+            LocalPlayer.VOLUME_DUCK,
             playerVolume,
             0f,
         )
 
+        manager.onFocusGain(shouldResume = false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "the focus gain releases only the third-party cause; ours is still held",
+            LocalPlayer.VOLUME_DUCK,
+            playerVolume,
+            0f,
+        )
         manager.restoreEpisodeVolume()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue("the answer's restore must not resume the episode", !player.resumed)
         assertEquals(LocalPlayer.VOLUME_NORMAL, playerVolume, 0f)
+        assertTrue("the answer's restore must not resume the episode", !player.resumed)
+    }
+
+    @Test
+    fun `an ALWAYS-setting loss during our held answer leaves the episode ducked and playing`() {
+        manager = buildManager(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.ALWAYS)
+        val playing = manager.playbackStateRelay.blockingFirst().copy(
+            state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+        )
+        manager.playbackStateRelay.accept(playing)
+        manager.duckEpisodeVolume()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        manager.onFocusLoss(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.ALWAYS, transientLoss = true)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "the non-DUCK loss must not lift the held answer's duck",
+            LocalPlayer.VOLUME_DUCK,
+            playerVolume,
+            0f,
+        )
+        assertTrue("nothing paused the episode", !playerPaused)
     }
 }

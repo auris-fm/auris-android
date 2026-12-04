@@ -2613,10 +2613,12 @@ open class PlaybackManager @Inject constructor(
             return
         }
 
-        // UPSTREAM RESET (kept verbatim): a non-DUCK setting (a pause loss) leaves the player's
-        // volume at normal. A voice-answer duck held across this loss has nothing to lower — the
-        // episode is paused — and our restore releases the cause without resuming.
-        player.setVolume(LocalPlayer.VOLUME_NORMAL)
+        // UPSTREAM INTENT, THROUGH THE ARBITER: a loss with a non-DUCK setting holds no duck of
+        // its own, so the third-party cause is released and NORMAL is written only when NO cause
+        // — the answer's included — is still held. A held answer's duck therefore survives a
+        // NEVER pause (the episode resumes ducked) and an ALWAYS-setting loss alike; the direct
+        // reset it replaces would have lifted our duck while our answer was still playing.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
     }
 
     override fun onFocusRequestFailed() {

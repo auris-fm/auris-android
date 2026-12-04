@@ -73,6 +73,8 @@ class PlaybackManagerPlaybackSink @Inject constructor(
         // volume directly in-app. Requesting focus again would create a focus loss and pause the
         // episode on the NEVER setting; third parties see nothing new. A remote (Cast) player is
         // NOT this path: its volume lives on the cast session, so the duck takes the focus path.
+        // The manager posts the volume write to the main thread, so the drop may land just after
+        // this call returns; the outcome reported here is "requested and tracked", not "applied".
         if (playbackManager.isLocalPlaybackWithFocus()) {
             playbackManager.duckEpisodeVolume()
             inAppDuckOutstanding = true

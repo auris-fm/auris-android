@@ -1743,14 +1743,7 @@ class CloudRouteSink internal constructor(
                     // A reference target with no usable mapping, or no episode to be a position IN, is
                     // refused rather than approximated -- and history is committed ONLY when the seek
                     // was ACCEPTED, against the episode it was bound to.
-                    Trace.record(
-                        Event(
-                            Kind.Turn, Reason.ActionCalling, Source.Cloud,
-                            generation = origin, owner = myId,
-                            requestId = requestId, feedbackKind = "call/seek_to/reference",
-                        )
-                    )
-                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId)
+                    val outcome = seekToReference(referenceMs, turnEpisodeId, myId, requestId, origin)
                     // THE ONLY NULL: no episode binding. An uncovered mapping does not refuse --
                     // it seeks the estimate and schedules its correction -- so a null here names
                     // exactly one decision, and the line says it.
@@ -1993,6 +1986,8 @@ class CloudRouteSink internal constructor(
         referenceMs: Long,
         expectedEpisodeId: String?,
         turnId: Long,
+        requestId: String? = null,
+        origin: Long? = null,
     ): EpisodeOperationResult? {
         if (expectedEpisodeId == null) return null
         val referenceSeconds = referenceMs / 1000.0
@@ -2001,12 +1996,29 @@ class CloudRouteSink internal constructor(
             // The mapping does not cover the target. The request still acts: seek to the target plus
             // the already-observed offset, and let the correction loop refine it once matching
             // converges (`seekAndCorrect`).
-            return seekAndCorrect(referenceMs, expectedEpisodeId, turnId)
+            return seekAndCorrect(referenceMs, expectedEpisodeId, turnId, requestId, origin)
         }
+        callSeekBoundary(turnId, requestId, origin, "call/seek_to/reference")
         return playbackSink.seekTo(
             (playbackMs / 1000).coerceAtLeast(0),
             episodeDurationSeconds(),
             expectedEpisodeId,
+        )
+    }
+
+    /**
+     * THE CALL BOUNDARY, not the guard boundary: traced immediately before the owner is invoked,
+     * on the mapped and estimated paths alike, so a call that throws or never returns leaves this
+     * line without a dispatch/refusal line -- the log then names the call itself as the point of
+     * silence, which no guard refusal can be mistaken for.
+     */
+    private fun callSeekBoundary(owner: Long, requestId: String?, origin: Long?, form: String) {
+        Trace.record(
+            Event(
+                Kind.Turn, Reason.ActionCalling, Source.Cloud,
+                generation = origin, owner = owner,
+                requestId = requestId, feedbackKind = form,
+            )
         )
     }
 
@@ -2026,6 +2038,8 @@ class CloudRouteSink internal constructor(
         referenceMs: Long,
         expectedEpisodeId: String?,
         turnId: Long,
+        requestId: String? = null,
+        origin: Long? = null,
     ): EpisodeOperationResult {
         val targetSeconds = referenceMs / 1000.0
         val estimateMs = fingerprintTimingManager.mappingSnapshot
@@ -2035,6 +2049,7 @@ class CloudRouteSink internal constructor(
             ?.toInt()
             ?.coerceAtLeast(0)
             ?: referenceMs.toInt().coerceAtLeast(0)
+        callSeekBoundary(turnId, requestId, origin, "call/seek_to/reference")
         val result = playbackSink.seekTo(
             estimateMs / 1000,
             episodeDurationSeconds(),

@@ -26,6 +26,9 @@ cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
 # DECODE gate, so give it the helper and a stub that reports two already-present trees: no clone,
 # no network, and the step's own ordering still exercised.
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
+# The release step sources the JVM-caps helper; the fixture must carry it or the
+# step dies on the source line before the keystore gate is reached.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
 #!/bin/bash

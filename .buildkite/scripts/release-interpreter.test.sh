@@ -36,8 +36,11 @@ FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_KEYTOOL")")"
 
 mkdir -p app .buildkite/commands .buildkite/scripts bin
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 printf 'versionName=7.90\nversionCode=9452\n' > version.properties
 printf 'org.gradle.jvmargs=-Xmx1g\n' > gradle.properties

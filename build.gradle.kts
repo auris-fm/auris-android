@@ -482,18 +482,54 @@ subprojects {
     }
 }
 
+/**
+ * TRUE when this build carries what the Sentry mapping upload needs.
+ *
+ * The plugin (io.sentry.android.gradle 6.19.0) reads credentials from exactly three places: the
+ * extension's `authToken`, the extension's `org`, and the ROOT project extra property
+ * `sentryProject` (SentryPlugin.kt:53-55, 72-73). It never reads the Gradle JVM's
+ * SENTRY_AUTH_TOKEN: the token is only handed to the sentry-cli CHILD process, so a blank
+ * extension field would produce `SENTRY_AUTH_TOKEN=""` and a silent skip. `sentry.properties`
+ * is only consulted for the CLI executable path.
+ *
+ * All four values therefore come from ONE place, `secret.properties`, which settings.gradle.kts
+ * exposes to the build. The warning in each module and the upload itself must read THIS function,
+ * never re-derive it, or a skipped upload can go un-warned.
+ */
+fun sentryConfigurationState(project: Project): SentryConfigState {
+    val authToken = project.findProperty("sentryAuthToken")?.toString()
+    val org = project.findProperty("sentryOrg")?.toString()
+    val projectSlug = (project.rootProject.findProperty("sentryAndroidProject") ?: project.findProperty("sentryProject"))?.toString()
+    val ci = System.getenv()["CI"].toBoolean()
+    val skip = project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+    val uploadEnabled = ci && !skip
+    val missing = buildList {
+        if (authToken.isNullOrBlank()) add("sentryAuthToken")
+        if (org.isNullOrBlank()) add("sentryOrg")
+        if (projectSlug.isNullOrBlank()) add("sentryAndroidProject")
+        if (!uploadEnabled) add(if (ci) "skipSentryProguardMappingUpload" else "CI")
+    }
+    return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing)
+}
+
+data class SentryConfigState(val uploadEnabled: Boolean, val missing: List<String>) {
+    val wired: Boolean get() = uploadEnabled && missing.isEmpty()
+}
+
 fun Project.applyCommonSentryConfiguration() {
+    val state = sentryConfigurationState(this)
     extensions.getByType(SentryPluginExtension::class.java).apply {
         authToken = project.findProperty("sentryAuthToken")?.toString()
         org = project.findProperty("sentryOrg")?.toString()
 
-        val shouldUploadDebugFiles = System.getenv()["CI"].toBoolean() &&
-            !project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+        val shouldUploadDebugFiles = state.uploadEnabled
         // The module warning guards must read THIS decision, not re-derive it
         // (root's subprojects{} applies the plugin config before module scripts
         // run, so the extra property is set by then). If the two drift, a
         // skipped upload can go un-warned.
         project.extra["aurisSentryUpload"] = shouldUploadDebugFiles
+        project.extra["aurisSentryWired"] = state.wired
+        project.extra["aurisSentryMissing"] = state.missing
         includeProguardMapping = shouldUploadDebugFiles
         includeSourceContext = shouldUploadDebugFiles
 

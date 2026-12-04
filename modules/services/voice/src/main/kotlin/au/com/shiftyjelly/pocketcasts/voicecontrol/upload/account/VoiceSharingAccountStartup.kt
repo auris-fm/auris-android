@@ -91,15 +91,6 @@ class VoiceSharingAccountStartup @Inject constructor(
     }
 
     /**
-     * The enrollment UI's seam (plan Task 2 + UI shell). Built here because every piece it drives —
-     * the operations, the state fence, the local purge — is owned by this startup.
-     *
-     * [clearLocalPending] is wired to the QUEUE's own revocation transaction rather than a bare file
-     * sweep, so "stop everything now" uses the same ownership-locked path as every other revocation.
-     * The caller supplies it because the store belongs to the upload composition; when nothing has
-     * composed the queue yet, the no-op is correct — there is no pending work to stop.
-     */
-    /**
      * The account-scoped durable WITHDRAWN writer, shared by the controller's withdrawal and the
      * settings ViewModel's tap-time admission close: ONE path, ONE record, no second flag.
      *
@@ -126,6 +117,15 @@ class VoiceSharingAccountStartup @Inject constructor(
         }
     }
 
+    /**
+     * The enrollment UI's seam (plan Task 2 + UI shell). Built here because every piece it drives —
+     * the operations, the state fence, the local purge — is owned by this startup.
+     *
+     * [clearLocalPending] is wired to the QUEUE's own revocation transaction rather than a bare file
+     * sweep, so "stop everything now" uses the same ownership-locked path as every other revocation.
+     * The caller supplies it because the store belongs to the upload composition; when nothing has
+     * composed the queue yet, the no-op is correct — there is no pending work to stop.
+     */
     fun enrollmentController(clearLocalPending: () -> Unit): EnrollmentController = EnrollmentController(
         enrollOperation = { acceptedDisclosureVersion, applyUnderGuard ->
             operations.enroll(acceptedDisclosureVersion, applyUnderGuard)

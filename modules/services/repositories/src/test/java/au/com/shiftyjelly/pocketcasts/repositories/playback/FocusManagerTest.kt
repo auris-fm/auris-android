@@ -141,4 +141,54 @@ class FocusManagerTest {
 
         verify(listener, times(1)).onFocusLoss(eq(PlayOverNotificationSetting.DUCK), eq(true))
     }
+
+    @Test
+    fun `our own voice answer's transient duck loss ducks the episode instead of pausing`() = runTest {
+        val listener = mock<FocusManager.FocusChangeListener>()
+        val focusManager = FocusManager(context, settings, listener, this, EmptyCoroutineContext)
+
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        focusManager.expectVoiceAnswerDuckLoss()
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+
+        advanceTimeBy(250)
+        advanceUntilIdle()
+
+        verify(listener, times(1)).onFocusLoss(eq(PlayOverNotificationSetting.DUCK), eq(true))
+        verify(listener, never()).onFocusLoss(eq(PlayOverNotificationSetting.NEVER), any())
+    }
+
+    @Test
+    fun `after our own duck loss, a third party's transient duck loss follows the setting again`() = runTest {
+        val listener = mock<FocusManager.FocusChangeListener>()
+        val focusManager = FocusManager(context, settings, listener, this, EmptyCoroutineContext)
+
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        focusManager.expectVoiceAnswerDuckLoss()
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        advanceTimeBy(250)
+        advanceUntilIdle()
+        // back to focused, then a third party steals with a duckable transient loss
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        advanceTimeBy(250)
+        advanceUntilIdle()
+
+        verify(listener, times(1)).onFocusLoss(eq(PlayOverNotificationSetting.NEVER), eq(true))
+    }
+
+    @Test
+    fun `a cleared voice-answer expectation leaves a third party's duck loss with the setting`() = runTest {
+        val listener = mock<FocusManager.FocusChangeListener>()
+        val focusManager = FocusManager(context, settings, listener, this, EmptyCoroutineContext)
+
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        focusManager.expectVoiceAnswerDuckLoss()
+        focusManager.clearVoiceAnswerDuckLossExpectation()
+        focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        advanceTimeBy(250)
+        advanceUntilIdle()
+
+        verify(listener, times(1)).onFocusLoss(eq(PlayOverNotificationSetting.NEVER), eq(true))
+    }
 }

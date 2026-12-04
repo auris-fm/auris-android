@@ -2528,6 +2528,16 @@ open class PlaybackManager @Inject constructor(
             .launchIn(this)
     }
 
+    /** The voice answer's duck request is about to claim focus: mark the resulting loss as ours. */
+    fun expectVoiceAnswerDuckLoss() {
+        focusManager.expectVoiceAnswerDuckLoss()
+    }
+
+    /** The voice answer's duck request was rejected, so no self-inflicted loss is coming. */
+    fun clearVoiceAnswerDuckLossExpectation() {
+        focusManager.clearVoiceAnswerDuckLossExpectation()
+    }
+
     override fun onFocusGain(shouldResume: Boolean) {
         val lastPlayingTime = focusWasPlaying
         if (shouldResume && lastPlayingTime != null) {

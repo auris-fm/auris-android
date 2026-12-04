@@ -906,6 +906,122 @@ internal class CloudRouteSinkBargeInTest {
         predecessor.cancel()
         followUp.cancel()
     }
+
+    /** The owner restores exactly once even when the drain cannot confirm consumption. */
+    @Test
+    fun `the current owner restores once when the drain reports Unconsumed`() = runBlocking<Unit> {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Unconsumed)
+        val playbackSink = mock<VoicePlaybackSink>()
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = flowOf(
+                CloudRouteEvent.Connected("pcm_s16le@24k"),
+                CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+                CloudRouteEvent.Done(3, 4),
+            ),
+            playbackSinkOverride = playbackSink,
+        )
+        val sink = deps.sink(mutableListOf(), mutableListOf())
+
+        withTimeout(5_000) {
+            sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
+        }
+        org.mockito.kotlin.inOrder(player, playbackSink) {
+            verify(player).drainAndAwaitCompletion()
+            verify(playbackSink).restore()
+        }
+        org.mockito.kotlin.verify(playbackSink, times(1)).restore()
+    }
+    /**
+     * THE HANDOFF CONTRACT: while A's drain is HELD (entry signalled from inside the fake), B
+     * registers and ducks. When A's drain is released across that handoff, A must not release
+     * the focus B holds; B restores exactly once for its own turn.
+     */
+    @Test
+    fun `a superseded turn's drain cannot restore a successor's duck focus`() = runBlocking<Unit> {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        val drainEntered = CompletableDeferred<Unit>()
+        val gateA = CompletableDeferred<Unit>()
+        val gateB = CompletableDeferred<Unit>()
+        val drains = java.util.concurrent.atomic.AtomicInteger()
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            // The nested runBlocking is why proving A INSIDE this answer matters: it returns
+            // normally to the caller even if the outer job is cancelled.
+            val which = drains.incrementAndGet()
+            kotlinx.coroutines.runBlocking {
+                if (which == 1) drainEntered.complete(Unit)
+                (if (which == 1) gateA else gateB).await()
+            }
+            Completion.Consumed
+        }
+        val playbackSink = mock<VoicePlaybackSink>()
+        val ducks = java.util.concurrent.atomic.AtomicInteger()
+        val restores = java.util.concurrent.atomic.AtomicInteger()
+        whenever(playbackSink.duck()).thenAnswer { ducks.incrementAndGet(); VoiceResponse.Silent }
+        whenever(playbackSink.restore()).thenAnswer { restores.incrementAndGet(); VoiceResponse.Silent }
+
+        val eventsA = flowOf(
+            CloudRouteEvent.Connected("pcm_s16le@24k"),
+            CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+            CloudRouteEvent.Done(3, 4),
+        )
+        // B's stream holds open after its first frame (B remains the registered owner, ducked)
+        // and completes at its Done, so B's turn can finish.
+        val streamB = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        val eventsB = streamB.transformWhile {
+            emit(it)
+            it !is CloudRouteEvent.Done
+        }
+        var dials = 0
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = eventsA, playbackSinkOverride = playbackSink)
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            if (dials++ == 0) RecordingTransport(eventsA, authFrames, interrupts, order, interruptAccepted = false)
+            else RecordingTransport(eventsB, authFrames, interrupts, order, interruptAccepted = false)
+        }
+
+        var first: kotlinx.coroutines.Job? = null
+        var bJob: kotlinx.coroutines.Job? = null
+        try {
+            first = launch(Dispatchers.Default) { sink.routeToCloud("question a", playbackContext, admitted = FIRST_WIRE_ID) }
+            withTimeout(5_000) { drainEntered.await() }
+            assertEquals("PREMISE: A is inside its held drain, after ducking", 1, ducks.get())
+
+            // B takes ownership while A's drain is still held and ducks at its own first frame:
+            // its stream is pre-loaded with connect + first frame, then held open.
+            streamB.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            streamB.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            bJob = launch(Dispatchers.Default) {
+                sink.routeToCloud("question b", playbackContext, admitted = "b2f5e9a1-7c34-4d80-9e11-6a4b8c0d2f35")
+            }
+            withTimeout(5_000) { while (ducks.get() < 2) delay(25) }
+
+            // A's drain returns ACROSS the handoff: A must not touch B's focus.
+            gateA.complete(Unit)
+            withTimeout(5_000) { first.join() }
+            assertEquals("a superseded turn's drain must not restore the successor's focus", 0, restores.get())
+
+            // B finishes its own turn: it reaches its own drain, which is released, and
+            // restores exactly once.
+            streamB.tryEmit(CloudRouteEvent.Done(3, 4))
+            withTimeout(5_000) { while (drains.get() < 2) delay(25) }
+            gateB.complete(Unit)
+            withTimeout(5_000) { bJob.join() }
+            assertEquals("the current owner restores exactly once", 1, restores.get())
+        } finally {
+            // Cleanup covers EVERY failure point, including a premise failure before B launched.
+            gateA.complete(Unit)
+            gateB.complete(Unit)
+            first?.cancel()
+            bJob?.cancel()
+        }
+    }
+
 }
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
@@ -923,6 +1039,8 @@ private class CloudRouteSinkBargeInDeps(
     /** Read per turn, so a case can fail a turn closed and restore the credential after. */
     val tokenForTurn: () -> String? = { "user_test" },
     private val analyticsOverride: CloudRouteAnalytics? = null,
+    /** Override so a case can observe duck/restore focus calls the sink makes. */
+    val playbackSinkOverride: VoicePlaybackSink? = null,
 ) {
     val conversationAdmission = CloudConversationAdmission()
 
@@ -943,7 +1061,7 @@ private class CloudRouteSinkBargeInDeps(
         tokenProvider = object : CloudTokenProviding {
             override suspend fun currentToken(): String? = tokenForTurn()
         },
-        playbackSink = mock<VoicePlaybackSink>(),
+        playbackSink = playbackSinkOverride ?: mock<VoicePlaybackSink>(),
         fingerprintTimingManager = mock<FingerprintTimingManager>(),
         playbackContextProvider = object : PlaybackContextProvider {
             override fun current(): PlaybackContext = playbackContext

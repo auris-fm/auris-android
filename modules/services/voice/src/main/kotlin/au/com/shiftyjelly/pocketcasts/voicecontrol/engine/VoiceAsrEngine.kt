@@ -71,7 +71,11 @@ private const val WAKE_ONLY_TOLERANCE_MS = 120
  * hand the stream to the engine until [await] returns true; until then the stream is still the
  * caller's to close, so a start that never attaches cannot leave a hot microphone behind.
  */
-class CaptureAttachment internal constructor(private val attached: CompletableDeferred<Boolean>) {
+class CaptureAttachment internal constructor(
+    private val attached: CompletableDeferred<Boolean>,
+    /** The engine's session job; its liveness IS the engine running. */
+    val session: kotlinx.coroutines.Job,
+) {
     suspend fun await(): Boolean = attached.await()
 }
 
@@ -298,6 +302,10 @@ class VoiceAsrEngine @Inject constructor(
         // state the pipeline no longer backs. The job ends on an intentional stop too; the caller
         // scopes the reaction to its start generation so only an unexpected end is acted on.
         onTerminated: () -> Unit = {},
+        // Invoked just before the attachment is reported as complete, IN THE ORDER IT
+        // HAPPENED: the lifecycle owner receives the attach event before any termination that
+        // follows, so an attach-then-die sequence is never mistaken for a failed start.
+        onAttached: () -> Unit = {},
     ): CaptureAttachment {
         this.backend = backend
         this.currentMode = listeningMode
@@ -345,6 +353,7 @@ class VoiceAsrEngine @Inject constructor(
                 Timber.e("[VoicePipeline] capture attach failed — not listening")
                 return@launch
             }
+            onAttached()
             attached.complete(true)
             // A Bluetooth candidate is acquired before the engine starts; the stream opened
             // by acquisition is the one this pipeline attaches to. Opening SCO here would
@@ -608,7 +617,7 @@ class VoiceAsrEngine @Inject constructor(
         ownedProcessingJobs[started] = Unit
         started.invokeOnCompletion { cause -> outcomes[started] = cause ?: CLEAN_COMPLETION }
         Timber.i("[VoicePipeline] engine start requested backend=%s mode=%s", backend::class.simpleName, listeningMode)
-        return CaptureAttachment(attached)
+        return CaptureAttachment(attached, started)
     }
 
     // THE EXECUTOR'S ACTUAL RESULT for a dispatched intent (spec audit): called by whoever ran the

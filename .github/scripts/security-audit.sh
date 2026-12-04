@@ -137,8 +137,26 @@ jq_message='def message: (.message.text // "") | split("\n")[0] // "" | gsub("\t
 # Rows from a SARIF file, for the scanners whose findings sit at a place in a file. A result
 # that states no level of its own has its rule's default level (semgrep writes them that way).
 # One that states no line is shown at `file:?`, not at a line made up for it.
+#
+# `place` is what tells a finding from another of the same rule, in the same file, with the
+# same message: normally the text it marks. zizmor marks the whole job, or the whole workflow,
+# when the finding is about the job or the workflow itself (a missing `permissions:` block).
+# That text changes with every edit inside it, so a pull request that added one step was told
+# that the findings were new. Those two are told apart by what they are about instead: the
+# job's id, or the workflow. zizmor states it as the path of keys to the place (`jobs`, then
+# the id); a result that carries no such path, or a longer one, keeps its text.
 sarif_rows() {
   jq -r "$jq_message"'
+    def place:
+      # `try` around the whole path: a result that states its place in some other shape
+      # gives null here and keeps its text, instead of stopping the audit.
+      (try .locations[0].logicalLocations[0].properties.symbolic.route.route catch null) as $route
+      | if ($route | type) != "array" then null
+        elif $route == [] then ["workflow"]
+        elif ($route | length) == 2 and $route[0] == { Key: "jobs" }
+          and ($route[1] | type) == "object" and ($route[1].Key | type) == "string"
+        then ["job", $route[1].Key]
+        else null end;
     .runs[]
     | ((.tool.driver.rules // [])
        | map({ key: .id, value: (.defaultConfiguration.level // "warning") }) | from_entries) as $default
@@ -147,7 +165,7 @@ sarif_rows() {
     | (.locations[0].physicalLocation // {}) as $at
     | ($at.artifactLocation.uri // "?") as $file
     | message as $message
-    | [ ([.ruleId, $file, $message, ($at.region.snippet.text // "")] | @json),
+    | [ ([.ruleId, $file, $message, (place // ($at.region.snippet.text // ""))] | @json),
         (if $level == "error" then "high" else "-" end),
         "- `\(.ruleId)` at `\($file):\($at.region.startLine // "?")`: \($message)"
       ] | @tsv' "$1"

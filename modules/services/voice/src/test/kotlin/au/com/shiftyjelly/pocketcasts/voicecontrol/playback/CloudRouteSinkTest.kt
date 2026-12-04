@@ -428,6 +428,32 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a completed turn restores the host only after the answer audio drained`() = runTest {
+        // "Server completion is not local playback completion": the host player regains full
+        // volume only once the answer's own audio has drained -- restoring at the terminal cuts
+        // the answer's buffered tail off under the episode it was answering.
+        val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        val deps = TestDeps(
+            audioPlayer = player,
+            events = kotlinx.coroutines.flow.flowOf(
+                CloudRouteEvent.Connected("pcm_s16le@24k"),
+                CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+                CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Completed),
+            ),
+        )
+        val drainMarker = "drain-completed"
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            deps.playback.calls += drainMarker
+            au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.Completion.Consumed
+        }
+        deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+        val restoreIndex = deps.playback.calls.indexOf("restore")
+        val drainIndex = deps.playback.calls.indexOf(drainMarker)
+        assertTrue("restore ran before drain (calls=${deps.playback.calls})", restoreIndex > drainIndex && drainIndex >= 0 && restoreIndex >= 0)
+    }
+
+    @Test
     fun `an ordinary request is retryable while its window lives and retired once it is superseded`() = runTest {
         // ordinary-request lifecycle: a pending dialog does not own an ordinary ASR request, so
         // the WINDOW is what ends its retryability -- retain while it lives, retire when it is

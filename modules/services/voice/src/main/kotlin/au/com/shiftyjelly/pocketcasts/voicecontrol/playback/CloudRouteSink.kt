@@ -942,8 +942,12 @@ class CloudRouteSink internal constructor(
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
                         settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, dropCorrection = false)
-                        // Restore the host player to full volume.
-                        if (ducked) {
+                        // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: restore the host
+                        // player to full volume only once the answer's own audio has drained, so
+                        // the episode never plays over the answer's buffered tail. An interrupted
+                        // turn (or one whose audio never started) discards without draining and
+                        // restores here, at the terminal.
+                        if (ducked && (interrupted || !audioPlayed)) {
                             playbackSink.restore()
                             ducked = false
                             duckReserved = false
@@ -967,6 +971,11 @@ class CloudRouteSink internal constructor(
                                     CloudAudioPlayer.Completion.Unknown
                                 }
                             } ?: CloudAudioPlayer.Completion.Unknown
+                            if (ducked) {
+                                playbackSink.restore()
+                                ducked = false
+                                duckReserved = false
+                            }
                             if (completion != CloudAudioPlayer.Completion.Consumed &&
                                 completion != CloudAudioPlayer.Completion.Interrupted
                             ) {

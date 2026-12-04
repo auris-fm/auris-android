@@ -2201,13 +2201,6 @@ open class PlaybackManager @Inject constructor(
 
         if (player is CastPlayer) {
             launch(Dispatchers.Main) { updateCastMediaSessionState() }
-        } else {
-            // A local player resets its own volume to NORMAL when it (re)starts
-            // (LocalPlayer.playIfAllowed). That reset must not speak over the arbiter: re-apply
-            // the current effective volume on the player's thread, so a (re)start during a held
-            // answer — a voice play, an auto-advance, the resume after a focus gain — comes back
-            // DUCKED, and comes back NORMAL only when no cause is held.
-            mainThreadWrites.post { episodeVolumeArbiter.applyCurrent() }
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)
@@ -2539,7 +2532,7 @@ open class PlaybackManager @Inject constructor(
     // Effective-volume arbitration: every volume cause (our answer's duck, a third party's DUCK
     // loss) is tracked separately, and the player's volume is computed from the set. The write
     // goes to the CURRENT local player; a remote (Cast) player owns its own volume elsewhere.
-    private val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
+    internal val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
         val player = player
         if (player != null && !player.isRemote) {
             player.setVolume(volume)
@@ -3179,7 +3172,14 @@ open class PlaybackManager @Inject constructor(
                     mediaSessionManager.installCastPlayer()
                     Timber.i("Creating media player of type CastPlayer.")
                 } else {
-                    player = playerManager.createSimplePlayer(this@PlaybackManager::onPlayerEvent)
+                    // The play path itself starts at the arbiter's current volume (see
+                    // LocalPlayer.startVolume): a (re)start during a held answer — a voice play,
+                    // an auto-advance, the resume after a focus gain — comes back DUCKED from the
+                    // first frame, not after a player-playing event corrects it.
+                    player = playerManager.createSimplePlayer(
+                        this@PlaybackManager::onPlayerEvent,
+                        startVolume = { episodeVolumeArbiter.currentVolume() },
+                    )
                     // Start the service early so it's ready when we install the player later.
                     // The ExoPlayer doesn't exist yet — SimplePlayer creates it lazily in prepare().
                     mediaSessionManager.startServiceIfNeeded(application)

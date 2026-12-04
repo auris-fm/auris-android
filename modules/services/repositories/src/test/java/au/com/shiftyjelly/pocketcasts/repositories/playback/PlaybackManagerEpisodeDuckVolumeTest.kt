@@ -235,20 +235,25 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     /** A LOCAL player, through its own play path: load() -> handlePrepare -> playIfAllowed,
      *  which really runs the VOLUME_NORMAL reset. Everything else is stubbed at the handle*
      *  seams; isPlaying() is a real override so the reset path's state checks are honest. */
-    private inner class FakeLocalPlayer : au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer({ player_, event ->
-        if (event is au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent.PlayerPlaying) {
-            localPlayingEvents.add(true)
-            // The production wiring delivers this event to the manager, whose player-playing
-            // hook re-applies the arbiter's volume; route it the same way.
-            manager.onPlayerPlaying()
-        }
-    }) {
+    private inner class FakeLocalPlayer : au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer(
+        { player_, event ->
+            if (event is au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent.PlayerPlaying) {
+                localPlayingEvents.add(true)
+            }
+        },
+        // THE REAL WIRING: the manager injects the arbiter's current volume as the play path's
+        // start volume, exactly as createSimplePlayer does.
+        startVolume = { manager.episodeVolumeArbiter.currentVolume() },
+    ) {
+        var handlePlayVolume = LocalPlayer.VOLUME_NORMAL
         var handleVolume = LocalPlayer.VOLUME_NORMAL
         val playingEvents = localPlayingEvents
         override fun handlePrepare() {}
         override fun handleStop() {}
         override fun handlePause() {}
-        override fun handlePlay() {}
+        override fun handlePlay() {
+            handlePlayVolume = handleVolume
+        }
         override fun handleSeekToTimeMs(positionMs: Int) {}
         override fun handleIsBuffering() = false
         override fun handleIsPrepared() = true
@@ -361,7 +366,13 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         assertTrue("the local play path ran", localPlayingEvents.isNotEmpty())
         assertNull("the background play must not have thrown", backgroundLaunchFailure)
         assertEquals(
-            "the resume must land at the arbiter's ducked volume, not the play path's reset",
+            "the play path itself must START at the arbiter's ducked volume — no NORMAL blip at handlePlay time",
+            LocalPlayer.VOLUME_DUCK,
+            local.handlePlayVolume,
+            0f,
+        )
+        assertEquals(
+            "and the player stays at the arbiter's ducked volume after the start",
             LocalPlayer.VOLUME_DUCK,
             playerVolume,
             0f,

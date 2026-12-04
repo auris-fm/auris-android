@@ -1809,8 +1809,11 @@ class CloudRouteSink internal constructor(
                     // leave us thinking we still own a pause the user asked for.
                     releaseAutoPause()
                     pauseReserved = false
-                    // CALL BOUNDARY, same contract as the seeks: this line without a later
-                    // outcome line means the pause call itself never came back.
+                    // CALL BOUNDARY, same contract as the seeks: the line proves the sink
+                    // REACHED the pause call. A successful pause emits no outcome line of its
+                    // own, so marker-absence-of-later-lines does not by itself mean the call
+                    // never returned -- only the seeks pair the marker with a guaranteed
+                    // dispatch/refusal line.
                     Trace.record(
                         Event(
                             Kind.Turn, Reason.ActionCalling, Source.Cloud,

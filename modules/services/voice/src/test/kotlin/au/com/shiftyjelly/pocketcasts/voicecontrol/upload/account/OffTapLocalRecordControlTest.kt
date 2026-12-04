@@ -8,7 +8,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedShari
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -55,10 +54,6 @@ class OffTapLocalRecordControlTest {
         liveAccount = { account },
     )
 
-    /**
-     * LEGACY CALL PATH: a plain `withdraw()` with no admission must still write the local stop
-     * for the CURRENT account before the request is awaited — the production null handling.
-     */
     @Test
     fun `a legacy withdrawal still writes the local stop for the current account before its answer`() = runBlocking {
         val store = store()

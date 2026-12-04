@@ -106,8 +106,6 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         override fun supportsVideo() = false
         override fun setPodcast(podcast: Podcast?) {}
         override fun setEpisode(episode: BaseEpisode, preferStream: Boolean) {}
-        /** Thread of the last volume write: the give-up release must write on the player's main thread. */
-        var volumeWriteThreadName: String? = null
         override fun setVolume(volume: Float) {
             installedVolumeWriteThreadName = Thread.currentThread().name
             duckVolume = volume
@@ -128,17 +126,13 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     private inner class RecordingPlayerFactory : PlayerFactory {
         var created: FakeLocalPlayer? = null
         var createCalls = 0
-        val createdPlayers = mutableListOf<FakeLocalPlayer>()
         override fun createCastPlayer(onPlayerEvent: (Player, PlayerEvent) -> Unit): Player = error("cast player not expected")
         override fun createSimplePlayer(
             onPlayerEvent: (Player, PlayerEvent) -> Unit,
             startVolume: () -> Float,
         ): Player {
             createCalls++
-            return FakeLocalPlayer(onPlayerEvent, startVolume).also {
-                created = it
-                createdPlayers += it
-            }
+            return FakeLocalPlayer(onPlayerEvent, startVolume).also { created = it }
         }
     }
 
@@ -297,6 +291,10 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         // uncaught completion leaks into other tests in this JVM.
         managerScope.cancel()
     }
+
+    /** Robolectric's main thread name (e.g. "SDK 23 Main Thread @coroutine#N"): captured once so
+     *  the thread assertions don't hard-code an SDK string. */
+    private val mainThreadName = Thread.currentThread().name.removeSuffix("@coroutine#1").trim()
 
     /** A LOCAL player, through its own play path: load() -> handlePrepare -> playIfAllowed,
      *  which really runs the VOLUME_NORMAL reset. Everything else is stubbed at the handle*
@@ -472,7 +470,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         assertTrue(
             "the pause's give-up release must write volume on the player's main thread; was: " +
                 installedVolumeWriteThreadName,
-            installedVolumeWriteThreadName!!.startsWith(Thread.currentThread().name),
+            installedVolumeWriteThreadName!!.startsWith(mainThreadName),
         )
 
         // The next play must start at NORMAL: the arbiter must not be holding the stale cause.
@@ -506,7 +504,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         assertTrue(
             "the resumed play's volume write must run on the player's main thread; was: " +
                 resumed.volumeWriteThreadName,
-            resumed.volumeWriteThreadName!!.startsWith("SDK 23 Main Thread"),
+            resumed.volumeWriteThreadName!!.startsWith(mainThreadName),
         )
         // Stop the manager's background timers and the resume launch so no uncaught completion
         // leaks into other tests in this JVM.

@@ -437,6 +437,55 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     @Test
+    fun `a third-party DUCK loss given up by a pause plays again at NORMAL`() {
+        manager = buildManager()
+        val playing = manager.playbackStateRelay.blockingFirst().copy(
+            state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+        )
+        manager.playbackStateRelay.accept(playing)
+
+        // A third-party's DUCK loss puts its cause into the arbiter.
+        manager.onFocusLoss(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.DUCK, transientLoss = true)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        // Focus is then given UP by an outright pause: no GAIN callback will arrive, so the
+        // cause must be released on the give-up path itself.
+        kotlinx.coroutines.runBlocking { manager.pauseSuspend() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        // The next play must start at NORMAL: the arbiter must not be holding the stale cause.
+        manager.player = null
+        val resumeScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        resumeScope.launch {
+            try {
+                manager.playQueueSuspend()
+            } catch (t: Throwable) {
+                backgroundLaunchFailure = t
+                backgroundFailureStack = t.stackTraceToString()
+            }
+        }
+        awaitCondition(timeoutMs = 10_000) {
+            playerFactory.created?.let { it.handlePlayCalls > 0 } == true
+        }
+        val resumed = requireNotNull(playerFactory.created) {
+            "the manager must create its local player through PlayerFactory; bgFailure=$backgroundLaunchFailure; calls=${playerFactory.createCalls}; stack=$backgroundFailureStack"
+        }
+        assertNull("the background play must not have thrown", backgroundLaunchFailure)
+        assertEquals(
+            "the stale third-party cause must not duck the next play's start volume",
+            LocalPlayer.VOLUME_NORMAL,
+            resumed.handlePlayVolume,
+            0f,
+        )
+        // Stop the manager's background timers and the resume launch so no uncaught completion
+        // leaks into other tests in this JVM.
+        managerScope.cancel()
+        resumeScope.cancel()
+    }
+
+    @Test
     fun `an ALWAYS-setting loss during our held answer leaves the episode ducked and playing`() {
         manager = buildManager(au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.ALWAYS)
         val playing = manager.playbackStateRelay.blockingFirst().copy(

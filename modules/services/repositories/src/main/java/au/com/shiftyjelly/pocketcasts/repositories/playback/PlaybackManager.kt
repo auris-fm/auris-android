@@ -1099,6 +1099,10 @@ open class PlaybackManager @Inject constructor(
         notePlaybackCommand(sourceView)
         if (!transientLoss) {
             focusManager.giveUpAudioFocus()
+            // Focus is abandoned outright: no GAIN will arrive, so the third-party DUCK cause
+            // must be released here or the arbiter would hold it forever and every later play
+            // would start at the ducked volume. A held voice-answer cause is untouched.
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             playbackStateRelay.blockingFirst().let { playbackState ->
                 // The pause's source rides ON this emission, so an observer processing it later
                 // attributes the stop to the command that caused it rather than to whatever command
@@ -1192,6 +1196,8 @@ open class PlaybackManager @Inject constructor(
 
         audioNoisyManager.unregister()
         focusManager.giveUpAudioFocus()
+        // Shutdown abandons focus permanently; release the third-party DUCK cause (see pause).
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         withContext(Dispatchers.Main) {
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
@@ -2589,6 +2595,8 @@ open class PlaybackManager @Inject constructor(
             LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Focus lost permanently, stopping playback")
             focusWasPlaying = null
             focusManager.giveUpAudioFocus()
+            // A permanent Automotive loss abandons focus; no GAIN follows (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             stopAsync(sourceView = SourceView.AUTO_PAUSE)
             return
         }
@@ -3082,6 +3090,10 @@ open class PlaybackManager @Inject constructor(
         if (!hasAudioFocus) {
             return
         }
+        // A synchronously granted focus request delivers no GAIN callback, so the stale
+        // third-party DUCK cause is released here: the play that follows must start at NORMAL
+        // (the start volume reads the arbiter). A held voice-answer cause is untouched.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         cancelPauseTimer()
         setupBufferUpdateTimer(episode)

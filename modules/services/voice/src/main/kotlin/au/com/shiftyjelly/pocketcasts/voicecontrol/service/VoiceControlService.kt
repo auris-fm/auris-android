@@ -147,8 +147,6 @@ class VoiceControlService : Service() {
      */
     private var offeredSurfaceJob: Job? = null
 
-    /** The service-level start flow (onStartCommand); NOT an engine start — the owner launches those. */
-
     /** The teardown currently running, so a stop can return a job that really completes. */
     private var stopInFlightJob: Deferred<TeardownResult>? = null
 

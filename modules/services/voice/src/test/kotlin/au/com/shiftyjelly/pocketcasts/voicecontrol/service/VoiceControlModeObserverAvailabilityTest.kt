@@ -394,16 +394,16 @@ class VoiceControlModeObserverAvailabilityTest {
     /**
      * A backend whose readiness is HELD FROM ITS SECOND CALL: the first `ensureReady` is the
      * service's startup warm-up and must pass so the observer installs; the second is the
-     * START JOB's readiness, which suspends until released.
+     * START JOB's readiness, which SUSPENDS (no blocked thread) until the test releases it.
      */
     private class HeldBackend : AsrBackend {
-        val hold = java.util.concurrent.CountDownLatch(1)
+        val readiness = kotlinx.coroutines.CompletableDeferred<Unit>()
         private val calls = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var holdReached = false
         override suspend fun ensureReady(): Result<Unit> {
             if (calls.incrementAndGet() < 2) return Result.success(Unit)
             holdReached = true
-            hold.await()
+            readiness.await()
             return Result.success(Unit)
         }
         override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult = AsrResult(text = "")
@@ -661,6 +661,7 @@ class VoiceControlModeObserverAvailabilityTest {
             policy = policy,
             microphoneCapture = microphoneCapture,
             acquisition = acquisition,
+            notificationManager = notificationManager,
             otherAppRule = otherAppRule,
         )
     }
@@ -675,6 +676,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val policy: ListeningModePolicy,
         val microphoneCapture: MicrophoneCapture,
         val acquisition: RouteAcquisition,
+        val notificationManager: VoiceControlNotificationManager? = null,
         val otherAppRule: FakeRule? = null,
     )
 
@@ -3025,13 +3027,22 @@ class VoiceControlModeObserverAvailabilityTest {
             setField(harness.acquisition, "openedStream", true)
             setField(harness.acquisition, "openedGeneration", 1L)
 
-            // ONE UNCONFINED TASK on the main scheduler: nested eager resumes (the readiness
-            // continuation's Ready, then the observer's Stop) queue behind it in the order they
-            // are triggered here, so Ready is processed with the gate value already closed and
-            // the Stop still pending behind it.
+            // THE EXPLICIT ORDERING, THROUGH THE SCHEDULER. Both triggers happen inside ONE
+            // unconfined main task: the suspending readiness's continuation and the observer's
+            // Stop resumption queue behind it on the scheduler in trigger order — Ready FIRST,
+            // Stop SECOND — and neither runs until the task returns. Between the two triggers,
+            // the delivery-time facts hold: the gate value is already closed and the same
+            // Starting session is still current.
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                heldBackend.hold.countDown()
+                val startingSession = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
+                heldBackend.readiness.complete(Unit)
                 gateFlow.value = blockedState
+                assertTrue("the gate is closed before Ready is delivered", gateFlow.value.allowed.not())
+                assertEquals(
+                    "the same Starting session is still current when Ready is delivered",
+                    startingSession,
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest,
+                )
             }
 
             awaitState("the pending Stop landed", probe = { harness.wedgeState() }) {
@@ -3045,6 +3056,13 @@ class VoiceControlModeObserverAvailabilityTest {
                 0,
                 harness.hardware.attachCount,
             )
+            // No Live publication at any point in the sequence: a Live publication posts the
+            // listening notification, and the mock recorded none.
+            org.mockito.kotlin.verify(
+                harness.notificationManager!!,
+                org.mockito.kotlin.never(),
+            ).notify(org.mockito.kotlin.any())
+            // Capture state is read only AFTER the Stop confirms the final state.
             assertEquals("nothing was published live", false, harness.service.captureStateHolder.capturing.value)
             assertEquals(
                 "the refusal released the stream the attempt would have used exactly once",
@@ -3052,7 +3070,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 harness.hardware.closeCount,
             )
         } finally {
-            heldBackend.hold.countDown()
+            heldBackend.readiness.complete(Unit)
             harness.stop()
         }
     }

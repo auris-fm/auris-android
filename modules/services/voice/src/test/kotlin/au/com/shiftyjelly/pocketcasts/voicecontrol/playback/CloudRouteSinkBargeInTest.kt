@@ -985,18 +985,20 @@ internal class CloudRouteSinkBargeInTest {
             else RecordingTransport(eventsB, authFrames, interrupts, order, interruptAccepted = false)
         }
 
-        val first = launch(Dispatchers.Default) { sink.routeToCloud("question a", playbackContext, admitted = FIRST_WIRE_ID) }
-        withTimeout(5_000) { drainEntered.await() }
-        assertEquals("PREMISE: A is inside its held drain, after ducking", 1, ducks.get())
-
-        // B takes ownership while A's drain is still held and ducks at its own first frame:
-        // its stream is pre-loaded with connect + first frame, then held open.
-        streamB.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
-        streamB.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-        val second = launch(Dispatchers.Default) {
-            sink.routeToCloud("question b", playbackContext, admitted = "b2f5e9a1-7c34-4d80-9e11-6a4b8c0d2f35")
-        }
+        var first: kotlinx.coroutines.Job? = null
+        var bJob: kotlinx.coroutines.Job? = null
         try {
+            first = launch(Dispatchers.Default) { sink.routeToCloud("question a", playbackContext, admitted = FIRST_WIRE_ID) }
+            withTimeout(5_000) { drainEntered.await() }
+            assertEquals("PREMISE: A is inside its held drain, after ducking", 1, ducks.get())
+
+            // B takes ownership while A's drain is still held and ducks at its own first frame:
+            // its stream is pre-loaded with connect + first frame, then held open.
+            streamB.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            streamB.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            bJob = launch(Dispatchers.Default) {
+                sink.routeToCloud("question b", playbackContext, admitted = "b2f5e9a1-7c34-4d80-9e11-6a4b8c0d2f35")
+            }
             withTimeout(5_000) { while (ducks.get() < 2) delay(25) }
 
             // A's drain returns ACROSS the handoff: A must not touch B's focus.
@@ -1009,13 +1011,14 @@ internal class CloudRouteSinkBargeInTest {
             streamB.tryEmit(CloudRouteEvent.Done(3, 4))
             withTimeout(5_000) { while (drains.get() < 2) delay(25) }
             gateB.complete(Unit)
-            withTimeout(5_000) { second.join() }
+            withTimeout(5_000) { bJob.join() }
             assertEquals("the current owner restores exactly once", 1, restores.get())
         } finally {
+            // Cleanup covers EVERY failure point, including a premise failure before B launched.
             gateA.complete(Unit)
             gateB.complete(Unit)
-            first.cancel()
-            second.cancel()
+            first?.cancel()
+            bJob?.cancel()
         }
     }
 

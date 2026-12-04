@@ -6676,6 +6676,79 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a prepared resume planned for A is refused when the selection has moved to B`() = runTest {
+        // THE FIX BINDS RESUME TOO. On main the prepared dispatch passed an empty context, so resume
+        // ran with a null binding, which the contract reads as episode-independent — a resume planned
+        // for A proceeded against B. Through the same prepared path, the binding captured at prepare
+        // must refuse a selection that has moved, before any player call.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                episodeId = "A",
+                events = flowOf(
+                    CloudRouteEvent.Action(tool = "playback", action = "resume", params = emptyMap()),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "resume",
+                context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "3c2a7e91-5d48-4b6f-8a20-1e9f4c7b2d03",
+            )!!
+            // The selection moves to B BETWEEN prepare and dispatch.
+            deps.selectEpisodeForTest("B")
+            deps.playback.currentEpisodeIdForTest = "B"
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                prepared.requestId,
+                alsoContains = "feedback_kind=episode_binding_moved",
+            )
+            assertTrue(
+                "a resume planned for A must not reach the player holding B (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it == "resume" },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a prepared pause still executes when the selection has moved`() = runTest {
+        // PAUSE IS BINDING-INDEPENDENT BY DESIGN: stopping whatever is playing is safe under any
+        // selection, so the binding fix must not make a prepared pause refuse when the episode has
+        // changed — the same prepare-on-A, move-to-B setup as the resume refusal.
+        val deps = TestDeps(
+            episodeId = "A",
+            events = flowOf(
+                CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
+                CloudRouteEvent.Done(1, 0),
+            ),
+        )
+        val sink = deps.sink()
+        deps.conversationAdmission.beginOrigin(1)
+        val prepared = sink.prepareTurn(
+            request = "pause",
+            context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+            capturedOrigin = 1,
+            isWakeOriginated = true,
+            logicalRequestId = "7d4b1f26-9e30-4c85-a163-2b8d5e6a9f14",
+        )!!
+        deps.selectEpisodeForTest("B")
+        deps.playback.currentEpisodeIdForTest = "B"
+        sink.dispatchPrepared(prepared)
+        assertTrue(
+            "a pause must stop whatever is playing regardless of the binding (calls=${deps.playback.calls})",
+            deps.playback.calls.contains("pause"),
+        )
+    }
+
+    @Test
     fun `an owner-refused seek is traced by name`() = runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {

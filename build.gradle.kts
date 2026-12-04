@@ -485,28 +485,31 @@ subprojects {
 /**
  * TRUE when this build carries what the Sentry mapping upload needs.
  *
- * The plugin (io.sentry.android.gradle 6.19.0) reads credentials from exactly three places: the
- * extension's `authToken`, the extension's `org`, and the ROOT project extra property
- * `sentryProject` (SentryPlugin.kt:53-55, 72-73). It never reads the Gradle JVM's
- * SENTRY_AUTH_TOKEN: the token is only handed to the sentry-cli CHILD process, so a blank
- * extension field would produce `SENTRY_AUTH_TOKEN=""` and a silent skip. `sentry.properties`
- * is only consulted for the CLI executable path.
+ * How the values reach the plugin (io.sentry.android.gradle 6.19.0), cited from its source:
+ * the extension's `authToken` is handed ONLY to the sentry-cli child process
+ * (SentryCliExecTask.setSentryAuthTokenEnv, SentryCliProvider.kt:257) — the Gradle JVM's
+ * SENTRY_AUTH_TOKEN is never read, and a blank extension field becomes `SENTRY_AUTH_TOKEN=""`.
+ * `org`/`project` come from the root extra properties `sentryOrg`/`sentryProject`
+ * (SentryPlugin.kt:53-55, 72-73) when the extension does not set them; in THIS build each
+ * module sets the extension's `projectName` from its own property (app:
+ * `sentryAndroidProject`, automotive: `sentryAutomotiveProject`, wear: `sentryWearProject`),
+ * so the root extra is unused. `sentry.properties` is only consulted for the CLI executable
+ * path.
  *
- * All four values therefore come from ONE place, `secret.properties`, which settings.gradle.kts
- * exposes to the build. The warning in each module and the upload itself must read THIS function,
- * never re-derive it, or a skipped upload can go un-warned.
+ * The credentials themselves come from ONE place: `secret.properties`, which
+ * dependencies.gradle.kts copies into the root project's extra properties (subproject
+ * findProperty sees those; probed empirically). The warning in each module and the upload
+ * itself must read THIS function, never re-derive it, or a skipped upload can go un-warned.
  */
 fun sentryConfigurationState(project: Project): SentryConfigState {
     val authToken = project.findProperty("sentryAuthToken")?.toString()
     val org = project.findProperty("sentryOrg")?.toString()
-    val projectSlug = (project.rootProject.findProperty("sentryAndroidProject") ?: project.findProperty("sentryProject"))?.toString()
     val ci = System.getenv()["CI"].toBoolean()
     val skip = project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
     val uploadEnabled = ci && !skip
     val missing = buildList {
         if (authToken.isNullOrBlank()) add("sentryAuthToken")
         if (org.isNullOrBlank()) add("sentryOrg")
-        if (projectSlug.isNullOrBlank()) add("sentryAndroidProject")
         if (!uploadEnabled) add(if (ci) "skipSentryProguardMappingUpload" else "CI")
     }
     return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing)

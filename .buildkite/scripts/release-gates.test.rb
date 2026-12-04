@@ -83,16 +83,18 @@ end
 # lane hands the credentials over in secret.properties while the build looked
 # only at environment variables, so every main release printed
 #   WARNING: Sentry configuration not found.
-# and the upload has never been configured. The plugin (io.sentry.android.gradle
-# 6.19.0) reads the token from the extension and hands it to the sentry-cli CHILD
-# env only; org/project come from the ROOT extra properties. So the values must
-# enter the build as Gradle properties from ONE file, and everything -- the
-# extension, the upload decision, and each module's warning -- must read that.
+# mapping files won't be uploaded" when the module's slug is blank while the
+# upload is on. The plugin (io.sentry.android.gradle 6.19.0) reads the token
+# from the extension and hands it to the sentry-cli CHILD env only; org/project
+# come from the ROOT extra properties or the per-module extension. So the
+# values enter the build from ONE file (dependencies.gradle.kts copies them into
+# the root extras), and everything -- the extension, the upload decision, and
+# each module's warning -- must read that one decision.
 root_body = File.read(File.join(ROOT, 'build.gradle.kts'))
-settings_body = File.read(File.join(ROOT, 'settings.gradle.kts'))
+deps_body = File.read(File.join(ROOT, 'dependencies.gradle.kts'))
 
-check('settings.gradle.kts exposes the sentry keys from secret.properties') do
-  !settings_body.match(/val secretPropertyKeys = listOf\([\s\S]*?"sentryAuthToken"[\s\S]*?gradle\.extra\[key\] = it/).nil?
+check('dependencies.gradle.kts copies the sentry keys into the root extras') do
+  deps_body.include?('set("sentryAuthToken"') && deps_body.include?('set("sentryOrg"')
 end
 
 check('root decides the wired state in ONE place and publishes it') do

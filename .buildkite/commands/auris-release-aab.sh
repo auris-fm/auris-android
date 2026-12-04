@@ -163,10 +163,10 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 
 # The release secrets carry the Sentry token/org/project IN secret.properties.
 # The plugin (io.sentry.android.gradle 6.19.0) reads them from the Gradle
-# extension, which the root build feeds from that file (settings.gradle.kts
-# exposes the keys); the Gradle JVM's environment is not a source. CI=true is
-# set on the agent, so with the keys present the plugin uploads the ProGuard
-# mapping and source context during this build -- and the "Sentry configuration
+# extension, which the root build feeds from that file (dependencies.gradle.kts
+# copies the keys into the root extras); the Gradle JVM's environment is not a
+# source. CI=true is set on the agent, so with the keys present the plugin
+# uploads the ProGuard mapping and source context during this build -- and the "Sentry configuration
 # not found" warning is gone by construction (one decision, one file). No skip
 # flag: without the upload, crash reports arrive as unsymbolicated traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing

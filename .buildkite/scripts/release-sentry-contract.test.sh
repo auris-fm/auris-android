@@ -19,8 +19,9 @@
 #   - sentry.properties is consulted only for the CLI executable path.
 # So the values must be handed to the build as Gradle properties, from ONE file.
 #
-# This control drives the REAL build scripts: settings.gradle.kts exposes the
-# keys, root build.gradle.kts decides, app/build.gradle.kts only reports. It
+# This control drives the REAL build scripts: dependencies.gradle.kts carries
+# the keys into the root extras, root build.gradle.kts decides, modules only
+# report. It
 # runs Gradle on the real project with a fake secret.properties and asserts the
 # WARNING'S PRESENCE, never a credential value (the values are dummies).
 set -u
@@ -36,10 +37,11 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$DIR"
 
-# 1. STATIC: settings.gradle.kts must expose the secret keys to the build.
-#    Without this the values never reach findProperty, whatever the lane writes.
-check "settings exposes the sentry keys from secret.properties" yes \
-  "$(grep -q 'secretPropertyKeys' settings.gradle.kts && grep -q '"sentryAuthToken"' settings.gradle.kts && echo yes || echo no)"
+# 1. STATIC: dependencies.gradle.kts must copy the sentry keys from
+#    secret.properties into the root extras -- that copy IS the delivery path to
+#    findProperty, whatever the lane writes.
+check "dependencies.gradle.kts carries the sentry keys into the root extras" yes \
+  "$(grep -q 'set("sentryAuthToken"' dependencies.gradle.kts && grep -q 'set("sentryOrg"' dependencies.gradle.kts && echo yes || echo no)"
 
 # 2. STATIC: the root build must decide once, and the app module must not
 #    re-derive the decision from the environment (that re-derivation is the bug).
@@ -58,7 +60,10 @@ run_release_config() {
     # $1 = secret.properties content. Configuration only (no compile): the
     # warning is printed while the release variant is configured.
     printf '%s\n' "$1" > secret.properties
-    env CI=true ./gradlew :app:tasks --no-daemon --console=plain 2>&1
+    # --no-configuration-cache: the warning is a CONFIGURATION-time print, and
+    # a stored entry would replay the previous run's answer (with the empty
+    # file the build would silently reuse the wired run's evaluation).
+    env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1
 }
 
 if [ -f secret.properties ]; then

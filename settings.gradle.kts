@@ -98,23 +98,10 @@ include(":modules:services:sharedtest")
 val developerProperties = loadPropertiesFromFile(File("${rootDir.path}/developer.properties"))
 val secretsFile = File("${rootDir.path}/secret.properties")
 val secretProperties = loadPropertiesFromFile(secretsFile)
-// ONE place a build-time secret comes from: this file, which the release lane writes from
-// AURIS_SECRET_PROPERTIES and fail-fast-gates. Exposing the keys as Gradle properties is what
-// makes them visible to build scripts (root and modules both call findProperty). A key set in
-// this file WINS over -P/GRADLE_OPTS, so the lane's values are what the build uses.
-val secretPropertyKeys = listOf(
-    "sentryAuthToken",
-    "sentryOrg",
-    "sentryProject",
-    // The plugin reads this one from the root extra properties, not from the extension.
-    "sentryAndroidProject",
-    "sentryDsn",
-)
-secretPropertyKeys.forEach { key ->
-    secretProperties.getProperty(key)
-        ?.takeIf { it.isNotBlank() }
-        ?.let { gradle.extra[key] = it }
-}
+// Build-time secrets reach the build through dependencies.gradle.kts, which copies the keys it
+// needs from secret.properties into the root project's extra properties; subproject findProperty
+// sees those. The release lane writes this file from AURIS_SECRET_PROPERTIES and fail-fast-gates
+// on the Sentry keys, so the root extras carry exactly what the lane verified.
 val useRemoteBuildCacheLocally = "use_remote_build_cache_locally"
 
 gradle.extra["isCi"] = System.getenv("CI")?.toBoolean() ?: false

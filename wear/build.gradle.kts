@@ -36,8 +36,8 @@ android {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
             // ONE decision, made once in root build.gradle.kts (see the comment in
-            // app/build.gradle.kts): credentials come from secret.properties, never the
-            // Gradle JVM's environment. This module's own project slug is the extra check.
+            // app/build.gradle.kts): credentials come from secret.properties via the root
+            // extras. This module's own project slug is the extra check.
             if (project.extra["aurisSentryWired"] != true ||
                 project.findProperty("sentryWearProject")?.toString().isNullOrBlank()
             ) {

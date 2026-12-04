@@ -56,13 +56,16 @@ android {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
             // ONE decision, made once in root build.gradle.kts: the plugin's credentials come
-            // from secret.properties (exposed by settings.gradle.kts), never from the Gradle
-            // JVM's environment, and the upload runs only when CI is set and the skip flag is
-            // off. Re-deriving any part of that here is how the warning and the upload drifted
-            // apart before; this reads the root's answer and says exactly which pieces are missing.
-            if (project.extra["aurisSentryWired"] != true) {
+            // from secret.properties (copied into the root extras by dependencies.gradle.kts),
+            // and the upload runs only when CI is set and the skip flag is off. Re-deriving any
+            // part of that here is how the warning and the upload drifted apart before; this
+            // reads the root's answer, adds this module's own slug, and says exactly which
+            // pieces are missing.
+            val appSlugBlank = project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()
+            if (project.extra["aurisSentryWired"] != true || appSlugBlank) {
                 @Suppress("UNCHECKED_CAST")
-                val missing = project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()
+                val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                    listOfNotNull(if (appSlugBlank) "sentryAndroidProject" else null)
                 println(
                     "WARNING: Sentry configuration not found (missing: ${missing.joinToString(", ")}). " +
                         "The ProGuard mapping files won't be uploaded.",

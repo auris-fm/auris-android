@@ -6624,6 +6624,58 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a seek dispatched through the prepared path executes against the binding captured at prepare`() = runTest {
+        // EVERY production first dispatch goes through dispatchPreparedReporting, which used to pass
+        // an EMPTY PlaybackContext into routeTurn: the wire carried the episode the app captured at
+        // prepare (prepared.context), but executeAction read plannedEpisodeId from the parameter —
+        // always null — so every seek_to was refused episode_binding_missing on the device while the
+        // server had seen a perfectly bound context. The prepared turn's OWN context is the binding
+        // the action must run against: one capture, used for both the wire and the execution.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "go back to the funding",
+                context = playbackContext,
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "9f8c5d32-1a4b-4e7f-9c2d-6b3e8a1f5d47",
+            )!!
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                prepared.requestId,
+                alsoContains = "feedback_kind=call/seek_to/reference",
+            )
+            awaitCaptureLine(
+                capture,
+                "reason=ActionReceived",
+                prepared.requestId,
+                alsoContains = "feedback_kind=playback/seek_to/ep=episode-id",
+            )
+            assertTrue(
+                "a seek whose turn was prepared against a playing episode must reach the player " +
+                    "(calls=${deps.playback.calls})",
+                deps.playback.calls.any { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
     fun `an owner-refused seek is traced by name`() = runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {

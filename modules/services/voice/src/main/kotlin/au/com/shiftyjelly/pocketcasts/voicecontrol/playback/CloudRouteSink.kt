@@ -493,9 +493,27 @@ class CloudRouteSink internal constructor(
         }
         val owned = claim.turn
         try {
+            // THE ACTION RUNS AGAINST THE CONTEXT THE TURN WAS PREPARED UNDER. The prepared turn's
+            // `context` is the one snapshot that went on the wire; rebuilding the execution binding
+            // from it keeps the wire and the action on the SAME facts. Passing an empty context here
+            // (the previous behaviour) executed every server action with `plannedEpisodeId = null`,
+            // so every seek_to was refused `episode_binding_missing` on the device while the server
+            // had seen a fully bound context -- the seek-drop the trace was built to find.
+            // Direct reconstruction, not a re-read of the live player: the binding is WHAT WAS
+            // CAPTURED, and a re-read would let a selection change between prepare and dispatch bind
+            // the action to an episode the server never saw.
+            val wire = owned.context
+            val executionContext = PlaybackContext(
+                episodeId = wire.episodeId,
+                podcastId = wire.podcastId,
+                referencePositionMs = wire.referencePositionMs,
+                clientPositionMs = wire.clientPositionMs,
+                recentReferencePositions = wire.recentReferencePositions,
+                previousReferencePositionMs = wire.previousReferencePositionMs,
+            )
             return routeTurn(
                 request = owned.request,
-                context = PlaybackContext(),
+                context = executionContext,
                 hint = owned.routeHint,
                 // The origin travels WITH the prepared turn, so a retry is validated against the window it was
                 // captured under rather than against whatever is current when it is finally retried.
@@ -840,12 +858,19 @@ class CloudRouteSink internal constructor(
                         // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
                         // decoded action frame is traced here, before any guard, so a drop further
                         // down is provably a DROP rather than a frame that never arrived.
+                        // THE BINDING TRAVELS ON THE LINE: `ep=` names the episode the action was
+                        // planned against (the turn's wire context), or `-` when the turn carried
+                        // none. A refusal like episode_binding_missing against `ep=-` is then a
+                        // statement about the PREPARED context, not a guess about the player -- and
+                        // `ep=` with a refusal names the guard, not the capture. The identifier is
+                        // the same UUID class the line already carries in request_id.
+                        val boundEpisode = context.episodeId?.takeIf { it.isNotEmpty() } ?: "-"
                         Trace.record(
                             Event(
                                 Kind.Turn, Reason.ActionReceived, Source.Cloud,
                                 generation = diagnosticOrigin, owner = myId,
                                 requestId = diagnosticRequestId,
-                                feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}",
+                                feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}/ep=$boundEpisode",
                             )
                         )
                         if (event.turnId != null && event.action == "pause") {

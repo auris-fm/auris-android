@@ -510,12 +510,24 @@ fun sentryConfigurationState(project: Project): SentryConfigState {
     val missing = buildList {
         if (authToken.isNullOrBlank()) add("sentryAuthToken")
         if (org.isNullOrBlank()) add("sentryOrg")
-        if (!uploadEnabled) add(if (ci) "skipSentryProguardMappingUpload" else "CI")
     }
-    return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing)
+    // A DELIBERATE skip is not a missing configuration: a local release build
+    // outside CI, or -PskipSentryProguardMappingUpload=true, means the upload is
+    // intended to be off. Reporting that as "configuration not found" is a
+    // false alarm; the reason is carried separately so the modules can say so.
+    val skipReason = when {
+        skip -> "skipSentryProguardMappingUpload"
+        !ci -> "CI"
+        else -> null
+    }
+    return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing, skipReason = skipReason)
 }
 
-data class SentryConfigState(val uploadEnabled: Boolean, val missing: List<String>) {
+data class SentryConfigState(
+    val uploadEnabled: Boolean,
+    val missing: List<String>,
+    val skipReason: String? = null,
+) {
     val wired: Boolean get() = uploadEnabled && missing.isEmpty()
 }
 
@@ -533,6 +545,7 @@ fun Project.applyCommonSentryConfiguration() {
         project.extra["aurisSentryUpload"] = shouldUploadDebugFiles
         project.extra["aurisSentryWired"] = state.wired
         project.extra["aurisSentryMissing"] = state.missing
+        project.extra["aurisSentrySkipReason"] = state.skipReason
         includeProguardMapping = shouldUploadDebugFiles
         includeSourceContext = shouldUploadDebugFiles
 

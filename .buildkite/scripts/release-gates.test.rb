@@ -116,9 +116,15 @@ MODULE_PROPERTIES = {
 }.freeze
 MODULE_PROPERTIES.each do |mod, prop|
   body = File.read(File.join(ROOT, mod, 'build.gradle.kts'))
-  check("#{mod}: the Sentry warning reads the root's wired decision") do
-    body.include?('project.extra["aurisSentryWired"] != true') &&
+  check("#{mod}: the Sentry warning reads the root's decision") do
+    # The module reports the ROOT's missing list and skip reason; it never
+    # re-derives the decision from the environment (the pre-fix bug).
+    body.include?('project.extra["aurisSentryMissing"] as? List<String>') &&
+      body.include?('project.extra["aurisSentrySkipReason"] as? String') &&
       body.include?('"WARNING: Sentry configuration not found (missing: ')
+  end
+  check("#{mod}: a deliberate skip is reported as skipped, not missing") do
+    body.include?('"NOTE: Sentry mapping upload skipped ($skipReason)')
   end
   check("#{mod}: the Sentry warning does not re-derive the env triple") do
     !body.include?('System.getenv("SENTRY_AUTH_TOKEN")') &&

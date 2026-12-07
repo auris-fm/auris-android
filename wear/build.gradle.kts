@@ -38,17 +38,20 @@ android {
             // ONE decision, made once in root build.gradle.kts (see the comment in
             // app/build.gradle.kts): credentials come from secret.properties via the root
             // extras. This module's own project slug is the extra check.
-            if (project.extra["aurisSentryWired"] != true ||
-                project.findProperty("sentryWearProject")?.toString().isNullOrBlank()
-            ) {
-                @Suppress("UNCHECKED_CAST")
-                val missing = project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()
-                println(
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(
+                    if (project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) "sentryWearProject" else null,
+                )
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
                     "WARNING: Sentry configuration not found (missing: " +
-                        (missing + listOfNotNull(
-                            if (project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) "sentryWearProject" else null,
-                        )).joinToString(", ") +
+                        missing.joinToString(", ") +
                         "). The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
         }

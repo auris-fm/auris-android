@@ -81,8 +81,13 @@ check "the default total exceeds a 7 GiB agent" 1 \
 # 1a1. NO SILENT DEFAULT TARGET and append failures propagate: a bare call
 #      refuses (that is how an appended block once landed in the tracked
 #      file), and an unwritable target fails instead of pretending success.
-check "a bare call refuses (no guessed checkout path)" 1 \
-  "$(auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+# RAM is stated explicitly so the only possible failure is the missing path:
+# without the override, unknown RAM on Linux also exits 1 and this check would
+# pass with the guard removed. Assert the guard's OWN message too.
+BARE_OUT="$(AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps 2>&1)"
+check "a bare call refuses (no guessed checkout path)" 1 "$(echo "$BARE_OUT" >/dev/null; AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+check "the bare call says WHY (explicit path required)" yes \
+  "$(case "$BARE_OUT" in *"needs an explicit properties path"*) echo yes ;; *) echo no ;; esac)"
 mkdir -p ro-dir && chmod 555 ro-dir
 check "an unwritable target fails" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps ro-dir/caps.properties >/dev/null 2>&1; echo $?)"

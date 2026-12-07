@@ -60,15 +60,20 @@ android {
             // and the upload runs only when CI is set and the skip flag is off. Re-deriving any
             // part of that here is how the warning and the upload drifted apart before; this
             // reads the root's answer, adds this module's own slug, and says exactly which
-            // pieces are missing.
+            // pieces are missing. A DELIBERATE skip (local build outside CI, or the skip
+            // flag) is reported as skipped, never as missing configuration.
             val appSlugBlank = project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()
-            if (project.extra["aurisSentryWired"] != true || appSlugBlank) {
-                @Suppress("UNCHECKED_CAST")
-                val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
-                    listOfNotNull(if (appSlugBlank) "sentryAndroidProject" else null)
-                println(
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(if (appSlugBlank) "sentryAndroidProject" else null)
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
                     "WARNING: Sentry configuration not found (missing: ${missing.joinToString(", ")}). " +
                         "The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
         }

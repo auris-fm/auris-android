@@ -223,13 +223,17 @@ use_pat_for_gh_cli() {
 
 json_pr_payload() {
   # Build JSON for REST create/update — avoids GraphQL and shell-escaping issues.
-  python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+  # $6 = "draft"|"ready": a conflicted sync MUST open as a draft so it cannot
+  # be merged by accident (its title looks identical to a clean sync's).
+  python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PY'
 import json, pathlib, sys
-mode, body_path, title, head, base = sys.argv[1:6]
+mode, body_path, title, head, base, draft = sys.argv[1:6] + [sys.argv[6] if len(sys.argv) > 6 else "ready"]
 payload = {"title": title, "body": pathlib.Path(body_path).read_text()}
 if mode == "create":
     payload["head"] = head
     payload["base"] = base
+    if draft == "draft":
+        payload["draft"] = True
 print(json.dumps(payload))
 PY
 }
@@ -239,6 +243,14 @@ create_or_update_pr() {
   # createPullRequest with "Resource not accessible by personal access token"
   # even when Pull requests write is granted.
   local title="chore(upstream): merge release ${SYNC_TAG}"
+  if [ "${has_unresolved_conflicts}" = true ]; then
+    # Visible in the PR list without opening the PR.
+    title="chore(upstream): merge release ${SYNC_TAG} (conflicts)"
+  fi
+  local draft_mode="ready"
+  if [ "${has_unresolved_conflicts}" = true ]; then
+    draft_mode="draft"
+  fi
   local owner="${GITHUB_REPOSITORY_OWNER:-${GITHUB_REPOSITORY%%/*}}"
   local existing
 
@@ -246,9 +258,15 @@ create_or_update_pr() {
     --jq '.[0].number // empty' 2>/dev/null || true)"
 
   if [ -n "$existing" ]; then
-    if json_pr_payload update "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" \
+    if json_pr_payload update "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" "$draft_mode" \
       | gh api "repos/${GITHUB_REPOSITORY}/pulls/${existing}" --method PATCH --input - \
       --jq .number >/dev/null; then
+      # PATCH cannot turn an existing PR back into a draft; REST does not
+      # expose convertPullRequestToDraft. Use the CLI, best-effort.
+      if [ "$draft_mode" = "draft" ]; then
+        gh pr ready "$existing" --undo >/dev/null 2>&1 || \
+          add_alert "PR #${existing} should be a draft (conflicts unresolved) but could not be converted back — please mark it draft manually."
+      fi
       pr_number="$existing"
       log "Updated PR #${pr_number}"
       return 0
@@ -258,7 +276,7 @@ create_or_update_pr() {
   fi
 
   local response
-  if response="$(json_pr_payload create "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" \
+  if response="$(json_pr_payload create "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" "$draft_mode" \
     | gh api "repos/${GITHUB_REPOSITORY}/pulls" --method POST --input -)"; then
     pr_number="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("number",""))')"
     log "Created PR #${pr_number} via REST"
@@ -329,6 +347,25 @@ main() {
     if push_branch; then
       push_succeeded=true
       log "Pushed ${SYNC_BRANCH} with unresolved conflicts for manual resolution"
+    elif push_rejected_for_workflows && [ "$workflow_changed" = true ]; then
+      # Same limitation as a clean sync: the token may not push workflow
+      # files. Defer them and retry, or the conflicted PR never opens.
+      log "Conflicted push rejected for workflow files — deferring .github/workflows/ and retrying"
+      cat "${REPORT_DIR}/push.err" >&2 || true
+      if defer_workflow_files "$WORKFLOW_PATCH_FILE"; then
+        workflows_deferred=true
+        add_alert "\`.github/workflows/\` changes could not be pushed (token lacks the workflow scope); they are saved as a patch below and in the workflow artifact — apply them manually."
+        if push_branch; then
+          push_succeeded=true
+          log "Pushed ${SYNC_BRANCH} after deferring workflow files"
+        else
+          push_succeeded=false
+          add_alert "Failed to push the conflicted \`${SYNC_BRANCH}\` even after deferring workflow files. No PR could be opened; resolve on a machine that can push."
+        fi
+      else
+        push_succeeded=false
+        add_alert "Conflicted push rejected for \`.github/workflows/\` changes, and deferral failed. No PR could be opened."
+      fi
     else
       push_succeeded=false
       add_alert "Failed to push the conflicted \`${SYNC_BRANCH}\` -- no PR could be opened. Resolve on a machine that can push, or check the workflow logs."

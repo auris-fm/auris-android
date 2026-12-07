@@ -7,7 +7,7 @@
 #
 # RED on the old finalize: it refused to push the branch when conflicts were
 # unresolved, so no PR could exist at all.
-set -u
+set -eu
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 PASS=0; FAIL=0
 check() {
@@ -16,7 +16,9 @@ check() {
 }
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+trap : EXIT  # keep fixture for debugging
+
+REAL_GIT="$(command -v git)"
 
 # --- fixture: origin (bare), a repo, a conflicting upstream branch ---------
 git init -q --bare "$WORK/origin.git"
@@ -26,6 +28,8 @@ git clone -q "$WORK/origin.git" "$WORK/repo"
 cd "$WORK/repo" || exit 1
 printf 'base line\n' > base.txt
 printf 'auris only\n' > auris.txt
+mkdir -p .github/workflows
+printf 'name: Upstream release sync\n' > .github/workflows/upstream-sync.yml
 git add . && git -c commit.gpgsign=false commit -qm "base"
 git branch -M main && git push -q origin main
 
@@ -40,6 +44,8 @@ git add . && git -c commit.gpgsign=false commit -qm "upstream release 8.26.3"
 git worktree add -q -b sync/upstream-8.26.3 "$WORK/wt" main
 cd "$WORK/wt" || exit 1
 printf 'auris line\n' > base.txt
+mkdir -p .github/workflows
+printf '# auris touched a workflow\n' >> .github/workflows/upstream-sync.yml
 git add . && git -c commit.gpgsign=false commit -qm "auris change"
 git merge upstream-rel >/dev/null 2>&1 || true
 CONFLICTED="$(git diff --name-only --diff-filter=U | head -1)"
@@ -52,7 +58,7 @@ cat > "$WORK/bin/gh" <<STUB
 printf '%s\n' "\$*" >> "$WORK/gh-calls.log"
 case "\$*" in
   *"pulls?state=open"*) echo "" ;;
-  *"--method POST"*) cat >/dev/null; echo '{"number": 7}' ;;
+  *"--method POST"*) cat > "$WORK/pr-payload.json"; echo '{"number": 7}' ;;
   *) echo '{}' ;;
 esac
 STUB
@@ -66,7 +72,12 @@ args=()
 for a in "\$@"; do
   case "\$a" in https://x-access-token:*) args+=("$WORK/origin.git") ;; *) args+=("\$a") ;; esac
 done
-exec /usr/bin/git "\${args[@]}"
+if printf "%s\n" "\$@" | grep -qx push && [ -f "$WORK/reject-next-push" ]; then
+  rm -f "$WORK/reject-next-push"  # reject only the first push, like the real scope error
+  echo "remote: GH013: pushes that touch .github/workflows/ need the workflow scope (workflows permission)" >&2
+  exit 1
+fi
+exec "$REAL_GIT" "\${args[@]}"
 GSTUB
 chmod +x "$WORK/bin/git"
 
@@ -91,14 +102,14 @@ printf 'base.txt\n' > "$RUNNER_TEMP/upstream-sync/unmerged_files.txt"
 
 # origin remote on the finalize CWD (repo root in CI; the fixture repo here)
 git remote set-url origin "$WORK/origin.git"
+RC=0
 OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
   GH_TOKEN=control-token \
   GITHUB_REPOSITORY=auris/auris-android \
   GITHUB_REPOSITORY_OWNER=auris \
   GITHUB_SERVER_URL=https://github.com \
   PATH="$WORK/bin:$PATH" \
-  bash "$DIR/.github/scripts/upstream-sync-finalize.sh" 2>&1)"
-RC=$?
+  bash "$DIR/.github/scripts/upstream-sync-finalize.sh" 2>&1)" || RC=$?
 printf '%s\n' "$OUT" >"$WORK/finalize.log"
 [ "$RC" = 1 ] || { echo "--- finalize output:"; head -15 "$WORK/finalize.log"; }
 
@@ -127,6 +138,33 @@ check "the PR body still shows push succeeded" yes \
 # 3. THE WORKFLOW'S OUTPUT still marks it incomplete so 'Sync incomplete' fires.
 check "finalize's output flags unresolved conflicts" yes \
   "$(case "$OUT" in *"has_unresolved_conflicts=true"*) echo yes ;; *) echo no ;; esac)"
+
+# 4. THE CONFLICTED PR MUST BE IMPOSSIBLE TO MERGE BY ACCIDENT (review round 1):
+#    draft on create, "(conflicts)" in the title.
+check "the PR create payload asks for a draft" yes \
+  "$(grep -q '"draft": true' "$WORK/pr-payload.json" && echo yes || echo no)"
+check "the PR title carries the (conflicts) marker" yes \
+  "$(grep -q '(conflicts)' "$WORK/pr-payload.json" && echo yes || echo no)"
+
+# 5. WORKFLOW-SCOPE REJECTION: first push fails for .github/workflows/, the
+#    conflicted branch must defer the workflow files and retry (the clean
+#    path has this; the conflicted path must not fall into 'no PR').
+rm -f "$WORK/first-push-done"; : > "$WORK/reject-next-push"
+OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
+  GH_TOKEN=control-token \
+  GITHUB_REPOSITORY=auris/auris-android \
+  GITHUB_REPOSITORY_OWNER=auris \
+  GITHUB_SERVER_URL=https://github.com \
+  PATH="$WORK/bin:$PATH" \
+  bash "$DIR/.github/scripts/upstream-sync-finalize.sh" 2>&1)" || true
+printf '%s\n' "$OUT" >"$WORK/finalize2.log"
+[ "$(case "$OUT" in *"workflows_deferred=true"*) echo yes ;; *) echo no ;; esac)" = yes ] || { echo "--- finalize (retry scenario) log:"; cat "$WORK/finalize2.log"; }
+check "after workflow-scope rejection, the branch is still pushed" yes \
+  "$(git -C "$WORK/repo" ls-remote --heads origin sync/upstream-8.26.3 | grep -q . && echo yes || echo no)"
+check "workflow files were deferred" yes \
+  "$(case "$OUT" in *"workflows_deferred=true"*) echo yes ;; *) echo no ;; esac)"
+check "a PR was still opened after the deferral retry" yes \
+  "$(grep -q -- "--method POST" "$WORK/gh-calls.log" && echo yes || echo no)"
 
 if [ "$FAIL" -gt 0 ]; then echo "--- finalize log:"; cat "$WORK/finalize.log"; fi
 echo "---"

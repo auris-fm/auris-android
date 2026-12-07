@@ -35,8 +35,15 @@ read_audit() {
     # shellcheck disable=SC1090
     source "$AUDIT_FILE"
   fi
-  [ -s "${REPORT_DIR}/github_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/github_changed_files.txt")" != "" ] && github_changed=true
-  [ -s "${REPORT_DIR}/workflow_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/workflow_changed_files.txt")" != "" ] && workflow_changed=true
+  # if-statements, not "[ ... ] && x=true": with set -e a false trailing
+  # test would abort this script silently (the 30 Nov failure did exactly
+  # that, right after the audit).
+  if [ -s "${REPORT_DIR}/github_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/github_changed_files.txt")" != "" ]; then
+    github_changed=true
+  fi
+  if [ -s "${REPORT_DIR}/workflow_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/workflow_changed_files.txt")" != "" ]; then
+    workflow_changed=true
+  fi
 }
 
 add_alert() {
@@ -185,6 +192,8 @@ push_branch() {
 configure_git_identity() {
   git -C "$WORKTREE_ROOT" config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
   git -C "$WORKTREE_ROOT" config user.email "${GIT_AUTHOR_EMAIL:-github-actions[bot]@users.noreply.github.com}"
+  # The bot has no signing key; a global commit.gpgsign would abort the commit.
+  git -C "$WORKTREE_ROOT" config commit.gpgsign false
 }
 
 defer_workflow_files() {
@@ -197,7 +206,16 @@ defer_workflow_files() {
   fi
 
   git diff "origin/${BASE_BRANCH}" HEAD -- '.github/workflows/' >"$patch_file"
-  git checkout "origin/${BASE_BRANCH}" -- '.github/workflows/'
+  # Restore each changed workflow file to the base version; a file the merge
+  # ADDED (not present on base) is removed outright -- a plain checkout of
+  # the directory cannot drop it and the push would be rejected again.
+  while IFS= read -r f; do
+    if git cat-file -e "origin/${BASE_BRANCH}:${f}" 2>/dev/null; then
+      git checkout "origin/${BASE_BRANCH}" -- "$f"
+    else
+      git rm -q "$f"
+    fi
+  done < <(git diff --name-only "origin/${BASE_BRANCH}" HEAD -- '.github/workflows/')
   if ! git diff --cached --quiet; then
     git commit -m "chore(upstream): defer .github/workflows sync (token cannot push workflow files)"
     return 0
@@ -214,13 +232,17 @@ use_pat_for_gh_cli() {
 
 json_pr_payload() {
   # Build JSON for REST create/update — avoids GraphQL and shell-escaping issues.
-  python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+  # $6 = "draft"|"ready": a conflicted sync MUST open as a draft so it cannot
+  # be merged by accident (its title looks identical to a clean sync's).
+  python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PY'
 import json, pathlib, sys
-mode, body_path, title, head, base = sys.argv[1:6]
+mode, body_path, title, head, base, draft = sys.argv[1:6] + [sys.argv[6] if len(sys.argv) > 6 else "ready"]
 payload = {"title": title, "body": pathlib.Path(body_path).read_text()}
 if mode == "create":
     payload["head"] = head
     payload["base"] = base
+    if draft == "draft":
+        payload["draft"] = True
 print(json.dumps(payload))
 PY
 }
@@ -230,6 +252,14 @@ create_or_update_pr() {
   # createPullRequest with "Resource not accessible by personal access token"
   # even when Pull requests write is granted.
   local title="chore(upstream): merge release ${SYNC_TAG}"
+  if [ "${has_unresolved_conflicts}" = true ]; then
+    # Visible in the PR list without opening the PR.
+    title="chore(upstream): merge release ${SYNC_TAG} (conflicts)"
+  fi
+  local draft_mode="ready"
+  if [ "${has_unresolved_conflicts}" = true ]; then
+    draft_mode="draft"
+  fi
   local owner="${GITHUB_REPOSITORY_OWNER:-${GITHUB_REPOSITORY%%/*}}"
   local existing
 
@@ -237,9 +267,15 @@ create_or_update_pr() {
     --jq '.[0].number // empty' 2>/dev/null || true)"
 
   if [ -n "$existing" ]; then
-    if json_pr_payload update "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" \
+    if json_pr_payload update "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" "$draft_mode" \
       | gh api "repos/${GITHUB_REPOSITORY}/pulls/${existing}" --method PATCH --input - \
       --jq .number >/dev/null; then
+      # PATCH cannot turn an existing PR back into a draft; REST does not
+      # expose convertPullRequestToDraft. Use the CLI, best-effort.
+      if [ "$draft_mode" = "draft" ]; then
+        gh pr ready "$existing" --undo >/dev/null 2>&1 || \
+          add_alert "PR #${existing} should be a draft (conflicts unresolved) but could not be converted back — please mark it draft manually."
+      fi
       pr_number="$existing"
       log "Updated PR #${pr_number}"
       return 0
@@ -249,7 +285,7 @@ create_or_update_pr() {
   fi
 
   local response
-  if response="$(json_pr_payload create "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" \
+  if response="$(json_pr_payload create "$PR_BODY_FILE" "$title" "$SYNC_BRANCH" "$BASE_BRANCH" "$draft_mode" \
     | gh api "repos/${GITHUB_REPOSITORY}/pulls" --method POST --input -)"; then
     pr_number="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("number",""))')"
     log "Created PR #${pr_number} via REST"
@@ -303,7 +339,46 @@ main() {
       fi
     fi
   else
-    add_alert "Branch was **not pushed** because merge conflicts are unresolved."
+    # CONFLICTS UNRESOLVED: the branch is pushed ANYWAY, with the conflict
+    # markers committed, so a human gets a PR listing the conflicts (the
+    # 30 Nov failure was silent precisely because the old code refused this
+    # step and no PR could exist). The PR body still says conflicts are
+    # unresolved and the workflow exits 1 -- a conflicted sync is not done,
+    # it is just no longer invisible.
+    log "Unresolved conflicts: committing the conflicted tree for manual resolution"
+    configure_git_identity
+    if git -C "$WORKTREE_ROOT" add -A && \
+      ! git -C "$WORKTREE_ROOT" diff --cached --quiet; then
+      git -C "$WORKTREE_ROOT" commit -m "chore(upstream): WIP conflicted merge of ${SYNC_TAG} (manual resolution needed)"
+    else
+      log "Nothing to commit beyond the merge state; pushing the branch as it stands"
+    fi
+    if push_branch; then
+      push_succeeded=true
+      log "Pushed ${SYNC_BRANCH} with unresolved conflicts for manual resolution"
+    elif push_rejected_for_workflows && [ "$workflow_changed" = true ]; then
+      # Same limitation as a clean sync: the token may not push workflow
+      # files. Defer them and retry, or the conflicted PR never opens.
+      log "Conflicted push rejected for workflow files — deferring .github/workflows/ and retrying"
+      cat "${REPORT_DIR}/push.err" >&2 || true
+      if defer_workflow_files "$WORKFLOW_PATCH_FILE"; then
+        workflows_deferred=true
+        add_alert "\`.github/workflows/\` changes could not be pushed (token lacks the workflow scope); they are saved as a patch below and in the workflow artifact — apply them manually."
+        if push_branch; then
+          push_succeeded=true
+          log "Pushed ${SYNC_BRANCH} after deferring workflow files"
+        else
+          push_succeeded=false
+          add_alert "Failed to push the conflicted \`${SYNC_BRANCH}\` even after deferring workflow files. No PR could be opened; resolve on a machine that can push."
+        fi
+      else
+        push_succeeded=false
+        add_alert "Conflicted push rejected for \`.github/workflows/\` changes, and deferral failed. No PR could be opened."
+      fi
+    else
+      push_succeeded=false
+      add_alert "Failed to push the conflicted \`${SYNC_BRANCH}\` -- no PR could be opened. Resolve on a machine that can push, or check the workflow logs."
+    fi
   fi
 
   build_pr_body "$PR_BODY_FILE"

@@ -61,6 +61,11 @@ jobs:
       - name: Check the queue's trigger rule
         run: bash .github/scripts/merge-queue.test.sh
 
+      # The upstream-sync conflicted-path control: cheap, needs no setup, and
+      # its answer is the same whoever asked — always run, like the queue rule.
+      - name: Check the conflicted-sync control
+        run: bash .github/scripts/upstream-sync-conflicts.test.sh
+
       - name: Decide which controls this change needs
         id: scope
         env:
@@ -79,7 +84,7 @@ jobs:
           echo "Files the queued change touches:"
           printf '%s\n' "$changed" | sed '/^$/d'
           if printf '%s\n' "$changed" | grep -qE \
-              '^\.buildkite/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$|build\.gradle\.kts$|^settings\.gradle\.kts$|^dependencies\.gradle\.kts$|^gradle\.properties$|^app/build\.gradle\.kts$|^wear/build\.gradle\.kts$|^automotive/build\.gradle\.kts$'; then
+              '^\.buildkite/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests|upstream-sync)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$|build\.gradle\.kts$|^settings\.gradle\.kts$|^dependencies\.gradle\.kts$|^gradle\.properties$|^app/build\.gradle\.kts$|^wear/build\.gradle\.kts$|^automotive/build\.gradle\.kts$'; then
             echo "run=true" >> "${GITHUB_OUTPUT:-/dev/null}"
           else
             echo "run=false" >> "${GITHUB_OUTPUT:-/dev/null}"

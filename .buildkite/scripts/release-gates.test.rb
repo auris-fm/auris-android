@@ -78,36 +78,63 @@ check('PR controls run when the release scripts change') do
   paths.include?('.buildkite/**')
 end
 
-# The Sentry-mapping warning must not fire when the upload WILL happen. The lane
-# exports SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT and both the plugin and
-# sentry-cli read those, but the warning checked only the Gradle property
-# `sentryAndroidProject` -- so build 117 printed it while the uploads ran
-# (they failed on DNS, which is a different defect). The println lives in the
-# app, automotive and wear scripts; every one of them must check the
-# environment FIRST and only warn when neither source is present.
-# Each module's warning must be a GUARDED println matching the upload's own
-# decision. The upload runs only when shouldUploadDebugFiles is true, which
-# requires CI -- so the guard must read the SAME condition (root publishes it
-# as project.extra["aurisSentryUpload"] from applyCommonSentryConfiguration,
-# applied before module scripts run), plus all three SENTRY_* inputs. One
-# regex per module over the guarded println: moving the println outside the
-# guard, dropping an env input, or dropping the CI term fails by name.
+# The Sentry-mapping warning must not fire when the upload WILL happen, and the
+# upload's own inputs must not drift from it. Builds up to 126 show why: the
+# lane hands the credentials over in secret.properties while the build looked
+# only at environment variables, so every main release printed
+#   WARNING: Sentry configuration not found.
+# mapping files won't be uploaded" when the module's slug is blank while the
+# upload is on. The plugin (io.sentry.android.gradle 6.19.0) reads the token
+# from the extension and hands it to the sentry-cli CHILD env only; org/project
+# come from the ROOT extra properties or the per-module extension. So the
+# values enter the build from ONE file (dependencies.gradle.kts copies them into
+# the root extras), and everything -- the extension, the upload decision, and
+# each module's warning -- must read that one decision.
+root_body = File.read(File.join(ROOT, 'build.gradle.kts'))
+deps_body = File.read(File.join(ROOT, 'dependencies.gradle.kts'))
+
+check('dependencies.gradle.kts copies the sentry keys into the root extras') do
+  deps_body.include?('set("sentryAuthToken"') && deps_body.include?('set("sentryOrg"')
+end
+
+check('root decides the wired state in ONE place and publishes it') do
+  !root_body.match(/fun sentryConfigurationState\([\s\S]*?val wired: Boolean/).nil? &&
+    root_body.include?('project.extra["aurisSentryWired"] = state.wired') &&
+    root_body.include?('project.extra["aurisSentryMissing"] = state.missing')
+end
+
+check('the upload decision comes from that state, not a re-derived env check') do
+  root_body.include?('val shouldUploadDebugFiles = state.uploadEnabled')
+end
+
+# Each module's warning must read the ROOT's answer: re-deriving any part of it
+# (the pre-fix bug) is what let the warning and the upload disagree.
 MODULE_PROPERTIES = {
   'app' => 'sentryAndroidProject',
   'automotive' => 'sentryAutomotiveProject',
   'wear' => 'sentryWearProject',
 }.freeze
-root_body = File.read(File.join(ROOT, 'build.gradle.kts'))
-check('root publishes aurisSentryUpload from shouldUploadDebugFiles (CI-gated)') do
-  !root_body.match(/val shouldUploadDebugFiles = System\.getenv\(\)\["CI"\]\.toBoolean\(\)[\s\S]*?project\.extra\["aurisSentryUpload"\] = shouldUploadDebugFiles/).nil?
-end
 MODULE_PROPERTIES.each do |mod, prop|
   body = File.read(File.join(ROOT, mod, 'build.gradle.kts'))
-  guarded = %r{val sentryWired = project\.extra\["aurisSentryUpload"\] == true &&\n\s*!System\.getenv\("SENTRY_AUTH_TOKEN"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_ORG"\)\.isNullOrBlank\(\) &&\n\s*!System\.getenv\("SENTRY_PROJECT"\)\.isNullOrBlank\(\)\n\s*if \(!sentryWired && project\.findProperty\("#{prop}"\)\?\.toString\(\)\.isNullOrBlank\(\)\) \{\n\s*println\("WARNING: Sentry configuration not found\.}
-  check("#{mod}: the Sentry warning is guarded by the upload condition (CI + env triple) for #{prop}") do
-    !guarded.match(body).nil?
+  check("#{mod}: the Sentry warning reads the root's decision") do
+    # The module reports the ROOT's missing list and skip reason; it never
+    # re-derives the decision from the environment (the pre-fix bug).
+    body.include?('project.extra["aurisSentryMissing"] as? List<String>') &&
+      body.include?('project.extra["aurisSentrySkipReason"] as? String') &&
+      body.include?('"WARNING: Sentry configuration not found (missing: ')
+  end
+  check("#{mod}: a deliberate skip is reported as skipped, not missing") do
+    body.include?('"NOTE: Sentry mapping upload skipped ($skipReason)')
+  end
+  check("#{mod}: the Sentry warning does not re-derive the env triple") do
+    !body.include?('System.getenv("SENTRY_AUTH_TOKEN")') &&
+      !body.include?('System.getenv("SENTRY_ORG")')
+  end
+  check("#{mod}: the warning names its own project slug when that key is missing") do
+    body.include?(prop)
   end
 end
+
 check('PR controls run when a Gradle script changes') do
   Array(pr.dig(true, 'pull_request', 'paths')).include?('**/build.gradle.kts')
 end

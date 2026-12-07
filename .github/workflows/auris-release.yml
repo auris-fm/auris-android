@@ -46,6 +46,11 @@ jobs:
       - run: bash .buildkite/scripts/bundle-install-visibility.test.sh
       - run: bash .buildkite/scripts/aab-handoff.test.sh
       - run: bash .buildkite/scripts/native-deps.test.sh
+      # The JVM-caps control needs no Java: it drives the caps arithmetic directly.
+      - run: bash .buildkite/scripts/release-jvm-caps.test.sh
+      # The Sentry-contract control configures the real project (Gradle help on :app),
+      # so it needs the toolchain the repo pins.
+      - run: bash .buildkite/scripts/release-sentry-contract.test.sh
 
 
   play-api-surface:

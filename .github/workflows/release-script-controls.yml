@@ -22,6 +22,12 @@ on:
       # both guarded directories, so a change to it has to run this job.
       - "scripts/git-hooks/**"
       - ".github/workflows/**"
+      # The lane's secret delivery (dependencies.gradle.kts) and the file the
+      # caps step appends at runtime (gradle.properties) both carry
+      # release-lane behavior the controls assert.
+      - "dependencies.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle.kts"
       # Any Gradle script can carry release-lane behavior the controls assert
       # (the Sentry warning guard lives in app/automotive/wear), so a
       # Gradle-script-only change has to run them too.
@@ -73,7 +79,7 @@ jobs:
           echo "Files the queued change touches:"
           printf '%s\n' "$changed" | sed '/^$/d'
           if printf '%s\n' "$changed" | grep -qE \
-              '^\.buildkite/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$|build\.gradle\.kts$'; then
+              '^\.buildkite/|^\.github/scripts/|^scripts/git-hooks/|^\.github/workflows/(release-script-controls|auris-release|voice-unit-tests)\.yml$|^gradle/libs\.versions\.toml$|^modules/services/voice/src/test/resources/robolectric\.properties$|^Gemfile(\.lock)?$|^modules/services/voice/(src/main/cpp/CMakeLists\.txt|build\.gradle\.kts)$|build\.gradle\.kts$|^settings\.gradle\.kts$|^dependencies\.gradle\.kts$|^gradle\.properties$|^app/build\.gradle\.kts$|^wear/build\.gradle\.kts$|^automotive/build\.gradle\.kts$'; then
             echo "run=true" >> "${GITHUB_OUTPUT:-/dev/null}"
           else
             echo "run=false" >> "${GITHUB_OUTPUT:-/dev/null}"
@@ -133,6 +139,14 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Native dependency control
         run: bash .buildkite/scripts/native-deps.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Release JVM caps control
+        run: bash .buildkite/scripts/release-jvm-caps.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Sentry contract control
+        run: bash .buildkite/scripts/release-sentry-contract.test.sh
 
       - if: steps.scope.outputs.run == 'true'
         name: Dependency vulnerability report control

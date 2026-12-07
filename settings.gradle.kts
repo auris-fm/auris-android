@@ -98,6 +98,10 @@ include(":modules:services:sharedtest")
 val developerProperties = loadPropertiesFromFile(File("${rootDir.path}/developer.properties"))
 val secretsFile = File("${rootDir.path}/secret.properties")
 val secretProperties = loadPropertiesFromFile(secretsFile)
+// Build-time secrets reach the build through dependencies.gradle.kts, which copies the keys it
+// needs from secret.properties into the root project's extra properties; subproject findProperty
+// sees those. The release lane writes this file from AURIS_SECRET_PROPERTIES and fail-fast-gates
+// on the Sentry keys, so the root extras carry exactly what the lane verified.
 val useRemoteBuildCacheLocally = "use_remote_build_cache_locally"
 
 gradle.extra["isCi"] = System.getenv("CI")?.toBoolean() ?: false

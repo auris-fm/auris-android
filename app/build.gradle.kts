@@ -55,19 +55,26 @@ android {
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            // The lane exports SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT and the
-            // plugin and sentry-cli read those; the Gradle property is the
-            // laptop path. Warn only when NEITHER source is present, so a
-            // fully wired build never prints a false alarm.
-            // Same decision the upload makes (see root build.gradle.kts): the plugin
-            // uploads only when CI is set and the skip flag is off, so without
-            // CI even a fully credentialed shell would skip silently.
-            val sentryWired = project.extra["aurisSentryUpload"] == true &&
-                !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
-                !System.getenv("SENTRY_ORG").isNullOrBlank() &&
-                !System.getenv("SENTRY_PROJECT").isNullOrBlank()
-            if (!sentryWired && project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()) {
-                println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
+            // ONE decision, made once in root build.gradle.kts: the plugin's credentials come
+            // from secret.properties (copied into the root extras by dependencies.gradle.kts),
+            // and the upload runs only when CI is set and the skip flag is off. Re-deriving any
+            // part of that here is how the warning and the upload drifted apart before; this
+            // reads the root's answer, adds this module's own slug, and says exactly which
+            // pieces are missing. A DELIBERATE skip (local build outside CI, or the skip
+            // flag) is reported as skipped, never as missing configuration.
+            val appSlugBlank = project.findProperty("sentryAndroidProject")?.toString().isNullOrBlank()
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(if (appSlugBlank) "sentryAndroidProject" else null)
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
+                    "WARNING: Sentry configuration not found (missing: ${missing.joinToString(", ")}). " +
+                        "The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
+                )
             }
         }
     }

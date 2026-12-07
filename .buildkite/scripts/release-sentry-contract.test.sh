@@ -1,0 +1,131 @@
+#!/bin/bash
+# Controls for the release build's SENTRY CONTRACT.
+#
+# The failure this guards (builds 126 and earlier): Gradle printed
+#   WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.
+# on every main release build, because the lane hands the credentials over in
+# secret.properties while the build only looked at environment variables. The
+# mapping upload has therefore never been switched on, and the warning and the
+# upload disagreed.
+#
+# WHY THE CONTRACT LOOKS THE WAY IT DOES (io.sentry.android.gradle 6.19.0):
+#   - the token reaches sentry-cli only as the grader extension's `authToken`,
+#     copied into the CHILD process env (SentryCliExecTask.setSentryAuthTokenEnv,
+#     SentryCliProvider.kt:257) -- the Gradle JVM's SENTRY_AUTH_TOKEN is never read
+#     for uploads, and a BLANK extension value becomes SENTRY_AUTH_TOKEN="" (the
+#     Nov 30 empty-overwrite finding);
+#   - org/project come from the ROOT project extra properties `sentryOrg` /
+#     `sentryProject` (SentryPlugin.kt:53-55, 72-73);
+#   - sentry.properties is consulted only for the CLI executable path.
+# So the values must be handed to the build as Gradle properties, from ONE file.
+#
+# This control drives the REAL build scripts: dependencies.gradle.kts carries
+# the keys into the root extras, root build.gradle.kts decides, modules only
+# report. It
+# runs Gradle on the real project with a fake secret.properties and asserts the
+# WARNING'S PRESENCE, never a credential value (the values are dummies).
+set -u
+DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+PASS=0; FAIL=0
+check() {
+  if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok: $1";
+  else FAIL=$((FAIL+1)); echo "FAIL: $1 (got '$3' want '$2')"; fi
+}
+has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac }
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+cd "$DIR"
+
+# 1. STATIC: dependencies.gradle.kts must copy the sentry keys from
+#    secret.properties into the root extras -- that copy IS the delivery path to
+#    findProperty, whatever the lane writes.
+check "dependencies.gradle.kts carries the sentry keys into the root extras" yes \
+  "$(grep -q 'set("sentryAuthToken"' dependencies.gradle.kts && grep -q 'set("sentryOrg"' dependencies.gradle.kts && echo yes || echo no)"
+
+# 2. STATIC: the root build must decide once, and the app module must not
+#    re-derive the decision from the environment (that re-derivation is the bug).
+check "the root build computes the wired state" yes \
+  "$(grep -q 'aurisSentryWired' build.gradle.kts && echo yes || echo no)"
+check "the app module no longer reads SENTRY_AUTH_TOKEN from the env" no \
+  "$(grep -q 'System.getenv("SENTRY_AUTH_TOKEN")' app/build.gradle.kts && echo yes || echo no)"
+check "the app module no longer reads SENTRY_ORG from the env" no \
+  "$(grep -q 'System.getenv("SENTRY_ORG")' app/build.gradle.kts && echo yes || echo no)"
+
+# 3. BEHAVIOUR, on the real build scripts with dummy values: with the keys in
+#    secret.properties the release variant must NOT warn, and with an empty file
+#    it MUST warn (naming the missing keys). Gradle is driven through
+#    `help` + --dry-run on the app project, so no compile happens.
+run_release_config() {
+    # $1 = secret.properties content. Configuration only (no compile): the
+    # warning is printed while the release variant is configured.
+    printf '%s\n' "$1" > secret.properties
+    # --no-configuration-cache: the warning is a CONFIGURATION-time print, and
+    # a stored entry would replay the previous run's answer (with the empty
+    # file the build would silently reuse the wired run's evaluation).
+    if [ "${SKIP_SENTRY:-}" = true ]; then
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain \
+            -PskipSentryProguardMappingUpload=true 2>&1
+    else
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1
+    fi
+}
+
+if [ -f secret.properties ]; then
+    mv secret.properties secret.properties.control-bak
+    trap 'rm -rf "$WORK"; mv -f secret.properties.control-bak secret.properties 2>/dev/null' EXIT
+else
+    trap 'rm -rf "$WORK"; rm -f secret.properties' EXIT
+fi
+
+WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project')"
+# Other modules (wear/automotive) have their own project slugs this dummy file
+# does not carry, so they may still warn with their own missing list; THE APP
+# must not warn at all. The app's warning is the only one that can name
+# sentryAuthToken, so assert on that key, never on the bare warning string.
+check "a wired app release does NOT warn" no \
+  "$(has "$WIRED_OUT" "missing: sentryAuthToken")"
+
+# The value can only leak on a build that HAS one, so this is checked on the
+# wired output; EMPTY_OUT never contained the token, which made the old check
+# unable to fail.
+check "the wired build never prints the token value" no "$(has "$WIRED_OUT" "dummy-not-a-token")"
+check "the wired build never prints the org value" no "$(has "$WIRED_OUT" "dummy-org")"
+
+# RED for that check: the same assertion against text that DOES carry the value
+# must fail, or the check can never catch a leak.
+check "the value check can fail (prints value => caught)" yes \
+  "$(printf 'org=not a real org value %s' "dummy-not-a-token" > "$WORK/leaky.txt"; \
+     [ "$(has "$(cat "$WORK/leaky.txt")" "dummy-not-a-token")" = yes ] && echo yes || echo no)"
+
+EMPTY_OUT="$(run_release_config '')"
+check "an unwired release build DOES warn" yes "$(has "$EMPTY_OUT" "Sentry configuration not found")"
+check "the warning names the missing keys" yes "$(has "$EMPTY_OUT" "sentryAuthToken")"
+
+# 4. BEHAVIOUR: a DELIBERATE skip is not "configuration not found". With the
+#    keys present but the skip flag set, the app must say skipped, not missing.
+SKIP_OUT="$(SKIP_SENTRY=true run_release_config 'sentryAuthToken=dummy-not-a-token
+sentryOrg=dummy-org
+sentryAndroidProject=dummy-project')"
+check "a skip-flagged build reports skipped, not missing" yes \
+  "$(has "$SKIP_OUT" "Sentry mapping upload skipped")"
+# THE APP must never claim missing configuration. (The bare claim can't be
+# grepped on the whole output: :automotive/:wear legitimately warn about their
+# own blank slugs in the same run.) The old app code printed exactly
+# "missing: skipSentryProguardMappingUpload"; both the skip key and the app's
+# slug are checked.
+check "a skip-flagged app never claims missing configuration" no \
+  "$(has "$SKIP_OUT" "missing: sentryAndroidProject")"
+check "the skip key is never reported as missing" no \
+  "$(has "$SKIP_OUT" "missing: skipSentryProguardMappingUpload")"
+# RED for those checks: the OLD app code's output line -- "missing:
+# skipSentryProguardMappingUpload" with the keys present -- is caught by both.
+OLD_STYLE="WARNING: Sentry configuration not found (missing: skipSentryProguardMappingUpload). The ProGuard mapping files won't be uploaded."
+check "the missing-claim checks can fail (old code's line caught)" yes \
+  "$([ "$(has "$OLD_STYLE" "missing: skipSentryProguardMappingUpload")" = yes ] && echo yes || echo no)"
+
+echo "---"
+echo "passed: $PASS  failed: $FAIL"
+[ "$FAIL" -eq 0 ]

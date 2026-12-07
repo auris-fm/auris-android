@@ -160,7 +160,7 @@ check "the PR title carries the (conflicts) marker" yes \
 # empty call records, or two of its checks pass even without the retry.
 git -C "$WORK/repo" push -q origin --delete sync/upstream-8.26.3
 rm -f "$WORK/first-push-done" "$WORK/gh-calls.log" "$WORK/pr-payload.json"
-: > "$WORK/gh-calls.log"
+: > "$WORK/gh-calls.log"; : > "$WORK/gh-output.txt"
 : > "$WORK/reject-next-push"
 OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
   GH_TOKEN=control-token \
@@ -191,6 +191,10 @@ check "the workflow-patch artifact upload carries always()" yes \
   "$(LC_ALL=C grep -A3 "Upload deferred workflow patch" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
 check "the Pi-session artifact upload carries always()" yes \
   "$(LC_ALL=C grep -A3 "Upload Pi session JSONL" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
+check "the Push failed step carries always()" yes \
+  "$(LC_ALL=C grep -A1 "Push failed" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
+check "the Workflow files deferred step carries always()" yes \
+  "$(LC_ALL=C grep -A1 "Workflow files deferred" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
 
 if [ "$FAIL" -gt 0 ]; then echo "--- finalize log:"; cat "$WORK/finalize.log"; fi
 echo "---"

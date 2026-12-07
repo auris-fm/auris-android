@@ -127,13 +127,13 @@ jobs:
           exit 1
 
       - name: Push failed
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.push_succeeded != 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.push_succeeded != 'true'
         run: |
           echo "::error::Upstream sync branch could not be pushed. See the PR body and workflow logs."
           exit 1
 
       - name: Workflow files deferred
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
         run: |
           echo "::warning::.github/workflows/ changes were deferred — apply the patch from the PR or workflow artifact manually."
           exit 1

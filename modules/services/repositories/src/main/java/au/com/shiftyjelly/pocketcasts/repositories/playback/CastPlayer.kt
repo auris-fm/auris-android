@@ -478,7 +478,9 @@ class CastPlayer(
                     // A signed URL is a credential: the cause's message can carry the request
                     // URL, so the USER-VISIBLE error is produced by [Companion.cloudLoadErrorMessage]
                     // (class name only) and the details go to the log URL-scrubbed.
-                    Timber.e(fetch.cause, "Signed-URL fetch failed for %s; detail: %s", episodeUuid, scrubCredential(fetch.cause.message))
+                    // No throwable argument: Timber would append the stack trace whose
+                    // first line is the cause's unscrubbed message (the signed URL).
+                    Timber.e("Signed-URL fetch failed for %s: %s: %s", episodeUuid, fetch.cause.javaClass.simpleName, scrubCredential(fetch.cause.message))
                     onPlayerEvent(this, PlayerEvent.PlayerError(cloudLoadErrorMessage(fetch.cause)))
                     return null
                 }

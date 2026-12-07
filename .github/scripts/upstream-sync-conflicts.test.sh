@@ -103,13 +103,18 @@ printf 'base.txt\n' > "$RUNNER_TEMP/upstream-sync/unmerged_files.txt"
 # origin remote on the finalize CWD (repo root in CI; the fixture repo here)
 git remote set-url origin "$WORK/origin.git"
 RC=0
+: > "$WORK/gh-output.txt"
 OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
   GH_TOKEN=control-token \
   GITHUB_REPOSITORY=auris/auris-android \
   GITHUB_REPOSITORY_OWNER=auris \
   GITHUB_SERVER_URL=https://github.com \
+  GITHUB_OUTPUT="$WORK/gh-output.txt" \
   PATH="$WORK/bin:$PATH" \
   bash "$DIR/.github/scripts/upstream-sync-finalize.sh" 2>&1)" || RC=$?
+# finalize writes its outputs to $GITHUB_OUTPUT when the runner provides one
+# (it does on CI); fold the file back in so the checks see them either way.
+OUT="$OUT$(cat "$WORK/gh-output.txt")"
 printf '%s\n' "$OUT" >"$WORK/finalize.log"
 [ "$RC" = 1 ] || { echo "--- finalize output:"; head -15 "$WORK/finalize.log"; }
 
@@ -155,8 +160,10 @@ OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
   GITHUB_REPOSITORY=auris/auris-android \
   GITHUB_REPOSITORY_OWNER=auris \
   GITHUB_SERVER_URL=https://github.com \
+  GITHUB_OUTPUT="$WORK/gh-output.txt" \
   PATH="$WORK/bin:$PATH" \
   bash "$DIR/.github/scripts/upstream-sync-finalize.sh" 2>&1)" || true
+OUT="$OUT$(cat "$WORK/gh-output.txt")"
 printf '%s\n' "$OUT" >"$WORK/finalize2.log"
 [ "$(case "$OUT" in *"workflows_deferred=true"*) echo yes ;; *) echo no ;; esac)" = yes ] || { echo "--- finalize (retry scenario) log:"; cat "$WORK/finalize2.log"; }
 check "after workflow-scope rejection, the branch is still pushed" yes \

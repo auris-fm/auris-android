@@ -111,8 +111,20 @@ sentryOrg=dummy-org
 sentryAndroidProject=dummy-project')"
 check "a skip-flagged build reports skipped, not missing" yes \
   "$(has "$SKIP_OUT" "Sentry mapping upload skipped")"
-check "a skip-flagged build never claims missing configuration" no \
-  "$(has "$SKIP_OUT" "missing: sentryAuthToken")"
+# THE APP must never claim missing configuration. (The bare claim can't be
+# grepped on the whole output: :automotive/:wear legitimately warn about their
+# own blank slugs in the same run.) The old app code printed exactly
+# "missing: skipSentryProguardMappingUpload"; both the skip key and the app's
+# slug are checked.
+check "a skip-flagged app never claims missing configuration" no \
+  "$(has "$SKIP_OUT" "missing: sentryAndroidProject")"
+check "the skip key is never reported as missing" no \
+  "$(has "$SKIP_OUT" "missing: skipSentryProguardMappingUpload")"
+# RED for those checks: the OLD app code's output line -- "missing:
+# skipSentryProguardMappingUpload" with the keys present -- is caught by both.
+OLD_STYLE="WARNING: Sentry configuration not found (missing: skipSentryProguardMappingUpload). The ProGuard mapping files won't be uploaded."
+check "the missing-claim checks can fail (old code's line caught)" yes \
+  "$([ "$(has "$OLD_STYLE" "missing: skipSentryProguardMappingUpload")" = yes ] && echo yes || echo no)"
 
 echo "---"
 echo "passed: $PASS  failed: $FAIL"

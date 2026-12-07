@@ -37,6 +37,8 @@ git branch -M main && git push -q origin main
 git checkout -qb upstream-rel
 printf 'upstream line\n' > base.txt
 printf 'upstream new file\n' > upstream.txt
+mkdir -p .github/workflows
+printf 'name: brand-new upstream step\n' > .github/workflows/brand-new-step.yml
 git add . && git -c commit.gpgsign=false commit -qm "upstream release 8.26.3"
 
 # a worktree on the sync branch, like prepare leaves behind -- the merge
@@ -177,8 +179,18 @@ check "workflow files were deferred" yes \
   "$(case "$OUT" in *"workflows_deferred=true"*) echo yes ;; *) echo no ;; esac)"
 check "a PR was still opened after the deferral retry" yes \
   "$(grep -q -- "--method POST" "$WORK/gh-calls.log" && echo yes || echo no)"
-check "the pushed branch carries no workflow files" yes \
+check "the pushed branch carries no workflow files (incl. upstream-added ones)" yes \
   "$(git -C "$WORK/repo" fetch -q origin && [ -z "$(git -C "$WORK/repo" diff --name-only origin/main origin/sync/upstream-8.26.3 -- .github/workflows/)" ] && echo yes || echo no)"
+
+# 6. THE WORKFLOW ITSELF: 'Sync incomplete' and the artifact uploads must run
+#    even when finalize exits 1 (otherwise the error and the evidence vanish).
+WF="$DIR/.github/workflows/upstream-sync.yml"
+check "the Sync incomplete step carries always()" yes \
+  "$(LC_ALL=C grep -B1 -A1 "Sync incomplete" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
+check "the workflow-patch artifact upload carries always()" yes \
+  "$(LC_ALL=C grep -A3 "Upload deferred workflow patch" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
+check "the Pi-session artifact upload carries always()" yes \
+  "$(LC_ALL=C grep -A3 "Upload Pi session JSONL" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
 
 if [ "$FAIL" -gt 0 ]; then echo "--- finalize log:"; cat "$WORK/finalize.log"; fi
 echo "---"

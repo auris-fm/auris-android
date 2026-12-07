@@ -206,7 +206,16 @@ defer_workflow_files() {
   fi
 
   git diff "origin/${BASE_BRANCH}" HEAD -- '.github/workflows/' >"$patch_file"
-  git checkout "origin/${BASE_BRANCH}" -- '.github/workflows/'
+  # Restore each changed workflow file to the base version; a file the merge
+  # ADDED (not present on base) is removed outright -- a plain checkout of
+  # the directory cannot drop it and the push would be rejected again.
+  while IFS= read -r f; do
+    if git cat-file -e "origin/${BASE_BRANCH}:${f}" 2>/dev/null; then
+      git checkout "origin/${BASE_BRANCH}" -- "$f"
+    else
+      git rm -q "$f"
+    fi
+  done < <(git diff --name-only "origin/${BASE_BRANCH}" HEAD -- '.github/workflows/')
   if ! git diff --cached --quiet; then
     git commit -m "chore(upstream): defer .github/workflows sync (token cannot push workflow files)"
     return 0

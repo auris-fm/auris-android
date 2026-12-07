@@ -154,7 +154,12 @@ check "the PR title carries the (conflicts) marker" yes \
 # 5. WORKFLOW-SCOPE REJECTION: first push fails for .github/workflows/, the
 #    conflicted branch must defer the workflow files and retry (the clean
 #    path has this; the conflicted path must not fall into 'no PR').
-rm -f "$WORK/first-push-done"; : > "$WORK/reject-next-push"
+# scenario 5 must not inherit scenario 1's state: fresh remote branch and
+# empty call records, or two of its checks pass even without the retry.
+git -C "$WORK/repo" push -q origin --delete sync/upstream-8.26.3
+rm -f "$WORK/first-push-done" "$WORK/gh-calls.log" "$WORK/pr-payload.json"
+: > "$WORK/gh-calls.log"
+: > "$WORK/reject-next-push"
 OUT="$(cd "$WORK/repo" && env -u GH_TOKEN \
   GH_TOKEN=control-token \
   GITHUB_REPOSITORY=auris/auris-android \
@@ -172,6 +177,8 @@ check "workflow files were deferred" yes \
   "$(case "$OUT" in *"workflows_deferred=true"*) echo yes ;; *) echo no ;; esac)"
 check "a PR was still opened after the deferral retry" yes \
   "$(grep -q -- "--method POST" "$WORK/gh-calls.log" && echo yes || echo no)"
+check "the pushed branch carries no workflow files" yes \
+  "$(git -C "$WORK/repo" fetch -q origin && [ -z "$(git -C "$WORK/repo" diff --name-only origin/main origin/sync/upstream-8.26.3 -- .github/workflows/)" ] && echo yes || echo no)"
 
 if [ "$FAIL" -gt 0 ]; then echo "--- finalize log:"; cat "$WORK/finalize.log"; fi
 echo "---"

@@ -34,8 +34,11 @@ CAPS="$DIR/.buildkite/commands/auris-release-jvm-caps.sh"
 #    2x0.25 workers + 1 headroom = 8.0 GiB). Units are GiB END TO END:
 #    hw.memsize bytes / 1073741824 is GiB, and gradle -XmxNg is GiB too, so
 #    the refusal check is need <= have with no conversion on either side.
-check "the shipped budget fits an 8 GiB mini" 0 "$(auris_append_release_jvm_caps caps-mini.properties >/dev/null 2>&1; echo $?)"
-check "the daemon heap is the measured 3 GB" "org.gradle.jvmargs=-Xmx3g" "$(grep -o '^org.gradle.jvmargs=-Xmx[0-9]*g' caps-mini.properties)"
+# The RAM override is EXPLICIT even for the mini case: this control also runs
+# on Linux CI, where hw.memsize does not exist and the unset path must refuse.
+check "the shipped budget fits an 8 GiB mini" 0 \
+  "$(AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps caps-mini.properties >/dev/null 2>&1; echo $?)"
+check "the daemon heap is the measured 3 GiB" "org.gradle.jvmargs=-Xmx3g" "$(grep -o '^org.gradle.jvmargs=-Xmx[0-9]*g' caps-mini.properties)"
 check "the kotlin daemon cap is written" "kotlin.daemon.jvmargs=-Xmx1.5g" "$(grep -o '^kotlin.daemon.jvmargs=-Xmx[0-9.]*g' caps-mini.properties)"
 check "the worker cap is written" "org.gradle.workers.max=2" "$(grep '^org.gradle.workers.max=' caps-mini.properties)"
 

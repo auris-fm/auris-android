@@ -69,6 +69,16 @@ run_release_config() {
     else
         env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1
     fi
+    # A gradle run that DIED (transient download failure, daemon lock, missing
+    # SDK) produces output that carries none of the assertions' strings, so the
+    # negative checks would pass vacuously while the positive ones fail with
+    # nothing to diagnose. Fail the step loudly if the run produced no BUILD
+    # banner at all, and on any failed positive check print the run's tail.
+    case "$RUN_OUT" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
+        echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring):" >&2
+        printf '%s\n' "$RUN_OUT" | tail -25 | sed 's/^/    /' >&2
+        exit 1 ;;
+    esac
 }
 
 if [ -f secret.properties ]; then
@@ -78,9 +88,10 @@ else
     trap 'rm -rf "$WORK"; rm -f secret.properties' EXIT
 fi
 
-WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
+RUN_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project')"
+WIRED_OUT="$RUN_OUT"
 # Other modules (wear/automotive) have their own project slugs this dummy file
 # does not carry, so they may still warn with their own missing list; THE APP
 # must not warn at all. The app's warning is the only one that can name
@@ -100,15 +111,17 @@ check "the value check can fail (prints value => caught)" yes \
   "$(printf 'org=not a real org value %s' "dummy-not-a-token" > "$WORK/leaky.txt"; \
      [ "$(has "$(cat "$WORK/leaky.txt")" "dummy-not-a-token")" = yes ] && echo yes || echo no)"
 
-EMPTY_OUT="$(run_release_config '')"
+RUN_OUT="$(run_release_config '')"
+EMPTY_OUT="$RUN_OUT"
 check "an unwired release build DOES warn" yes "$(has "$EMPTY_OUT" "Sentry configuration not found")"
 check "the warning names the missing keys" yes "$(has "$EMPTY_OUT" "sentryAuthToken")"
 
 # 4. BEHAVIOUR: a DELIBERATE skip is not "configuration not found". With the
 #    keys present but the skip flag set, the app must say skipped, not missing.
-SKIP_OUT="$(SKIP_SENTRY=true run_release_config 'sentryAuthToken=dummy-not-a-token
+RUN_OUT="$(SKIP_SENTRY=true run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project')"
+SKIP_OUT="$RUN_OUT"
 check "a skip-flagged build reports skipped, not missing" yes \
   "$(has "$SKIP_OUT" "Sentry mapping upload skipped")"
 # THE APP must never claim missing configuration. (The bare claim can't be

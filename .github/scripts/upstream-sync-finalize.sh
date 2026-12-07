@@ -35,8 +35,15 @@ read_audit() {
     # shellcheck disable=SC1090
     source "$AUDIT_FILE"
   fi
-  [ -s "${REPORT_DIR}/github_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/github_changed_files.txt")" != "" ] && github_changed=true
-  [ -s "${REPORT_DIR}/workflow_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/workflow_changed_files.txt")" != "" ] && workflow_changed=true
+  # if-statements, not "[ ... ] && x=true": with set -e a false trailing
+  # test would abort this script silently (the 30 Nov failure did exactly
+  # that, right after the audit).
+  if [ -s "${REPORT_DIR}/github_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/github_changed_files.txt")" != "" ]; then
+    github_changed=true
+  fi
+  if [ -s "${REPORT_DIR}/workflow_changed_files.txt" ] && [ "$(head -1 "${REPORT_DIR}/workflow_changed_files.txt")" != "" ]; then
+    workflow_changed=true
+  fi
 }
 
 add_alert() {
@@ -185,6 +192,8 @@ push_branch() {
 configure_git_identity() {
   git -C "$WORKTREE_ROOT" config user.name "${GIT_AUTHOR_NAME:-github-actions[bot]}"
   git -C "$WORKTREE_ROOT" config user.email "${GIT_AUTHOR_EMAIL:-github-actions[bot]@users.noreply.github.com}"
+  # The bot has no signing key; a global commit.gpgsign would abort the commit.
+  git -C "$WORKTREE_ROOT" config commit.gpgsign false
 }
 
 defer_workflow_files() {
@@ -303,7 +312,27 @@ main() {
       fi
     fi
   else
-    add_alert "Branch was **not pushed** because merge conflicts are unresolved."
+    # CONFLICTS UNRESOLVED: the branch is pushed ANYWAY, with the conflict
+    # markers committed, so a human gets a PR listing the conflicts (the
+    # 30 Nov failure was silent precisely because the old code refused this
+    # step and no PR could exist). The PR body still says conflicts are
+    # unresolved and the workflow exits 1 -- a conflicted sync is not done,
+    # it is just no longer invisible.
+    log "Unresolved conflicts: committing the conflicted tree for manual resolution"
+    configure_git_identity
+    if git -C "$WORKTREE_ROOT" add -A && \
+      ! git -C "$WORKTREE_ROOT" diff --cached --quiet; then
+      git -C "$WORKTREE_ROOT" commit -m "chore(upstream): WIP conflicted merge of ${SYNC_TAG} (manual resolution needed)"
+    else
+      log "Nothing to commit beyond the merge state; pushing the branch as it stands"
+    fi
+    if push_branch; then
+      push_succeeded=true
+      log "Pushed ${SYNC_BRANCH} with unresolved conflicts for manual resolution"
+    else
+      push_succeeded=false
+      add_alert "Failed to push the conflicted \`${SYNC_BRANCH}\` -- no PR could be opened. Resolve on a machine that can push, or check the workflow logs."
+    fi
   fi
 
   build_pr_body "$PR_BODY_FILE"

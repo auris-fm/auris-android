@@ -119,7 +119,7 @@ jobs:
       - name: Sync incomplete
         if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.has_unresolved_conflicts == 'true'
         run: |
-          echo "::error::Upstream sync has unresolved merge conflicts. See the PR and workflow logs."
+          echo "::error::Upstream sync has unresolved merge conflicts. A PR listing them was opened/updated: #${{ steps.finalize.outputs.pr_number }} — resolve it manually."
           exit 1
 
       - name: Push failed

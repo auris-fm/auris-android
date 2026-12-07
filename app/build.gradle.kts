@@ -181,6 +181,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
+    // Auris device tests use GrantPermissionRule (mic permission gates).
+    androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.lifecycle.process)
     androidTestImplementation(libs.androidx.uiautomator)

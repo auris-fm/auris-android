@@ -163,7 +163,7 @@ class CastPlayer(
         withContext(Dispatchers.Main) {
             episode?.let {
                 state = CastPlaybackState.BUFFERING
-                loadEpisode(it.uuid, currentPositionMs, true, prefetchCastUrl(it.uuid))
+                loadEpisode(it.uuid, currentPositionMs, true, prefetchCastUrlIfLoadNeeded(it.uuid))
             }
         }
     }
@@ -206,18 +206,30 @@ class CastPlayer(
     // a suspension point inside `synchronized` is a compile error, and the fetch is
     // the only suspension loadEpisode needs. Null means "not a UserEpisode" or the
     // fetch failed; loadEpisode reports the failure through its own error paths.
-    private suspend fun prefetchCastUrl(episodeUuid: String): String? {
+    // Outcome of the pre-lock signed-URL fetch. Carrying the failure (not collapsing it to
+    // null) keeps the load-time error message able to name the cause.
+    private sealed interface SignedUrlFetch {
+        data class Url(val url: String) : SignedUrlFetch
+        data class Failed(val cause: Exception) : SignedUrlFetch
+    }
+
+    private suspend fun prefetchCastUrl(episodeUuid: String): SignedUrlFetch? {
         val ep = episode
         if (ep !is UserEpisode || ep.uuid != episodeUuid) return null
         if (ep.serverStatus != UserEpisodeServerStatus.UPLOADED) return null
         return try {
-            withContext(Dispatchers.IO) { userEpisodeManager.getSignedPlaybackUrl(ep) }
+            SignedUrlFetch.Url(withContext(Dispatchers.IO) { userEpisodeManager.getSignedPlaybackUrl(ep) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null
+            SignedUrlFetch.Failed(e)
         }
     }
+
+    // Fetch ONLY when a load is actually needed: if the episode is already loaded on the
+    // receiver, loadEpisode just resumes it and the fetched URL would be thrown away.
+    private suspend fun prefetchCastUrlIfLoadNeeded(episodeUuid: String): SignedUrlFetch? =
+        if (episodeUuid != remoteEpisodeUuid) prefetchCastUrl(episodeUuid) else null
 
     override suspend fun seekToTimeMsIfEpisode(positionMs: Int, expectedEpisodeUuid: String): Player.EpisodeSeekOutcome {
         // THE SAME CONTRACT AS LocalPlayer, enforced here because a cast player can be RE-POINTED by
@@ -228,8 +240,10 @@ class CastPlayer(
         //     waits for this; nothing here suspends.
         //   AFTER RELEASE -- WAIT for the receiver's result. The wait suspends, which a monitor cannot
         //     hold, and by then the request has been issued against the episode that was validated.
-        // Fetch BEFORE the lock: loadEpisode must not suspend inside `synchronized`.
-        val prefetchedUrl = prefetchCastUrl(expectedEpisodeUuid)
+        // Fetch BEFORE the lock: loadEpisode must not suspend inside `synchronized`. Only when
+        // a load is actually pending -- if the episode is already on the receiver the seek
+        // resumes it and the URL would be wasted.
+        val prefetchedUrl = prefetchCastUrlIfLoadNeeded(expectedEpisodeUuid)
         val issued = withContext(Dispatchers.Main) {
             synchronized(episodeLock) {
                 if (localEpisodeUuid != expectedEpisodeUuid) {
@@ -314,7 +328,7 @@ class CastPlayer(
                 remoteMediaClient?.seek(seekOptions)
             } else {
                 localEpisodeUuid?.let { uuid ->
-                    loadEpisode(uuid, positionMs, true, prefetchCastUrl(uuid))
+                    loadEpisode(uuid, positionMs, true, prefetchCastUrlIfLoadNeeded(uuid))
                 }
             }
         }
@@ -433,7 +447,7 @@ class CastPlayer(
         episodeUuid: String,
         currentPositionMs: Int,
         autoPlay: Boolean,
-        signedUrl: String?,
+        signedUrl: SignedUrlFetch?,
     ): com.google.android.gms.common.api.PendingResult<com.google.android.gms.cast.framework.media.RemoteMediaClient.MediaChannelResult>? {
         if (episodeUuid == remoteEpisodeUuid && autoPlay) {
             val client = remoteMediaClient ?: return null
@@ -458,9 +472,16 @@ class CastPlayer(
         // A cast device fetches the file itself and cannot send our auth header, so it needs a signed URL.
         // The fetch itself happened in prefetchCastUrl, outside the caller's critical section.
         val castUrl = if (episode is UserEpisode) {
-            signedUrl ?: run {
-                onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
-                return null
+            when (val fetch = signedUrl) {
+                is SignedUrlFetch.Url -> fetch.url
+                is SignedUrlFetch.Failed -> {
+                    onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file: ${fetch.cause.javaClass.simpleName}: ${fetch.cause.message}"))
+                    return null
+                }
+                null -> {
+                    onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
+                    return null
+                }
             }
         } else {
             url

@@ -83,16 +83,20 @@ project.apply {
         set("compileSdkVersion", 37)
         set("testInstrumentationRunner", "androidx.test.runner.AndroidJUnitRunner")
 
-        // App Signing
+        // App Signing. The lane (auris-release-aab.sh) writes signingKeyStoreFile +
+        // passwords into secret.properties and Gradle must read exactly that path;
+        // upstream 8.26's upload.jks in the decrypted dir stays as a fallback.
+        val storeFilePath = secretProperties.getProperty("signingKeyStoreFile", null)
         val uploadKeystore = File(gradle.extra["decryptedSecretsDir"] as File, "upload.jks")
         val uploadStorePassword = secretProperties.getProperty("signingKeyStorePassword")
         val uploadKeyAlias = secretProperties.getProperty("signingKeyAlias")
         val uploadKeyPassword = secretProperties.getProperty("signingKeyPassword")
-        val canSignRelease = uploadKeystore.exists() &&
+        val storeFile = storeFilePath?.takeIf { it.isNotBlank() }?.let { file(it) }?.takeIf { it.exists() } ?: uploadKeystore
+        val canSignRelease = storeFile.exists() &&
             listOf(uploadStorePassword, uploadKeyAlias, uploadKeyPassword).none { it.isNullOrBlank() }
         set("canSignRelease", canSignRelease)
         if (canSignRelease) {
-            set("storeFile", uploadKeystore)
+            set("storeFile", storeFile)
             set("storePassword", uploadStorePassword)
             set("keyAlias", uploadKeyAlias)
             set("keyPassword", uploadKeyPassword)

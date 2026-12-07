@@ -38,8 +38,8 @@ CAPS="$DIR/.buildkite/commands/auris-release-jvm-caps.sh"
 # on Linux CI, where hw.memsize does not exist and the unset path must refuse.
 check "the shipped budget fits an 8 GiB mini" 0 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps caps-mini.properties >/dev/null 2>&1; echo $?)"
-check "the daemon heap is the measured 3 GiB" "org.gradle.jvmargs=-Xmx3g" "$(grep -o '^org.gradle.jvmargs=-Xmx[0-9]*g' caps-mini.properties)"
-check "the kotlin daemon cap is written" "kotlin.daemon.jvmargs=-Xmx1.5g" "$(grep -o '^kotlin.daemon.jvmargs=-Xmx[0-9.]*g' caps-mini.properties)"
+check "the daemon heap is the measured 3 GiB" "org.gradle.jvmargs=-Xmx3g" "$(grep -o '^org.gradle.jvmargs=-Xmx[0-9]*[mg]' caps-mini.properties)"
+check "the kotlin daemon cap is written whole (JVM rejects 1.5g)" "kotlin.daemon.jvmargs=-Xmx1536m" "$(grep -o '^kotlin.daemon.jvmargs=-Xmx[0-9]*[mg]' caps-mini.properties)"
 check "the worker cap is written" "org.gradle.workers.max=2" "$(grep '^org.gradle.workers.max=' caps-mini.properties)"
 
 # 1a. THE DEFAULT TOTAL IS PINNED AT EXACTLY 8.00 GiB: a dropped term (code
@@ -50,6 +50,16 @@ check "the code-cache flag comes from the budget variable" \
   "-XX:ReservedCodeCacheSize=512m" "$(grep -o '\-XX:ReservedCodeCacheSize=[^ ]*' caps-mini.properties)"
 check "the kotlin metaspace flag comes from the budget variable" \
   "-XX:MaxMetaspaceSize=512m" "$(grep -o '^kotlin.daemon.jvmargs=.*' caps-mini.properties | grep -o '\-XX:MaxMetaspaceSize=[^ ]*')"
+
+# EVERY written size flag must be whole: the JVM rejects fractional values
+# ("Invalid maximum heap size: -Xmx1.5g"), so a gib_to_flag regression would
+# break the Kotlin daemon at start -- the exact pressure this lane avoids.
+for FLAG_FILE in caps-mini.properties caps-ok.properties; do
+  [ -f "$FLAG_FILE" ] || continue
+  BAD_SIZES="$(grep -oE '(Xmx|MaxMetaspaceSize|ReservedCodeCacheSize)=[0-9.]+[mg]' "$FLAG_FILE" | LC_ALL=C grep -vE '=(1?[0-9]?[0-9]?[0-9]?[0-9]?[mg]|2048m|3072m|4096m)$' | LC_ALL=C grep -E '\.' || true)"
+  check "$FLAG_FILE: no fractional size flag" "" "$BAD_SIZES"
+done
+check "every size flag is whole m or g" "" "$(grep -oE '(Xmx|MaxMetaspaceSize|ReservedCodeCacheSize)=[^ ]*' caps-mini.properties | LC_ALL=C grep -vE '=[0-9]+[mg]$' | tr '\n' ' ')"
 check "the default total exceeds a 7 GiB agent" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"
 

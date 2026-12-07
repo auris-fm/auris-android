@@ -128,10 +128,14 @@ auris_append_release_jvm_caps() {
 
     # Every JVM flag is derived from the SAME variables the arithmetic above
     # summed, so an override can never move the budget without moving the flag.
-    printf '\norg.gradle.jvmargs=-Xmx%sg -XX:MaxMetaspaceSize=%sg -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:ReservedCodeCacheSize=%s\nkotlin.daemon.jvmargs=-Xmx%sg -XX:MaxMetaspaceSize=%s\norg.gradle.workers.max=%s\n' \
-        "$AURIS_RELEASE_GRADLE_HEAP_GB" "$AURIS_RELEASE_GRADLE_METASPACE_GB" \
+    # EVERY size flag goes through gib_to_flag: the JVM rejects fractional
+    # sizes ("Invalid maximum heap size: -Xmx1.5g"), so 1.5 must arrive as
+    # 1536m -- main already knew this (auris-release-aab.sh wrote -Xmx1536m).
+    printf '\norg.gradle.jvmargs=-Xmx%s -XX:MaxMetaspaceSize=%s -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:ReservedCodeCacheSize=%s\nkotlin.daemon.jvmargs=-Xmx%s -XX:MaxMetaspaceSize=%s\norg.gradle.workers.max=%s\n' \
+        "$(auris_release_gib_to_flag "$AURIS_RELEASE_GRADLE_HEAP_GB")" \
+        "$(auris_release_gib_to_flag "$AURIS_RELEASE_GRADLE_METASPACE_GB")" \
         "$(auris_release_gib_to_flag "$AURIS_RELEASE_GRADLE_CODECACHE_GB")" \
-        "$AURIS_RELEASE_KOTLIN_HEAP_GB" \
+        "$(auris_release_gib_to_flag "$AURIS_RELEASE_KOTLIN_HEAP_GB")" \
         "$(auris_release_gib_to_flag "$AURIS_RELEASE_KOTLIN_METASPACE_GB")" \
         "$AURIS_RELEASE_WORKERS" >> "$props_file"
     return 0

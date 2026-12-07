@@ -39,6 +39,22 @@ android {
         compose = true
     }
 
+    // AGP 9.5 registers the Compose Preview runfiles task (generate*ComposePreviewRunfiles)
+    // for every variant and REFUSES task creation unless every variant has unit tests that
+    // include Android resources; with the configuration cache on (the default) even a bare
+    // `./gradlew :app:tasks` failed. Release unit tests are off by default, so they are
+    // enabled here to satisfy the task registration (never run by any lane).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
+    }
+
     buildTypes {
         named("debug") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_radioactive"

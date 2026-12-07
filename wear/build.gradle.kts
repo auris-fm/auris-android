@@ -57,7 +57,22 @@ android {
         }
     }
 
-    buildFeatures {
+        // AGP 9.5 registers the Compose Preview runfiles task for every variant and
+    // refuses task creation unless every variant has unit tests that include
+    // Android resources; with the configuration cache on (the default) even a
+    // bare `./gradlew :tasks` failed.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
+    }
+
+buildFeatures {
         buildConfig = true
         viewBinding = true
         compose = true

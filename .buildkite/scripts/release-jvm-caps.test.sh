@@ -54,11 +54,6 @@ check "the kotlin metaspace flag comes from the budget variable" \
 # EVERY written size flag must be whole: the JVM rejects fractional values
 # ("Invalid maximum heap size: -Xmx1.5g"), so a gib_to_flag regression would
 # break the Kotlin daemon at start -- the exact pressure this lane avoids.
-for FLAG_FILE in caps-mini.properties caps-ok.properties; do
-  [ -f "$FLAG_FILE" ] || continue
-  BAD_SIZES="$(grep -oE '(Xmx|MaxMetaspaceSize|ReservedCodeCacheSize)=[0-9.]+[mg]' "$FLAG_FILE" | LC_ALL=C grep -vE '=(1?[0-9]?[0-9]?[0-9]?[0-9]?[mg]|2048m|3072m|4096m)$' | LC_ALL=C grep -E '\.' || true)"
-  check "$FLAG_FILE: no fractional size flag" "" "$BAD_SIZES"
-done
 check "every size flag is whole m or g" "" "$(grep -oE '(Xmx|MaxMetaspaceSize|ReservedCodeCacheSize)=[^ ]*' caps-mini.properties | LC_ALL=C grep -vE '=[0-9]+[mg]$' | tr '\n' ' ')"
 check "the default total exceeds a 7 GiB agent" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"

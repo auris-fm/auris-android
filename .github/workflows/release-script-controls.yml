@@ -150,6 +150,10 @@ jobs:
         run: bash .buildkite/scripts/release-jvm-caps.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Release signing path control
+        run: bash .buildkite/scripts/release-signing-path.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Sentry contract control
         run: bash .buildkite/scripts/release-sentry-contract.test.sh
 

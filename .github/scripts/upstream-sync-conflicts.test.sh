@@ -193,6 +193,8 @@ check "the Pi-session artifact upload carries always()" yes \
   "$(LC_ALL=C grep -A3 "Upload Pi session JSONL" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
 check "the Push failed step carries always()" yes \
   "$(LC_ALL=C grep -A1 "Push failed" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
+check "Push failed does not fire when finalize never ran" yes \
+  "$(LC_ALL=C grep -A1 "Push failed" "$WF" | LC_ALL=C grep -q "finalize.outcome != 'skipped'" && echo yes || echo no)"
 check "the Workflow files deferred step carries always()" yes \
   "$(LC_ALL=C grep -A1 "Workflow files deferred" "$WF" | LC_ALL=C grep -q "always()" && echo yes || echo no)"
 

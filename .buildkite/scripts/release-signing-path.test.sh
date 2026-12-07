@@ -59,3 +59,17 @@ check yes "the broken upstream-only block would be caught (storeFile not from si
 echo "---"
 echo "passed: $pass  failed: $fail"
 [ "$fail" -eq 0 ]
+
+# --- 5. The secrets fallback is signing-only -----------------------------------
+# The decrypted-dir secret.properties (what upstream's configure_apply writes in
+# CI) must contribute ONLY signing keys. If any other key could fall back to it,
+# a build without the lane's repo-root file would silently pick up upstream's
+# Sentry DSNs and app keys.
+check no "dependencies.gradle.kts has no whole-file decrypted fallback" \
+  "$(grep -q 'file("secret.properties").takeIf { it.exists() }' dependencies.gradle.kts && echo yes || echo no)"
+check yes "the decrypted fallback is filtered to signing keys" \
+  "$(grep -q 'filterKeys { it.toString().startsWith("signingKey") }' dependencies.gradle.kts && echo yes || echo no)"
+# Mutation: an UNFILTERED merge of the whole decrypted file must not exist --
+# that is exactly the too-wide fallback this check guards against.
+check no "the whole decrypted file is never merged unfiltered" \
+  "$(grep -Eq 'putAll\(decryptedSecretProperties\)' dependencies.gradle.kts && echo yes || echo no)"

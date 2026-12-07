@@ -1,14 +1,14 @@
 #!/bin/bash -eu
 
-APP="${1:?Expected an app module: app, automotive, wear, or tv}"
+# Auris is MOBILE ONLY (Merlin, 12-07): automotive, wear and TV are never built,
+# so the script accepts only the app module and the per-form-factor Gradle
+# properties are gone.
+APP="${1:?Expected the app module: app}"
+if [ "$APP" != "app" ]; then
+  echo "Unsupported app module: $APP (Auris builds the app module only)" >&2
+  exit 1
+fi
 GRADLE_PROPERTIES=(-PskipSentryProguardMappingUpload=true)
-case "$APP" in
-  app) ;;
-  automotive) GRADLE_PROPERTIES+=(-PIS_AUTOMOTIVE_BUILD=true) ;;
-  wear) GRADLE_PROPERTIES+=(-PIS_WEAR_BUILD=true) ;;
-  tv) GRADLE_PROPERTIES+=(-PIS_TV_BUILD=true) ;;
-  *) echo "Unsupported app module: $APP" >&2; exit 1 ;;
-esac
 
 if "$(dirname "${BASH_SOURCE[0]}")/should-skip-job.sh" --job-type "$APP-build"; then
   exit 0
@@ -30,4 +30,4 @@ echo "--- ⚙️ Building release variant"
 # -PskipSentryProguardMappingUpload=true, so nothing in it calls sentry-cli
 # and the strip has nothing to fix. The strip stays scoped to the lane that
 # needs direct egress.
-./gradlew "$1:assembleRelease" -PskipSentryProguardMappingUpload=true
+./gradlew "$APP:assembleRelease" "${GRADLE_PROPERTIES[@]}"

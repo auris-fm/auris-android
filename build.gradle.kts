@@ -468,7 +468,8 @@ subprojects {
         }
 
         // Without the upload key a release build still succeeds, unsigned, and only fails once something uploads it.
-        tasks.matching { it.name.matches(Regex("package(Release|Prototype)(Bundle)?")) }.configureEach {
+        // Prototype is deliberately unsigned (AGENTS.md): only the release packages are guarded.
+        tasks.matching { it.name.matches(Regex("packageRelease(Bundle)?")) }.configureEach {
             doFirst {
                 if (!canSignRelease) {
                     throw GradleException(

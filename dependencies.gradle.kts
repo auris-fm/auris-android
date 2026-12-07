@@ -6,11 +6,18 @@ val versionCodeDifferenceBetweenAppAndTv = 50000 + versionCodeDifferenceBetweenA
 
 // Upstream 8.26 reads secrets from the CI-decrypted directory; the auris lanes keep the
 // repo-root secret.properties convention (PR 173 release lane and the release-script
-// controls write there), so a root file wins when present and the decrypted dir is the fallback.
-val secretProperties = loadPropertiesFromFile(
-    file("secret.properties").takeIf { it.exists() }
-        ?: File(gradle.extra["decryptedSecretsDir"] as File, "secret.properties"),
+// controls write there). NON-SIGNING keys come from the repo-root file ONLY: if the
+// whole decrypted file were a fallback, a build without the lane's file would
+// silently pick up upstream's Sentry DSNs and app keys. Only the signing keys
+// (signingKeyStoreFile/...) may fall back to the decrypted dir (its upload.jks).
+val rootSecretProperties = loadPropertiesFromFile(file("secret.properties"))
+val decryptedSecretProperties = loadPropertiesFromFile(
+    File(gradle.extra["decryptedSecretsDir"] as File, "secret.properties"),
 )
+val secretProperties = Properties().apply {
+    putAll(decryptedSecretProperties.filterKeys { it.toString().startsWith("signingKey") })
+    putAll(rootSecretProperties)
+}
 val versionProperties = loadPropertiesFromFile(file("version.properties"))
 
 fun loadPropertiesFromFile(file: File): Properties {

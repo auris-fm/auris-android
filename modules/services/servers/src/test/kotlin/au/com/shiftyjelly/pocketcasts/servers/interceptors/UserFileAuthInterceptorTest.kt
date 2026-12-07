@@ -28,6 +28,9 @@ class UserFileAuthInterceptorTest {
     val otherServer = MockWebServer()
 
     @get:Rule
+    val gatewayServer = MockWebServer()
+
+    @get:Rule
     val featureFlagRule = InMemoryFeatureFlagRule()
 
     @Test
@@ -158,8 +161,31 @@ class UserFileAuthInterceptorTest {
         .url(apiServer.url("/files/url/token/episode-uuid"))
         .build()
 
+    @Test
+    fun `attaches the bearer token to a request whose host became the gateway AFTER the interceptor was built`() {
+        var currentUrl = otherServer.url("/")
+        val tokenHandler = FakeTokenHandler(AccessToken("access-token"))
+        val interceptor = UserFileAuthInterceptor(apiUrlProvider = { currentUrl }, tokenHandler = tokenHandler)
+        val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
+        gatewayServer.enqueue(MockResponse())
+
+        // The gateway cutover flips the URL at runtime, after the interceptor was constructed.
+        currentUrl = gatewayServer.url("/")
+        client.newCall(Request.Builder().url(gatewayServer.url("/files/url/token/episode-uuid")).build())
+            .execute().use { response ->
+                assertEquals(HttpURLConnection.HTTP_OK, response.code)
+            }
+
+        val request = requireNotNull(gatewayServer.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals(
+            "a gateway-hosted user-file request must carry the bearer token",
+            "Bearer access-token",
+            request.getHeader("Authorization"),
+        )
+    }
+
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
-        val interceptor = UserFileAuthInterceptor(apiUrl = apiServer.url("/"), tokenHandler = tokenHandler)
+        val interceptor = UserFileAuthInterceptor(apiUrlProvider = { apiServer.url("/") }, tokenHandler = tokenHandler)
         return OkHttpClient.Builder()
             .addInterceptor(interceptor)
             .build()

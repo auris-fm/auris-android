@@ -20,6 +20,7 @@ class SyncServiceManagerScopeTest {
         service = service,
         settings = mock(),
         cache = Lazy { mock() },
+        gatewayUrlProvider = mock(),
         appPlatform = appPlatform,
     )
 

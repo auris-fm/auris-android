@@ -61,15 +61,17 @@ class RepositoryProviderModule {
     fun providePaymentDataSource(
         @ApplicationContext context: Context,
         listeners: Set<@JvmSuppressWildcards PaymentClient.Listener>,
-        mockBillingSettings: MockBillingSettings,
     ): PaymentDataSource {
         // Exact match, no suffix stripping: the pre-existing intent is
         // billing on the release applicationId only — variant builds
         // (.debug, .tv, unit tests) deliberately take the fake path.
-        // Upstream 8.26's switchable source (settings-driven mock) applies
-        // inside the gate; the gate itself stays ours.
+        // Upstream 8.26 moved release builds to the `switchable` source
+        // (settings-driven mock via MockBillingSettings, which only knows the
+        // `au.com.shiftyjelly.pocketcasts` package, so on `fm.auris` the mock
+        // would be forced ON and nobody could buy or renew) -- release stays
+        // on the REAL billing source, as on main.
         return if (context.packageName == BuildConfig.RELEASE_APPLICATION_ID) {
-            PaymentDataSource.switchable(context, listeners, mockBillingSettings)
+            PaymentDataSource.billing(context, listeners)
         } else {
             PaymentDataSource.fake()
         }

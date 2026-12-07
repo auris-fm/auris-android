@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
 import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.CleanAndRetryInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
@@ -161,9 +162,12 @@ object InterceptorModule {
     @UserFileInterceptor
     fun provideUserFileAuthInterceptor(
         tokenHandler: TokenHandler,
+        gatewayUrlProvider: GatewayUrlProvider,
     ): Interceptor {
+        // The gateway cutover can flip at runtime, so the URL must be read from
+        // the provider PER REQUEST, not captured when the interceptor is built.
         return UserFileAuthInterceptor(
-            apiUrl = Settings.SERVER_API_URL.toHttpUrl(),
+            apiUrlProvider = { gatewayUrlProvider.serverApiUrl().toHttpUrl() },
             tokenHandler = tokenHandler,
         )
     }

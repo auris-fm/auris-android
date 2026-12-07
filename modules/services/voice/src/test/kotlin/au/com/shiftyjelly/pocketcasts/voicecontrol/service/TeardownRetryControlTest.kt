@@ -23,7 +23,7 @@ import org.junit.Test
  */
 class TeardownRetryControlTest {
     /** A real, genuinely finished job: `ownedJobs` deliberately outlives completion. */
-    private fun completedJob(): kotlinx.coroutines.Job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { Unit }.also {
+    private fun completedJob(): kotlinx.coroutines.Job = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { }.also {
         kotlinx.coroutines.runBlocking { it.join() }
     }
 

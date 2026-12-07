@@ -39,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.whenever
@@ -134,6 +135,9 @@ class FingerprintTimingManagerTranscriptFormatTest {
             cloudReferenceStore = mock(CloudReferenceStore::class.java),
             decodePolicy = decodePolicy,
             scope = scope,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
     }
 
@@ -166,7 +170,7 @@ class FingerprintTimingManagerTranscriptFormatTest {
                 File(FingerprintReferenceRetriever.referencePath(audioFile.absolutePath))
                     .takeIf { f -> f.exists() }?.readBytes()
             }
-            whenever(retriever.fetchReferenceData(any(), any(), any()))
+            whenever(retriever.fetchReferenceData(any(), any(), any(), any()))
                 .thenReturn(FingerprintReferenceRetriever.FetchResult.Success(data))
         }
     }

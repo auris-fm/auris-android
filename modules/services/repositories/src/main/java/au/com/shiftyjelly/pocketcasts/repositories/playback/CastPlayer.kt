@@ -12,6 +12,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.PlaybackEffects
 import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
 import au.com.shiftyjelly.pocketcasts.repositories.extensions.getArtworkUrl
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsCollector
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
@@ -23,6 +24,7 @@ import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManager
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -31,6 +33,7 @@ import timber.log.Timber
 
 class CastPlayer(
     private val playbackStatsCollector: PlaybackStatsCollector,
+    private val userEpisodeManager: UserEpisodeManager,
     override val onPlayerEvent: (Player, PlayerEvent) -> Unit,
 ) : Player {
 
@@ -40,13 +43,12 @@ class CastPlayer(
     private var podcast: Podcast? = null
     private var state: CastPlaybackState = CastPlaybackState.NONE
     private var remoteListenerAdded: Boolean = false
+    private var registeredClient: RemoteMediaClient? = null
     private var localEpisodeUuid: String? = null
     private var remoteEpisodeUuid: String? = null
     private var playbackEffects: PlaybackEffects? = null
     private val remoteMediaClientListener = RemoteMediaClientListener()
     private val playPauseCallback = PlayPauseCallback(playbackStatsCollector, currentClient = { remoteMediaClient })
-
-    override var isPip: Boolean = false
 
     private val sessionManager: SessionManager?
         get() = CastContext.getSharedInstance()?.sessionManager
@@ -56,6 +58,8 @@ class CastPlayer(
 
     private val remoteMediaClient: RemoteMediaClient?
         get() = castSession?.remoteMediaClient
+
+    private val boundSession: CastSession? = castSession
 
     private val isMediaLoaded: Boolean
         get() = isConnected &&
@@ -99,6 +103,12 @@ class CastPlayer(
         if (remoteMediaClient != null) {
             addRemoteMediaListener()
             setMetadataFromRemote()
+        }
+    }
+
+    suspend fun isBoundToCurrentSession(): Boolean {
+        return withContext(Dispatchers.Main) {
+            boundSession != null && boundSession === castSession
         }
     }
 
@@ -153,7 +163,7 @@ class CastPlayer(
         withContext(Dispatchers.Main) {
             episode?.let {
                 state = CastPlaybackState.BUFFERING
-                loadEpisode(it.uuid, currentPositionMs, true)
+                loadEpisode(it.uuid, currentPositionMs, true, prefetchCastUrl(it.uuid))
             }
         }
     }
@@ -170,8 +180,10 @@ class CastPlayer(
         withContext(Dispatchers.Main) {
             state = CastPlaybackState.STOPPED
             remoteListenerAdded = false
-            remoteMediaClient?.unregisterCallback(remoteMediaClientListener)
-            remoteMediaClient?.unregisterCallback(playPauseCallback)
+            val client = registeredClient ?: remoteMediaClient
+            client?.unregisterCallback(remoteMediaClientListener)
+            client?.unregisterCallback(playPauseCallback)
+            registeredClient = null
             playbackStatsCollector.onStop()
         }
     }
@@ -190,6 +202,23 @@ class CastPlayer(
 
     override val enforcesEpisodeBoundSeek: Boolean get() = true
 
+    // Upstream 8.26's signed-URL fetch, hoisted out of the seek's critical section:
+    // a suspension point inside `synchronized` is a compile error, and the fetch is
+    // the only suspension loadEpisode needs. Null means "not a UserEpisode" or the
+    // fetch failed; loadEpisode reports the failure through its own error paths.
+    private suspend fun prefetchCastUrl(episodeUuid: String): String? {
+        val ep = episode
+        if (ep !is UserEpisode || ep.uuid != episodeUuid) return null
+        if (ep.serverStatus != UserEpisodeServerStatus.UPLOADED) return null
+        return try {
+            withContext(Dispatchers.IO) { userEpisodeManager.getSignedPlaybackUrl(ep) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     override suspend fun seekToTimeMsIfEpisode(positionMs: Int, expectedEpisodeUuid: String): Player.EpisodeSeekOutcome {
         // THE SAME CONTRACT AS LocalPlayer, enforced here because a cast player can be RE-POINTED by
         // `setEpisode` while a seek is in flight.
@@ -199,6 +228,8 @@ class CastPlayer(
         //     waits for this; nothing here suspends.
         //   AFTER RELEASE -- WAIT for the receiver's result. The wait suspends, which a monitor cannot
         //     hold, and by then the request has been issued against the episode that was validated.
+        // Fetch BEFORE the lock: loadEpisode must not suspend inside `synchronized`.
+        val prefetchedUrl = prefetchCastUrl(expectedEpisodeUuid)
         val issued = withContext(Dispatchers.Main) {
             synchronized(episodeLock) {
                 if (localEpisodeUuid != expectedEpisodeUuid) {
@@ -235,7 +266,7 @@ class CastPlayer(
                     // THE LOAD IS ISSUED UNDER THIS BOUNDARY; its PendingResult is carried out so the
                     // check and the issue stay one step while the WAIT happens after release. A null
                     // PendingResult means no receiver took the request -- a refusal, not silent success.
-                    loadEpisode(local, positionMs, true)
+                    loadEpisode(local, positionMs, true, prefetchedUrl)
                         ?.let { Issued.Pending(pending = it, positionMs = before) }
                         ?: Issued.Refused
                 }
@@ -282,8 +313,8 @@ class CastPlayer(
                     .build()
                 remoteMediaClient?.seek(seekOptions)
             } else {
-                localEpisodeUuid?.let {
-                    loadEpisode(it, positionMs, true)
+                localEpisodeUuid?.let { uuid ->
+                    loadEpisode(uuid, positionMs, true, prefetchCastUrl(uuid))
                 }
             }
         }
@@ -353,8 +384,9 @@ class CastPlayer(
             return
         }
         remoteListenerAdded = true
-        remoteMediaClient?.registerCallback(remoteMediaClientListener)
-        remoteMediaClient?.registerCallback(playPauseCallback)
+        registeredClient = remoteMediaClient
+        registeredClient?.registerCallback(remoteMediaClientListener)
+        registeredClient?.registerCallback(playPauseCallback)
     }
 
     // Waits for a cast request's RESULT, reporting whether the receiver ACCEPTED it.
@@ -394,10 +426,14 @@ class CastPlayer(
     // refusal -- no episode, no podcast, no URL, an unsupported local file, no receiver -- and a caller
     // that treats "returned" as "loaded" reports a load that never happened. That is the same
     // "counting a non-event as delivered" defect as the unawaited seek.
+    // NON-SUSPENDING so it can issue under the caller's lock. Upstream 8.26 fetches
+    // the signed URL inside this function; ours hoists that suspension into
+    // prefetchCastUrl, called before the critical section, and the result is passed in.
     private fun loadEpisode(
         episodeUuid: String,
         currentPositionMs: Int,
         autoPlay: Boolean,
+        signedUrl: String?,
     ): com.google.android.gms.common.api.PendingResult<com.google.android.gms.cast.framework.media.RemoteMediaClient.MediaChannelResult>? {
         if (episodeUuid == remoteEpisodeUuid && autoPlay) {
             val client = remoteMediaClient ?: return null
@@ -419,7 +455,17 @@ class CastPlayer(
             onPlayerEvent(this, PlayerEvent.PlayerError("Unable to cast local file"))
             return null
         }
-        val mediaInfo = buildMediaInfo(url, episode, podcast)
+        // A cast device fetches the file itself and cannot send our auth header, so it needs a signed URL.
+        // The fetch itself happened in prefetchCastUrl, outside the caller's critical section.
+        val castUrl = if (episode is UserEpisode) {
+            signedUrl ?: run {
+                onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
+                return null
+            }
+        } else {
+            url
+        }
+        val mediaInfo = buildMediaInfo(castUrl, episode, podcast)
         val loadOptions = MediaLoadOptions.Builder()
             .setAutoplay(autoPlay)
             .setPlaybackRate(calcPlaybackSpeed())

@@ -37,6 +37,7 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackServiceErrorReporter
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -74,7 +75,6 @@ class PlaybackManagerEpisodeDuckVolumeTest {
 
     /** A hand-rolled fake: the volume write is REAL state, the pause is REAL state. */
     private inner class FakePlayer : Player {
-        override var isPip = false
         override val isRemote = false
         override val isStreaming = false
         override val filePath: String? = null
@@ -211,6 +211,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             browseTreeProvider = mock(),
             alternateEnclosureManager = alternateEnclosureManager,
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
+            playbackServiceErrorReporter = mock(),
         ).also { it.player = player }
     }
 
@@ -336,7 +337,6 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         override fun supportsVideo() = false
         override fun setPodcast(podcast: au.com.shiftyjelly.pocketcasts.models.entity.Podcast?) {}
         override fun setEpisode(episode: au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode, preferStream: Boolean) {}
-        override var isPip: Boolean = false
         override val isRemote = false
         override suspend fun isPlaying() = playingEvents.isNotEmpty()
         override fun setVolume(volume: Float) {

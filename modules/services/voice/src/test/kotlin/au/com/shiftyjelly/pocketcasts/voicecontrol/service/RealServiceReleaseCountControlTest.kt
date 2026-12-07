@@ -107,7 +107,6 @@ class RealServiceReleaseCountControlTest {
             )
         } finally {
             RecognizerReleaseProbe.throwAfterEffect = false
-            Unit
         }
     }
 

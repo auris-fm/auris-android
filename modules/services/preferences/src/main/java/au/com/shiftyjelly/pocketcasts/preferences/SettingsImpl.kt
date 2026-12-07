@@ -47,7 +47,6 @@ import au.com.shiftyjelly.pocketcasts.utils.config.FirebaseConfig
 import au.com.shiftyjelly.pocketcasts.utils.extensions.getString
 import au.com.shiftyjelly.pocketcasts.utils.extensions.splitIgnoreEmpty
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
-import com.jakewharton.rxrelay2.BehaviorRelay
 import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.nio.charset.Charset
@@ -90,7 +89,12 @@ class SettingsImpl @Inject constructor(
         private const val DONE_INITIAL_ONBOARDING_KEY = "CompletedOnboardingKey"
         private const val PROCESSED_SIGNOUT_KEY = "ProcessedSignout"
         private const val MIGRATED_VERSION_CODE_KEY = "MIGRATED_VERSION_CODE"
+        private const val REMOTE_CONFIG_FETCHED_VERSION_CODE_KEY = "RemoteConfigFetchedVersionCode"
         private const val NEEDS_LOGIN_PROMPT_AFTER_RESTORE_KEY = "NeedsLoginPromptAfterRestore"
+        private val newShelfItemPositions = mapOf(
+            ShelfItem.Transcript to 3,
+            ShelfItem.EpisodeChat to 4,
+        )
     }
 
     private var languageCode: String? = null
@@ -115,8 +119,8 @@ class SettingsImpl @Inject constructor(
 
     override val sessionIds get() = sessionIdsSetting.value
 
-    override val selectPodcastSortTypeObservable = BehaviorRelay.create<PodcastsSortType>().apply { accept(getSelectPodcastsSortType()) }
-    override val multiSelectItemsObservable = BehaviorRelay.create<List<String>>().apply { accept(getMultiSelectItems()) }
+    override val selectPodcastSortTypeFlow = MutableStateFlow(getSelectPodcastsSortType())
+    override val multiSelectItemsFlow = MutableStateFlow(getMultiSelectItems())
 
     override val shelfItems = UserSetting.PrefFromString(
         sharedPrefKey = "shelfItems",
@@ -125,12 +129,13 @@ class SettingsImpl @Inject constructor(
         fromString = { itemIdsString ->
             val decodedItems = itemIdsString.split(',').mapNotNull(ShelfItem::fromId)
             val missingItems = ShelfItem.entries - decodedItems
-            if (missingItems.contains(ShelfItem.Transcript)) {
-                // Add new item Transcript to the list of items at 4th position
-                return@PrefFromString decodedItems.toMutableList()
-                    .also { it.add(3, ShelfItem.Transcript) } + (missingItems - ShelfItem.Transcript)
+            val items = decodedItems.toMutableList()
+            newShelfItemPositions.forEach { (item, position) ->
+                if (item in missingItems) {
+                    items.add(position.coerceAtMost(items.size), item)
+                }
             }
-            decodedItems + missingItems
+            items + (missingItems - newShelfItemPositions.keys)
         },
         toString = { items ->
             val allItems = items.distinct() + (ShelfItem.entries - items)
@@ -261,7 +266,7 @@ class SettingsImpl @Inject constructor(
             putString(Settings.PREFERENCE_SELECT_PODCAST_LIBRARY_SORT, sortType.clientId.toString())
             apply()
         }
-        selectPodcastSortTypeObservable.accept(sortType)
+        selectPodcastSortTypeFlow.value = sortType
     }
 
     override fun getSelectPodcastsSortType(): PodcastsSortType {
@@ -687,7 +692,13 @@ class SettingsImpl @Inject constructor(
     )
 
     override val showGeneratedChapters: UserSetting<Boolean> = UserSetting.BoolPref(
-        sharedPrefKey = "showGeneratedChapters",
+        sharedPrefKey = "autoGenerateChapters",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val showWhatsNewDot: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = "showWhatsNewDot",
         defaultValue = true,
         sharedPrefs = sharedPreferences,
     )
@@ -802,6 +813,14 @@ class SettingsImpl @Inject constructor(
         setInt(MIGRATED_VERSION_CODE_KEY, versionCode)
     }
 
+    override fun getRemoteConfigFetchedVersionCode(): Int {
+        return getInt(REMOTE_CONFIG_FETCHED_VERSION_CODE_KEY, 0)
+    }
+
+    override fun setRemoteConfigFetchedVersionCode(versionCode: Int) {
+        setInt(REMOTE_CONFIG_FETCHED_VERSION_CODE_KEY, versionCode)
+    }
+
     override val podcastBadgeType = UserSetting.PrefFromInt<BadgeType>(
         sharedPrefKey = "PODCAST_BADGE_TYPE",
         defaultValue = BadgeType.defaultValue,
@@ -816,6 +835,12 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
         fromInt = { PodcastGridLayoutType.fromLayoutId(it) },
         toInt = { it.id },
+    )
+
+    override val hidePlayedPodcasts = UserSetting.BoolPref(
+        sharedPrefKey = "hide_played_podcasts",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
     )
 
     override fun getNotificationLastSeen(): Date? {
@@ -1353,7 +1378,7 @@ class SettingsImpl @Inject constructor(
 
     override fun setMultiSelectItems(items: List<String>) {
         setStringList("multi_select_items", items)
-        multiSelectItemsObservable.accept(items)
+        multiSelectItemsFlow.value = items
     }
 
     override val autoAddUpNextLimit = UserSetting.IntPref(
@@ -1417,7 +1442,7 @@ class SettingsImpl @Inject constructor(
         setInt(SHOWN_BATTERY_WARNING_KEY, max(0, value))
     }
 
-    override fun getTimesToShowBatteryWarning(): Int = getInt(SHOWN_BATTERY_WARNING_KEY, 4)
+    override fun getTimesToShowBatteryWarning(): Int = getInt(SHOWN_BATTERY_WARNING_KEY, 3)
 
     override val collectAnalytics = UserSetting.BoolPref(
         sharedPrefKey = "SendUsageStatsKey",
@@ -1615,9 +1640,34 @@ class SettingsImpl @Inject constructor(
         editor.apply()
     }
 
-    override val showReferralsTooltip: UserSetting<Boolean> = UserSetting.BoolPref(
-        sharedPrefKey = Settings.SHOW_REFERRALS_TOOLTIP,
-        defaultValue = true,
+    override val showSmartBookmarksTooltip: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = Settings.SHOW_SMART_BOOKMARKS_TOOLTIP,
+        // Defaults to false so fresh installs never see the tooltip, VersionMigrationsWorker enables it for upgrading users.
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val smartBookmarksTooltipDismissed: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = Settings.SMART_BOOKMARKS_TOOLTIP_DISMISSED,
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val episodeChatTooltipDismissed: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = Settings.EPISODE_CHAT_TOOLTIP_DISMISSED,
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val episodeChatBetaSheetSeen: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = Settings.EPISODE_CHAT_BETA_SHEET_SEEN,
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val episodeChatSurveySeen: UserSetting<Boolean> = UserSetting.BoolPref(
+        sharedPrefKey = Settings.EPISODE_CHAT_SURVEY_SEEN,
+        defaultValue = false,
         sharedPrefs = sharedPreferences,
     )
 
@@ -1654,6 +1704,18 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
         fromString = { value -> runCatching { Instant.parse(value) }.getOrDefault(Instant.EPOCH) },
         toString = { value -> value.toString() },
+    )
+
+    override val lastEoySyncYear = UserSetting.IntPref(
+        sharedPrefKey = "eoy_sync_year",
+        defaultValue = 2025,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val playback2026SheetShown = UserSetting.BoolPref(
+        sharedPrefKey = "playback_2026_sheet_shown",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
     )
 
     override val useRealTimeForPlaybackRemaingTime = UserSetting.BoolPref(

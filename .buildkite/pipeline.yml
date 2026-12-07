@@ -31,6 +31,10 @@ steps:
         artifact_paths:
           - "**/build/reports/lint-results*.*"
 
+  - label: ":fastlane: fastlane Helper Tests"
+    command: ruby fastlane/test/helpers_test.rb
+    plugins: [ $CI_TOOLKIT ]
+
   - label: 'Unit tests'
     command: ".buildkite/commands/run-unit-tests.sh"
     plugins: [ $CI_TOOLKIT ]
@@ -87,10 +91,16 @@ steps:
         artifact_paths:
           - "**/build/outputs/apk/**/*"
 
+      - label: "Assemble tv release APK"
+        command: ".buildkite/commands/assemble-release-apk.sh tv"
+        plugins: [ $CI_TOOLKIT ]
+        artifact_paths:
+          - "**/build/outputs/apk/**/*"
+
     ##########
     # Optional Prototype Builds
     #
-    # Builds all modules, uploads app to FAD and Wear and Automotive to S3
+    # Builds all modules, uploads app to FAD and Wear, Automotive and TV to S3
     ##########
   - group: Prototype Builds
     if: "build.pull_request.id != null || build.branch == 'main'"

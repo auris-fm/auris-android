@@ -53,6 +53,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -3280,6 +3281,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         // THE ESTIMATE MAP: a pair with the ad offset that is UNCOVERED on the playback clock
         // (12 s apart), so the target takes the estimate path and a correction loop exists.
@@ -3349,6 +3353,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 160.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 164.0, referenceTime = 104.0))
@@ -3414,6 +3421,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         // THE ESTIMATE MAP: a stale 60-second offset, so the target takes the estimate path and the
         // seek lands at playback 140 s for a reference target of 200 s.
@@ -3480,6 +3490,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 100.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 104.0, referenceTime = 104.0))
@@ -7256,7 +7269,6 @@ class CloudRouteSinkTest {
             }
             runTurn(testWireId, """{"type":"action","tool":"playback"}""")
             runTurn(hostileWireId, """{"type":"seek\u0000to\u00e9villain","x":1}""")
-            Unit
 
             val warnings = lines.filter { it.startsWith("Cloud route frame could not be decoded") }
             assertEquals(

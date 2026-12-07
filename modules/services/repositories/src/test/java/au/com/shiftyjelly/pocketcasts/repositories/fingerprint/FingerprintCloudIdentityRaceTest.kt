@@ -38,6 +38,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -206,7 +207,7 @@ class FingerprintCloudIdentityRaceTest {
 
         return FingerprintTimingManager(
             playbackManager = playbackManager,
-            referenceRetriever = FingerprintReferenceRetriever(OkHttpClient(), RuntimeEnvironment.getApplication()),
+            referenceRetriever = FingerprintReferenceRetriever(OkHttpClient(), RuntimeEnvironment.getApplication(), mock<EventHorizon>()),
             eventHorizon = mock(EventHorizon::class.java),
             context = RuntimeEnvironment.getApplication(),
             chapterManager = Lazy { chapterManager },
@@ -219,6 +220,9 @@ class FingerprintCloudIdentityRaceTest {
             cloudFetcher = source,
             cloudReferenceStore = emptyStore,
             decodePolicy = decodePolicy,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            },
             scope = scope,
             audioStreamOpener = object : AudioStreamOpener {
                 override suspend fun open(

@@ -127,7 +127,7 @@ jobs:
           exit 1
 
       - name: Push failed
-        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.push_succeeded != 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outcome != 'skipped' && steps.finalize.outputs.push_succeeded != 'true'
         run: |
           echo "::error::Upstream sync branch could not be pushed. See the PR body and workflow logs."
           exit 1

@@ -21,10 +21,11 @@ android {
         applicationId = project.property("applicationId").toString()
     }
 
-        // AGP 9.5 registers the Compose Preview runfiles task for every variant and
+    // AGP 9.5 registers the Compose Preview runfiles task for every variant and
     // refuses task creation unless every variant has unit tests that include
     // Android resources; with the configuration cache on (the default) even a
-    // bare `./gradlew :tasks` failed.
+    // bare `./gradlew :tasks` failed. Release unit tests are enabled here for
+    // that registration only; no lane or hook runs the aggregate `test` task.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -36,7 +37,7 @@ android {
         }
     }
 
-buildFeatures {
+    buildFeatures {
         buildConfig = true
         viewBinding = true
         compose = true

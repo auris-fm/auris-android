@@ -63,22 +63,28 @@ run_release_config() {
     # --no-configuration-cache: the warning is a CONFIGURATION-time print, and
     # a stored entry would replay the previous run's answer (with the empty
     # file the build would silently reuse the wired run's evaluation).
+    # The output is captured LOCALLY (the caller captures the function's
+    # stdout, so a variable written here would be lost) and echoed once, so the
+    # caller sees exactly what the assertions see.
+    local out
     if [ "${SKIP_SENTRY:-}" = true ]; then
-        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain \
-            -PskipSentryProguardMappingUpload=true 2>&1
+        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain \
+            -PskipSentryProguardMappingUpload=true 2>&1)"
     else
-        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1
+        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1)"
     fi
     # A gradle run that DIED (transient download failure, daemon lock, missing
     # SDK) produces output that carries none of the assertions' strings, so the
     # negative checks would pass vacuously while the positive ones fail with
-    # nothing to diagnose. Fail the step loudly if the run produced no BUILD
-    # banner at all, and on any failed positive check print the run's tail.
-    case "$RUN_OUT" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
-        echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring):" >&2
-        printf '%s\n' "$RUN_OUT" | tail -25 | sed 's/^/    /' >&2
-        exit 1 ;;
+    # nothing to diagnose. Fail loudly (RETURN 1, so the caller can exit the
+    # whole script -- an exit here would only end the $(...) subshell) if the
+    # run produced no BUILD banner at all.
+    case "$out" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
+        echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring); last lines:" >&2
+        printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
+        return 1 ;;
     esac
+    printf '%s\n' "$out"
 }
 
 if [ -f secret.properties ]; then
@@ -88,10 +94,9 @@ else
     trap 'rm -rf "$WORK"; rm -f secret.properties' EXIT
 fi
 
-RUN_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
+WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
-sentryAndroidProject=dummy-project')"
-WIRED_OUT="$RUN_OUT"
+sentryAndroidProject=dummy-project')" || exit 1
 # Other modules (wear/automotive) have their own project slugs this dummy file
 # does not carry, so they may still warn with their own missing list; THE APP
 # must not warn at all. The app's warning is the only one that can name
@@ -111,17 +116,15 @@ check "the value check can fail (prints value => caught)" yes \
   "$(printf 'org=not a real org value %s' "dummy-not-a-token" > "$WORK/leaky.txt"; \
      [ "$(has "$(cat "$WORK/leaky.txt")" "dummy-not-a-token")" = yes ] && echo yes || echo no)"
 
-RUN_OUT="$(run_release_config '')"
-EMPTY_OUT="$RUN_OUT"
+EMPTY_OUT="$(run_release_config '')" || exit 1
 check "an unwired release build DOES warn" yes "$(has "$EMPTY_OUT" "Sentry configuration not found")"
 check "the warning names the missing keys" yes "$(has "$EMPTY_OUT" "sentryAuthToken")"
 
 # 4. BEHAVIOUR: a DELIBERATE skip is not "configuration not found". With the
 #    keys present but the skip flag set, the app must say skipped, not missing.
-RUN_OUT="$(SKIP_SENTRY=true run_release_config 'sentryAuthToken=dummy-not-a-token
+SKIP_OUT="$(SKIP_SENTRY=true run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
-sentryAndroidProject=dummy-project')"
-SKIP_OUT="$RUN_OUT"
+sentryAndroidProject=dummy-project')" || exit 1
 check "a skip-flagged build reports skipped, not missing" yes \
   "$(has "$SKIP_OUT" "Sentry mapping upload skipped")"
 # THE APP must never claim missing configuration. (The bare claim can't be

@@ -19,6 +19,12 @@ check() {
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+# The controls must never modify the checkout's tracked gradle.properties: the
+# caps step appends at runtime on a throwaway CI checkout, but a control that
+# wrote here would push an appended block into the next commit. Hash before,
+# assert after (and the no-default-path guard below keeps a stray bare call
+# from writing anything at all).
+TRACKED_GRADLE_HASH_BEFORE="$(git -C "$DIR" hash-object gradle.properties)"
 cd "$WORK"
 
 CAPS="$DIR/.buildkite/commands/auris-release-jvm-caps.sh"
@@ -72,6 +78,16 @@ check "the widened check flags -Xmx2.5g" yes \
 check "the default total exceeds a 7 GiB agent" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"
 
+# 1a1. NO SILENT DEFAULT TARGET and append failures propagate: a bare call
+#      refuses (that is how an appended block once landed in the tracked
+#      file), and an unwritable target fails instead of pretending success.
+check "a bare call refuses (no guessed checkout path)" 1 \
+  "$(auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+mkdir -p ro-dir && chmod 555 ro-dir
+check "an unwritable target fails" 1 \
+  "$(AURIS_RELEASE_AGENT_RAM_GB=8 auris_append_release_jvm_caps ro-dir/caps.properties >/dev/null 2>&1; echo $?)"
+chmod 755 ro-dir
+
 # 1a2. UNKNOWN RAM is a failure, never a budget of zero: without sysctl and
 #     without the override the function must refuse, not guess.
 check "unknown RAM is refused" 1 \
@@ -92,9 +108,9 @@ check "a fitting budget is accepted on a bigger agent" 0 \
 #    (8.0 GiB need > 7 GiB have) instead of being silently rounded up to fit.
 check "a budget over the mini's RAM is rejected" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=8 AURIS_RELEASE_GRADLE_HEAP_GB=5 \
-      auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+      auris_append_release_jvm_caps caps-reject.properties >/dev/null 2>&1; echo $?)"
 check "a 7 GiB agent refuses the shipped budget (no round-up)" 1 \
-  "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+  "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"
 
 # 3. A rejected budget must not have written a properties file at all: a
 #    half-appended file would be a silently smaller heap.
@@ -105,7 +121,7 @@ check "a rejected budget writes no caps" "no" "$([ -f caps-bad.properties ] && e
 
 # 4. The failure says WHICH numbers did not fit (a bare "won't fit" is unusable).
 OUT="$(AURIS_RELEASE_AGENT_RAM_GB=8 AURIS_RELEASE_GRADLE_HEAP_GB=5 \
-  auris_append_release_jvm_caps 2>&1)"
+  auris_append_release_jvm_caps caps-reject.properties 2>&1)"
 case "$OUT" in
   *"need"*"GiB but the agent has"*) check "the rejection names both numbers" yes yes ;;
   *) check "the rejection names both numbers" yes "no ($OUT)" ;;
@@ -116,6 +132,10 @@ esac
 STEP="$DIR/.buildkite/commands/auris-release-aab.sh"
 check "the release step applies the caps" yes "$(grep -q 'auris_append_release_jvm_caps' "$STEP" && echo yes || echo no)"
 check "the release step no longer hard-codes -Xmx3g" no "$(grep -q '\-Xmx3g' "$STEP" && echo yes || echo no)"
+
+# The checkout's tracked gradle.properties must be exactly as it was.
+check "the tracked gradle.properties is untouched" yes \
+  "$([ "$(git -C "$DIR" hash-object gradle.properties)" = "$TRACKED_GRADLE_HASH_BEFORE" ] && echo yes || echo no)"
 
 echo "---"
 echo "passed: $PASS  failed: $FAIL"

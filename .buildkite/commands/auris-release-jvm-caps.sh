@@ -109,7 +109,15 @@ auris_release_jvm_caps_need_gb() {
 
 # Append the caps to a properties file and print what was chosen and why.
 auris_append_release_jvm_caps() {
-    local props_file="${1:-gradle.properties}"
+    # No default target: a caller that forgets the path would append into
+    # whatever checkout it stands in (that is how an appended caps block got
+    # committed to the tracked gradle.properties once). The release step and
+    # every control pass the path explicitly.
+    local props_file="${1:-}"
+    if [ -z "$props_file" ]; then
+        echo "--- FAIL: auris_append_release_jvm_caps needs an explicit properties path; refusing to guess a checkout file" >&2
+        return 1
+    fi
     local agent_gb need_gb
     agent_gb="$(auris_release_agent_ram_gb)"
     need_gb="$(auris_release_jvm_caps_need_gb)"
@@ -137,6 +145,5 @@ auris_append_release_jvm_caps() {
         "$(auris_release_gib_to_flag "$AURIS_RELEASE_GRADLE_CODECACHE_GB")" \
         "$(auris_release_gib_to_flag "$AURIS_RELEASE_KOTLIN_HEAP_GB")" \
         "$(auris_release_gib_to_flag "$AURIS_RELEASE_KOTLIN_METASPACE_GB")" \
-        "$AURIS_RELEASE_WORKERS" >> "$props_file"
-    return 0
+        "$AURIS_RELEASE_WORKERS" >> "$props_file" || return 1
 }

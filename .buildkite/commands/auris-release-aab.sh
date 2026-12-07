@@ -166,8 +166,9 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 # extension, which the root build feeds from that file (dependencies.gradle.kts
 # copies the keys into the root extras); the Gradle JVM's environment is not a
 # source. CI=true is set on the agent, so with the keys present the plugin
-# uploads the ProGuard mapping and source context during this build -- and the "Sentry configuration
-# not found" warning is gone by construction (one decision, one file). No skip
+# uploads the ProGuard mapping and source context during this build -- and the app's "Sentry
+# configuration not found" warning is gone by construction (one decision, one
+# file); :automotive and :wear still print theirs when their slugs are absent. No skip
 # flag: without the upload, crash reports arrive as unsymbolicated traces.
 # --stacktrace: #70's "Tag number over 30" had no stack, so the failing
 # parser was unidentifiable. A failed run must say exactly where it threw.

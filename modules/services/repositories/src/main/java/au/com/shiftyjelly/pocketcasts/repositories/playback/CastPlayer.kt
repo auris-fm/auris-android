@@ -475,7 +475,11 @@ class CastPlayer(
             when (val fetch = signedUrl) {
                 is SignedUrlFetch.Url -> fetch.url
                 is SignedUrlFetch.Failed -> {
-                    onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file: ${fetch.cause.javaClass.simpleName}: ${fetch.cause.message}"))
+                    // A signed URL is a credential: the cause's message can carry the request
+                    // URL, so the USER-VISIBLE error is produced by [Companion.cloudLoadErrorMessage]
+                    // (class name only) and the details go to the log URL-scrubbed.
+                    Timber.e(fetch.cause, "Signed-URL fetch failed for %s; detail: %s", episodeUuid, scrubCredential(fetch.cause.message))
+                    onPlayerEvent(this, PlayerEvent.PlayerError(cloudLoadErrorMessage(fetch.cause)))
                     return null
                 }
                 null -> {
@@ -659,6 +663,15 @@ class CastPlayer(
 
         /** How long to wait for a receiver to report a cast request's outcome. */
         private const val CAST_RESULT_TIMEOUT_MS = 5_000L
+
+        /** The user-visible failure text for a failed signed-URL fetch: the cause's class
+         *  name only, never its message -- a signed URL is a credential. */
+        internal fun cloudLoadErrorMessage(cause: Exception): String =
+            "Could not load cloud file (${cause.javaClass.simpleName})"
+
+        /** Strips URL-shaped substrings (credentials live in signed-URL query strings). */
+        internal fun scrubCredential(message: String?): String? =
+            message?.replace(Regex("https?://\\S+"), "<url>")
     }
 }
 

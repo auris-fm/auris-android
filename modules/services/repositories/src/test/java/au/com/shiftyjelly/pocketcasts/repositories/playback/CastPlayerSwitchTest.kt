@@ -31,3 +31,28 @@ class CastPlayerSwitchTest {
         assertFalse(castPlayerSwitchRequired(isCastConnected = false, isCastPlayer = false, isBoundToCurrentSession = false))
     }
 }
+
+class CastPlayerSignedUrlErrorTest {
+
+    @Test
+    fun `a cause whose message carries the signed URL never reaches the visible error`() {
+        val cause = java.io.IOException("GET https://gateway.example/file?token=SECRET-TOKEN failed")
+        val visible = CastPlayer.cloudLoadErrorMessage(cause)
+
+        assertTrue(
+            "the visible error must not carry the cause message (it can contain the signed URL): $visible",
+            !visible.contains("http") && !visible.contains("SECRET-TOKEN"),
+        )
+        assertTrue(
+            "the visible error must still name the cause class",
+            visible.contains("IOException"),
+        )
+    }
+
+    @Test
+    fun `the log detail is URL-scrubbed`() {
+        val scrubbed = CastPlayer.scrubCredential("GET https://gateway.example/file?token=SECRET-TOKEN failed")
+        assertTrue(!scrubbed!!.contains("SECRET-TOKEN") && scrubbed.contains("<url>"))
+        org.junit.Assert.assertNull(CastPlayer.scrubCredential(null))
+    }
+}

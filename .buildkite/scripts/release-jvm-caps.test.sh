@@ -54,7 +54,21 @@ check "the kotlin metaspace flag comes from the budget variable" \
 # EVERY written size flag must be whole: the JVM rejects fractional values
 # ("Invalid maximum heap size: -Xmx1.5g"), so a gib_to_flag regression would
 # break the Kotlin daemon at start -- the exact pressure this lane avoids.
-check "every size flag is whole m or g" "" "$(grep -oE '(Xmx|MaxMetaspaceSize|ReservedCodeCacheSize)=[^ ]*' caps-mini.properties | LC_ALL=C grep -vE '=[0-9]+[mg]$' | tr '\n' ' ')"
+# The pattern covers -Xmx too (no '=' there), or a fractional HEAP override
+# would slip through while the metaspace flags stayed clean.
+fractional_size_flags() { # file -> any written size flag that is not whole
+    grep -oE -- '(-Xmx|MaxMetaspaceSize=|ReservedCodeCacheSize=)[^ ]*' "$1" \
+        | LC_ALL=C grep -vE -- '^(-Xmx|MaxMetaspaceSize=|ReservedCodeCacheSize=)[0-9]+[mg]$' | tr '\n' ' '
+}
+check "every size flag is whole m or g" "" "$(fractional_size_flags caps-mini.properties)"
+
+# RED for the widened pattern: the pre-fix code wrote the Gradle heap raw
+# ("-Xmx${...}g"), which under a 2.5 override produced -Xmx2.5g -- the exact
+# case the old '=' patterns could not see. Simulate that line and require the
+# check to catch it.
+printf 'org.gradle.jvmargs=-Xmx2.5g\n' > caps-broken-heap.properties
+check "the widened check flags -Xmx2.5g" yes \
+  "$([ -n "$(fractional_size_flags caps-broken-heap.properties)" ] && echo yes || echo no)"
 check "the default total exceeds a 7 GiB agent" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"
 

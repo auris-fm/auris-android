@@ -1,6 +1,6 @@
 #!/bin/bash -eu
 
-# Auris is MOBILE ONLY (Merlin, 12-07): automotive, wear and TV are never built,
+# Auris is MOBILE ONLY: automotive, wear and TV are never built,
 # so the script accepts only the app module and the per-form-factor Gradle
 # properties are gone.
 APP="${1:?Expected the app module: app}"

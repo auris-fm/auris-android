@@ -79,7 +79,7 @@ steps:
         artifact_paths:
           - "**/build/outputs/apk/**/*"
 
-    # Auris is MOBILE ONLY (Merlin, 12-07): automotive, wear and TV are never
+    # Auris is MOBILE ONLY: automotive, wear and TV are never
     # built, so their release steps are removed entirely.
     ##########
     # Optional Prototype Builds

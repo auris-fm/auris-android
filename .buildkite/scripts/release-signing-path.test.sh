@@ -57,9 +57,6 @@ check yes "the broken upstream-only block would be caught (storeFile not from si
   "$(printf '%s\n' "$broken" | grep -q 'val storeFilePath = secretProperties.getProperty("signingKeyStoreFile"' && echo no || echo yes)"
 
 echo "---"
-echo "passed: $pass  failed: $fail"
-[ "$fail" -eq 0 ]
-
 # --- 5. The secrets fallback is signing-only -----------------------------------
 # The decrypted-dir secret.properties (what upstream's configure_apply writes in
 # CI) must contribute ONLY signing keys. If any other key could fall back to it,
@@ -73,3 +70,7 @@ check yes "the decrypted fallback is filtered to signing keys" \
 # that is exactly the too-wide fallback this check guards against.
 check no "the whole decrypted file is never merged unfiltered" \
   "$(grep -Eq 'putAll\(decryptedSecretProperties\)' dependencies.gradle.kts && echo yes || echo no)"
+
+echo "passed: $pass  failed: $fail"
+[ "$fail" -eq 0 ]
+

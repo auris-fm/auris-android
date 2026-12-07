@@ -41,7 +41,6 @@ cd "$WORK"
 mkdir -p repo && cd repo
 mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
-# The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
@@ -53,7 +52,8 @@ chmod +x .buildkite/scripts/native-deps.sh
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags.
 chmod +x .buildkite/commands/auris-release-aab.sh
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
-# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+# The release step sources the JVM-caps helper before building; carry it so the
+# step survives the source line. (Same reason as auris-require-interpreter.sh.)
 cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 mkdir -p pin-bin
@@ -131,6 +131,7 @@ export ANDROID_UPLOAD_KEYSTORE_B64="$(openssl base64 -A < "$WORK/good.keystore")
 export BUILDKITE_BUILD_PATH="$HANDOFF_ROOT"
 export BUILDKITE_BUILD_ID="$BUILD_ID"
 export BUILDKITE_BUILD_NUMBER=9452
+export AURIS_RELEASE_AGENT_RAM_GB=8
 
 # The signature verifier stub must not reject the fixture AAB; the step calls
 # it with a pinned cert it can't match, so stub at the invoked path (done above)

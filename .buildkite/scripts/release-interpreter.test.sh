@@ -36,7 +36,6 @@ FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_KEYTOOL")")"
 
 mkdir -p app .buildkite/commands .buildkite/scripts bin
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
-# The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
 # The release step sources the JVM-caps helper; carry it so the step survives the source line.
@@ -125,6 +124,7 @@ export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload
 export ANDROID_UPLOAD_KEY_PASSWORD=testpass
 export BUILDKITE_BUILD_NUMBER=9452
+export AURIS_RELEASE_AGENT_RAM_GB=8
 export JAVA_HOME="$FIXTURE_JAVA_HOME"
 
 aab() { # bin-path out-file

@@ -28,33 +28,51 @@ CAPS="$DIR/.buildkite/commands/auris-release-jvm-caps.sh"
 # shellcheck source=/dev/null
 . "$CAPS"
 
-# 1. THE MINI'S OWN BUDGET: the release stays on an 8 GB mini, and the defaults
+# 1. THE MINI'S OWN BUDGET: the release stays on an 8 GiB mini, and the defaults
 #    must fit it EXACTLY, counting every cap the script sets (3 heap + 1
 #    metaspace + 0.5 code cache + 1.5 Kotlin heap + 0.5 Kotlin metaspace +
-#    2x0.25 workers + 1 headroom = 8.0 GB). Nothing to override: the lane as
-#    shipped runs there.
-check "the shipped budget fits an 8 GB mini" 0 "$(auris_append_release_jvm_caps caps-mini.properties >/dev/null 2>&1; echo $?)"
+#    2x0.25 workers + 1 headroom = 8.0 GiB). Units are GiB END TO END:
+#    hw.memsize bytes / 1073741824 is GiB, and gradle -XmxNg is GiB too, so
+#    the refusal check is need <= have with no conversion on either side.
+check "the shipped budget fits an 8 GiB mini" 0 "$(auris_append_release_jvm_caps caps-mini.properties >/dev/null 2>&1; echo $?)"
 check "the daemon heap is the measured 3 GB" "org.gradle.jvmargs=-Xmx3g" "$(grep -o '^org.gradle.jvmargs=-Xmx[0-9]*g' caps-mini.properties)"
 check "the kotlin daemon cap is written" "kotlin.daemon.jvmargs=-Xmx1.5g" "$(grep -o '^kotlin.daemon.jvmargs=-Xmx[0-9.]*g' caps-mini.properties)"
 check "the worker cap is written" "org.gradle.workers.max=2" "$(grep '^org.gradle.workers.max=' caps-mini.properties)"
 
-# 1a. UNKNOWN RAM is a failure, never a budget of zero: without sysctl and
+# 1a. THE DEFAULT TOTAL IS PINNED AT EXACTLY 8.00 GiB: a dropped term (code
+#     cache or Kotlin metaspace) would still let an 8 GiB agent pass, so assert
+#     the SUM itself, not just acceptance.
+check "the shipped budget sums to exactly 8.00 GiB" "8.00" "$(auris_release_jvm_caps_need_gb)"
+check "the code-cache flag comes from the budget variable" \
+  "-XX:ReservedCodeCacheSize=512m" "$(grep -o '\-XX:ReservedCodeCacheSize=[^ ]*' caps-mini.properties)"
+check "the kotlin metaspace flag comes from the budget variable" \
+  "-XX:MaxMetaspaceSize=512m" "$(grep -o '^kotlin.daemon.jvmargs=.*' caps-mini.properties | grep -o '\-XX:MaxMetaspaceSize=[^ ]*')"
+check "the default total exceeds a 7 GiB agent" 1 \
+  "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps caps-7.properties >/dev/null 2>&1; echo $?)"
+
+# 1a2. UNKNOWN RAM is a failure, never a budget of zero: without sysctl and
 #     without the override the function must refuse, not guess.
 check "unknown RAM is refused" 1 \
   "$(unset AURIS_RELEASE_AGENT_RAM_GB; PATH=/nonexistent auris_append_release_jvm_caps caps-unknown.properties >/dev/null 2>&1; echo $?)"
 check "a refused budget writes no caps (unknown RAM)" no \
   "$([ -f caps-unknown.properties ] && grep -q 'org.gradle.jvmargs' caps-unknown.properties && echo yes || echo no)"
 
-# 1b. A larger agent also accepts it.
+# 1b. A larger agent also accepts it. And the unit ends line up: a 7 GiB
+#     override (what a 7.9 GiB machine rounds DOWN to) must be REFUSED -- the
+#     refusal check is strict on the GiB integer, never a rounded-up guess.
 check "a fitting budget is accepted on a bigger agent" 0 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=12 auris_append_release_jvm_caps caps-ok.properties >/dev/null 2>&1; echo $?)"
 
-# 2. An HONESTLY OVERSIZED budget on the 8 GB mini must be REJECTED: counting
-#    every cap, raising the daemon heap to 5 GB tips the sum to 9.0 GB -- more
-#    than the machine has, whatever ci-mon's co-tenants are doing.
+# 2. An HONESTLY OVERSIZED budget on the 8 GiB mini must be REJECTED: counting
+#    every cap, raising the daemon heap to 5 GiB tips the sum to 9.0 GiB -- more
+#    than the machine has, whatever ci-mon's co-tenants are doing. And the
+#    round-down direction is pinned: a 7 GiB agent refuses the SHIPPED budget
+#    (8.0 GiB need > 7 GiB have) instead of being silently rounded up to fit.
 check "a budget over the mini's RAM is rejected" 1 \
   "$(AURIS_RELEASE_AGENT_RAM_GB=8 AURIS_RELEASE_GRADLE_HEAP_GB=5 \
       auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
+check "a 7 GiB agent refuses the shipped budget (no round-up)" 1 \
+  "$(AURIS_RELEASE_AGENT_RAM_GB=7 auris_append_release_jvm_caps >/dev/null 2>&1; echo $?)"
 
 # 3. A rejected budget must not have written a properties file at all: a
 #    half-appended file would be a silently smaller heap.
@@ -67,7 +85,7 @@ check "a rejected budget writes no caps" "no" "$([ -f caps-bad.properties ] && e
 OUT="$(AURIS_RELEASE_AGENT_RAM_GB=8 AURIS_RELEASE_GRADLE_HEAP_GB=5 \
   auris_append_release_jvm_caps 2>&1)"
 case "$OUT" in
-  *"need"*"GB but the agent has"*) check "the rejection names both numbers" yes yes ;;
+  *"need"*"GiB but the agent has"*) check "the rejection names both numbers" yes yes ;;
   *) check "the rejection names both numbers" yes "no ($OUT)" ;;
 esac
 

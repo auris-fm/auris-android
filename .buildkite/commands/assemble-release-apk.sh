@@ -1,6 +1,16 @@
 #!/bin/bash -eu
 
-if "$(dirname "${BASH_SOURCE[0]}")/should-skip-job.sh" --job-type build; then
+APP="${1:?Expected an app module: app, automotive, wear, or tv}"
+GRADLE_PROPERTIES=(-PskipSentryProguardMappingUpload=true)
+case "$APP" in
+  app) ;;
+  automotive) GRADLE_PROPERTIES+=(-PIS_AUTOMOTIVE_BUILD=true) ;;
+  wear) GRADLE_PROPERTIES+=(-PIS_WEAR_BUILD=true) ;;
+  tv) GRADLE_PROPERTIES+=(-PIS_TV_BUILD=true) ;;
+  *) echo "Unsupported app module: $APP" >&2; exit 1 ;;
+esac
+
+if "$(dirname "${BASH_SOURCE[0]}")/should-skip-job.sh" --job-type "$APP-build"; then
   exit 0
 fi
 
@@ -16,8 +26,12 @@ bundle exec fastlane run configure_apply
 
 echo "--- ⚙️ Building release variant"
 
+<<<<<<< HEAD
 # No proxy strip here, unlike the AAB lane: this build sets
 # -PskipSentryProguardMappingUpload=true, so nothing in it calls sentry-cli
 # and the strip has nothing to fix. The strip stays scoped to the lane that
 # needs direct egress.
 ./gradlew "$1:assembleRelease" -PskipSentryProguardMappingUpload=true
+=======
+./gradlew "$APP:assembleRelease" "${GRADLE_PROPERTIES[@]}"
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993

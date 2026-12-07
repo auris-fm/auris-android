@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManagerImpl
 import au.com.shiftyjelly.pocketcasts.servers.di.NetworkModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
+import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import java.net.HttpURLConnection
@@ -49,7 +50,11 @@ internal class SyncAccountTest {
         val okhttpCache = NetworkModule.createCache(folder = "TestCache", context = context, cacheSizeInMB = 10)
 
         val accountManager = AccountManager.get(context)
+<<<<<<< HEAD
         val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, mock())
+=======
+        val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         val syncAccountManager = SyncAccountManagerImpl(mock(), accountManager)
 
         syncManager = SyncManagerImpl(

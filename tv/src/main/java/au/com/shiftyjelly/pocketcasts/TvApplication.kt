@@ -3,22 +3,37 @@ package au.com.shiftyjelly.pocketcasts
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+<<<<<<< HEAD
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
+=======
+import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
+import au.com.shiftyjelly.pocketcasts.crashlogging.InitializeRemoteLogging
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelper
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackServiceToggle
+import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.utils.ChainedExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.TimberDebugTree
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.DefaultReleaseFeatureProvider
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.FirebaseRemoteFeatureProvider
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.PreferencesFeatureProvider
+import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+import au.com.shiftyjelly.pocketcasts.utils.log.LogBufferUncaughtExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.log.RxJavaUncaughtExceptionHandling
+import com.google.firebase.FirebaseApp
 import dagger.hilt.android.HiltAndroidApp
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.rx2.asFlow
 import timber.log.Timber
 
 @HiltAndroidApp
@@ -40,6 +55,16 @@ class TvApplication :
 
     @Inject lateinit var preferencesFeatureProvider: PreferencesFeatureProvider
 
+    @Inject lateinit var analyticsController: AnalyticsController
+
+    @Inject lateinit var syncManager: SyncManager
+
+    @Inject lateinit var settings: Settings
+
+    @Inject lateinit var appLifecycleObserver: TvAppLifecycleObserver
+
+    @Inject lateinit var initializeRemoteLogging: InitializeRemoteLogging
+
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -48,14 +73,43 @@ class TvApplication :
             Timber.plant(TimberDebugTree())
         }
         RxJavaUncaughtExceptionHandling.setUp()
+        setupCrashLogging()
         setupFeatureFlags()
+        setupAnalytics()
         notificationHelper.setupNotificationChannels()
+        appLifecycleObserver.setup()
         PlaybackServiceToggle.ensureCorrectServiceEnabled(this)
         cloudPrefetchObserver.start()
         // setup() subscribes the Up Next queue's sync pipeline itself, so there must be no
         // separate UpNextQueue.setupBlocking() call on TV.
         applicationScope.launch {
             playbackManager.setup()
+        }
+    }
+
+    private fun setupCrashLogging() {
+        LogBuffer.setup(File(filesDir, "logs").absolutePath)
+        val exceptionHandler = ChainedExceptionHandler(
+            listOfNotNull(
+                LogBufferUncaughtExceptionHandler(),
+                Thread.getDefaultUncaughtExceptionHandler(),
+            ),
+        )
+        Thread.setDefaultUncaughtExceptionHandler(exceptionHandler)
+        initializeRemoteLogging()
+        FirebaseApp.initializeApp(this)
+    }
+
+    private fun setupAnalytics() {
+        analyticsController.clearAllData()
+        analyticsController.refreshMetadata()
+        applicationScope.launch {
+            combine(
+                syncManager.isLoggedInObservable.asFlow(),
+                settings.cachedSubscription.flow,
+            ) { isLoggedIn, subscription -> isLoggedIn to subscription }
+                .distinctUntilChanged()
+                .collect { analyticsController.refreshMetadata() }
         }
     }
 

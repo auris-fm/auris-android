@@ -8,9 +8,14 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.ExoPlayerDataSourceF
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
+<<<<<<< HEAD
+=======
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintDecodePolicy
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintPolicy
 import com.automattic.eventhorizon.EventHorizon
+import com.automattic.eventhorizon.GeneratedChaptersDownloadTriggerType
 import dagger.Lazy
 import java.util.Date
 import kotlin.time.Duration.Companion.seconds
@@ -49,10 +54,15 @@ class DriftFilterTest {
             settings = mock(Settings::class.java),
             dataSourceFactory = Lazy { mock(ExoPlayerDataSourceFactory::class.java) },
             pcmTap = FingerprintPcmTap(),
+<<<<<<< HEAD
             cloudConfig = mock(SharedPreferencesCloudConfig::class.java),
             cloudFetcher = mock(CloudFingerprintReferenceFetcher::class.java),
             cloudReferenceStore = mock(CloudReferenceStore::class.java),
             decodePolicy = decodePolicy,
+=======
+            decodePolicy = decodePolicy,
+            generatedChaptersAvailability = mock(GeneratedChaptersAvailability::class.java),
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -262,7 +272,11 @@ class DriftFilterTest {
         val restricted = buildManager(FingerprintPolicy.TAP_ONLY)
         val episode = PodcastEpisode(uuid = "episode-uuid", publishedDate = Date())
 
+<<<<<<< HEAD
         val result = restricted.resolvePlaybackTime(episode, 100.seconds)
+=======
+        val result = restricted.resolvePlaybackTime(episode, 100.seconds, GeneratedChaptersDownloadTriggerType.ChapterTap)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 
         assertEquals(
             ChapterSeekResult.Unresolved(ChapterSeekResult.REASON_UNSUPPORTED_DEVICE),

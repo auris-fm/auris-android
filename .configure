@@ -1,11 +1,11 @@
 {
   "project_name": "pocketcasts-android",
   "branch": "trunk",
-  "pinned_hash": "c65d2bd5456a8d0d33d675376b182cd9b529e397",
+  "pinned_hash": "12c7a2c1ffc0b6d593a0dcc32c41383755b2662e",
   "files_to_copy": [
     {
       "file": "android/pocket-casts/secret.properties",
-      "destination": "secret.properties",
+      "destination": "~/.configure/pocket-casts-android/secrets/secret.properties",
       "encrypt": true
     },
     {
@@ -27,6 +27,24 @@
       "file": "android/pocket-casts/google-services.json",
       "destination": "tv/google-services.json",
       "encrypt": true
+<<<<<<< HEAD
+=======
+    },
+    {
+      "file": "android/pocket-casts/google-upload-credentials.json",
+      "destination": "google-upload-credentials.json",
+      "encrypt": true
+    },
+    {
+      "file": "android/pocket-casts/firebase.secrets.json",
+      "destination": ".configure-files/firebase.secrets.json",
+      "encrypt": true
+    },
+    {
+      "file": "android/pocket-casts/android.keystore",
+      "destination": "~/.configure/pocket-casts-android/secrets/upload.jks",
+      "encrypt": true
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
   ],
   "file_dependencies": []

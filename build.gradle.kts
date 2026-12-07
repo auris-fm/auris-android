@@ -13,6 +13,7 @@ import com.google.devtools.ksp.gradle.KspExtension
 import com.google.devtools.ksp.gradle.KspGradleSubplugin
 import io.sentry.android.gradle.extensions.InstrumentationFeature
 import io.sentry.android.gradle.extensions.SentryPluginExtension
+import io.sentry.android.gradle.tasks.SentryCliExecTask
 import java.util.EnumSet
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
@@ -75,6 +76,21 @@ dependencyAnalysis {
                 // Mockito Android is incorrectly reported
                 // We need it to run instrumentation tests that mock Android classes
                 exclude("org.mockito:mockito-android")
+                // Multiplatform artifact that the plugin only sees as its Android variant
+                exclude("sh.calvin.reorderable:reorderable")
+            }
+        }
+
+        // The Hilt Gradle plugin fails the build without hilt-android, even when no code uses it directly
+        listOf(
+            ":modules:services:coroutines",
+            ":modules:services:media-noop",
+            ":modules:services:payment",
+        ).forEach { path ->
+            project(path) {
+                onUnusedDependencies {
+                    exclude("com.google.dagger:hilt-android")
+                }
             }
         }
 
@@ -195,16 +211,6 @@ tasks.withType(SpotlessTask::class.java).configureEach {
 
 val javaTarget = JvmTarget.fromTarget(libs.versions.java.get())
 
-allprojects {
-    configurations.configureEach {
-        resolutionStrategy.eachDependency {
-            if (requested.name.startsWith("kotlin-stdlib")) {
-                useVersion(libs.versions.kotlin.asProvider().get())
-            }
-        }
-    }
-}
-
 subprojects {
     apply(plugin = rootProject.libs.plugins.dependency.analysis.get().pluginId)
 
@@ -213,9 +219,6 @@ subprojects {
             compilerOptions {
                 jvmTarget.set(javaTarget)
                 allWarningsAsErrors.set(true)
-                freeCompilerArgs.addAll(
-                    "-Xannotation-default-target=param-property",
-                )
                 optIn.addAll("kotlin.RequiresOptIn")
             }
         }
@@ -465,6 +468,18 @@ subprojects {
             }
         }
 
+        // Without the upload key a release build still succeeds, unsigned, and only fails once something uploads it.
+        tasks.matching { it.name.matches(Regex("package(Release|Prototype)(Bundle)?")) }.configureEach {
+            doFirst {
+                if (!canSignRelease) {
+                    throw GradleException(
+                        "The upload keystore or its credentials are missing, so this release build would not be signed. " +
+                            "Please run `bundle exec fastlane run configure_apply` to apply secrets.",
+                    )
+                }
+            }
+        }
+
         // Set Gradle property 'au.com.shiftyjelly.pocketcasts.leakcanary=true' to enable Leak Canary.
         // You can do this using the gradle.properties file or any other available Gradle mechanism.
         // See: https://docs.gradle.org/current/userguide/build_environment.html#sec:project_properties
@@ -532,10 +547,15 @@ data class SentryConfigState(
 }
 
 fun Project.applyCommonSentryConfiguration() {
+<<<<<<< HEAD
     val state = sentryConfigurationState(this)
+=======
+    val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull?.trim()?.ifEmpty { null }
+
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     extensions.getByType(SentryPluginExtension::class.java).apply {
-        authToken = project.findProperty("sentryAuthToken")?.toString()
-        org = project.findProperty("sentryOrg")?.toString()
+        authToken = sentryAuthToken
+        org = "a8c"
 
         val shouldUploadDebugFiles = state.uploadEnabled
         // The module warning guards must read THIS decision, not re-derive it
@@ -555,6 +575,17 @@ fun Project.applyCommonSentryConfiguration() {
         autoInstallation.enabled = false
         includeDependenciesReport = false
         ignoredBuildTypes = setOf("debug", "debugProd", "prototype")
+    }
+
+    tasks.withType<SentryCliExecTask>().configureEach {
+        doFirst {
+            if (sentryAuthToken == null) {
+                throw GradleException(
+                    "SENTRY_AUTH_TOKEN is not set (or is blank). Export it to upload debug files to Sentry, " +
+                        "or pass -PskipSentryProguardMappingUpload=true to skip the upload.",
+                )
+            }
+        }
     }
 }
 

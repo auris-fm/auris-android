@@ -9,7 +9,7 @@ plugins {
 }
 
 sentry {
-    projectName = project.findProperty("sentryAutomotiveProject")?.toString()
+    projectName = "pocket-casts-automotive"
 }
 
 android {
@@ -38,6 +38,7 @@ android {
 
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+<<<<<<< HEAD
 
             // ONE decision, made once in root build.gradle.kts (see the comment in
             // app/build.gradle.kts): credentials come from secret.properties via the root
@@ -58,6 +59,8 @@ android {
                     "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         }
     }
 
@@ -85,27 +88,21 @@ dependencies {
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.preference.ktx)
-    implementation(libs.androidx.swiperefreshlayout)
-    implementation(libs.androidx.viewpager)
     implementation(libs.automattic.crashlogging)
     implementation(libs.compose.material)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.core)
-    implementation(libs.coroutines.rx2)
+    implementation(libs.coroutines.reactive)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
     implementation(libs.encryptedlogging)
-    implementation(libs.fragment.compose)
     implementation(libs.guava)
     implementation(libs.hilt.work)
-    implementation(libs.lifecycle.reactivestreams.ktx)
     implementation(libs.material)
     implementation(libs.material.progressbar)
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.extractor)
-    implementation(libs.media3.ui)
     implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.retrofit)
@@ -146,10 +143,7 @@ dependencies {
     androidTestImplementation(libs.androidx.annotation)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
-    androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.mockito.core)
-    androidTestImplementation(libs.mockito.kotlin)
 }
 
 apply(plugin = "com.google.gms.google-services")

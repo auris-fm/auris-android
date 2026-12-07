@@ -662,6 +662,7 @@
     </issue>
 
     <issue
+<<<<<<< HEAD
         id="ObsoleteSdkInt"
         message="Unnecessary; `SDK_INT` is always >= 35"
         errorLine1="    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; useDynamicColors) {"
@@ -686,6 +687,12 @@
     <issue
         id="ObsoleteSdkInt"
         message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 35. Merge all the resources in this folder into `mipmap-anydpi`.">
+=======
+        id="ExtraTranslation"
+        message="&quot;player_tab_playing&quot; is translated here but not found in default locale"
+        errorLine1="    &lt;string name=&quot;player_tab_playing&quot;>@string/player_tab_playing_wide&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         <location
             file="src/main/res/mipmap-anydpi-v26"/>
     </issue>

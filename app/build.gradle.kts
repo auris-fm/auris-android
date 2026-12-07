@@ -9,7 +9,7 @@ plugins {
 }
 
 sentry {
-    projectName = project.findProperty("sentryAndroidProject")?.toString()
+    projectName = "pocket-casts-android"
 }
 
 android {
@@ -54,6 +54,7 @@ android {
 
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+<<<<<<< HEAD
 
             // ONE decision, made once in root build.gradle.kts: the plugin's credentials come
             // from secret.properties (copied into the root extras by dependencies.gradle.kts),
@@ -76,6 +77,8 @@ android {
                     "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         }
     }
 
@@ -101,11 +104,14 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.core)
-    implementation(libs.coroutines.reactive)
     implementation(libs.coroutines.rx2)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.datastore)?.because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+    constraints {
+        implementation(libs.datastore) {
+            because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+        }
+    }
     implementation(libs.encryptedlogging)
     implementation(libs.firebase.config)
     implementation(libs.fragment.ktx)
@@ -115,7 +121,6 @@ dependencies {
     implementation(libs.horologist.datalayer)
     implementation(libs.lifecycle.reactivestreams.ktx)
     implementation(libs.material)
-    implementation(libs.media3.extractor)
     implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.play.cast)
@@ -174,21 +179,21 @@ dependencies {
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)
 
-    androidTestImplementation(libs.androidx.preference.ktx)
-    androidTestImplementation(libs.androidx.recyclerview)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
-    androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
+<<<<<<< HEAD
     androidTestImplementation(libs.lifecycle.process)
     androidTestImplementation(libs.androidx.uiautomator)
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     androidTestImplementation(libs.compose.activity)
     androidTestImplementation(libs.compose.ui.test.junit)
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(libs.jsonassert)
     androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.hilt.navigation.compose)
+    androidTestImplementation(libs.hilt.lifecycle.viewmodel.compose)
     androidTestImplementation(libs.mockito.android)
     androidTestImplementation(libs.mockito.core)
     androidTestImplementation(libs.mockito.kotlin)

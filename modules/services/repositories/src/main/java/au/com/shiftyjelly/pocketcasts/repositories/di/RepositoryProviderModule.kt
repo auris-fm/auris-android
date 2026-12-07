@@ -6,8 +6,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import au.com.shiftyjelly.pocketcasts.payment.PaymentClient
 import au.com.shiftyjelly.pocketcasts.payment.PaymentDataSource
+<<<<<<< HEAD
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
 import au.com.shiftyjelly.pocketcasts.repositories.BuildConfig
+=======
+import au.com.shiftyjelly.pocketcasts.payment.mock.MockBillingSettings
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import au.com.shiftyjelly.pocketcasts.repositories.lists.ListRepository
 import au.com.shiftyjelly.pocketcasts.repositories.payment.AnalyticsPaymentListener
 import au.com.shiftyjelly.pocketcasts.repositories.payment.LoggingPaymentListener
@@ -60,7 +64,9 @@ class RepositoryProviderModule {
     fun providePaymentDataSource(
         @ApplicationContext context: Context,
         listeners: Set<@JvmSuppressWildcards PaymentClient.Listener>,
+        mockBillingSettings: MockBillingSettings,
     ): PaymentDataSource {
+<<<<<<< HEAD
         // Exact match, no suffix stripping: the pre-existing intent is
         // billing on the release applicationId only — variant builds
         // (.debug, .tv, unit tests) deliberately take the fake path.
@@ -69,6 +75,9 @@ class RepositoryProviderModule {
         } else {
             PaymentDataSource.fake()
         }
+=======
+        return PaymentDataSource.switchable(context, listeners, mockBillingSettings)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Provides

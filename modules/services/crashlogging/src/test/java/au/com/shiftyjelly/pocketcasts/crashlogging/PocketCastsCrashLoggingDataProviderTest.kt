@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.crashlogging
 
 import app.cash.turbine.test
 import au.com.shiftyjelly.pocketcasts.crashlogging.PocketCastsCrashLoggingDataProvider.Companion.GLOBAL_TAG_APP_PLATFORM
+import au.com.shiftyjelly.pocketcasts.crashlogging.PocketCastsCrashLoggingDataProvider.Companion.GLOBAL_TAG_INSTALL_SOURCE
 import au.com.shiftyjelly.pocketcasts.crashlogging.fakes.FakeBuildDataProvider
 import au.com.shiftyjelly.pocketcasts.crashlogging.fakes.FakeCrashReportPermissionCheck
 import au.com.shiftyjelly.pocketcasts.crashlogging.fakes.FakeEncryptedLogging
@@ -15,7 +16,11 @@ import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+<<<<<<< HEAD
 import org.junit.Assert.assertTrue
+=======
+import org.junit.Assert.assertFalse
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.junit.Before
 import org.junit.Test
 
@@ -29,6 +34,7 @@ class PocketCastsCrashLoggingDataProviderTest {
 
     @Before
     fun setUp() {
+<<<<<<< HEAD
         sut = PocketCastsCrashLoggingDataProvider(
             fakeObserveUser,
             FakeCrashReportPermissionCheck(),
@@ -38,7 +44,20 @@ class PocketCastsCrashLoggingDataProviderTest {
             localeProvider = { null },
             connectionStatusProvider = { true },
         )
+=======
+        sut = createSut()
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
+
+    private fun createSut() = PocketCastsCrashLoggingDataProvider(
+        fakeObserveUser,
+        FakeCrashReportPermissionCheck(),
+        fakeBuildDataProvider,
+        FakeEncryptedLogging(),
+        File.createTempFile("test", "test"),
+        localeProvider = { null },
+        connectionStatusProvider = { true },
+    )
 
     @Test
     fun `should provide specific error sampling for mobile platform`() {
@@ -71,6 +90,23 @@ class PocketCastsCrashLoggingDataProviderTest {
                 "mobile",
             )
         }
+    }
+
+    @Test
+    fun `should attach install source tag when available`() = runTest {
+        fakeBuildDataProvider.installSource = "amazon_appstore"
+
+        assertEquals(
+            "amazon_appstore",
+            createSut().applicationContextProvider.last()[GLOBAL_TAG_INSTALL_SOURCE],
+        )
+    }
+
+    @Test
+    fun `should not attach install source tag when unavailable`() = runTest {
+        fakeBuildDataProvider.installSource = null
+
+        assertFalse(createSut().applicationContextProvider.last().containsKey(GLOBAL_TAG_INSTALL_SOURCE))
     }
 
     @Test

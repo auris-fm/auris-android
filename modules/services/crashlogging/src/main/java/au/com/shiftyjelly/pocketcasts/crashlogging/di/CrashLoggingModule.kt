@@ -11,6 +11,8 @@ import au.com.shiftyjelly.pocketcasts.crashlogging.KeyGuardedEncryptedLogging
 import au.com.shiftyjelly.pocketcasts.crashlogging.LocaleProvider
 import au.com.shiftyjelly.pocketcasts.crashlogging.LogQueueing
 import au.com.shiftyjelly.pocketcasts.crashlogging.PocketCastsCrashLoggingDataProvider
+import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
+import au.com.shiftyjelly.pocketcasts.utils.Util
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.android.tracks.crashlogging.CrashLoggingProvider
 import com.automattic.encryptedlogging.EncryptedLogging
@@ -48,6 +50,7 @@ abstract class CrashLoggingModule {
         }
 
         @Provides
+<<<<<<< HEAD
         fun provideLogQueueing(encryptedLogging: EncryptedLogging): LogQueueing {
             // The guarded instance answers for itself; anything else always accepts.
             return encryptedLogging as? LogQueueing ?: object : LogQueueing {
@@ -60,8 +63,16 @@ abstract class CrashLoggingModule {
 
         @Provides
         fun provideBuildDataProvider(): BuildDataProvider {
+=======
+        fun provideBuildDataProvider(@ApplicationContext context: Context): BuildDataProvider {
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             return object : BuildDataProvider {
                 override val buildPlatform: String = BuildConfig.BUILD_PLATFORM
+                override val installSource: String? = if (Util.getAppPlatform(context) == AppPlatform.Tv) {
+                    Util.getInstallSource(context).analyticsValue
+                } else {
+                    null
+                }
             }
         }
 

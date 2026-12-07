@@ -1,12 +1,27 @@
 package au.com.shiftyjelly.pocketcasts.repositories.playback
 
 import android.content.Intent
+<<<<<<< HEAD
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerBroadcastReceiver.Companion.INTENT_ACTION_SKIP_FORWARD
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerBroadcastReceiver.Companion.INTENT_EXTRA_SECONDS
+=======
+import au.com.shiftyjelly.pocketcasts.analytics.SourceView
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerBroadcastReceiver.Companion.INTENT_ACTION_SKIP_FORWARD
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerBroadcastReceiver.Companion.INTENT_EXTRA_SECONDS
+import kotlinx.coroutines.flow.MutableStateFlow
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+<<<<<<< HEAD
+=======
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -54,5 +69,35 @@ class PlayerBroadcastReceiverTest {
         assertEquals(3_600, skipIntent().putExtra(INTENT_EXTRA_SECONDS, 3_600).skipAmountSecondsOrNull())
     }
 
+<<<<<<< HEAD
+=======
+    @Test
+    fun `notification dismissal while the service is in the foreground does not pause`() {
+        val playbackManager = playbackManager(isServiceForeground = true)
+
+        playbackManager.onPlaybackNotificationDismissed(SourceView.PLAYER_BROADCAST_ACTION)
+
+        verify(playbackManager, never()).pause(any(), any())
+    }
+
+    @Test
+    fun `notification dismissal while the service is not in the foreground pauses`() {
+        val playbackManager = playbackManager(isServiceForeground = false)
+
+        playbackManager.onPlaybackNotificationDismissed(SourceView.PLAYER_BROADCAST_ACTION)
+
+        verify(playbackManager).pause(sourceView = SourceView.PLAYER_BROADCAST_ACTION)
+    }
+
+    private fun playbackManager(isServiceForeground: Boolean): PlaybackManager {
+        val mediaSessionManager = mock<MediaSessionManager> {
+            on { this.isServiceForeground } doReturn MutableStateFlow(isServiceForeground)
+        }
+        return mock {
+            on { this.mediaSessionManager } doReturn mediaSessionManager
+        }
+    }
+
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     private fun skipIntent() = Intent(INTENT_ACTION_SKIP_FORWARD)
 }

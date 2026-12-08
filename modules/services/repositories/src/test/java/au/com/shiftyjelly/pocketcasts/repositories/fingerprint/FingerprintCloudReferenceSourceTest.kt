@@ -29,6 +29,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 import uniffi.fingerprint_uniffi.CheckpointMatcher
@@ -71,6 +72,9 @@ class FingerprintCloudReferenceSourceTest {
             cloudFetcher = CloudFingerprintReferenceFetcher(alwaysMintToken()),
             cloudReferenceStore = store,
             decodePolicy = mock(FingerprintDecodePolicy::class.java),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            },
             scope = scope,
         )
     }

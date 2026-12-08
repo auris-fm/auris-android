@@ -51,6 +51,8 @@ jobs:
       # The Sentry-contract control configures the real project (Gradle help on :app),
       # so it needs the toolchain the repo pins.
       - run: bash .buildkite/scripts/release-sentry-contract.test.sh
+      # The signing-path control: the lane-written keystore path must be the one Gradle reads.
+      - run: bash .buildkite/scripts/release-signing-path.test.sh
 
 
   play-api-surface:

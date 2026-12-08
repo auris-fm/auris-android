@@ -16,6 +16,8 @@ import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.toDurationFromNow
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.EventHorizon
@@ -31,7 +33,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.reactive.asFlow
-import kotlinx.coroutines.rx2.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -97,11 +98,16 @@ class AccountDetailsViewModel @Inject constructor(
             return@map null
         }
 
+        val offer = if (FeatureFlag.isEnabled(Feature.INTRO_PLUS_OFFER_ENABLED)) {
+            SubscriptionOffer.IntroOffer
+        } else {
+            SubscriptionOffer.Trial
+        }
         subscriptionPlans
             .findOfferPlan(
                 tier = SubscriptionTier.Plus,
                 billingCycle = BillingCycle.Yearly,
-                offer = SubscriptionOffer.Trial,
+                offer = offer,
             )
             .getOrNull()
             ?.let { OnboardingSubscriptionPlan.create(plan = it).getOrNull() }
@@ -164,7 +170,7 @@ class AccountDetailsViewModel @Inject constructor(
     fun deleteAccount() {
         viewModelScope.launch {
             try {
-                val response = withContext(Dispatchers.IO) { syncManager.deleteAccountRxSingle().await() }
+                val response = withContext(Dispatchers.IO) { syncManager.deleteAccount() }
                 val success = response.success ?: false
                 deleteAccountState.value = if (success) {
                     DeleteAccountState.Success("OK")

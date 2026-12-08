@@ -9,6 +9,8 @@ plugins {
 }
 
 sentry {
+    // Project slug from secret.properties via the root extras (never hard-coded: the
+    // release lane picks the per-flavor project from the same file as the auth token).
     projectName = project.findProperty("sentryAndroidProject")?.toString()
 }
 
@@ -35,6 +37,22 @@ android {
         buildConfig = true
         viewBinding = true
         compose = true
+    }
+
+    // AGP 9.5 registers the Compose Preview runfiles task (generate*ComposePreviewRunfiles)
+    // for every variant and REFUSES task creation unless every variant has unit tests that
+    // include Android resources; with the configuration cache on (the default) even a bare
+    // `./gradlew :app:tasks` failed. Release unit tests are off by default, so they are
+    // enabled here to satisfy the task registration (never run by any lane).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
     }
 
     buildTypes {
@@ -101,11 +119,14 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.core)
-    implementation(libs.coroutines.reactive)
     implementation(libs.coroutines.rx2)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.datastore)?.because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+    constraints {
+        implementation(libs.datastore) {
+            because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+        }
+    }
     implementation(libs.encryptedlogging)
     implementation(libs.firebase.config)
     implementation(libs.fragment.ktx)
@@ -115,7 +136,6 @@ dependencies {
     implementation(libs.horologist.datalayer)
     implementation(libs.lifecycle.reactivestreams.ktx)
     implementation(libs.material)
-    implementation(libs.media3.extractor)
     implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.play.cast)
@@ -174,11 +194,10 @@ dependencies {
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)
 
-    androidTestImplementation(libs.androidx.preference.ktx)
-    androidTestImplementation(libs.androidx.recyclerview)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
+    // Auris device tests use GrantPermissionRule (mic permission gates).
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.lifecycle.process)
@@ -188,7 +207,7 @@ dependencies {
     androidTestImplementation(libs.coroutines.test)
     androidTestImplementation(libs.jsonassert)
     androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.hilt.navigation.compose)
+    androidTestImplementation(libs.hilt.lifecycle.viewmodel.compose)
     androidTestImplementation(libs.mockito.android)
     androidTestImplementation(libs.mockito.core)
     androidTestImplementation(libs.mockito.kotlin)

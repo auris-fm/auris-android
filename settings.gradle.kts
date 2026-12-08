@@ -17,7 +17,7 @@ pluginManagement {
 }
 
 plugins {
-    id("com.gradle.develocity").version("4.2.1")
+    id("com.gradle.develocity").version("4.5.0")
     id("com.gradle.common-custom-user-data-gradle-plugin").version("2.4.0")
 }
 
@@ -35,6 +35,14 @@ dependencyResolutionManagement {
             }
         }
         maven { setUrl("https://jitpack.io") }
+        maven {
+            // Prebuilt Pocket Casts client libraries, such as Playback (https://github.com/Automattic/pocket-casts-client-dependencies).
+            // Pinned to the commit that published the version in libs.versions.toml, so the artifacts can't change underneath us.
+            setUrl("https://raw.githubusercontent.com/Automattic/pocket-casts-client-dependencies/08483e6cb80852b84e1330dfd5374e8898be2b30/android/maven")
+            content {
+                includeGroup("com.automattic.pocketcasts")
+            }
+        }
     }
 }
 
@@ -96,15 +104,19 @@ include(":modules:services:voice")
 include(":modules:services:sharedtest")
 
 val developerProperties = loadPropertiesFromFile(File("${rootDir.path}/developer.properties"))
-val secretsFile = File("${rootDir.path}/secret.properties")
+val decryptedSecretsDir = File(System.getProperty("user.home"), ".configure/pocket-casts-android/secrets")
+val secretsFile = File(decryptedSecretsDir, "secret.properties")
 val secretProperties = loadPropertiesFromFile(secretsFile)
 // Build-time secrets reach the build through dependencies.gradle.kts, which copies the keys it
 // needs from secret.properties into the root project's extra properties; subproject findProperty
-// sees those. The release lane writes this file from AURIS_SECRET_PROPERTIES and fail-fast-gates
-// on the Sentry keys, so the root extras carry exactly what the lane verified.
+// sees those. The release lanes (auris-release-aab.sh, auris-release-apk) write this file from
+// AURIS_SECRET_PROPERTIES — signingKeyStoreFile pointing at the keystore they stage, plus the
+// sentry keys — and fail-fast-gate on the Sentry keys, so the root extras (storeFile included)
+// carry exactly what the lane verified.
 val useRemoteBuildCacheLocally = "use_remote_build_cache_locally"
 
 gradle.extra["isCi"] = System.getenv("CI")?.toBoolean() ?: false
+gradle.extra["decryptedSecretsDir"] = decryptedSecretsDir
 gradle.extra["develocityToken"] = secretProperties.getProperty("develocityToken")
 gradle.extra["measureBuildsEnabled"] = secretProperties.getProperty("measureBuildsEnabled")
 
@@ -153,7 +165,7 @@ private fun assertSecretsApplied() {
 private fun assertJava21Amazon() {
     val version = System.getProperty("java.version")
     val vendor = System.getProperty("java.vendor")
-    val expectedJdkVersion = "21.0.6"
+    val expectedJdkVersion = "21.0.13"
 
     if (!(version.contains(expectedJdkVersion) && vendor.contains("amazon", ignoreCase = true))) {
         logger.error("Java version: $version, vendor: $vendor")

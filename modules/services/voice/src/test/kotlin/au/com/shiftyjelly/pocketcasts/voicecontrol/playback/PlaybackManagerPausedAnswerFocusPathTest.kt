@@ -41,7 +41,6 @@ class PlaybackManagerPausedAnswerFocusPathTest {
     }
 
     private inner class FakePlayer : Player {
-        override var isPip = false
         override val isRemote = false
         override val isStreaming = false
         override val filePath: String? = null
@@ -116,6 +115,7 @@ class PlaybackManagerPausedAnswerFocusPathTest {
             browseTreeProvider = mock(),
             alternateEnclosureManager = mock(),
             generatedChapterSeeker = mock<dagger.Lazy<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker>>(),
+            playbackServiceErrorReporter = mock(),
         ).also { it.player = player }
     }
 

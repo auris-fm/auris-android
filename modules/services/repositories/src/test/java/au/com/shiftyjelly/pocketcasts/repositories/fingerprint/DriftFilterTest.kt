@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
+import org.mockito.kotlin.mock
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
@@ -8,9 +9,11 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.ExoPlayerDataSourceF
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintDecodePolicy
 import au.com.shiftyjelly.pocketcasts.utils.fingerprint.FingerprintPolicy
 import com.automattic.eventhorizon.EventHorizon
+import com.automattic.eventhorizon.GeneratedChaptersDownloadTriggerType
 import dagger.Lazy
 import java.util.Date
 import kotlin.time.Duration.Companion.seconds
@@ -23,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 
 class DriftFilterTest {
@@ -53,6 +57,7 @@ class DriftFilterTest {
             cloudFetcher = mock(CloudFingerprintReferenceFetcher::class.java),
             cloudReferenceStore = mock(CloudReferenceStore::class.java),
             decodePolicy = decodePolicy,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<GeneratedChaptersAvailability> { on { isAllowed() } doReturn true },
         )
     }
 
@@ -262,7 +267,7 @@ class DriftFilterTest {
         val restricted = buildManager(FingerprintPolicy.TAP_ONLY)
         val episode = PodcastEpisode(uuid = "episode-uuid", publishedDate = Date())
 
-        val result = restricted.resolvePlaybackTime(episode, 100.seconds)
+        val result = restricted.resolvePlaybackTime(episode, 100.seconds, GeneratedChaptersDownloadTriggerType.ChapterTap)
 
         assertEquals(
             ChapterSeekResult.Unresolved(ChapterSeekResult.REASON_UNSUPPORTED_DEVICE),

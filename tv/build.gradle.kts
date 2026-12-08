@@ -2,8 +2,13 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.sentry)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.google.services)
+}
+
+sentry {
+    projectName = "pocket-casts-tv"
 }
 
 android {
@@ -13,6 +18,22 @@ android {
         minSdk = project.property("minSdkVersionTv") as Int
         targetSdk = project.property("targetSdkVersionTv") as Int
         applicationId = project.property("applicationId").toString()
+    }
+
+    // AGP 9.5 registers the Compose Preview runfiles task for every variant and
+    // refuses task creation unless every variant has unit tests that include
+    // Android resources; with the configuration cache on (the default) even a
+    // bare `./gradlew :tasks` failed. Release unit tests are enabled here for
+    // that registration only; no lane or hook runs the aggregate `test` task.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
     }
 
     buildFeatures {
@@ -59,21 +80,27 @@ dependencies {
     implementation(libs.coroutines.rx2)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.hilt.navigation.compose)
+    implementation(libs.hilt.lifecycle.viewmodel.compose)
     implementation(libs.hilt.work)
     implementation(libs.work.runtime)
     implementation(libs.navigation.compose)
+    implementation(libs.lifecycle.process)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.timber)
     implementation(libs.coil.compose)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.ui.compose)
     implementation(libs.tv.material)
 
     implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.config)
 
     implementation(projects.modules.features.shared)
     implementation(projects.modules.services.analytics)
     implementation(projects.modules.services.compose)
+    implementation(projects.modules.services.crashlogging)
     implementation(projects.modules.services.images)
     implementation(projects.modules.services.localization)
     implementation(projects.modules.services.qr)

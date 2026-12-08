@@ -114,6 +114,7 @@ dependencies {
     testImplementation(libs.okHttp.mockwebserver)
     testImplementation(libs.turbine)
     testImplementation(projects.modules.services.sharedtest)
+    testImplementation(libs.coil)
 }
 
 // Ensure Gradle tracks native source file changes for build-cache invalidation.

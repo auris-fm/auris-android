@@ -341,7 +341,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
-     * STALE AND FRESH AFTER THE ERROR (spec 39716d0d's controls, on real engine epochs):
+     * STALE AND FRESH AFTER THE ERROR (on real engine epochs):
      * the interrupt holds the obligation, the error terminal renders its own failure, and
      * then speech started at or before that render is the late tail — discarded silently,
      * including an utterance carried from an EARLIER speech (no onset of its own) — while
@@ -399,7 +399,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
-     * A BY_TERMINAL DISCARD DOES NOT CLOSE THE WINDOW (reviewer f9bf0416 case): a pause can
+     * A BY_TERMINAL DISCARD DOES NOT CLOSE THE WINDOW: a pause can
      * split the interrupting speech into two segments, both started before the error render.
      * The first tail discards and the window STAYS OPEN, so the second tail still compares,
      * still discards silently — and speech that started after the render then submits.
@@ -452,7 +452,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
-     * A FRESH SUBMIT DOES NOT CLOSE THE WINDOW (spec 418b3a86): the error terminal renders
+     * A FRESH SUBMIT DOES NOT CLOSE THE WINDOW: the error terminal renders
      * once, a fresh utterance dispatches, and THEN the interrupt's late tail still gates,
      * still compares (its epoch is at or below the recorded one), and still discards
      * silently — the window closed on the discard, not on the fresh utterance's submit.
@@ -503,7 +503,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
-     * A TURN WITH NO SPEECH EPOCH SUBMITS (spec 418b3a86, iOS parity): a turn the engine
+     * A TURN WITH NO SPEECH EPOCH SUBMITS (matching the iOS lane): a turn the engine
      * raised no SpeechStarted for carries null and is not the failed turn's tail — it must
      * not be dropped. Every production dispatch stamps the epoch, so null means "no
      * identity to compare", not "stale speech". (RED before the flip: null conservatively

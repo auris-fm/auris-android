@@ -642,7 +642,10 @@ class CloudRouteSink internal constructor(
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
             if (outcome == SettlementOutcome.SETTLED) {
                 // A normally settled interrupt (the predecessor's `done` arrived) has no
-                // obligation left to enforce: clear it.
+                // obligation left to enforce: clear it. State hygiene — no reader of a
+                // settled obligation exists today (the gate sees an already-completed
+                // SETTLED and dispatches; the next onset replaces the object), but leaving
+                // it held would let a future settle-path reader act on a dead turn.
                 turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             } else {
                 // The claim was recorded atomically with the settlement's completion; read it
@@ -661,12 +664,16 @@ class CloudRouteSink internal constructor(
                 } else {
                     // THE DISCARD closes the window — for REFUSED and BY_SUCCESSOR claims one
                     // held utterance is the whole tail. A BY_TERMINAL discard stays open (see
-                    // above). The obligation is consumed here.
+                    // above) — the obligation is consumed here — and its teardown is skipped:
+                    // the claim exists only because the predecessor's OWN error terminal
+                    // already ran, which ended its transport; with transcription sequential
+                    // no other turn is live, so terminating here could only kill a turn that
+                    // is not ours to kill.
                     if (claim != FailureClaim.BY_TERMINAL) {
                         turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+                        activeTransport.getAndSet(null)?.terminate()
+                        transportByRequestId.clear()
                     }
-                    activeTransport.getAndSet(null)?.terminate()
-                    transportByRequestId.clear()
                     Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
                     return CloudTurnResult(
                         feedback = when (claim) {

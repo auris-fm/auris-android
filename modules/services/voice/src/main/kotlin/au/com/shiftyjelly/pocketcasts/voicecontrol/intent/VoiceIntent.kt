@@ -122,6 +122,15 @@ sealed interface VoiceIntent {
          */
         val preparedTurn: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn? = null,
         /**
+         * PER-SPEECH IDENTITY (one failure per interrupt): the speech episode this utterance
+         * was captured in, frozen by the engine at `SpeechStarted` and carried to the cloud
+         * sink. The settlement gate compares it against the speech the interrupted turn's
+         * failure landed in, so a NEW speech episode after a failure submits while the failed
+         * speech's own late tail is discarded. Null when unknown: the gate keeps the
+         * obligation (conservative).
+         */
+        val speechEpoch: Long? = null,
+        /**
          * The LOGICAL request this dispatch belongs to, when it is a retry of one.
          *
          * IDENTICAL WORDS ARE NOT THE SAME REQUEST: two separate user acts can say the same thing, and

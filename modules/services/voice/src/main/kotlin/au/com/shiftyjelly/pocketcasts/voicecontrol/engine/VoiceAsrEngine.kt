@@ -237,6 +237,13 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
+    /** Per-speech counter (one failure per interrupt); frozen per utterance in [utteranceSpeechEpoch]. */
+    private val speechEpochCounter = java.util.concurrent.atomic.AtomicLong()
+
+    /** The speech epoch of the utterance being captured, frozen synchronously at SpeechStarted. */
+    @Volatile
+    private var utteranceSpeechEpoch: Long = 0L
+
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
 
@@ -369,6 +376,13 @@ class VoiceAsrEngine @Inject constructor(
                 voiceAudioProcessor.startProcessing().collect { result ->
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
+                            // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
+                            // opens a speech episode, bumped SYNCHRONOUSLY here and frozen for THIS
+                            // utterance — independent of the barge-in gate below, whose verdict (and
+                            // whose job) may reject or never run: an utterance whose onset the gate
+                            // rejects still carries its own epoch, so a fresh question after a failure
+                            // always submits. The value rides the utterance's cloud intent.
+                            utteranceSpeechEpoch = speechEpochCounter.incrementAndGet()
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -1409,6 +1423,8 @@ class VoiceAsrEngine @Inject constructor(
                         intent.copy(
                             request = input.sourceTranscript ?: input.routerTranscript,
                             sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                            // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
+                            speechEpoch = utteranceSpeechEpoch.takeIf { it > 0 },
                         )
                     } else {
                         intent
@@ -1524,6 +1540,8 @@ class VoiceAsrEngine @Inject constructor(
                         // logical request as the recognition it follows, so a retry of that request
                         // names one identity rather than two.
                         logicalRequestId = admittedId,
+                        // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
+                        speechEpoch = utteranceSpeechEpoch.takeIf { it > 0 },
                     ),
                     admittedId,
                 )

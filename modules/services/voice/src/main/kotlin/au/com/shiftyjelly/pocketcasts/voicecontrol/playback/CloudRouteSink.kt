@@ -653,7 +653,20 @@ class CloudRouteSink internal constructor(
             // Claim and render time are read under the SAME lock settle recorded them with,
             // after the await: settle records the pair BEFORE completing the deferred, so a
             // gate resumed on another dispatcher never sees a completed outcome with no claim.
-            val (claim, failureAtMs) = turnMutex.withLock { held.failureClaim to held.failureAtMs }
+            // Decide-and-record happens in THIS hold: a terminal landing between separate
+            // read and record holds (right at the bound) would record BY_TERMINAL and speak,
+            // and a later gate hold could then overwrite it with BY_SUCCESSOR and also play
+            // the earcon — two failures. One hold makes either the terminal's claim win (and
+            // the gate consumes it) or the gate's BY_SUCCESSOR win (and the provoked
+            // terminal stay silent), never both.
+            val (claim, failureAtMs) = turnMutex.withLock {
+                val c = held.failureClaim
+                if (c == FailureClaim.NONE) {
+                    held.failureClaim = FailureClaim.BY_SUCCESSOR
+                    lastFailureClaim = held.requestId to FailureClaim.BY_SUCCESSOR
+                }
+                held.failureClaim to held.failureAtMs
+            }
             if (outcome == SettlementOutcome.SETTLED) {
                 // A normally settled interrupt (the predecessor's `done` arrived) has no
                 // obligation left to enforce: clear it. State hygiene — no reader of a
@@ -682,23 +695,11 @@ class CloudRouteSink internal constructor(
                     // no other turn is live, so terminating here could only kill a turn that
                     // is not ours to kill.
                     //
-                    // A NO-CLAIM discard (bound expired, or the transport died before any
-                    // terminal) is the gate reporting first: record BY_SUCCESSOR BEFORE the
-                    // teardown. Terminating the predecessor's transport makes it emit
-                    // `connection_lost`, and that provoked terminal reaches
-                    // settleInterruptedTurn — with no claim recorded it would speak the error
-                    // line as a SECOND failure. With the claim recorded (settlement and
-                    // lastFailureClaim, under this mutex), the provoked terminal sees
-                    // "already reported by the successor's discard" and stays silent: the
-                    // gate's earcon below is the one failure.
-                    if (claim == FailureClaim.NONE) {
-                        turnMutex.withLock {
-                            if (interruptSettlement === held) {
-                                held.failureClaim = FailureClaim.BY_SUCCESSOR
-                                lastFailureClaim = held.requestId to FailureClaim.BY_SUCCESSOR
-                            }
-                        }
-                    }
+                    // The gate read and recorded the claim in the SAME hold above: a NONE
+                    // claim became BY_SUCCESSOR here (the gate reporting first), so the
+                    // teardown below cannot provoke a second failure — the predecessor's
+                    // `connection_lost` settles through `lastFailureClaim` and stays silent,
+                    // and the earcon below is the one failure.
                     if (claim != FailureClaim.BY_TERMINAL) {
                         turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
                         activeTransport.getAndSet(null)?.terminate()

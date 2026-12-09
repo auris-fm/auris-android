@@ -128,6 +128,36 @@ int main() {
 
     processor.stop();
 
+    // OBSERVABLE-PATH RING DROP: the timestamp mapping is gated by the same continuity
+    // check. A capture that EXPOSES a stream clock but has dropped samples would otherwise
+    // map the diverged read cursor onto the stream's frame position and stamp an invented
+    // early time — on the path most devices take.
+    std::printf("native VAD: a ring drop stamps the observable path UNKNOWN too\n");
+    class ObservableDiscontinuousCapture : public FakeCapture {
+    public:
+        bool sampleAccountingContinuous() const override { return false; }
+        CaptureClock captureClock() const override {
+            CaptureClock c;
+            c.observable = true;
+            c.timestampNs = static_cast<int64_t>(monotonicNowMs()) * 1'000'000LL;
+            c.framePosition = 48;
+            c.sampleRate = 16000;
+            return c;
+        }
+    } observableDroppedCapture;
+    NativeVadProcessor observableDroppedProcessor(&observableDroppedCapture);
+    check(observableDroppedProcessor.start(), "the observable dropped-ring processor started");
+    append(observableDroppedCapture.script, 6, 4000);
+    append(observableDroppedCapture.script, 12, 0);
+    event = 0;
+    raisedAtMs = -1;
+    for (int attempt = 0; attempt < 100 && event != 1; attempt++) {
+        event = observableDroppedProcessor.waitForEvent(200, &generation, &raisedAtMs);
+    }
+    check(event == 1, "the observable-path SpeechStarted event was raised");
+    check(raisedAtMs == 0, "the observable-path dropped-ring onset stamp is UNKNOWN (0), not a mapped stream time");
+    observableDroppedProcessor.stop();
+
     // RING DROP: once sample accounting is discontinuous, the ring cursor and the stream
     // position have diverged and the backlog fallback would stamp an INVENTED time that can
     // only err early -- an early stamp makes speech after the failure's render look like the

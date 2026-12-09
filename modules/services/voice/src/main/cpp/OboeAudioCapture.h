@@ -219,7 +219,7 @@ public:
      * paired as one" failure the alignment exists to avoid, reached by sequencing instead of by a
      * missing value.
      */
-    CaptureClock captureClock() const;
+    virtual CaptureClock captureClock() const;
 
     /**
      * Installs [stream] as the live stream, with [deviceId] as the device it reports.

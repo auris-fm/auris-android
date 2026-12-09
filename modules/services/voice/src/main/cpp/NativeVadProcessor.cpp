@@ -402,23 +402,26 @@ void NativeVadProcessor::runLoop() {
         // captureClock() is called from where its contract requires.
         const int64_t chunkReadAtMs = monoTimeMs();
         int64_t onsetFrameMs;
-        const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
-        if (captureClock.observable) {
-            onsetFrameMs = (captureClock.timestampNs
-                + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
-                    * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
-        } else if (mCapture->sampleAccountingContinuous()) {
-            const int64_t backlogSamples =
-                mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
-            onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
-        } else {
-            // Sample accounting is NOT continuous: the ring dropped frames, so the cursor and
-            // the stream position have diverged and any backlog arithmetic would stamp an
-            // invented time that can only err EARLY (an early stamp makes post-render speech
-            // look like the interrupted turn's tail and silently discard it). Stamp UNKNOWN:
-            // the engine maps 0 to a null onset and the sink submits the turn — a genuine
-            // follow-up is never lost to a broken estimate.
+        // Sample accounting gates BOTH stamp paths: once the ring dropped frames the read
+        // cursor and the stream position have diverged, so the timestamp mapping (cursor
+        // position onto the stream's frame position) is as untrustworthy as the backlog
+        // arithmetic — and BOTH would stamp an invented time that can only err EARLY (an
+        // early stamp makes post-render speech look like the interrupted turn's tail and
+        // silently discard it). Stamp UNKNOWN instead: the engine maps 0 to a null onset and
+        // the sink submits the turn — a genuine follow-up is never lost to a broken estimate.
+        if (!mCapture->sampleAccountingContinuous()) {
             onsetFrameMs = 0;
+        } else {
+            const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
+            if (captureClock.observable) {
+                onsetFrameMs = (captureClock.timestampNs
+                    + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
+                        * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
+            } else {
+                const int64_t backlogSamples =
+                    mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
+                onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
+            }
         }
 
 

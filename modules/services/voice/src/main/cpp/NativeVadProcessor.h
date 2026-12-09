@@ -246,10 +246,13 @@ private:
     struct PendingEvent {
         int32_t code;
         int32_t generation; // the utterance generation the event belongs to
-        // Monotonic boot-time ms (CLOCK_BOOTTIME, the same clock as Android's
-        // SystemClock.elapsedRealtime) read where the event was RAISED on the audio/VAD
-        // thread - not when the Kotlin consumer later pops it, which can be seconds later
-        // if recognition was in flight. This is the per-speech onset identity.
+        // Monotonic ms read where the event was RAISED on the audio/VAD thread - not when
+        // the Kotlin consumer later pops it, which can be seconds later if recognition was
+        // in flight. ONLY the SpeechStarted stamp (code 1) is the per-speech onset identity,
+        // and it is CLOCK_MONOTONIC (the capture-clock observation or the monoTimeMs
+        // fallback), the domain the cloud sink's tail gate renders against. The other
+        // events' stamps are CLOCK_BOOTTIME raise times that no consumer compares against
+        // a Kotlin clock.
         int64_t raisedAtMs;
     };
     std::deque<PendingEvent> mPendingEvents;

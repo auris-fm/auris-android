@@ -53,7 +53,7 @@ class EnergyVoiceAudioSegmenter internal constructor(
                 speechStartTimeMs = System.currentTimeMillis()
             }
             // The onset stamp is read HERE, where the detector classifies the frame — the
-            // monotonic boot clock, the same one the cloud sink renders against.
+            // CLOCK_MONOTONIC domain the cloud sink's tail gate renders against.
             return if (speechFrames == 1) {
                 VoiceSegmenterResult.SpeechStarted(startedAtMs = monotonicNowMs())
             } else {

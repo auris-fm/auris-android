@@ -407,10 +407,18 @@ void NativeVadProcessor::runLoop() {
             onsetFrameMs = (captureClock.timestampNs
                 + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
                     * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
-        } else {
+        } else if (mCapture->sampleAccountingContinuous()) {
             const int64_t backlogSamples =
                 mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
             onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
+        } else {
+            // Sample accounting is NOT continuous: the ring dropped frames, so the cursor and
+            // the stream position have diverged and any backlog arithmetic would stamp an
+            // invented time that can only err EARLY (an early stamp makes post-render speech
+            // look like the interrupted turn's tail and silently discard it). Stamp UNKNOWN:
+            // the engine maps 0 to a null onset and the sink submits the turn — a genuine
+            // follow-up is never lost to a broken estimate.
+            onsetFrameMs = 0;
         }
 
 

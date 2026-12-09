@@ -506,6 +506,60 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /**
+     * THE BOUND EXPIRY'S TEARDOWN MUST NOT PROVOKE A SECOND FAILURE: when the settlement
+     * bound expires with no claim recorded, the gate's discard reports the failure (error
+     * earcon) and terminates the predecessor's transport. That terminate makes the transport
+     * emit `connection_lost`, whose terminal reaches settleInterruptedTurn — with the claim
+     * not recorded first it would speak the error line as a SECOND failure. The gate records
+     * BY_SUCCESSOR before clearing/terminating, so the provoked terminal sees "already
+     * reported" and stays silent: exactly one failure.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.DelicateCoroutinesApi::class)
+    @Test
+    fun `bound expiry then the provoked connection_lost is exactly one failure - the predecessor stays silent`() = kotlinx.coroutines.test.runTest {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        // An OPEN stream that stays silent through the settlement bound: the socket is up
+        // but the predecessor's exchange never settles.
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = stream.completingAtTerminal(), interruptAccepted = true)
+        val sink = deps.sink(authFrames, interrupts)
+
+        var feedbackA: VoiceResponse? = null
+        var feedbackB: VoiceResponse? = null
+        val turnA = launch { feedbackA = sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechStartedAtMs = deps.engineSpeechStarted()).feedback }
+        runCurrent()
+        org.mockito.kotlin.verify(player).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        val followUp = launch { feedbackB = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS).feedback }
+        // The bound expires in VIRTUAL time: no real waiting.
+        testScheduler.advanceTimeBy(3_000)
+        testScheduler.runCurrent()
+        assertEquals("the bound-expired follow-up reports the discard (error earcon)", VoiceResponse.Earcon(EarconId.ERROR), feedbackB)
+
+        // The teardown's provoked terminal: the terminated transport's exchange ends with the
+        // client-authored connection_lost.
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
+        testScheduler.runCurrent()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "the provoked connection_lost stays silent - the gate's earcon was the one failure",
+            VoiceResponse.Silent,
+            feedbackA,
+        )
+        assertEquals("the follow-up was never dispatched", 1, authFrames.size)
+    }
+
+    /**
      * PER-SPEECH IDENTITY IS THE PHYSICAL ONSET, NOT WHEN THE FLOW PROCESSED IT: a segment
      * whose speech started during the interrupted turn's recognition raises its VAD onset
      * BEFORE the error renders, but the engine's sequential capture flow only reaches the
@@ -1454,8 +1508,8 @@ internal class CloudRouteSinkBargeInTest {
         var successor: CloudTurnResult? = null
         val followUp = launch { successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS) }
         // The bound expires in VIRTUAL time: no real waiting.
-        advanceTimeBy(3_000)
-        runCurrent()
+        testScheduler.advanceTimeBy(3_000)
+        testScheduler.runCurrent()
         assertEquals(
             "a bound-expired settlement is a failure: the follow-up reports local generic failure",
             false,

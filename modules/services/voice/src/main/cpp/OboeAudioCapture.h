@@ -139,7 +139,7 @@ public:
      * the same identification). A capture restart builds a new capture, ring, stream and VAD
      * together, so both epochs restart together.
      */
-    bool sampleAccountingContinuous() const {
+    virtual bool sampleAccountingContinuous() const {
         // TWO independent ways continuity can break, and BOTH must be clear. The ring flag catches a
         // drop the ring itself performed; the xrun count catches a drop the HAL performed before the
         // samples ever reached us (an overrun discards input when nobody read in time). The second

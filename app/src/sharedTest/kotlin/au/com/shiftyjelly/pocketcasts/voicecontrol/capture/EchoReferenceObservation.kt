@@ -103,7 +103,7 @@ private class ActiveEchoReference(private val reference: () -> PlaybackReference
 
     @Synchronized
     fun onEvent(event: VoiceSegmenterResult): EchoReferenceObservation? = when (event) {
-        VoiceSegmenterResult.SpeechStarted -> {
+        VoiceSegmenterResult.SpeechStarted(startedAtMs = 0L) -> {
             started = true
             best = null
             bestSpan = -1

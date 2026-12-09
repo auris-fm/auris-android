@@ -681,6 +681,24 @@ class CloudRouteSink internal constructor(
                     // already ran, which ended its transport; with transcription sequential
                     // no other turn is live, so terminating here could only kill a turn that
                     // is not ours to kill.
+                    //
+                    // A NO-CLAIM discard (bound expired, or the transport died before any
+                    // terminal) is the gate reporting first: record BY_SUCCESSOR BEFORE the
+                    // teardown. Terminating the predecessor's transport makes it emit
+                    // `connection_lost`, and that provoked terminal reaches
+                    // settleInterruptedTurn — with no claim recorded it would speak the error
+                    // line as a SECOND failure. With the claim recorded (settlement and
+                    // lastFailureClaim, under this mutex), the provoked terminal sees
+                    // "already reported by the successor's discard" and stays silent: the
+                    // gate's earcon below is the one failure.
+                    if (claim == FailureClaim.NONE) {
+                        turnMutex.withLock {
+                            if (interruptSettlement === held) {
+                                held.failureClaim = FailureClaim.BY_SUCCESSOR
+                                lastFailureClaim = held.requestId to FailureClaim.BY_SUCCESSOR
+                            }
+                        }
+                    }
                     if (claim != FailureClaim.BY_TERMINAL) {
                         turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
                         activeTransport.getAndSet(null)?.terminate()

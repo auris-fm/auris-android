@@ -49,6 +49,10 @@ public:
     std::deque<int16_t> script;
     int served = 0;
 
+    // The host fake has no baselined stream, so the base continuity check is false; present
+    // as continuous so the stamp exercises the ring-backlog fallback the device path uses.
+    bool sampleAccountingContinuous() const override { return true; }
+
     int32_t readRingBuffer(int16_t* outData, int32_t maxSamples, int32_t timeoutMs) override {
         (void)timeoutMs;
         if (maxSamples < kFrame || script.empty()) return 0;
@@ -123,6 +127,30 @@ int main() {
     check(secondOnsetMs >= firstOnsetMs, "onset stamps are monotonic across utterances");
 
     processor.stop();
+
+    // RING DROP: once sample accounting is discontinuous, the ring cursor and the stream
+    // position have diverged and the backlog fallback would stamp an INVENTED time that can
+    // only err early -- an early stamp makes speech after the failure's render look like the
+    // interrupted turn's tail and silently discards it. The stamp must be the UNKNOWN
+    // sentinel (0) instead: the engine maps it to a null onset and the sink submits, so a
+    // genuine follow-up is never lost to a broken estimate.
+    std::printf("native VAD: a ring drop stamps the onset UNKNOWN, not invented\n");
+    class DiscontinuousCapture : public FakeCapture {
+    public:
+        bool sampleAccountingContinuous() const override { return false; }
+    } droppedCapture;
+    NativeVadProcessor droppedProcessor(&droppedCapture);
+    check(droppedProcessor.start(), "the dropped-ring processor started");
+    append(droppedCapture.script, 6, 4000);
+    append(droppedCapture.script, 12, 0);
+    event = 0;
+    raisedAtMs = -1;
+    for (int attempt = 0; attempt < 100 && event != 1; attempt++) {
+        event = droppedProcessor.waitForEvent(200, &generation, &raisedAtMs);
+    }
+    check(event == 1, "the dropped-ring SpeechStarted event was raised");
+    check(raisedAtMs == 0, "the dropped-ring onset stamp is UNKNOWN (0), not an invented early time");
+    droppedProcessor.stop();
 
     std::printf(gFailures == 0 ? "PASS\n" : "FAIL (%d)\n", gFailures);
     return gFailures == 0 ? 0 : 1;

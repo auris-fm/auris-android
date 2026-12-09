@@ -48,6 +48,7 @@ private val playbackContext = PlaybackContext(
 )
 private const val FIRST_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 private const val SECOND_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fe"
+private const val THIRD_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
 
 /** A transport fake that records the auth frames it is handed, its interrupt sends, and the order of both. */
 private class RecordingTransport(
@@ -83,13 +84,15 @@ internal class CloudRouteSinkBargeInTest {
      */
 
     /**
-     * ONE FAILURE PER INTERRUPT (spec ruling, #ios:#36 / #android:#41): an interrupted turn
-     * whose terminal is `internal_error` and a follow-up discarded at the settlement gate must
-     * surface EXACTLY ONE failure between them, in either arrival order — whoever reports
-     * first wins, and the other side stays silent.
+     * ONE FAILURE PER INTERRUPT, TERMINAL-FIRST ORDER (final rule in core PR 308): a false
+     * speech onset holds the settlement, the `internal_error` terminal lands with no successor
+     * waiting, so the interrupted turn renders its own failure. The LATE utterance of the same
+     * speech (captured before the terminal, completing after it) is discarded silently, and
+     * speech that starts AFTER the terminal is a fresh question and SUBMITS — whose auth frame
+     * carries no interruption report, because any error terminal drops the pending correction.
      */
     @Test
-    fun `internal_error terminal and its discarded follow-up surface exactly one failure`() = runBlocking {
+    fun `internal_error renders - the same speech's late utterance discards silently - fresh speech submits`() = runBlocking {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
         whenever(player.isPlaying).thenReturn(true)
@@ -112,25 +115,214 @@ internal class CloudRouteSinkBargeInTest {
             feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue("a playing answer must make the onset barge-in", sink.stopForSpeechOnset())
+        assertTrue("a playing answer makes the onset barge-in", sink.stopForSpeechOnset())
 
-        // The follow-up arrives and waits on the settlement gate while the interrupted
-        // turn's terminal is still in flight; either arrival order must end at ONE failure.
+        // Terminal-first, pinned: the error is emitted before any follow-up route begins.
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        // The late utterance of the SAME speech (no new onset since the barge-in) is the
+        // failed turn's own tail: discarded, silent, never dispatched.
+        val late = sink.routeToCloud("late tail", playbackContext, admitted = SECOND_WIRE_ID)
+        assertEquals(VoiceResponse.Silent, late.feedback)
+        assertEquals("the late tail must never reach the wire", 1, authFrames.size)
+
+        // New speech after the terminal: a fresh question. It submits — no silent discard —
+        // and its auth frame carries NO interruption report: any error terminal dropped it.
+        sink.stopForSpeechOnset()
+        val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = THIRD_WIRE_ID)
+        assertEquals("fresh speech after the failure must be dispatched", 2, authFrames.size)
+        assertEquals("any error terminal drops the pending correction", null, authFrames[1].interrupts)
+        withTimeout(10_000) { turnA.join() }
+    }
+
+    /**
+     * ONE FAILURE PER INTERRUPT, GATE-FIRST ORDER: the follow-up registers at the settlement
+     * gate BEFORE the terminal lands, so the terminal hands the report to it — the
+     * `internal_error` turn's own line stays silent and the gate's error earcon is the one
+     * failure. Admission is spied to pin the ordering without sleeps: the error is emitted
+     * only after the follow-up has passed admission (it suspends in the gate right after).
+     */
+    @Test
+    fun `internal_error with a successor waiting at the gate - the gate's earcon is the one failure`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(1200L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
         val feedbackB = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
         val turnB = launch(Dispatchers.Default) {
             feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID).feedback)
         }
-        delay(250) // give the gate its chance to register first; the pairing is race-tolerant
+        // Pinned: the error lands only after the follow-up has passed admission, which puts
+        // it inside the gate (registration happens before its next suspension).
+        // Pinned: the error lands only after the follow-up has REGISTERED at the gate (the
+        // probe reads the very flag settle's claim is decided against, under the same lock).
+        withTimeout(10_000) {
+            while (!sink.successorWaitingForTest(FIRST_WIRE_ID)) kotlinx.coroutines.delay(5)
+        }
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
 
         withTimeout(10_000) { turnA.join(); turnB.join() }
-        val a = feedbackA.await()
-        val b = feedbackB.await()
-        fun VoiceResponse.isFailure(): Boolean = this !is VoiceResponse.Silent
-        assertTrue(
-            "exactly one failure must be heard (a=$a, b=$b)",
-            a.isFailure().xor(b.isFailure()),
+        assertEquals("the terminal's own line stays silent", VoiceResponse.Silent, feedbackA.await())
+        assertEquals("the gate's earcon is the one failure", VoiceResponse.Earcon(EarconId.ERROR), feedbackB.await())
+        assertEquals("the follow-up was never dispatched", 1, authFrames.size)
+    }
+
+    /**
+     * Only `internal_error` hands the report to the gate. Any OTHER error terminal — here
+     * `budget_exceeded` — renders its OWN failure even with a successor waiting, and that
+     * successor's discard stays silent.
+     */
+    @Test
+    fun `budget_exceeded renders its own failure and the gate discard stays silent`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(1200L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
         )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val feedbackB = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        val turnB = launch(Dispatchers.Default) {
+            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID).feedback)
+        }
+        // Pinned: the error lands only after the follow-up has REGISTERED at the gate (the
+        // probe reads the very flag settle's claim is decided against, under the same lock).
+        withTimeout(10_000) {
+            while (!sink.successorWaitingForTest(FIRST_WIRE_ID)) kotlinx.coroutines.delay(5)
+        }
+        stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
+
+        withTimeout(10_000) { turnA.join(); turnB.join() }
+        assertEquals("the terminal's own error is the report", VoiceResponse.Earcon(EarconId.ERROR), feedbackA.await())
+        assertEquals("the discard is silent — the failure was reported once", VoiceResponse.Silent, feedbackB.await())
+        assertEquals(1, authFrames.size)
+    }
+
+    /**
+     * REFUSAL THEN TERMINAL: the refused interrupt's discard earcon is the report; the turn's
+     * own terminal (its `done` still arrives) renders as before, and a LATER `error` terminal
+     * for the same request never reports again.
+     */
+    @Test
+    fun `refusal then terminal - the discard is the one failure and the late terminal stays silent`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(600L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = false,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue(sink.stopForSpeechOnset())
+
+        // The refused interrupt's discard reports with the earcon.
+        val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), followUp.feedback)
+        assertEquals(1, authFrames.size)
+
+        // A late error terminal for the SAME request: the failure was already reported by the
+        // discard — the arm stays silent, and no second failure sounds.
+        stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
+        assertEquals(VoiceResponse.Silent, withTimeout(10_000) { feedbackA.await() })
+        assertEquals("no follow-up frame ever reached the wire", 1, authFrames.size)
+    }
+
+    /**
+     * TERMINAL THEN ONSET (the reverse ordering's reachable shape): after the error terminal
+     * the exchange is torn down, so a speech onset during buffered playback takes the
+     * pending-report path — NO refusal settlement is created — and the follow-up SUBMITS,
+     * carrying the report on its auth frame.
+     */
+    @Test
+    fun `terminal then onset takes the pending-report path and the follow-up submits`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(1200L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+
+        // Terminal first: renders its own failure, claims the report, tears the socket down.
+        stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        // Onset during buffered playback with the socket gone: report pending, no settlement —
+        // NO refused-interrupt settlement is created, so the follow-up is NOT gated.
+        val followUp = sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID)
+        // THE DISCRIMINATOR: a gated discard never dials. Dispatching proves no refused
+        // settlement was created; the follow-up's own feedback is its genuine turn outcome
+        // against the harness's already-completed stream, not the gate's local failure.
+        assertEquals("the follow-up was dispatched after the terminal", 2, authFrames.size)
+        assertEquals("and no interrupt frame went out — the socket was already gone", 0, interrupts.size)
+        withTimeout(10_000) { turnA.join() }
     }
 
     @Test
@@ -1093,8 +1285,10 @@ private class CloudRouteSinkBargeInDeps(
     private val analyticsOverride: CloudRouteAnalytics? = null,
     /** Override so a case can observe duck/restore focus calls the sink makes. */
     val playbackSinkOverride: VoicePlaybackSink? = null,
+    /** Override so a case can spy on admission and pin WHEN a turn reaches the settlement gate. */
+    admissionOverride: CloudConversationAdmission? = null,
 ) {
-    val conversationAdmission = CloudConversationAdmission()
+    val conversationAdmission = admissionOverride ?: CloudConversationAdmission()
 
     fun sink(
         authFrames: MutableList<CloudTurnFrame.Authenticate>,

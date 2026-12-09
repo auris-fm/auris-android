@@ -262,23 +262,43 @@ class CloudRouteSink internal constructor(
      * interrupted turn's exchange ends; cleared by the first turn that waits on it.
      */
     /**
-     * ONE FAILURE PER INTERRUPT: the held settlement obligation carries who has reported the
-     * failure, so the interrupted turn's own error line and the discarded successor's earcon
-     * can never BOTH sound. Whoever takes the report first wins:
-     *  - [successorWaiting] is set by the settlement gate before it awaits: the follow-up is
-     *    here and WILL report the discard with the error earcon, so the interrupted turn's own
-     *    error stays silent.
-     *  - [failureReported] is set by the interrupted turn when its error arm renders its own
-     *    failure (no successor was waiting): a follow-up arriving later still gates and
-     *    discards, but silently.
+     * WHO reported the one failure an interrupt may produce (ONE FAILURE PER INTERRUPT, final
+     * rule in core PR 308). Recorded atomically with the settlement's outcome under
+     * [turnMutex], so the interrupted turn's own error line and the discarded successor's
+     * error earcon can never BOTH sound, in either arrival order:
+     *  - [NONE] nobody has reported: the next gate discard reports with the error earcon.
+     *  - [REFUSED] the interrupt was refused; the discard's earcon is the report.
+     *  - [BY_SUCCESSOR] the terminal handed the report to the successor waiting at the gate:
+     *    the terminal's own line stays silent, the successor's earcon is the failure.
+     *  - [BY_TERMINAL] the interrupted turn rendered its own error (no successor was waiting,
+     *    or the code is not `internal_error`): the gate discard is silent — but a speech
+     *    episode STARTED after the report ([InterruptSettlement.failureEpoch]) is fresh and
+     *    submits.
      */
+    private enum class FailureClaim { NONE, REFUSED, BY_SUCCESSOR, BY_TERMINAL }
+
     private class InterruptSettlement(val requestId: String) {
         val outcome = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
         @Volatile var successorWaiting: Boolean = false
-        @Volatile var failureReported: Boolean = false
+        @Volatile var failureClaim: FailureClaim = FailureClaim.NONE
+        /** The speech epoch that was live when the failure was reported; gates only that speech. */
+        @Volatile var failureEpoch: Long = Long.MIN_VALUE
     }
 
     private var interruptSettlement: InterruptSettlement? = null
+
+    /** The failure a turn recorded, by request id; the next terminal for the SAME id stays silent. */
+    private var lastFailureClaim: kotlin.Pair<String, FailureClaim>? = null
+
+    /**
+     * PER-SPEECH IDENTITY for the one-failure rule: bumped at EVERY speech onset the engine
+     * signals, so an utterance can be tied to the speech it was captured in. The gate discards
+     * only utterances of the speech that was live when the failure was reported; an utterance
+     * of NEWER speech is a fresh question and submits. A per-session listening epoch would NOT
+     * do: in continuous listening every utterance would share it, and a fresh question after a
+     * false onset would be discarded.
+     */
+    @Volatile private var speechEpoch: Long = 0
 
     /**
      * How the interrupted turn's exchange ended. The terminal `done` — interrupted OR a racing
@@ -603,22 +623,41 @@ class CloudRouteSink internal constructor(
         // releases the follow-up to dispatch; anything else — including a bound that expires
         // against a silent socket — discards this follow-up with a local generic failure,
         // terminates the interrupted turn's transport, and never dispatches unacknowledged.
+        // PER-SPEECH IDENTITY, read at entry: this turn belongs to the speech that was live
+        // when the route began, and the one-failure gate compares it against the speech the
+        // failure landed in.
+        val speechEpochAtStart = speechEpoch
         turnMutex.withLock { interruptSettlement }?.let { held ->
             turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
             turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             if (outcome != SettlementOutcome.SETTLED) {
-                activeTransport.getAndSet(null)?.terminate()
-                transportByRequestId.clear()
-                Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
-                // ONE FAILURE PER INTERRUPT: if the interrupted turn's own error line already
-                // told the user (no successor was waiting when it landed), this discard is
-                // silent — the failure was reported once, by the first teller.
-                return CloudTurnResult(
-                    feedback = if (held.failureReported) VoiceResponse.Silent else VoiceResponse.Earcon(EarconId.ERROR),
-                    action = CloudRouteActionOutcome.None,
-                    succeeded = false,
-                )
+                // The claim was recorded atomically with the settlement's completion; read it
+                // after the await. A discard reports only when nobody has reported yet.
+                val claim = held.failureClaim
+                val freshSpeech = speechEpochAtStart > held.failureEpoch
+                if (claim == FailureClaim.BY_TERMINAL && freshSpeech) {
+                    // The interrupted turn's own error line was the report, and THIS utterance
+                    // belongs to speech that started after it: a fresh question, not the late
+                    // tail of the failed one. Release the obligation and submit.
+                    Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", speechEpochAtStart, held.failureEpoch)
+                } else {
+                    activeTransport.getAndSet(null)?.terminate()
+                    transportByRequestId.clear()
+                    Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
+                    return CloudTurnResult(
+                        feedback = when (claim) {
+                            // The interrupted turn's own error line already told the user: this
+                            // discard is silent — the failure was reported once, first teller wins.
+                            FailureClaim.BY_TERMINAL -> VoiceResponse.Silent
+                            // Nobody has reported yet (refusal recorded, terminal handed this
+                            // gate the report, transport lost): the error earcon is the one failure.
+                            else -> VoiceResponse.Earcon(EarconId.ERROR)
+                        },
+                        action = CloudRouteActionOutcome.None,
+                        succeeded = false,
+                    )
+                }
             }
         }
 
@@ -1012,7 +1051,7 @@ class CloudRouteSink internal constructor(
                         }
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, dropCorrection = false)
+                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false, dropReport = false)
                         // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: restore the host
                         // player to full volume only once the answer's own audio has drained, so
                         // the episode never plays over the answer's buffered tail. An interrupted
@@ -1137,27 +1176,28 @@ class CloudRouteSink internal constructor(
                             CloudRouteErrorCodes.normalizeForLog(event.code),
                         )
                         analytics.recordTurn(outcome = "error")
-                        // An `error` terminal is NOT a settlement: a waiting successor is
-                        // discarded. Only an exchange the server could NOT RECORD
-                        // (`internal_error`) drops the pending correction with it — a
-                        // `connection_lost` keeps the report, for a later explicit user request.
-                        // ONE FAILURE PER INTERRUPT: when a successor is waiting at the
-                        // settlement gate, ITS error earcon is the one failure the user hears,
-                        // so this turn's own spoken line stays silent. With no successor
-                        // waiting (a false onset that never became an utterance), this turn
-                        // renders the error as before and marks the obligation reported, so a
-                        // LATER follow-up discards silently instead of failing twice.
-                        val successorReportsDiscard = settleInterruptedTurn(
+                        // ONE FAILURE PER INTERRUPT (final rule): ANY error terminal drops the
+                        // pending interruption report with it — the exchange was unrecorded, so
+                        // the correction is stale no matter the code. Only an `internal_error`
+                        // hands the REPORT to a successor waiting at the gate (the server never
+                        // recorded the turn, so the successor's generic failure is the honest
+                        // one); every other code's own rendering is the report, and its discard
+                        // stays silent. The claim is recorded inside settle, atomically with the
+                        // settlement's completion, so both arrival orders end at one failure.
+                        // `connection_lost` is CLIENT-authored (the transport synthesizes it on
+                        // socket loss), so like `internal_error` the exchange was never recorded
+                        // and the successor's generic failure is the honest one — but with no
+                        // server terminal seen, the pending correction is KEPT for a later
+                        // explicit request. Every SERVER error terminal drops it.
+                        val unrecordedExchange = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
+                            event.code == CloudRouteErrorCodes.CONNECTION_LOST
+                        val (failureClaim, failureAlreadyReported) = settleInterruptedTurn(
                             turn.requestId,
                             SettlementOutcome.FAILED,
                             turn.conversationId,
-                            dropCorrection = event.code == CloudRouteErrorCodes.INTERNAL_ERROR,
+                            handToSuccessor = unrecordedExchange,
+                            dropReport = !unrecordedExchange,
                         )
-                        if (!successorReportsDiscard) {
-                            turnMutex.withLock {
-                                interruptSettlement?.takeIf { it.requestId == turn.requestId }?.failureReported = true
-                            }
-                        }
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
                         if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
@@ -1173,19 +1213,18 @@ class CloudRouteSink internal constructor(
                         // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
                         // in the language the user spoke (spec 54287f13). Falls back to the default
                         // line when the language is missing or unsupported.
-                        val resolvedError = if (handledResult) {
-                            ResolvedSpokenLine("", "en")
-                        } else {
-                            resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
-                                .takeIf { it.text.isNotBlank() }
-                                ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
-                        }
+                        val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
+                            .takeIf { it.text.isNotBlank() }
+                            ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
                         spokenLanguage = resolvedError.languageTag
                         val spoken = resolvedError.text
                         // Rendered already means the user was told; adding a sound would say it again.
+                        // A claim recorded EARLIER for THIS request (the refusal's discard, the
+                        // terminal that handed the report to the gate, or an earlier terminal of
+                        // the same turn) means the failure was already reported: this arm stays
+                        // silent. A claim recorded by THIS settle is this arm's own report: render.
                         outcome = when {
-                            handledResult -> VoiceResponse.Silent
-                            successorReportsDiscard -> VoiceResponse.Silent
+                            failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
                             spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
                             else -> VoiceResponse.Spoken(spoken)
                         }
@@ -1513,9 +1552,18 @@ class CloudRouteSink internal constructor(
      * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
      * it, and with it — the exchange being unrecorded — the pending correction.
      */
-    /** Returns true when a waiting successor consumed this settlement and will report the discard. */
-    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, dropCorrection: Boolean): Boolean {
-        turnMutex.withLock {
+    /**
+     * Resolves the settlement obligation for the interrupted turn [requestId] and records WHO
+     * reports its failure, in ONE lock hold with the completion — the claim is atomic, so the
+     * gate (which registers itself and reads the claim under the same lock) can never see both
+     * sides report. When [handToSuccessor] and a successor is waiting, the gate's earcon is the
+     * report and this turn stays silent; otherwise this turn renders and the gate goes silent.
+     * When this turn no longer holds the obligation (a successor consumed it, or a refusal
+     * recorded the report), the claim recorded earlier decides — an already-reported failure
+     * never reports twice.
+     */
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, handToSuccessor: Boolean, dropReport: Boolean): kotlin.Pair<FailureClaim, Boolean> {
+        return turnMutex.withLock {
             val held = interruptSettlement
             if (held?.requestId == requestId) {
                 // The obligation is NOT cleared here: it persists until a follow-up turn
@@ -1523,18 +1571,37 @@ class CloudRouteSink internal constructor(
                 // gates the later one. A double terminal completes an already-resolved
                 // deferred, which is a no-op.
                 held.outcome.complete(outcome)
-                if (outcome == SettlementOutcome.FAILED && dropCorrection) {
-                    pendingInterrupts.remove(conversationId)
+                if (outcome == SettlementOutcome.FAILED) {
+                    if (dropReport) pendingInterrupts.remove(conversationId)
+                    held.failureEpoch = speechEpoch
+                    held.failureClaim = if (handToSuccessor && held.successorWaiting) FailureClaim.BY_SUCCESSOR else FailureClaim.BY_TERMINAL
+                    lastFailureClaim = requestId to held.failureClaim
                 }
-                return held.successorWaiting
+                held.failureClaim to false
+            } else {
+                val prior = lastFailureClaim?.takeIf { it.first == requestId }?.second
+                (prior ?: FailureClaim.NONE) to (prior != null)
             }
         }
-        return false
+    }
+
+    /**
+     * Test-only probe (the `currentOriginForTest` precedent): whether the settlement held for
+     * [requestId] has a successor REGISTERED at the gate. Lets a control pin the gate-first
+     * order without sleeps: once this returns true, the successor is inside `outcome.await()`,
+     * and the failure claim recorded at settle is decided against it.
+     */
+    suspend fun successorWaitingForTest(requestId: String): Boolean = turnMutex.withLock {
+        interruptSettlement?.takeIf { it.requestId == requestId }?.successorWaiting == true
     }
 
     override suspend fun stopForSpeechOnset(): Boolean {
         val player = audioPlayer ?: return false
         return turnMutex.withLock {
+            // PER-SPEECH IDENTITY: every engine-signalled speech onset opens a new speech
+            // episode, barge-in or not — an utterance produced by it must be distinguishable
+            // from the speech a failure landed in.
+            speechEpoch++
             // The sink decides, not the engine: only an answer actually playing is barge-in.
             if (!player.isPlaying) return@withLock false
             val requestId = playingRequestId ?: return@withLock false
@@ -1578,6 +1645,10 @@ class CloudRouteSink internal constructor(
                 val refused = InterruptSettlement(requestId)
                 interruptSettlement = refused
                 refused.outcome.complete(SettlementOutcome.FAILED)
+                // The discard's earcon IS the report (ONE FAILURE PER INTERRUPT): a terminal
+                // that lands later for this request stays silent, and the gate reports only if
+                // nothing beat it to the earcon.
+                lastFailureClaim = requestId to FailureClaim.REFUSED
                 if (conversationId != null) {
                     pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
                 }

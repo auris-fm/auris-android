@@ -261,7 +261,24 @@ class CloudRouteSink internal constructor(
      * the conversation would lose the settlement the contract requires. Completed when the
      * interrupted turn's exchange ends; cleared by the first turn that waits on it.
      */
-    private var interruptSettlement: kotlin.Pair<String, kotlinx.coroutines.CompletableDeferred<SettlementOutcome>>? = null
+    /**
+     * ONE FAILURE PER INTERRUPT: the held settlement obligation carries who has reported the
+     * failure, so the interrupted turn's own error line and the discarded successor's earcon
+     * can never BOTH sound. Whoever takes the report first wins:
+     *  - [successorWaiting] is set by the settlement gate before it awaits: the follow-up is
+     *    here and WILL report the discard with the error earcon, so the interrupted turn's own
+     *    error stays silent.
+     *  - [failureReported] is set by the interrupted turn when its error arm renders its own
+     *    failure (no successor was waiting): a follow-up arriving later still gates and
+     *    discards, but silently.
+     */
+    private class InterruptSettlement(val requestId: String) {
+        val outcome = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
+        @Volatile var successorWaiting: Boolean = false
+        @Volatile var failureReported: Boolean = false
+    }
+
+    private var interruptSettlement: InterruptSettlement? = null
 
     /**
      * How the interrupted turn's exchange ended. The terminal `done` — interrupted OR a racing
@@ -587,14 +604,18 @@ class CloudRouteSink internal constructor(
         // against a silent socket — discards this follow-up with a local generic failure,
         // terminates the interrupted turn's transport, and never dispatches unacknowledged.
         turnMutex.withLock { interruptSettlement }?.let { held ->
-            val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.second.await() }
+            turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
+            val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
             turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             if (outcome != SettlementOutcome.SETTLED) {
                 activeTransport.getAndSet(null)?.terminate()
                 transportByRequestId.clear()
                 Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
+                // ONE FAILURE PER INTERRUPT: if the interrupted turn's own error line already
+                // told the user (no successor was waiting when it landed), this discard is
+                // silent — the failure was reported once, by the first teller.
                 return CloudTurnResult(
-                    feedback = VoiceResponse.Earcon(EarconId.ERROR),
+                    feedback = if (held.failureReported) VoiceResponse.Silent else VoiceResponse.Earcon(EarconId.ERROR),
                     action = CloudRouteActionOutcome.None,
                     succeeded = false,
                 )
@@ -1120,12 +1141,23 @@ class CloudRouteSink internal constructor(
                         // discarded. Only an exchange the server could NOT RECORD
                         // (`internal_error`) drops the pending correction with it — a
                         // `connection_lost` keeps the report, for a later explicit user request.
-                        settleInterruptedTurn(
+                        // ONE FAILURE PER INTERRUPT: when a successor is waiting at the
+                        // settlement gate, ITS error earcon is the one failure the user hears,
+                        // so this turn's own spoken line stays silent. With no successor
+                        // waiting (a false onset that never became an utterance), this turn
+                        // renders the error as before and marks the obligation reported, so a
+                        // LATER follow-up discards silently instead of failing twice.
+                        val successorReportsDiscard = settleInterruptedTurn(
                             turn.requestId,
                             SettlementOutcome.FAILED,
                             turn.conversationId,
                             dropCorrection = event.code == CloudRouteErrorCodes.INTERNAL_ERROR,
                         )
+                        if (!successorReportsDiscard) {
+                            turnMutex.withLock {
+                                interruptSettlement?.takeIf { it.requestId == turn.requestId }?.failureReported = true
+                            }
+                        }
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
                         if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
@@ -1153,6 +1185,7 @@ class CloudRouteSink internal constructor(
                         // Rendered already means the user was told; adding a sound would say it again.
                         outcome = when {
                             handledResult -> VoiceResponse.Silent
+                            successorReportsDiscard -> VoiceResponse.Silent
                             spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
                             else -> VoiceResponse.Spoken(spoken)
                         }
@@ -1451,8 +1484,8 @@ class CloudRouteSink internal constructor(
                 // that has not arrived yet; a terminal-completed settlement makes this a no-op.
                 turnMutex.withLock {
                     val held = interruptSettlement
-                    if (held?.first == turn.requestId) {
-                        held.second.complete(SettlementOutcome.FAILED)
+                    if (held?.requestId == turn.requestId) {
+                        held.outcome.complete(SettlementOutcome.FAILED)
                     }
                 }
             }
@@ -1480,20 +1513,23 @@ class CloudRouteSink internal constructor(
      * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
      * it, and with it — the exchange being unrecorded — the pending correction.
      */
-    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, dropCorrection: Boolean) {
+    /** Returns true when a waiting successor consumed this settlement and will report the discard. */
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, dropCorrection: Boolean): Boolean {
         turnMutex.withLock {
             val held = interruptSettlement
-            if (held?.first == requestId) {
+            if (held?.requestId == requestId) {
                 // The obligation is NOT cleared here: it persists until a follow-up turn
                 // consumes it, so a failure that lands before any successor started still
                 // gates the later one. A double terminal completes an already-resolved
                 // deferred, which is a no-op.
-                held.second.complete(outcome)
+                held.outcome.complete(outcome)
                 if (outcome == SettlementOutcome.FAILED && dropCorrection) {
                     pendingInterrupts.remove(conversationId)
                 }
+                return held.successorWaiting
             }
         }
+        return false
     }
 
     override suspend fun stopForSpeechOnset(): Boolean {
@@ -1516,7 +1552,7 @@ class CloudRouteSink internal constructor(
                 // obligation where the next cloud turn can wait on its OUTCOME: registering a
                 // successor cancels this turn, and cancelling closes the socket before the
                 // acknowledgement.
-                interruptSettlement = requestId to kotlinx.coroutines.CompletableDeferred()
+                interruptSettlement = InterruptSettlement(requestId)
                 // The contract keeps the pending correction even after a live settlement: the
                 // report annotates already-settled history before the next turn's model input.
                 if (conversationId != null) {
@@ -1539,9 +1575,9 @@ class CloudRouteSink internal constructor(
                 // discarded (a generic local failure, never an unacknowledged dispatch), keep
                 // the pending report for a later explicit user request, and the exchange
                 // teardown terminates the transport.
-                val refused = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
-                interruptSettlement = requestId to refused
-                refused.complete(SettlementOutcome.FAILED)
+                val refused = InterruptSettlement(requestId)
+                interruptSettlement = refused
+                refused.outcome.complete(SettlementOutcome.FAILED)
                 if (conversationId != null) {
                     pendingInterrupts[conversationId] = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport(requestId, positionMs)
                 }

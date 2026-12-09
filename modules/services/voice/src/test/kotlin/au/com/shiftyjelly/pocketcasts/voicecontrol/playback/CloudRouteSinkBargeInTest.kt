@@ -81,6 +81,58 @@ internal class CloudRouteSinkBargeInTest {
      * PATH 1: the turn socket is live — the onset stops the answer AND the frame goes out, and
      * frames still in flight afterwards cannot restart (or re-duck around) the silenced answer.
      */
+
+    /**
+     * ONE FAILURE PER INTERRUPT (spec ruling, #ios:#36 / #android:#41): an interrupted turn
+     * whose terminal is `internal_error` and a follow-up discarded at the settlement gate must
+     * surface EXACTLY ONE failure between them, in either arrival order — whoever reports
+     * first wins, and the other side stays silent.
+     */
+    @Test
+    fun `internal_error terminal and its discarded follow-up surface exactly one failure`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(1200L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        assertTrue("a playing answer must make the onset barge-in", sink.stopForSpeechOnset())
+
+        // The follow-up arrives and waits on the settlement gate while the interrupted
+        // turn's terminal is still in flight; either arrival order must end at ONE failure.
+        val feedbackB = CompletableDeferred<VoiceResponse>()
+        val turnB = launch(Dispatchers.Default) {
+            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID).feedback)
+        }
+        delay(250) // give the gate its chance to register first; the pairing is race-tolerant
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+
+        withTimeout(10_000) { turnA.join(); turnB.join() }
+        val a = feedbackA.await()
+        val b = feedbackB.await()
+        fun VoiceResponse.isFailure(): Boolean = this !is VoiceResponse.Silent
+        assertTrue(
+            "exactly one failure must be heard (a=$a, b=$b)",
+            a.isFailure().xor(b.isFailure()),
+        )
+    }
+
     @Test
     fun `speech onset while the socket is live stops the answer and sends the interrupt frame`() = runBlocking {
         val player = mock<CloudAudioPlayer>()

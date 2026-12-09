@@ -238,6 +238,7 @@ class VoiceAsrCloudLanguageTest {
             isHostPlaying = { false }, gracePeriodSignal = signal, currentLocale = { java.util.Locale.JAPANESE },
             currentPlaybackPositionMs = { null },
             elapsedNowMs = { 0L },
+            onsetClockNowMs = { 0L },
         )
         val executor = VoicePlaybackIntentExecutor(
             playback, mock(), mock(), mock(), mock(), mock(), sink, provider, mock(), mock(), mock(), signal, mock(), mock(),

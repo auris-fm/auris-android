@@ -22,7 +22,7 @@ class CaptureClockUtteranceInstantMsTest {
         override fun startInputStream() = true
         override fun closeInputCapture() {}
         override fun isCapturing() = false
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray) = 0
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray) = 0
         override fun getSpeechPcm(buffer: ShortArray) = 0
         override fun getSpeechPcmRange(out: ShortArray, fromSample: Int) = 0
         override fun getSpeechPcmSize() = 0

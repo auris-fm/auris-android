@@ -151,7 +151,7 @@ class EarlyWakeStreamScoreControlTest {
     }
 
     private fun events() = listOf(
-        VoiceSegmenterResult.SpeechStarted,
+        VoiceSegmenterResult.SpeechStarted(0L),
         VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
         VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
         VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -257,7 +257,7 @@ class EarlyWakeStreamScoreControlTest {
                 null,
                 null,
                 eventsOverride = listOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     // Stale: A's cutoff arriving after B began.
                     VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = 0L),
                 ),
@@ -281,7 +281,7 @@ class EarlyWakeStreamScoreControlTest {
                 null,
                 null,
                 eventsOverride = listOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = 7L),
                 ),
             )

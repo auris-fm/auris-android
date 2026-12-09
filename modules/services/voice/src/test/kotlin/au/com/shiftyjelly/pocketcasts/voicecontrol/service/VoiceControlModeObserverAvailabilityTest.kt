@@ -342,7 +342,7 @@ class VoiceControlModeObserverAvailabilityTest {
 
         override fun isCapturing() = capturing
 
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int {
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int {
             // ONE-SHOT: exactly the capture that is polling when the fault is armed dies; the
             // automatic restart gets clean polls from its first event wait on.
             if (faultVad) {

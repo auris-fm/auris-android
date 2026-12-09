@@ -34,7 +34,7 @@ public:
     // generation in [outGeneration] (never null). A consumer compares it against the generation
     // it expects before acting, so a delayed event for a finished utterance cannot be mistaken
     // for one about the utterance now in progress.
-    int waitForEvent(int32_t timeoutMs, int32_t* outGeneration);
+    int waitForEvent(int32_t timeoutMs, int32_t* outGeneration, int64_t* outRaisedAtMs);
 
     // The generation of the COMPLETED segment waitForEvent installed last (its own, not the
     // utterance now in progress). -1 before any end event was popped.
@@ -246,6 +246,14 @@ private:
     struct PendingEvent {
         int32_t code;
         int32_t generation; // the utterance generation the event belongs to
+        // Monotonic ms read where the event was RAISED on the audio/VAD thread - not when
+        // the Kotlin consumer later pops it, which can be seconds later if recognition was
+        // in flight. ONLY the SpeechStarted stamp (code 1) is the per-speech onset identity,
+        // and it is CLOCK_MONOTONIC (the capture-clock observation or the monoTimeMs
+        // fallback), the domain the cloud sink's tail gate renders against. The other
+        // events' stamps are CLOCK_BOOTTIME raise times that no consumer compares against
+        // a Kotlin clock.
+        int64_t raisedAtMs;
     };
     std::deque<PendingEvent> mPendingEvents;
 

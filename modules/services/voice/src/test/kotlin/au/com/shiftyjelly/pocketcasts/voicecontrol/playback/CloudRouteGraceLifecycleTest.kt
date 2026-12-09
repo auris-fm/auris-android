@@ -346,6 +346,7 @@ class CloudRouteGraceLifecycleTest {
         isHostPlaying = { false },
         currentPlaybackPositionMs = { null },
         elapsedNowMs = { 0L },
+        onsetClockNowMs = { 0L },
         audioPlayer = player,
         gracePeriodSignal = signal,
     )

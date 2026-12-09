@@ -119,6 +119,16 @@ public:
     }
 
     /**
+     * Samples in the ring that have been written and not yet read: the backlog the VAD loop
+     * is behind by right now. The onset fallback uses it to stamp the chunk's true age --
+     * one frame PLUS whatever is still queued ahead of it -- instead of assuming a caught-up
+     * loop, which a stalled loop (GC, thermal) would break in the leak direction.
+     */
+    int64_t unreadSamples() const {
+        return mRingBuffer.available();
+    }
+
+    /**
      * Whether the ring's cursors still correspond 1:1 to real stream positions. False once any
      * write dropped samples (consumer fell behind): positions after a drop are untrustworthy, and
      * the anchor must be reported unavailable instead of wrong.
@@ -129,7 +139,7 @@ public:
      * the same identification). A capture restart builds a new capture, ring, stream and VAD
      * together, so both epochs restart together.
      */
-    bool sampleAccountingContinuous() const {
+    virtual bool sampleAccountingContinuous() const {
         // TWO independent ways continuity can break, and BOTH must be clear. The ring flag catches a
         // drop the ring itself performed; the xrun count catches a drop the HAL performed before the
         // samples ever reached us (an overrun discards input when nobody read in time). The second
@@ -209,7 +219,7 @@ public:
      * paired as one" failure the alignment exists to avoid, reached by sequencing instead of by a
      * missing value.
      */
-    CaptureClock captureClock() const;
+    virtual CaptureClock captureClock() const;
 
     /**
      * Installs [stream] as the live stream, with [deviceId] as the device it reports.

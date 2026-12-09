@@ -661,7 +661,11 @@ class CloudRouteSink internal constructor(
             // terminal stay silent), never both.
             val (claim, failureAtMs) = turnMutex.withLock {
                 val c = held.failureClaim
-                if (c == FailureClaim.NONE) {
+                // A normally SETTLED interrupt never failed, so nothing is recorded: a false
+                // "failure reported" entry here would be trusted by the next reader of
+                // `lastFailureClaim`. Only a non-settled gate report (the bound-expired /
+                // transport-lost discard) stamps BY_SUCCESSOR.
+                if (c == FailureClaim.NONE && outcome != SettlementOutcome.SETTLED) {
                     held.failureClaim = FailureClaim.BY_SUCCESSOR
                     lastFailureClaim = held.requestId to FailureClaim.BY_SUCCESSOR
                 }

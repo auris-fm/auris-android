@@ -89,7 +89,7 @@ internal object OboeNative {
      */
     external fun nativeGetVadDiagnostics(): LongArray
     external fun nativeSetVadDiagnosticsEnabled(enabled: Boolean)
-    external fun nativeWaitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int
+    external fun nativeWaitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int
     external fun nativeGetSpeechPcm(buffer: ShortArray): Int
 
     /** Ranged copy-out: fills [out] from native speech at offset [fromSample]; returns written. */
@@ -135,7 +135,7 @@ interface CaptureHardware {
 
     fun isCapturing(): Boolean
 
-    fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int
+    fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int
 
     fun getSpeechPcm(buffer: ShortArray): Int
 
@@ -197,7 +197,7 @@ class OboeCaptureHardware : CaptureHardware {
     override fun startInputStream(): Boolean = OboeNative.nativeStartInputStream()
     override fun closeInputCapture() = OboeNative.nativeCloseInputCapture()
     override fun isCapturing(): Boolean = OboeNative.nativeIsCapturing()
-    override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int = OboeNative.nativeWaitForVadEvent(timeoutMs, generationOut)
+    override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int = OboeNative.nativeWaitForVadEvent(timeoutMs, generationOut, raisedAtMsOut)
     override fun getSpeechPcm(buffer: ShortArray): Int = OboeNative.nativeGetSpeechPcm(buffer)
     override fun getSpeechPcmRange(out: ShortArray, fromSample: Int): Int = OboeNative.nativeGetSpeechPcmRange(out, fromSample)
     override fun getSpeechPcmSize(): Int = OboeNative.nativeGetSpeechPcmSize()
@@ -306,8 +306,9 @@ internal class OboeCaptureEngine(
                 // Every event carries the generation of the utterance it belongs to, read by the
                 // native pop under the same lock that installed its payload.
                 val generationOut = LongArray(1)
-                when (val event = hardware.waitForVadEvent(OboeConfig.LIVENESS_POLL_MS.toInt(), generationOut)) {
-                    1 -> emit(VoiceSegmenterResult.SpeechStarted)
+                val raisedAtMsOut = LongArray(1)
+                when (val event = hardware.waitForVadEvent(OboeConfig.LIVENESS_POLL_MS.toInt(), generationOut, raisedAtMsOut)) {
+                    1 -> emit(VoiceSegmenterResult.SpeechStarted(startedAtMs = raisedAtMsOut[0]))
 
                     // The early-wake cutoff: the in-progress utterance passed the wake window's
                     // length, so the engine can score the wake word while the user is still speaking.

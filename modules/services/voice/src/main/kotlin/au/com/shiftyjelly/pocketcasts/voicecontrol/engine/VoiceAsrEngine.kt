@@ -95,8 +95,7 @@ class VoiceAsrEngine @Inject constructor(
     private val translationStage: TranslationStage,
     // Engine-owned per-speech identity: the engine bumps it at every SpeechStarted, the sink
     // reads the latest started value once, at render time.
-    private val speechEpochClock: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.SpeechEpochClock =
-        au.com.shiftyjelly.pocketcasts.voicecontrol.playback.SpeechEpochClock(),
+
     // Upload observation of the ACTUAL segment path. Optional only for Kotlin
     // test call sites; Dagger supplies the production pair. The live [collectionAuthority] is
     // consulted at EVERY retention decision — start admission, revalidation before handoff —
@@ -241,9 +240,11 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
-    /** The speech epoch of the utterance being captured, frozen synchronously at SpeechStarted. */
+    /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
+     *  raised the event (and stamped it) on the audio thread, so the value is the physical
+     *  onset even if a previous segment's recognition delays this event's processing. */
     @Volatile
-    private var utteranceSpeechEpoch: Long = 0L
+    private var utteranceSpeechOnsetMs: Long = 0L
 
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
@@ -378,12 +379,15 @@ class VoiceAsrEngine @Inject constructor(
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
                             // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
-                            // opens a speech episode, bumped SYNCHRONOUSLY here and frozen for THIS
-                            // utterance — independent of the barge-in gate below, whose verdict (and
-                            // whose job) may reject or never run: an utterance whose onset the gate
-                            // rejects still carries its own epoch, so a fresh question after a failure
-                            // always submits. The value rides the utterance's cloud intent.
-                            utteranceSpeechEpoch = speechEpochClock.startSpeech()
+                            // carries the onset time the VAD stamped where it fired on the audio
+                            // thread — processed here whenever the sequential flow reaches it
+                            // (a previous segment's recognition may delay that), but never
+                            // re-derived from the processing time. Independent of the barge-in
+                            // gate below, whose verdict may reject or never run. The onset rides
+                            // the utterance's cloud intent, and the sink compares it against its
+                            // render time: an utterance whose speech started at or before the
+                            // failure's render is the late tail; later speech submits.
+                            utteranceSpeechOnsetMs = result.startedAtMs
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -1395,7 +1399,7 @@ class VoiceAsrEngine @Inject constructor(
         // PER-SPEECH IDENTITY, frozen BEFORE the recognition suspends, like the window above:
         // a SpeechStarted that lands while recognition runs is the NEXT speech and must not
         // re-stamp this utterance.
-        val speechEpochAtRequest = utteranceSpeechEpoch
+        val speechOnsetAtRequest = utteranceSpeechOnsetMs
         // THE ADMITTED IDENTITY arrives from capture admission (TranscribeRequest.admittedId),
         // minted BEFORE ASR/trim/translation so every diagnostic from that point forward names
         // the same request. A retry of the same request reuses this value; two separate user acts
@@ -1429,7 +1433,7 @@ class VoiceAsrEngine @Inject constructor(
                             request = input.sourceTranscript ?: input.routerTranscript,
                             sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
                             // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
-                            speechEpoch = speechEpochAtRequest.takeIf { it > 0 },
+                            speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                         )
                     } else {
                         intent
@@ -1546,7 +1550,7 @@ class VoiceAsrEngine @Inject constructor(
                         // names one identity rather than two.
                         logicalRequestId = admittedId,
                         // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
-                        speechEpoch = speechEpochAtRequest.takeIf { it > 0 },
+                        speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,
                 )

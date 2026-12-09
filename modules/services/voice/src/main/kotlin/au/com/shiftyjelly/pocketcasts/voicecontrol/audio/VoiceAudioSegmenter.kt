@@ -6,7 +6,14 @@ interface VoiceAudioSegmenter {
 
 sealed interface VoiceSegmenterResult {
     data object Silence : VoiceSegmenterResult
-    data object SpeechStarted : VoiceSegmenterResult
+    /**
+     * The VAD raised speech onset. [startedAtMs] is the monotonic boot-time ms
+     * (`SystemClock.elapsedRealtime`) read WHERE THE DETECTOR FIRED — on the audio/VAD
+     * thread, before the sequential capture flow — not when this event is later processed:
+     * a previous segment's recognition can delay processing by seconds, and per-speech
+     * identity (one failure per interrupt) is the physical onset, never the pop time.
+     */
+    data class SpeechStarted(val startedAtMs: Long = 0L) : VoiceSegmenterResult
 
     /**
      * The in-progress utterance crossed the early-wake window while still speaking.

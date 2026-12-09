@@ -49,8 +49,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
 
 @Singleton
 class CloudRouteSink internal constructor(
-    // Reads, at render time only, the engine-owned latest-started speech epoch.
-    private val speechEpochClock: SpeechEpochClock = SpeechEpochClock(),
     private val resolveBaseUrl: () -> String,
     private val tokenProvider: CloudTokenProviding,
     private val playbackSink: VoicePlaybackSink,
@@ -155,7 +153,6 @@ class CloudRouteSink internal constructor(
     }
 
     @Inject constructor(
-        speechEpochClock: SpeechEpochClock = SpeechEpochClock(),
         cloudConfig: CloudConfig,
         tokenProvider: CloudTokenProviding,
         playbackSink: VoicePlaybackSink,
@@ -172,7 +169,6 @@ class CloudRouteSink internal constructor(
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
     ) : this(
-        speechEpochClock = speechEpochClock,
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
         playbackSink = playbackSink,
@@ -276,7 +272,7 @@ class CloudRouteSink internal constructor(
      *    the terminal's own line stays silent, the successor's earcon is the failure.
      *  - [BY_TERMINAL] the interrupted turn rendered its own error (no successor was waiting,
      *    or the code is not `internal_error`): the gate discard is silent — but a speech
-     *    episode STARTED after the report ([InterruptSettlement.failureEpoch]) is fresh and
+     *    started AFTER the failure rendered ([InterruptSettlement.failureAtMs]) is fresh and
      *    submits.
      */
     private enum class FailureClaim { NONE, REFUSED, BY_SUCCESSOR, BY_TERMINAL }
@@ -286,7 +282,7 @@ class CloudRouteSink internal constructor(
         @Volatile var successorWaiting: Boolean = false
         @Volatile var failureClaim: FailureClaim = FailureClaim.NONE
         /** The interrupted turn's own speech epoch, stamped at report time; gates only that speech. */
-        @Volatile var failureEpoch: Long = Long.MIN_VALUE
+        @Volatile var failureAtMs: Long = Long.MIN_VALUE
     }
 
     private var interruptSettlement: InterruptSettlement? = null
@@ -376,7 +372,7 @@ class CloudRouteSink internal constructor(
         capturedOrigin: Long?,
         isWakeOriginated: Boolean,
         admitted: String?,
-        speechEpoch: Long?,
+        speechStartedAtMs: Long?,
     ): CloudTurnResult = routeTurn(
         request = request,
         context = context,
@@ -385,7 +381,7 @@ class CloudRouteSink internal constructor(
         isWakeOriginated = isWakeOriginated,
         hint = null,
         admittedId = admitted,
-        speechEpoch = speechEpoch,
+        speechStartedAtMs = speechStartedAtMs,
         // Read HERE, at the entry point: a caller that builds a turn through this route must not
         // silently get English because it did not know about the field.
         uiLanguage = uiLanguageForWire(),
@@ -399,7 +395,7 @@ class CloudRouteSink internal constructor(
         capturedOrigin: Long?,
         isWakeOriginated: Boolean,
         admitted: String?,
-        speechEpoch: Long?,
+        speechStartedAtMs: Long?,
     ): CloudTurnResult = routeTurn(
         request = request,
         context = context,
@@ -408,7 +404,7 @@ class CloudRouteSink internal constructor(
         isWakeOriginated = isWakeOriginated,
         hint = hint,
         admittedId = admitted,
-        speechEpoch = speechEpoch,
+        speechStartedAtMs = speechStartedAtMs,
         uiLanguage = uiLanguageForWire(),
     )
 
@@ -439,7 +435,7 @@ class CloudRouteSink internal constructor(
         isRetry: Boolean,
         sourceLanguage: String?,
         /** PER-SPEECH IDENTITY of the utterance, carried from the engine onto the built turn. */
-        speechEpoch: Long?,
+        speechStartedAtMs: Long?,
     ): CloudRouteTurn? {
         return conversationAdmission.retainOrPrepare(
             logicalRequestId,
@@ -477,7 +473,7 @@ class CloudRouteSink internal constructor(
                 conversationId = admission.conversationId,
                 conversationMode = admission.mode,
                 capturedOrigin = origin,
-                speechEpoch = speechEpoch,
+                speechStartedAtMs = speechStartedAtMs,
             )
         }
     }
@@ -593,7 +589,7 @@ class CloudRouteSink internal constructor(
          * PER-SPEECH IDENTITY of the utterance this turn belongs to, carried from the engine.
          * Unused when [prepared] is supplied: the prepared turn carries its own.
          */
-        speechEpoch: Long? = null,
+        speechStartedAtMs: Long? = null,
     ): CloudTurnResult {
         if (prepared == null && admittedId.isNullOrBlank()) {
             // FAIL CLOSED, BEFORE any admission, state write or connection: a turn without a
@@ -629,17 +625,21 @@ class CloudRouteSink internal constructor(
         // releases the follow-up to dispatch; anything else — including a bound that expires
         // against a silent socket — discards this follow-up with a local generic failure,
         // terminates the interrupted turn's transport, and never dispatches unacknowledged.
-        // PER-SPEECH IDENTITY, CARRIED ON THE UTTERANCE: this utterance's speech epoch was
-        // frozen by the engine at SpeechStarted. The gate compares it against the epoch of
-        // the LATEST speech the engine has started as of render — the late tail of the
-        // interrupting speech (equal, not smaller) discards; only speech that started after
-        // releases. Null — a turn whose speech the engine raised no SpeechStarted for —
-        // releases too (iOS parity): every production dispatch stamps the epoch, so null
-        // means "no identity to compare", not "stale speech".
-        val carriedSpeechEpoch = prepared?.speechEpoch ?: speechEpoch
+        // PER-SPEECH IDENTITY, CARRIED ON THE UTTERANCE: the onset time stamped where the
+        // VAD fired, frozen by the engine before recognition. The gate compares it against
+        // THIS sink's monotonic render time of the failure: speech started at or before the
+        // render is the late tail (equal counts — the interrupting speech started during the
+        // answer); speech started after releases. Null — a turn with no stamped onset —
+        // releases too: every production dispatch stamps the onset, so null means "no
+        // identity to compare", not "stale speech".
+        val carriedSpeechOnsetMs = prepared?.speechStartedAtMs ?: speechStartedAtMs
         turnMutex.withLock { interruptSettlement }?.let { held ->
             turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
+            // Claim and render time are read under the SAME lock settle recorded them with,
+            // after the await: settle records the pair BEFORE completing the deferred, so a
+            // gate resumed on another dispatcher never sees a completed outcome with no claim.
+            val (claim, failureAtMs) = turnMutex.withLock { held.failureClaim to held.failureAtMs }
             if (outcome == SettlementOutcome.SETTLED) {
                 // A normally settled interrupt (the predecessor's `done` arrived) has no
                 // obligation left to enforce: clear it. State hygiene — no reader of a
@@ -648,19 +648,17 @@ class CloudRouteSink internal constructor(
                 // it held would let a future settle-path reader act on a dead turn.
                 turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             } else {
-                // The claim was recorded atomically with the settlement's completion; read it
-                // after the await. A discard reports only when nobody has reported yet.
-                val claim = held.failureClaim
-                val freshSpeech = carriedSpeechEpoch == null || carriedSpeechEpoch > held.failureEpoch
+                val freshSpeech = carriedSpeechOnsetMs == null || carriedSpeechOnsetMs > failureAtMs
                 if (claim == FailureClaim.BY_TERMINAL && freshSpeech) {
                     // The interrupted turn's own error line was the report, and THIS utterance
-                    // belongs to speech that started after it: a fresh question, not the late
-                    // tail of the failed one. The obligation is NOT consumed here — neither a
-                    // fresh dispatch nor a BY_TERMINAL discard closes the window, so a late
-                    // tail arriving afterwards (a pause may split the interrupting speech into
-                    // two segments) is still compared and still discards. Epochs only grow, so
-                    // holding until a later speech releases it is safe.
-                    Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", carriedSpeechEpoch, held.failureEpoch)
+                    // belongs to speech that started after the render: a fresh question, not
+                    // the late tail of the failed one. The obligation is NOT consumed here —
+                    // neither a fresh dispatch nor a BY_TERMINAL discard closes the window, so
+                    // a late tail arriving afterwards (a pause may split the interrupting
+                    // speech into two segments) is still compared and still discards. Onset
+                    // times only move forward, so holding until later speech releases it is
+                    // safe.
+                    Timber.i("[CloudRoute] settlement released: speech started at %d after the failure rendered at %d", carriedSpeechOnsetMs, failureAtMs)
                 } else {
                     // THE DISCARD closes the window: REFUSED and BY_SUCCESSOR consume the
                     // obligation here (one held utterance is the whole tail); a BY_TERMINAL
@@ -1598,11 +1596,11 @@ class CloudRouteSink internal constructor(
                 // consumes it, so a failure that lands before any successor started still
                 // gates the later one. A double terminal completes an already-resolved
                 // deferred, which is a no-op.
-                held.outcome.complete(outcome)
                 if (held.failureClaim != FailureClaim.NONE) {
                     // A refusal (or an earlier terminal of this turn) already recorded the
                     // report on this settlement: the claim is KEPT, the failure is already
                     // reported, and this terminal never reports a second time.
+                    held.outcome.complete(outcome)
                     return@withLock held.failureClaim to true
                 }
                 if (outcome == SettlementOutcome.FAILED) {
@@ -1610,13 +1608,17 @@ class CloudRouteSink internal constructor(
                     // cannot tell whether the exchange was stored, so the report is stale —
                     // `connection_lost` included. Only a genuine refusal keeps its report.
                     pendingInterrupts.remove(conversationId)
-                    // The failure landed in the LATEST speech the engine has started as of
-                    // this render — the interrupted turn's own speech is earlier, so naming
-                    // it would let the interrupting speech's tail pass as fresh.
-                    held.failureEpoch = speechEpochClock.latestStarted()
+                    // The failure's render time is THIS monotonic clock reading: the tail
+                    // comparison is onset-versus-render, so the interrupted turn's own speech
+                    // (earlier) and the interrupting speech (at or before now) both discard.
+                    held.failureAtMs = elapsedNowMs()
                     held.failureClaim = if (handToSuccessor && held.successorWaiting) FailureClaim.BY_SUCCESSOR else FailureClaim.BY_TERMINAL
                     lastFailureClaim = requestId to held.failureClaim
                 }
+                // The deferred completes LAST: claim and render time are recorded above under
+                // this same lock the gate reads them with, so a gate resumed on another
+                // dispatcher can never see a completed outcome with no claim recorded yet.
+                held.outcome.complete(outcome)
                 held.failureClaim to false
             } else {
                 val prior = lastFailureClaim?.takeIf { it.first == requestId }?.second

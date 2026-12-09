@@ -314,7 +314,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         isRetry = intent.isRetry,
                         sourceLanguage = intent.sourceLanguage,
                         // PER-SPEECH IDENTITY, carried from the engine onto the turn.
-                        speechEpoch = intent.speechEpoch,
+                        speechStartedAtMs = intent.speechStartedAtMs,
                     ) ?: return VoiceResponse.Silent
                     // DISPATCHED THROUGH THE ALREADY-PREPARED TURN, so the first attempt and a retry take
                     // the SAME path and the identity is the one fixed above rather than a second one minted
@@ -783,7 +783,7 @@ interface VoiceCloudRouteSink {
         /** The admitted client-minted UUID this turn answers as. Required: the wire identity is never minted by the sink. */
         admitted: String?,
         /** PER-SPEECH IDENTITY of the utterance, frozen by the engine at SpeechStarted (one failure per interrupt). */
-        speechEpoch: Long? = null,
+        speechStartedAtMs: Long? = null,
     ): CloudTurnResult
 
     /**
@@ -806,7 +806,7 @@ interface VoiceCloudRouteSink {
         /** ASR source language retained with the prepared request, including retries. */
         sourceLanguage: String? = null,
         /** PER-SPEECH IDENTITY of the utterance, stamped onto the prepared turn. */
-        speechEpoch: Long? = null,
+        speechStartedAtMs: Long? = null,
     ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn?
 
     /**
@@ -862,7 +862,7 @@ interface VoiceCloudRouteSink {
         /** The admitted client-minted UUID this turn answers as. Required: the wire identity is never minted by the sink. */
         admitted: String?,
         /** PER-SPEECH IDENTITY of the utterance, frozen by the engine at SpeechStarted (one failure per interrupt). */
-        speechEpoch: Long? = null,
+        speechStartedAtMs: Long? = null,
     ): CloudTurnResult
 }
 

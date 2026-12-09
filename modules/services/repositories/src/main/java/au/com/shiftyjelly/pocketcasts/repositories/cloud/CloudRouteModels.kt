@@ -69,14 +69,14 @@ data class CloudRouteTurn(
      * request would be admitted under its successor.
      */
     val capturedOrigin: Long? = null,
-    /**
-     * PER-SPEECH IDENTITY (one failure per interrupt): the speech episode this utterance was
-     * captured in, frozen by the engine at `SpeechStarted` — BEFORE the barge-in gate judges
-     * the speech — and carried on the turn, so the settlement gate ties the turn to the speech
-     * the failure landed in rather than re-reading a global at dispatch time. Null when
-     * unknown; the gate then never releases an obligation as fresh speech (conservative).
+        /**
+     * PER-SPEECH IDENTITY (one failure per interrupt): the monotonic onset time of the speech
+     * this turn was captured in, stamped by the VAD and frozen before recognition. The sink's
+     * settlement gate compares it against its render time of the failure: at or before the
+     * render is the late tail (discarded); after it is fresh speech (submits). Null when
+     * unknown: the turn is not identifiable as a tail, so it submits.
      */
-    val speechEpoch: Long? = null,
+    val speechStartedAtMs: Long? = null,
     /** Optional ASR source language; absence is unknown, not the UI locale. */
     val sourceLanguage: String? = null,
     /**

@@ -126,7 +126,7 @@ std::vector<Segment> run(const std::deque<bool>& script, int pauseAfter = -1,
     while (true) {
         const int event = // Generous on purpose: the per-read pause stretches the script to ~10s, and a timeout here
         // aborts mid-script rather than failing a check — which is exactly what an 8s value did.
-        processor.waitForEvent(30000, &gen);;
+        processor.waitForEvent(30000, &gen, nullptr);
         if (event == 2) {
             segments.push_back({processor.getSpeechOnsetSample(), processor.getSpeechEndSample(),
                                 processor.getSpeechPcmSize()});
@@ -247,7 +247,7 @@ int main() {
                 synced = processor.awaitRunLoopExitForTest(30000);
                 check(synced, "synchronization: the worker must complete before the terminal read");
             }
-            const int event = processor.waitForEvent(60000, &gen);
+            const int event = processor.waitForEvent(60000, &gen, nullptr);
             lastEvent = event;
             if (event == NativeVadProcessor::kFaultEvent) { sawFault = true; break; }  // TERMINAL
             if (event == 2) { segmentsEmitted++; continue; }
@@ -310,7 +310,7 @@ int main() {
         check(processor.start(), "the processor starts");
         int event = 0;
         // 1 = speech started, 3 = trailing silence began, 2 = speech ended.
-        do { event = processor.waitForEvent(2000, &gen); } while (event == 1 || event == 3);
+        do { event = processor.waitForEvent(2000, &gen, nullptr); } while (event == 1 || event == 3);
         check(event == 2, "the utterance ends at the silence timeout, with no further audio needed");
         processor.stop();
     }
@@ -512,10 +512,10 @@ int main() {
         // must reach the silence timeout for the endpoint to close.
         for (int i = 0; i < 60 && !closed; i++) {
             push(quiet);
-            if (processor.waitForEvent(5, &gen) == 2) closed = true;
+            if (processor.waitForEvent(5, &gen, nullptr) == 2) closed = true;
         }
         while (!closed) {
-            const int e = processor.waitForEvent(30000, &gen);
+            const int e = processor.waitForEvent(30000, &gen, nullptr);
             if (e == 2) closed = true;
             else if (e != 1 && e != 3 && e != 4) break;  // 3/4: non-terminal early-wake events
         }
@@ -597,7 +597,7 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
         }
         while (!closed) {
-            const int e = processor.waitForEvent(30000, &gen);
+            const int e = processor.waitForEvent(30000, &gen, nullptr);
             if (e == 2) { closed = true; }
             else if (e != 1 && e != 3 && e != 4) break;  // 3/4: trailing-silence/cutoff, non-terminal
         }
@@ -663,10 +663,10 @@ int main() {
         // additional silence for the endpoint (the silence timeout) while polling for the close.
         for (int i = 0; i < 30 && !closed; i++) {
             push(quiet, kFrame);
-            if (processor.waitForEvent(5, &gen) == 2) closed = true;
+            if (processor.waitForEvent(5, &gen, nullptr) == 2) closed = true;
         }
         while (!closed) {
-            const int e = processor.waitForEvent(30000, &gen);
+            const int e = processor.waitForEvent(30000, &gen, nullptr);
             if (e == 2) closed = true;
             else if (e != 1 && e != 3 && e != 4) break;  // 3/4: non-terminal early-wake events
         }
@@ -980,11 +980,11 @@ int main() {
             bool closed = false;
             for (int i = 0; i < 60 && !closed; i++) {
                 push(quiet);
-                const int e = processor.waitForEvent(5, &gen);
+                const int e = processor.waitForEvent(5, &gen, nullptr);
                 if (e == 2) closed = true;
             }
             while (!closed) {
-                const int e = processor.waitForEvent(30000, &gen);
+                const int e = processor.waitForEvent(30000, &gen, nullptr);
                 if (e == 2) closed = true;
                 else if (e != 1 && e != 3 && e != 4) break;  // 3/4: non-terminal early-wake events
             }

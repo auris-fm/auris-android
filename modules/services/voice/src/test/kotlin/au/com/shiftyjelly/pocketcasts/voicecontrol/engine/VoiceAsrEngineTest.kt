@@ -2079,7 +2079,7 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(oversized, 16000)),
                     speechOnsetSample = 2,
@@ -2119,7 +2119,7 @@ class VoiceAsrEngineTest {
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(
             flowOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
@@ -2842,12 +2842,12 @@ class VoiceAsrEngineTest {
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(
             flowOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
                     speechOnsetSample = 2,
                 ),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
                     speechOnsetSample = 2,
@@ -2915,7 +2915,7 @@ class VoiceAsrEngineTest {
         `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         `when`(voiceAudioProcessor.startProcessing()).thenReturn(
             flowOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(
                     listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
                     speechOnsetSample = 2,
@@ -3169,7 +3169,7 @@ class VoiceAsrEngineTest {
             onIntent = { _, _, _ -> },
         )
         advanceUntilIdle()
-        pending.emit(VoiceSegmenterResult.SpeechStarted)
+        pending.emit(VoiceSegmenterResult.SpeechStarted(0L))
         advanceUntilIdle()
         pending.emit(VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null))
         advanceUntilIdle()
@@ -3333,9 +3333,9 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
             ),
         )
@@ -3361,9 +3361,9 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance2(500, 600), speechOnsetSample = 2),
             ),
         )
@@ -3386,9 +3386,9 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                 VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
             ),
@@ -3417,9 +3417,9 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance2(500, 600), speechOnsetSample = 2),
             ),
             recognizer,
@@ -3452,9 +3452,9 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance1, speechOnsetSample = 2),
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance2(500, 600, 700, 800, 900, 1000), speechOnsetSample = 2),
             ),
         )
@@ -3489,7 +3489,7 @@ class VoiceAsrEngineTest {
             retention,
             liveAuthority,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechEnded(utterance, speechOnsetSample = 2),
             ),
         )

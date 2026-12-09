@@ -33,9 +33,9 @@ class TrailingSilenceOpenControlTest {
 
     @Test
     fun `trailing silence is reported on the first silent frame, before the segment closes`() {
-        val segmenter = EnergyVoiceAudioSegmenter()
+        val segmenter = EnergyVoiceAudioSegmenter(elapsedRealtimeMs = { 0L })
 
-        assertEquals(VoiceSegmenterResult.SpeechStarted, segmenter.process(speechFrame))
+        assertEquals(VoiceSegmenterResult.SpeechStarted(startedAtMs = 0L), segmenter.process(speechFrame))
         assertEquals(VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null), segmenter.process(speechFrame))
 
         // The FIRST silent frame is where an early connection can be opened; every later frame is
@@ -48,7 +48,7 @@ class TrailingSilenceOpenControlTest {
 
     @Test
     fun `trailing silence fires once per pause, and the segment still closes`() {
-        val segmenter = EnergyVoiceAudioSegmenter()
+        val segmenter = EnergyVoiceAudioSegmenter(elapsedRealtimeMs = { 0L })
         segmenter.process(speechFrame)
         segmenter.process(speechFrame)
 
@@ -63,7 +63,7 @@ class TrailingSilenceOpenControlTest {
 
     @Test
     fun `silence with no speech before it is not trailing silence`() {
-        val segmenter = EnergyVoiceAudioSegmenter()
+        val segmenter = EnergyVoiceAudioSegmenter(elapsedRealtimeMs = { 0L })
 
         // Nothing has been said, so there is no utterance that could be over. Reporting here would
         // let the engine open a connection for speech it never heard.
@@ -73,7 +73,7 @@ class TrailingSilenceOpenControlTest {
 
     @Test
     fun `a pause that resumes reports a fresh trailing-silence onset`() {
-        val segmenter = EnergyVoiceAudioSegmenter()
+        val segmenter = EnergyVoiceAudioSegmenter(elapsedRealtimeMs = { 0L })
         segmenter.process(speechFrame)
         segmenter.process(speechFrame)
         assertEquals(VoiceSegmenterResult.TrailingSilenceBegan, segmenter.process(silentFrame))

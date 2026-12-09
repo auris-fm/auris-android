@@ -161,7 +161,7 @@ class EngineEarlyConnectionOpenControlTest {
         startEngine(
             this,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                 VoiceSegmenterResult.TrailingSilenceBegan,
                 VoiceSegmenterResult.SpeechEnded(listOf(PcmAudioFrame(shortArrayOf(100, 200), 16000))),
@@ -194,7 +194,7 @@ class EngineEarlyConnectionOpenControlTest {
             startEngine(
                 this,
                 listOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     VoiceSegmenterResult.TrailingSilenceBegan,
                     VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                     VoiceSegmenterResult.TrailingSilenceBegan,
@@ -219,7 +219,7 @@ class EngineEarlyConnectionOpenControlTest {
         startEngine(
             this,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                 VoiceSegmenterResult.TrailingSilenceBegan,
                 VoiceSegmenterResult.SpeechEnded(listOf(PcmAudioFrame(shortArrayOf(100, 200), 16000))),
@@ -254,7 +254,7 @@ class EngineEarlyConnectionOpenControlTest {
         startEngine(
             this,
             listOf(
-                VoiceSegmenterResult.SpeechStarted,
+                VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.TrailingSilenceBegan,
                 // Too short to be an utterance: the onset reported, then the segment was rejected.
                 VoiceSegmenterResult.Rejected(au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason.TooShort),
@@ -281,7 +281,7 @@ class EngineEarlyConnectionOpenControlTest {
             startEngine(
                 this,
                 listOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     VoiceSegmenterResult.TrailingSilenceBegan,
                 ),
                 order = null,

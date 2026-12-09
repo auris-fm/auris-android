@@ -59,7 +59,7 @@ class MicrophoneCaptureTest {
 
         override fun isCapturing(): Boolean = capturing
 
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int {
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int {
             // A starved stream reports nothing and consumes nothing: only a timeout comes back.
             Thread.sleep(timeoutMs.toLong())
             return 0

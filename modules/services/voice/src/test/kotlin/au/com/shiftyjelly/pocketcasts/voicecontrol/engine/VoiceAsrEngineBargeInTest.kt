@@ -38,7 +38,7 @@ import org.mockito.kotlin.whenever
 
 /**
  * The engine's share of the barge-in contract: a genuine speech onset (the segmenter's
- * [VoiceSegmenterResult.SpeechStarted], which the echo filter's output feeds) must ASK the sink
+ * [VoiceSegmenterResult.SpeechStarted(0L)], which the echo filter's output feeds) must ASK the sink
  * to stop a playing cloud answer. The engine must not decide whether anything is playing, and
  * the ask must change nothing about how the utterance is recognised or routed.
  */
@@ -196,7 +196,7 @@ class VoiceAsrEngineBargeInTest {
         val bargeIn = RecordingBargeIn()
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
         )
         engine.start()
 
@@ -211,7 +211,7 @@ class VoiceAsrEngineBargeInTest {
     fun `an engine with no barge-in binding processes onsets unchanged`() = runTest {
         val engine = createEngine(
             bargeIn = null,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
         )
         engine.start()
         advanceUntilIdle()
@@ -225,7 +225,7 @@ class VoiceAsrEngineBargeInTest {
         val reference = playedReference()
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = SnapshotReader(capturedOnset(reference)),
         )
@@ -251,7 +251,7 @@ class VoiceAsrEngineBargeInTest {
         val mixed = capturedOnset(reference, speech, echoGain = 0.6f)
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(10) { mixed }),
         )
@@ -320,7 +320,7 @@ class VoiceAsrEngineBargeInTest {
         val speech = FloatArray(1_600) { state.nextFloat() * 2f - 1f }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 1)),
         )
@@ -344,7 +344,7 @@ class VoiceAsrEngineBargeInTest {
         // The segment must stay eligible and fire on the residual run, not on the opening verdict.
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(echoThenSpeechWindows(reference, speech, echoWindows = 14, extraWindows = 6)),
         )
@@ -383,7 +383,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(windows),
         )
@@ -422,7 +422,7 @@ class VoiceAsrEngineBargeInTest {
         val quiet = ShortArray(far.size) { i -> (0.03f * far[i] * 32767f).toInt().toShort() }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(12) { quiet }),
         )
@@ -449,7 +449,7 @@ class VoiceAsrEngineBargeInTest {
         val pure = ShortArray(1_600) { i -> (speech[i] * 32767f).toInt().toShort() }
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = WindowReader(List(10) { pure }),
         )
@@ -488,7 +488,7 @@ class VoiceAsrEngineBargeInTest {
         var captureInstantCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             routeOutputLatencyMs = { latencyReads += 1; 150L },
@@ -593,7 +593,7 @@ class VoiceAsrEngineBargeInTest {
         val reader = BatchReader(windows.toList(), perSnapshot = 1)
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             reference = {
@@ -656,7 +656,7 @@ class VoiceAsrEngineBargeInTest {
         var rendered = s0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
                 rendered = s0 + reader.currentSamples()
@@ -701,7 +701,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
@@ -760,7 +760,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {
                 providerCalls += 1
@@ -815,7 +815,7 @@ class VoiceAsrEngineBargeInTest {
         var providerCalls = 0
         val engine = createEngine(
             bargeIn = bargeIn,
-            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted),
+            capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
             onsetReferenceProvider = OnsetReferenceProvider {

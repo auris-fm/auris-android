@@ -1,3 +1,4 @@
+#include <ctime>
 #include "NativeVadProcessor.h"
 #include "OboeAudioCapture.h"
 
@@ -9,6 +10,21 @@
 #define LOG_TAG "VoicePipeline"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
+
+namespace {
+// Monotonic boot-time ms: the same clock as Android's SystemClock.elapsedRealtime, so the
+// onset timestamps the native VAD raises here compare directly against the Kotlin side's
+// injected elapsedNowMs (SystemClock.elapsedRealtime in production).
+int64_t bootTimeMs() {
+    timespec ts;
+#if defined(__ANDROID__)
+    clock_gettime(CLOCK_BOOTTIME, &ts);#else
+    // Host builds (unit tests): no CLOCK_BOOTTIME; CLOCK_MONOTONIC is the same clock domain.
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+} // namespace
 
 // Reusable Silero VAD inference, implemented in VadJni.cpp
 extern float sileroVadPredict(const int16_t* samples, int32_t count);
@@ -51,7 +67,7 @@ void NativeVadProcessor::stop() {
         std::lock_guard<std::mutex> lock(mEventMutex);
         mPendingEvents.clear();
         mCompletedSegments.clear();
-        mPendingEvents.push_back({-1, mUtteranceGeneration});
+        mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         mEventCv.notify_all();
     }
 
@@ -66,7 +82,7 @@ void NativeVadProcessor::stop() {
     mSpeechBuffer.clear();
     mSpeechFrames = 0;
     mSpeechOnsetSample = 0;
-                    mSpeechEndSample = 0;
+    mSpeechEndSample = 0;
     mSpeechActive = false;
     mFaultLatched = false; // a new session starts with no terminal cause latched
     mLoopExited.store(false, std::memory_order_release); // and no stale completion flag
@@ -82,13 +98,15 @@ void NativeVadProcessor::stop() {
     LOGI("VAD processor thread stopped");
 }
 
-int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration) {
+
+int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration, int64_t* outRaisedAtMs) {
     std::unique_lock<std::mutex> lock(mEventMutex);
     if (mPendingEvents.empty()) {
         mEventCv.wait_for(lock, std::chrono::milliseconds(timeoutMs));
     }
     if (mPendingEvents.empty()) {
         if (outGeneration != nullptr) *outGeneration = -1;
+        if (outRaisedAtMs != nullptr) *outRaisedAtMs = -1;
         return 0; // timeout
     }
     // FIFO: the early-wake events made the single slot a lossy publisher — a cutoff or
@@ -97,6 +115,7 @@ int NativeVadProcessor::waitForEvent(int32_t timeoutMs, int32_t* outGeneration) 
     PendingEvent event = mPendingEvents.front();
     mPendingEvents.pop_front();
     if (outGeneration != nullptr) *outGeneration = event.generation;
+    if (outRaisedAtMs != nullptr) *outRaisedAtMs = event.raisedAtMs;
     // An end event delivers ITS OWN completed snapshot, not the most recent one: two queued end
     // events (a consumer that lagged a pause-resume-pause sequence) must each serve the segment
     // they belong to, so the getters cannot hand back B's audio when the consumer asked for A's.
@@ -400,7 +419,7 @@ void NativeVadProcessor::runLoop() {
             // distinct value is what makes the fault visible at the boundary.
             mPendingEvents.clear();
             mCompletedSegments.clear();
-            mPendingEvents.push_back({kFaultEvent, mUtteranceGeneration}); // fault: surfaced, not an ordinary end
+            mPendingEvents.push_back({kFaultEvent, mUtteranceGeneration, bootTimeMs()}); // fault: surfaced, not an ordinary end
             mFaultLatched = true; // preserve the terminal cause through loop exit
             // The processor is STOPPED by the fault: clear mActive BEFORE unlocking so a later
             // start() cannot report already-running against an exiting worker.
@@ -468,7 +487,7 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({1, startedGeneration}); // speech started
+                    mPendingEvents.push_back({1, startedGeneration, bootTimeMs()}); // speech started
                     mEventCv.notify_one();
                 }
             }
@@ -509,7 +528,7 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({4, cutoffGeneration}); // early-wake cutoff reached
+                    mPendingEvents.push_back({4, cutoffGeneration, bootTimeMs()}); // early-wake cutoff reached
                     mEventCv.notify_one();
                 }
             }
@@ -535,7 +554,7 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({3, silenceGeneration}); // trailing silence began
+                    mPendingEvents.push_back({3, silenceGeneration, bootTimeMs()}); // trailing silence began
                     mEventCv.notify_one();
                 }
             }
@@ -602,7 +621,7 @@ void NativeVadProcessor::runLoop() {
                         // concurrent reader can see a torn utterance.
                         mSpeechFrames = 0;
                         mSpeechOnsetSample = 0;
-                        mSpeechEndSample = 0;
+        mSpeechEndSample = 0;
                         mSpeechStartStreamPosition = 0;
                         mSpeechActive = false;
                         // The segment is built INSIDE this lock because waitForEvent MOVES
@@ -621,7 +640,7 @@ void NativeVadProcessor::runLoop() {
                     mContextHead = 0;
                     std::lock_guard<std::mutex> lock(mEventMutex);
                     mCompletedSegments.push_back(std::move(completed));
-                    mPendingEvents.push_back({2, endedGeneration}); // speech ended
+                    mPendingEvents.push_back({2, endedGeneration, bootTimeMs()}); // speech ended
                     mEventCv.notify_one();
                 }
             }
@@ -644,7 +663,7 @@ void NativeVadProcessor::runLoop() {
         if (!mFaultLatched) {
             mPendingEvents.clear();
             mCompletedSegments.clear();
-            mPendingEvents.push_back({-1, mUtteranceGeneration});
+            mPendingEvents.push_back({-1, mUtteranceGeneration, bootTimeMs()});
         }
         // FINAL ACT, after the terminal cause is settled: publish worker completion for the test
         // boundary (and any future observer). Set UNDER the event lock so an observer that sees

@@ -3,7 +3,12 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.audio
 import kotlin.math.sqrt
 import timber.log.Timber
 
-class EnergyVoiceAudioSegmenter @javax.inject.Inject constructor() : VoiceAudioSegmenter {
+class EnergyVoiceAudioSegmenter internal constructor(
+    /** Monotonic boot-time ms, the same clock the cloud sink renders against. */
+    private val elapsedRealtimeMs: () -> Long,
+) : VoiceAudioSegmenter {
+    @javax.inject.Inject constructor() : this(elapsedRealtimeMs = { android.os.SystemClock.elapsedRealtime() })
+
     /** RMS amplitude threshold. Speech frames typically have RMS above this value. */
     private val speechThreshold: Double = 1500.0
     private val minimumSpeechFrames: Int = 1
@@ -47,7 +52,13 @@ class EnergyVoiceAudioSegmenter @javax.inject.Inject constructor() : VoiceAudioS
             if (speechFrames == 1) {
                 speechStartTimeMs = System.currentTimeMillis()
             }
-            return if (speechFrames == 1) VoiceSegmenterResult.SpeechStarted else VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null)
+            // The onset stamp is read HERE, where the detector classifies the frame — the
+            // monotonic boot clock, the same one the cloud sink renders against.
+            return if (speechFrames == 1) {
+                VoiceSegmenterResult.SpeechStarted(startedAtMs = elapsedRealtimeMs())
+            } else {
+                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null)
+            }
         }
 
         if (speechFrames > 0) {

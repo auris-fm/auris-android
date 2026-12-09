@@ -50,6 +50,7 @@ private val playbackContext = PlaybackContext(
 private const val FIRST_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 private const val SECOND_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fe"
 private const val THIRD_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
+private const val FOURTH_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fc"
 
 /** A transport fake that records the auth frames it is handed, its interrupt sends, and the order of both. */
 private class RecordingTransport(
@@ -113,9 +114,10 @@ internal class CloudRouteSinkBargeInTest {
 
         val feedbackA = CompletableDeferred<VoiceResponse>()
         val turnA = launch(Dispatchers.Default) {
-            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = 1).feedback)
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
         assertTrue("a playing answer makes the onset barge-in", sink.stopForSpeechOnset())
 
         // Terminal-first, pinned: the error is emitted before any follow-up route begins.
@@ -124,7 +126,7 @@ internal class CloudRouteSinkBargeInTest {
 
         // The late utterance of the SAME speech (no new onset since the barge-in) is the
         // failed turn's own tail: discarded, silent, never dispatched.
-        val late = sink.routeToCloud("late tail", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = 1)
+        val late = sink.routeToCloud("late tail", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = onsetEpoch)
         assertEquals(VoiceResponse.Silent, late.feedback)
         assertEquals("the late tail must never reach the wire", 1, authFrames.size)
 
@@ -132,7 +134,7 @@ internal class CloudRouteSinkBargeInTest {
         // barge-in gate may have REJECTED — the epoch is carried regardless. It submits, and
         // its auth frame carries NO interruption report: any error terminal dropped it.
         // NOTE: no sink stopForSpeechOnset here on purpose.
-        val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = THIRD_WIRE_ID, speechEpoch = 2)
+        val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = THIRD_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
         assertEquals("fresh speech after the failure must be dispatched", 2, authFrames.size)
         assertEquals("any error terminal drops the pending correction", null, authFrames[1].interrupts)
         withTimeout(10_000) { turnA.join() }
@@ -167,13 +169,14 @@ internal class CloudRouteSinkBargeInTest {
         val feedbackA = CompletableDeferred<VoiceResponse>()
         val feedbackB = CompletableDeferred<VoiceResponse>()
         val turnA = launch(Dispatchers.Default) {
-            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = 100).feedback)
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
         assertTrue(sink.stopForSpeechOnset())
 
         val turnB = launch {
-            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = 100).feedback)
+            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = onsetEpoch).feedback)
         }
         // PINNED gate-first, no sleeps: the successor is launched on THIS test's dispatcher,
         // so it runs only while this body suspends. One yield starts it; its route has no
@@ -218,13 +221,14 @@ internal class CloudRouteSinkBargeInTest {
         val feedbackA = CompletableDeferred<VoiceResponse>()
         val feedbackB = CompletableDeferred<VoiceResponse>()
         val turnA = launch(Dispatchers.Default) {
-            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = 100).feedback)
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
         assertTrue(sink.stopForSpeechOnset())
 
         val turnB = launch {
-            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = 100).feedback)
+            feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = onsetEpoch).feedback)
         }
         // PINNED gate-first, no sleeps: same dispatcher parking as the internal_error control.
         // THIS RESTS ON THE GATE'S two turnMutex.withLock CALLS BEING UNCONTENDED (no
@@ -310,9 +314,10 @@ internal class CloudRouteSinkBargeInTest {
 
         val feedbackA = CompletableDeferred<VoiceResponse>()
         val turnA = launch(Dispatchers.Default) {
-            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = 1).feedback)
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        deps.engineSpeechStarted()
         assertTrue(sink.stopForSpeechOnset()) // refused: the obligation is held with the REFUSED claim
 
         // A terminal lands while the refused obligation is still unconsumed.
@@ -323,6 +328,64 @@ internal class CloudRouteSinkBargeInTest {
         val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), followUp.feedback)
         assertEquals("the follow-up was never dispatched", 1, authFrames.size)
+        withTimeout(10_000) { turnA.join() }
+    }
+
+    /**
+     * STALE AND FRESH AFTER THE ERROR (spec 39716d0d's controls, on real engine epochs):
+     * the interrupt holds the obligation, the error terminal renders its own failure, and
+     * then speech started at or before that render is the late tail — discarded silently,
+     * including an utterance carried from an EARLIER speech (no onset of its own) — while
+     * speech that started after the render submits with no interruption report. Two extra
+     * engine speech starts with nothing playing change nothing: the gate compares carried
+     * epochs against what had started at render.
+     */
+    @Test
+    fun `an utterance carried from speech started at or before the error discards - speech started after submits`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(900L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
+        assertTrue(sink.stopForSpeechOnset())
+
+        // Terminal first: renders its own failure and records the latest started speech.
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        // Two more engine speech starts with nothing playing: counted, but they hold nothing.
+        deps.engineSpeechStarted()
+        val latestStale = deps.engineSpeechStarted()
+
+        // The FIRST follow-up consumes the obligation whatever its epoch, so the gated case
+        // must come first: an utterance carried from the QUESTION's speech — no onset of its
+        // own, epoch below the recorded failure epoch — is the late tail: discarded silently.
+        val older = sink.routeToCloud("older utterance", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = latestStale - 2)
+        assertEquals(VoiceResponse.Silent, older.feedback)
+        assertEquals("the late tail never reached the wire", 1, authFrames.size)
+
+        // Speech started after the render: fresh, submits, no interruption report.
+        val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = FOURTH_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
+        assertEquals("fresh speech after the failure must be dispatched", 2, authFrames.size)
+        assertEquals("any error terminal drops the pending correction", null, authFrames[1].interrupts)
         withTimeout(10_000) { turnA.join() }
     }
 
@@ -353,7 +416,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val feedbackA = CompletableDeferred<VoiceResponse>()
         val turnA = launch(Dispatchers.Default) {
-            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = 1).feedback)
+            feedbackA.complete(sink.routeToCloud("first", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
 
@@ -364,8 +427,9 @@ internal class CloudRouteSinkBargeInTest {
         // Onset during buffered playback with the socket gone: report pending, no settlement —
         // NO refused-interrupt settlement is created. The utterance of THAT speech (epoch 2)
         // routes as the follow-up and is NOT gated.
+        val onsetEpoch = deps.engineSpeechStarted()
         sink.stopForSpeechOnset()
-        val followUp = sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = 2)
+        val followUp = sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = onsetEpoch)
         // THE DISCRIMINATOR: a gated discard never dials. Dispatching proves no refused
         // settlement was created; the follow-up's own feedback is its genuine turn outcome
         // against the harness's already-completed stream, not the gate's local failure.
@@ -1340,6 +1404,12 @@ private class CloudRouteSinkBargeInDeps(
 ) {
     val conversationAdmission = admissionOverride ?: CloudConversationAdmission()
 
+    /** The engine-owned per-speech clock, shared with the sink; tests drive SpeechStarted here. */
+    val speechEpochClock = SpeechEpochClock()
+
+    /** The engine bumping its counter at SpeechStarted; returns the new speech's epoch. */
+    fun engineSpeechStarted(): Long = speechEpochClock.startSpeech()
+
     fun sink(
         authFrames: MutableList<CloudTurnFrame.Authenticate>,
         interrupts: MutableList<Pair<String, Long?>>,
@@ -1353,6 +1423,7 @@ private class CloudRouteSinkBargeInDeps(
     fun sinkWithFactory(
         factory: (String, okhttp3.OkHttpClient, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver?) -> au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport,
     ): CloudRouteSink = CloudRouteSink(
+        speechEpochClock = speechEpochClock,
         resolveBaseUrl = { "https://cloud.example.com" },
         tokenProvider = object : CloudTokenProviding {
             override suspend fun currentToken(): String? = tokenForTurn()

@@ -49,6 +49,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
 
 @Singleton
 class CloudRouteSink internal constructor(
+    // Reads, at render time only, the engine-owned latest-started speech epoch.
+    private val speechEpochClock: SpeechEpochClock = SpeechEpochClock(),
     private val resolveBaseUrl: () -> String,
     private val tokenProvider: CloudTokenProviding,
     private val playbackSink: VoicePlaybackSink,
@@ -153,6 +155,7 @@ class CloudRouteSink internal constructor(
     }
 
     @Inject constructor(
+        speechEpochClock: SpeechEpochClock = SpeechEpochClock(),
         cloudConfig: CloudConfig,
         tokenProvider: CloudTokenProviding,
         playbackSink: VoicePlaybackSink,
@@ -169,6 +172,7 @@ class CloudRouteSink internal constructor(
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
     ) : this(
+        speechEpochClock = speechEpochClock,
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
         playbackSink = playbackSink,
@@ -625,10 +629,12 @@ class CloudRouteSink internal constructor(
         // releases the follow-up to dispatch; anything else — including a bound that expires
         // against a silent socket — discards this follow-up with a local generic failure,
         // terminates the interrupted turn's transport, and never dispatches unacknowledged.
-        // PER-SPEECH IDENTITY, CARRIED ON THE UTTERANCE: this turn's speech epoch was frozen
-        // by the engine at SpeechStarted, and the gate compares it against the epoch of the
-        // speech the failure landed in. Null when unknown — the gate then never releases.
-        val speechEpochAtStart = prepared?.speechEpoch ?: speechEpoch
+        // PER-SPEECH IDENTITY, CARRIED ON THE UTTERANCE: this utterance's speech epoch was
+        // frozen by the engine at SpeechStarted. The gate compares it against the epoch of
+        // the LATEST speech the engine has started as of render — the late tail of the
+        // interrupting speech (equal, not smaller) discards; only speech that started after
+        // releases. Null when unknown — the gate then never releases.
+        val carriedSpeechEpoch = prepared?.speechEpoch ?: speechEpoch
         turnMutex.withLock { interruptSettlement }?.let { held ->
             turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
@@ -637,12 +643,12 @@ class CloudRouteSink internal constructor(
                 // The claim was recorded atomically with the settlement's completion; read it
                 // after the await. A discard reports only when nobody has reported yet.
                 val claim = held.failureClaim
-                val freshSpeech = speechEpochAtStart != null && speechEpochAtStart > held.failureEpoch
+                val freshSpeech = carriedSpeechEpoch != null && carriedSpeechEpoch > held.failureEpoch
                 if (claim == FailureClaim.BY_TERMINAL && freshSpeech) {
                     // The interrupted turn's own error line was the report, and THIS utterance
                     // belongs to speech that started after it: a fresh question, not the late
                     // tail of the failed one. Release the obligation and submit.
-                    Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", speechEpochAtStart, held.failureEpoch)
+                    Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", carriedSpeechEpoch, held.failureEpoch)
                 } else {
                     activeTransport.getAndSet(null)?.terminate()
                     transportByRequestId.clear()
@@ -1053,7 +1059,7 @@ class CloudRouteSink internal constructor(
                         }
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false, utteranceEpoch = speechEpochAtStart)
+                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false)
                         // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: restore the host
                         // player to full volume only once the answer's own audio has drained, so
                         // the episode never plays over the answer's buffered tail. An interrupted
@@ -1199,7 +1205,7 @@ class CloudRouteSink internal constructor(
                                 event.code == CloudRouteErrorCodes.CONNECTION_LOST,
                             // THE TURN'S OWN speech identity, carried from the engine: the gate
                             // releases only utterances of NEWER speech than the failed one.
-                            utteranceEpoch = speechEpochAtStart,
+
                         )
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
@@ -1565,7 +1571,7 @@ class CloudRouteSink internal constructor(
      * recorded the report), the claim recorded earlier decides — an already-reported failure
      * never reports twice.
      */
-    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, handToSuccessor: Boolean, utteranceEpoch: Long?): kotlin.Pair<FailureClaim, Boolean> {
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, handToSuccessor: Boolean): kotlin.Pair<FailureClaim, Boolean> {
         return turnMutex.withLock {
             val held = interruptSettlement
             if (held?.requestId == requestId) {
@@ -1585,7 +1591,10 @@ class CloudRouteSink internal constructor(
                     // cannot tell whether the exchange was stored, so the report is stale —
                     // `connection_lost` included. Only a genuine refusal keeps its report.
                     pendingInterrupts.remove(conversationId)
-                    held.failureEpoch = utteranceEpoch ?: Long.MIN_VALUE
+                    // The failure landed in the LATEST speech the engine has started as of
+                    // this render — the interrupted turn's own speech is earlier, so naming
+                    // it would let the interrupting speech's tail pass as fresh.
+                    held.failureEpoch = speechEpochClock.latestStarted()
                     held.failureClaim = if (handToSuccessor && held.successorWaiting) FailureClaim.BY_SUCCESSOR else FailureClaim.BY_TERMINAL
                     lastFailureClaim = requestId to held.failureClaim
                 }

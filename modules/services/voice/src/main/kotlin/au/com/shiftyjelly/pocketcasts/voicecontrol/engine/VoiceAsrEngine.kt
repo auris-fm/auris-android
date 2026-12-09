@@ -93,6 +93,10 @@ class VoiceAsrEngine @Inject constructor(
     // comes from VoiceControlModule.provideSpokenTemplateResolver.
     private val currentLocale: () -> Locale = { Locale.getDefault() },
     private val translationStage: TranslationStage,
+    // Engine-owned per-speech identity: the engine bumps it at every SpeechStarted, the sink
+    // reads the latest started value once, at render time.
+    private val speechEpochClock: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.SpeechEpochClock =
+        au.com.shiftyjelly.pocketcasts.voicecontrol.playback.SpeechEpochClock(),
     // Upload observation of the ACTUAL segment path. Optional only for Kotlin
     // test call sites; Dagger supplies the production pair. The live [collectionAuthority] is
     // consulted at EVERY retention decision — start admission, revalidation before handoff —
@@ -237,9 +241,6 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
-    /** Per-speech counter (one failure per interrupt); frozen per utterance in [utteranceSpeechEpoch]. */
-    private val speechEpochCounter = java.util.concurrent.atomic.AtomicLong()
-
     /** The speech epoch of the utterance being captured, frozen synchronously at SpeechStarted. */
     @Volatile
     private var utteranceSpeechEpoch: Long = 0L
@@ -382,7 +383,7 @@ class VoiceAsrEngine @Inject constructor(
                             // whose job) may reject or never run: an utterance whose onset the gate
                             // rejects still carries its own epoch, so a fresh question after a failure
                             // always submits. The value rides the utterance's cloud intent.
-                            utteranceSpeechEpoch = speechEpochCounter.incrementAndGet()
+                            utteranceSpeechEpoch = speechEpochClock.startSpeech()
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -1391,6 +1392,10 @@ class VoiceAsrEngine @Inject constructor(
         // the window that opened during the wait, so a request issued before a successor wake would
         // act as though it belonged to the successor.
         val windowAtRequest = gracePeriodSignal.capturedGeneration()
+        // PER-SPEECH IDENTITY, frozen BEFORE the recognition suspends, like the window above:
+        // a SpeechStarted that lands while recognition runs is the NEXT speech and must not
+        // re-stamp this utterance.
+        val speechEpochAtRequest = utteranceSpeechEpoch
         // THE ADMITTED IDENTITY arrives from capture admission (TranscribeRequest.admittedId),
         // minted BEFORE ASR/trim/translation so every diagnostic from that point forward names
         // the same request. A retry of the same request reuses this value; two separate user acts
@@ -1424,7 +1429,7 @@ class VoiceAsrEngine @Inject constructor(
                             request = input.sourceTranscript ?: input.routerTranscript,
                             sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
                             // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
-                            speechEpoch = utteranceSpeechEpoch.takeIf { it > 0 },
+                            speechEpoch = speechEpochAtRequest.takeIf { it > 0 },
                         )
                     } else {
                         intent
@@ -1541,7 +1546,7 @@ class VoiceAsrEngine @Inject constructor(
                         // names one identity rather than two.
                         logicalRequestId = admittedId,
                         // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
-                        speechEpoch = utteranceSpeechEpoch.takeIf { it > 0 },
+                        speechEpoch = speechEpochAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,
                 )

@@ -633,23 +633,29 @@ class CloudRouteSink internal constructor(
         // frozen by the engine at SpeechStarted. The gate compares it against the epoch of
         // the LATEST speech the engine has started as of render — the late tail of the
         // interrupting speech (equal, not smaller) discards; only speech that started after
-        // releases. Null when unknown — the gate then never releases.
+        // releases. Null — a turn whose speech the engine raised no SpeechStarted for —
+        // releases too (iOS parity): every production dispatch stamps the epoch, so null
+        // means "no identity to compare", not "stale speech".
         val carriedSpeechEpoch = prepared?.speechEpoch ?: speechEpoch
         turnMutex.withLock { interruptSettlement }?.let { held ->
             turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
-            turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
             if (outcome != SettlementOutcome.SETTLED) {
                 // The claim was recorded atomically with the settlement's completion; read it
                 // after the await. A discard reports only when nobody has reported yet.
                 val claim = held.failureClaim
-                val freshSpeech = carriedSpeechEpoch != null && carriedSpeechEpoch > held.failureEpoch
+                val freshSpeech = carriedSpeechEpoch == null || carriedSpeechEpoch > held.failureEpoch
                 if (claim == FailureClaim.BY_TERMINAL && freshSpeech) {
                     // The interrupted turn's own error line was the report, and THIS utterance
                     // belongs to speech that started after it: a fresh question, not the late
-                    // tail of the failed one. Release the obligation and submit.
+                    // tail of the failed one. The obligation is NOT consumed here — a fresh
+                    // utterance dispatching does not close the window, so a late tail arriving
+                    // afterwards is still compared and still discards. The window closes only
+                    // on a discard below (or when the conversation is abandoned).
                     Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", carriedSpeechEpoch, held.failureEpoch)
                 } else {
+                    // THE DISCARD closes the window: the obligation is consumed.
+                    turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
                     activeTransport.getAndSet(null)?.terminate()
                     transportByRequestId.clear()
                     Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")
@@ -1203,9 +1209,6 @@ class CloudRouteSink internal constructor(
                             turn.conversationId,
                             handToSuccessor = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
                                 event.code == CloudRouteErrorCodes.CONNECTION_LOST,
-                            // THE TURN'S OWN speech identity, carried from the engine: the gate
-                            // releases only utterances of NEWER speech than the failed one.
-
                         )
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.

@@ -52,6 +52,13 @@ private const val SECOND_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fe"
 private const val THIRD_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
 private const val FOURTH_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fc"
 
+/**
+ * The engine never emits speech epoch 0 (SpeechStarted starts the counter at 1), so a turn
+ * CARRYING 0 is by construction not fresh speech: the gate's explicit stand-in for the
+ * interrupting speech's late tail in contract tests whose harness does not drive the clock.
+ */
+private const val STALE_SPEECH_EPOCH = 0L
+
 /** A transport fake that records the auth frames it is handed, its interrupt sends, and the order of both. */
 private class RecordingTransport(
     private val events: Flow<CloudRouteEvent>,
@@ -275,7 +282,7 @@ internal class CloudRouteSinkBargeInTest {
         assertTrue(sink.stopForSpeechOnset())
 
         // The refused interrupt's discard reports with the earcon.
-        val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), followUp.feedback)
         assertEquals(1, authFrames.size)
 
@@ -325,7 +332,7 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("the failure was already reported by the refusal", VoiceResponse.Silent, withTimeout(10_000) { feedbackA.await() })
 
         // The follow-up still gates, and ITS earcon is the one failure.
-        val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), followUp.feedback)
         assertEquals("the follow-up was never dispatched", 1, authFrames.size)
         withTimeout(10_000) { turnA.join() }
@@ -386,6 +393,100 @@ internal class CloudRouteSinkBargeInTest {
         val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = FOURTH_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
         assertEquals("fresh speech after the failure must be dispatched", 2, authFrames.size)
         assertEquals("any error terminal drops the pending correction", null, authFrames[1].interrupts)
+        withTimeout(10_000) { turnA.join() }
+    }
+
+    /**
+     * A FRESH SUBMIT DOES NOT CLOSE THE WINDOW (spec 418b3a86): the error terminal renders
+     * once, a fresh utterance dispatches, and THEN the interrupt's late tail still gates,
+     * still compares (its epoch is at or below the recorded one), and still discards
+     * silently — the window closed on the discard, not on the fresh utterance's submit.
+     * (RED before the release-keeps-the-settlement fix: the fresh submit cleared the
+     * obligation and the tail submitted too.)
+     */
+    @Test
+    fun `a fresh utterance dispatching does not close the window - the late tail after it still discards`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(700L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
+        assertTrue(sink.stopForSpeechOnset())
+
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        // A fresh question dispatches — the window stays open.
+        val fresh = sink.routeToCloud("fresh", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
+        assertEquals("the fresh question dispatches", 2, authFrames.size)
+        assertEquals(null, authFrames[1].interrupts)
+
+        // The interrupting speech's late tail arrives AFTER the fresh question: still gated,
+        // still discarded silently.
+        val tail = sink.routeToCloud("late tail", playbackContext, admitted = THIRD_WIRE_ID, speechEpoch = onsetEpoch)
+        assertEquals(VoiceResponse.Silent, tail.feedback)
+        assertEquals("the late tail never reached the wire", 2, authFrames.size)
+        withTimeout(10_000) { turnA.join() }
+    }
+
+    /**
+     * A TURN WITH NO SPEECH EPOCH SUBMITS (spec 418b3a86, iOS parity): a turn the engine
+     * raised no SpeechStarted for carries null and is not the failed turn's tail — it must
+     * not be dropped. Every production dispatch stamps the epoch, so null means "no
+     * identity to compare", not "stale speech". (RED before the flip: null conservatively
+     * never released.)
+     */
+    @Test
+    fun `a follow-up turn with no speech epoch submits`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(700L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        deps.engineSpeechStarted()
+        assertTrue(sink.stopForSpeechOnset())
+
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        val noEpoch = sink.routeToCloud("epoch-less turn", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = null)
+        assertEquals("an epoch-less turn is not a tail and must dispatch", 2, authFrames.size)
+        assertEquals(null, authFrames[1].interrupts)
         withTimeout(10_000) { turnA.join() }
     }
 
@@ -565,7 +666,7 @@ internal class CloudRouteSinkBargeInTest {
 
         // A follow-up INSIDE the same conversation (a live grace turn resumes the conversation
         // the answer belongs to) carries the report that survived the local request.
-        val second = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val second = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(VoiceResponse.Silent, second.feedback)
         assertEquals(
             "the next cloud turn's auth frame carries the pending report",
@@ -995,7 +1096,7 @@ internal class CloudRouteSinkBargeInTest {
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         assertTrue(sink.stopForSpeechOnset())
 
-        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(
             "a refused interrupt is not a settlement: the follow-up reports local generic failure",
             false,
@@ -1047,7 +1148,7 @@ internal class CloudRouteSinkBargeInTest {
 
         var successor: CloudTurnResult? = null
         val followUp = launch(Dispatchers.Default) {
-            successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+            successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         }
         delay(300)
         assertEquals("no dispatch while settlement is outstanding", 1, authFrames.size)
@@ -1132,7 +1233,7 @@ internal class CloudRouteSinkBargeInTest {
         loss.complete(Unit)
         withTimeout(5_000) { predecessor.join() }
 
-        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(
             "a lost transport is not a settlement: the follow-up reports local generic failure",
             false,
@@ -1199,7 +1300,7 @@ internal class CloudRouteSinkBargeInTest {
         loss.complete(Unit)
         withTimeout(5_000) { predecessor.join() }
         // The failure has already landed. Only NOW does the follow-up arrive.
-        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+        val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)
         assertEquals(
             "a persisted failure gates the follow-up that arrives after it",
             false,
@@ -1242,7 +1343,7 @@ internal class CloudRouteSinkBargeInTest {
         assertTrue(sink.stopForSpeechOnset())
 
         var successor: CloudTurnResult? = null
-        val followUp = launch { successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true) }
+        val followUp = launch { successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH) }
         // The bound expires in VIRTUAL time: no real waiting.
         advanceTimeBy(3_000)
         runCurrent()

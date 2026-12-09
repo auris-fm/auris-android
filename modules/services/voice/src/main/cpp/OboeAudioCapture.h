@@ -119,6 +119,16 @@ public:
     }
 
     /**
+     * Samples in the ring that have been written and not yet read: the backlog the VAD loop
+     * is behind by right now. The onset fallback uses it to stamp the chunk's true age --
+     * one frame PLUS whatever is still queued ahead of it -- instead of assuming a caught-up
+     * loop, which a stalled loop (GC, thermal) would break in the leak direction.
+     */
+    int64_t unreadSamples() const {
+        return mRingBuffer.available();
+    }
+
+    /**
      * Whether the ring's cursors still correspond 1:1 to real stream positions. False once any
      * write dropped samples (consumer fell behind): positions after a drop are untrustworthy, and
      * the anchor must be reported unavailable instead of wrong.

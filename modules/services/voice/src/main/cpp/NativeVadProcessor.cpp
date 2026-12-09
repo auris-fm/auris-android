@@ -12,15 +12,24 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "[VoicePipeline] " __VA_ARGS__)
 
 namespace {
-// Monotonic boot-time ms: the same clock as Android's SystemClock.elapsedRealtime, so the
-// onset timestamps the native VAD raises here compare directly against the Kotlin side's
-// injected elapsedNowMs (SystemClock.elapsedRealtime in production).
+// CLOCK_MONOTONIC ms — the ONE clock domain the onset stamp uses, both for the capture-clock
+// observation (Oboe getTimestamp is CLOCK_MONOTONIC) and for the fallback. The Kotlin sink
+// renders against SystemClock.uptimeMillis, the same domain, so the tail comparison never
+// mixes clocks: CLOCK_BOOTTIME differs from this by all suspend time since boot, and mixing
+// the two would make every stamp read "earlier" than the render on a device that has slept.
+int64_t monoTimeMs() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+// Retained for the other events' stamps (fault/end/cutoff/trailing), whose raisedAtMs no
+// consumer compares against a Kotlin clock. Boot-time ms: CLOCK_BOOTTIME on Android.
 int64_t bootTimeMs() {
     timespec ts;
 #if defined(__ANDROID__)
     clock_gettime(CLOCK_BOOTTIME, &ts);
 #else
-    // Host builds (unit tests): no CLOCK_BOOTTIME; CLOCK_MONOTONIC is the same clock domain.
     clock_gettime(CLOCK_MONOTONIC, &ts);
 #endif
     return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
@@ -83,7 +92,7 @@ void NativeVadProcessor::stop() {
     mSpeechBuffer.clear();
     mSpeechFrames = 0;
     mSpeechOnsetSample = 0;
-                                        mSpeechEndSample = 0;
+                    mSpeechEndSample = 0;
     mSpeechActive = false;
     mFaultLatched = false; // a new session starts with no terminal cause latched
     mLoopExited.store(false, std::memory_order_release); // and no stale completion flag
@@ -381,22 +390,27 @@ void NativeVadProcessor::runLoop() {
         // exactly the condition the finalize path checks.
         mLastChunkEndPosition = mCapture->lastReadEndPosition();
 
-        // The CAPTURE TIME of this chunk's first sample: the onset stamp the SpeechStarted event
-        // carries -- when the speech physically started, not when the detector decided
-        // (classification and raise are back to back in this same iteration, so the detection
-        // lag itself is about zero). Preferred source: the capture stream's own getTimestamp
-        // observation at this chunk's start position, converted on the shared monotonic clock.
-        // Fallback (observation unavailable, e.g. OpenSL ES): the ring-read time minus one frame
-        // -- the chunk's first sample is at most one frame (64 ms) old when the read completes,
-        // so this never stamps later than the speech's physical start. The runLoop is the drain
-        // thread, so captureClock() is called from where its contract requires.
-        int64_t onsetFrameMs = bootTimeMs()
-            - static_cast<int64_t>(kVadFrameSize) * 1000 / kSampleRate;
+        // The CAPTURE TIME of this chunk's first sample, in CLOCK_MONOTONIC ms: the onset stamp
+        // the SpeechStarted event carries -- when the speech physically started, not when the
+        // detector decided (classification and raise are back to back in this same iteration,
+        // so the detection lag itself is about zero). Preferred source: the capture stream's own
+        // getTimestamp observation at this chunk's start position, converted on the shared
+        // monotonic clock. Fallback (observation unavailable, e.g. OpenSL ES): the read time
+        // minus the chunk's true age -- one frame PLUS the ring's unread backlog at read time,
+        // because a stalled loop queues several frames and "read minus one frame" would stamp
+        // late by that backlog (the leak direction). The runLoop is the drain thread, so
+        // captureClock() is called from where its contract requires.
+        const int64_t chunkReadAtMs = monoTimeMs();
+        int64_t onsetFrameMs;
         const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
         if (captureClock.observable) {
             onsetFrameMs = (captureClock.timestampNs
                 + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
                     * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
+        } else {
+            const int64_t backlogSamples =
+                mCapture->unreadSamples() + static_cast<int64_t>(kVadFrameSize);
+            onsetFrameMs = chunkReadAtMs - backlogSamples * 1000 / kSampleRate;
         }
 
 
@@ -644,7 +658,7 @@ void NativeVadProcessor::runLoop() {
                         // concurrent reader can see a torn utterance.
                         mSpeechFrames = 0;
                         mSpeechOnsetSample = 0;
-        mSpeechEndSample = 0;
+                        mSpeechEndSample = 0;
                         mSpeechStartStreamPosition = 0;
                         mSpeechActive = false;
                         // The segment is built INSIDE this lock because waitForEvent MOVES

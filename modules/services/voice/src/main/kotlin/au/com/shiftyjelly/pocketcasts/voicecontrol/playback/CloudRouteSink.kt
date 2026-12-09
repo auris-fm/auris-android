@@ -89,10 +89,12 @@ class CloudRouteSink internal constructor(
      */
     private val currentPlaybackPositionMs: suspend () -> Int?,
     /**
-     * Monotonic elapsed ms (`SystemClock.elapsedRealtime` in production), injected so the session
-     * cap can be driven without real waiting. The cap measures a DURATION, so it must not ride the
-     * wall clock: a network time sync between the seek and the convergence would end the correction
-     * early or stretch it far past the cap.
+     * Monotonic ms (`SystemClock.uptimeMillis` in production — the CLOCK_MONOTONIC domain the
+     * capture-side onset stamps are converted to, so the tail comparison is one clock end to
+     * end; never `elapsedRealtime`, whose suspend time would offset it against the stamps),
+     * injected so the session cap can be driven without real waiting. The cap measures a
+     * DURATION, so it must not ride the wall clock: a network time sync between the seek and
+     * the convergence would end the correction early or stretch it far past the cap.
      */
     private val elapsedNowMs: () -> Long,
     /**
@@ -185,7 +187,7 @@ class CloudRouteSink internal constructor(
         episodeDurationSeconds = playbackContextMonitor::episodeDurationSeconds,
         currentPlaybackPositionMs = playbackContextMonitor::currentPlaybackPositionMs,
         isPrivacyClosed = playbackContextMonitor::isPrivacyClosed,
-        elapsedNowMs = { android.os.SystemClock.elapsedRealtime() },
+        elapsedNowMs = { android.os.SystemClock.uptimeMillis() },
         // Only closures that coincided with the host's audio stopping carry a playback fact. A
         // visibility-only closure must not strand a turn-owned pause: the hold policy releases a
         // turn's own pause when the answer completes, unless playback actually stopped or a user

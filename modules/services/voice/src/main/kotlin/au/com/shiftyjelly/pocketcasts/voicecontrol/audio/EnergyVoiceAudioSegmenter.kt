@@ -4,10 +4,10 @@ import kotlin.math.sqrt
 import timber.log.Timber
 
 class EnergyVoiceAudioSegmenter internal constructor(
-    /** Monotonic boot-time ms, the same clock the cloud sink renders against. */
-    private val elapsedRealtimeMs: () -> Long,
+    /** Monotonic ms — the CLOCK_MONOTONIC domain the cloud sink's tail gate renders against. */
+    private val monotonicNowMs: () -> Long,
 ) : VoiceAudioSegmenter {
-    @javax.inject.Inject constructor() : this(elapsedRealtimeMs = { android.os.SystemClock.elapsedRealtime() })
+    @javax.inject.Inject constructor() : this(monotonicNowMs = { android.os.SystemClock.uptimeMillis() })
 
     /** RMS amplitude threshold. Speech frames typically have RMS above this value. */
     private val speechThreshold: Double = 1500.0
@@ -55,7 +55,7 @@ class EnergyVoiceAudioSegmenter internal constructor(
             // The onset stamp is read HERE, where the detector classifies the frame — the
             // monotonic boot clock, the same one the cloud sink renders against.
             return if (speechFrames == 1) {
-                VoiceSegmenterResult.SpeechStarted(startedAtMs = elapsedRealtimeMs())
+                VoiceSegmenterResult.SpeechStarted(startedAtMs = monotonicNowMs())
             } else {
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null)
             }

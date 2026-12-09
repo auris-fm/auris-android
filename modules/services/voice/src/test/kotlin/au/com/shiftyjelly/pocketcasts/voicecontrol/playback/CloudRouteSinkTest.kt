@@ -4899,6 +4899,7 @@ class CloudRouteSinkTest {
             currentLocale = localeProvider,
             isHostPlaying = { host.playing },
             elapsedNowMs = { wallClockMs },
+            onsetClockNowMs = { wallClockMs },
             playbackCommandRevision = { commandRevision },
             isPrivacyClosed = { privacyClosed },
             privacyClosureCount = { playbackStopClosures },

@@ -89,14 +89,25 @@ class CloudRouteSink internal constructor(
      */
     private val currentPlaybackPositionMs: suspend () -> Int?,
     /**
-     * Monotonic ms (`SystemClock.uptimeMillis` in production — the CLOCK_MONOTONIC domain the
-     * capture-side onset stamps are converted to, so the tail comparison is one clock end to
-     * end; never `elapsedRealtime`, whose suspend time would offset it against the stamps),
-     * injected so the session cap can be driven without real waiting. The cap measures a
-     * DURATION, so it must not ride the wall clock: a network time sync between the seek and
-     * the convergence would end the correction early or stretch it far past the cap.
+     * Monotonic elapsed ms (`SystemClock.elapsedRealtime` in production), injected so the session
+     * cap can be driven without real waiting. The cap measures a DURATION, so it must not ride the
+     * wall clock: a network time sync between the seek and the convergence would end the correction
+     * early or stretch it far past the cap. Boot-time on purpose: the seek-correction session cap
+     * and the pause-release stamps measure real elapsed time and MUST keep running across deep
+     * sleep — a correction session that should have expired at the cap must not come back to life
+     * after a wake and seek on stale context.
      */
     private val elapsedNowMs: () -> Long,
+    /**
+     * The render clock for the interrupt-settlement tail gate, in the CLOCK_MONOTONIC domain —
+     * `SystemClock.uptimeMillis` in production, the SAME domain the capture side stamps the
+     * per-speech onset in (the Oboe getTimestamp observation and the fallback are both
+     * CLOCK_MONOTONIC). `elapsedRealtime` would offset the comparison by all suspend time since
+     * boot — on a device that has slept, hours — making every stamp read "earlier" than the
+     * render, so genuine speech after an error would be discarded silently. Used ONLY for
+     * [InterruptSettlement.failureAtMs]; the session-cap readers above keep boot time.
+     */
+    private val onsetClockNowMs: () -> Long,
     /**
      * Whether a privacy event has closed the window, so restoring the turn's pause would resume
      * playback the user's own privacy action ended. A privacy closure does not go through the
@@ -187,7 +198,8 @@ class CloudRouteSink internal constructor(
         episodeDurationSeconds = playbackContextMonitor::episodeDurationSeconds,
         currentPlaybackPositionMs = playbackContextMonitor::currentPlaybackPositionMs,
         isPrivacyClosed = playbackContextMonitor::isPrivacyClosed,
-        elapsedNowMs = { android.os.SystemClock.uptimeMillis() },
+        elapsedNowMs = { android.os.SystemClock.elapsedRealtime() },
+        onsetClockNowMs = { android.os.SystemClock.uptimeMillis() },
         // Only closures that coincided with the host's audio stopping carry a playback fact. A
         // visibility-only closure must not strand a turn-owned pause: the hold policy releases a
         // turn's own pause when the answer completes, unless playback actually stopped or a user
@@ -1613,7 +1625,7 @@ class CloudRouteSink internal constructor(
                     // The failure's render time is THIS monotonic clock reading: the tail
                     // comparison is onset-versus-render, so the interrupted turn's own speech
                     // (earlier) and the interrupting speech (at or before now) both discard.
-                    held.failureAtMs = elapsedNowMs()
+                    held.failureAtMs = onsetClockNowMs()
                     held.failureClaim = if (handToSuccessor && held.successorWaiting) FailureClaim.BY_SUCCESSOR else FailureClaim.BY_TERMINAL
                     lastFailureClaim = requestId to held.failureClaim
                 }

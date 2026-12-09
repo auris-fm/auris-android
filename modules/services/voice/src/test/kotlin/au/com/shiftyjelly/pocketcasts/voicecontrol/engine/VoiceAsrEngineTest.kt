@@ -2681,6 +2681,7 @@ class VoiceAsrEngineTest {
             audioPlayer = mock(),
             currentPlaybackPositionMs = { null },
             elapsedNowMs = { 0L },
+            onsetClockNowMs = { 0L },
         )
         conversationAdmission.beginOrigin(stampedCloud.windowGeneration ?: 0L)
         val prepared = sink.prepareTurn(

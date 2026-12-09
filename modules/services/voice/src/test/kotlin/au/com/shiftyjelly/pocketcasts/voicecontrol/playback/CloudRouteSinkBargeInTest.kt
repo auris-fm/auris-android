@@ -55,7 +55,7 @@ private const val THIRD_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
 private const val FOURTH_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fc"
 
 /**
- * The engine never emits speech epoch 0 (SpeechStarted(0L) starts the counter at 1), so a turn
+ * The engine never emits onset 0 (0 is the UNKNOWN sentinel, mapped to a null onset), so a turn
  * CARRYING 0 is by construction not fresh speech: the gate's explicit stand-in for the
  * interrupting speech's late tail in contract tests whose harness does not drive the clock.
  */

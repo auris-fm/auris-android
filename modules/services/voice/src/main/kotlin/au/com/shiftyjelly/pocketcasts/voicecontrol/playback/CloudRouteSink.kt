@@ -295,7 +295,7 @@ class CloudRouteSink internal constructor(
         val outcome = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
         @Volatile var successorWaiting: Boolean = false
         @Volatile var failureClaim: FailureClaim = FailureClaim.NONE
-        /** The interrupted turn's own speech epoch, stamped at report time; gates only that speech. */
+        /** The failure's render time on the onset clock (onsetClockNowMs); the gate compares a follow-up's speech onset against it. */
         @Volatile var failureAtMs: Long = Long.MIN_VALUE
     }
 

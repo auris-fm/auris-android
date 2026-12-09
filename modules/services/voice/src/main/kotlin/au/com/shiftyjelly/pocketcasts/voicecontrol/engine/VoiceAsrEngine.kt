@@ -93,9 +93,6 @@ class VoiceAsrEngine @Inject constructor(
     // comes from VoiceControlModule.provideSpokenTemplateResolver.
     private val currentLocale: () -> Locale = { Locale.getDefault() },
     private val translationStage: TranslationStage,
-    // Engine-owned per-speech identity: the engine bumps it at every SpeechStarted, the sink
-    // reads the latest started value once, at render time.
-
     // Upload observation of the ACTUAL segment path. Optional only for Kotlin
     // test call sites; Dagger supplies the production pair. The live [collectionAuthority] is
     // consulted at EVERY retention decision — start admission, revalidation before handoff —
@@ -1432,7 +1429,7 @@ class VoiceAsrEngine @Inject constructor(
                         intent.copy(
                             request = input.sourceTranscript ?: input.routerTranscript,
                             sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                            // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
+                            // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
                             speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                         )
                     } else {
@@ -1549,7 +1546,7 @@ class VoiceAsrEngine @Inject constructor(
                         // logical request as the recognition it follows, so a retry of that request
                         // names one identity rather than two.
                         logicalRequestId = admittedId,
-                        // PER-SPEECH IDENTITY: this utterance's frozen speech epoch.
+                        // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
                         speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,

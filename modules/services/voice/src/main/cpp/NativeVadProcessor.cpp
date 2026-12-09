@@ -18,7 +18,8 @@ namespace {
 int64_t bootTimeMs() {
     timespec ts;
 #if defined(__ANDROID__)
-    clock_gettime(CLOCK_BOOTTIME, &ts);#else
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+#else
     // Host builds (unit tests): no CLOCK_BOOTTIME; CLOCK_MONOTONIC is the same clock domain.
     clock_gettime(CLOCK_MONOTONIC, &ts);
 #endif
@@ -82,7 +83,7 @@ void NativeVadProcessor::stop() {
     mSpeechBuffer.clear();
     mSpeechFrames = 0;
     mSpeechOnsetSample = 0;
-    mSpeechEndSample = 0;
+                                        mSpeechEndSample = 0;
     mSpeechActive = false;
     mFaultLatched = false; // a new session starts with no terminal cause latched
     mLoopExited.store(false, std::memory_order_release); // and no stale completion flag
@@ -380,6 +381,24 @@ void NativeVadProcessor::runLoop() {
         // exactly the condition the finalize path checks.
         mLastChunkEndPosition = mCapture->lastReadEndPosition();
 
+        // The CAPTURE TIME of this chunk's first sample: the onset stamp the SpeechStarted event
+        // carries -- when the speech physically started, not when the detector decided
+        // (classification and raise are back to back in this same iteration, so the detection
+        // lag itself is about zero). Preferred source: the capture stream's own getTimestamp
+        // observation at this chunk's start position, converted on the shared monotonic clock.
+        // Fallback (observation unavailable, e.g. OpenSL ES): the ring-read time minus one frame
+        // -- the chunk's first sample is at most one frame (64 ms) old when the read completes,
+        // so this never stamps later than the speech's physical start. The runLoop is the drain
+        // thread, so captureClock() is called from where its contract requires.
+        int64_t onsetFrameMs = bootTimeMs()
+            - static_cast<int64_t>(kVadFrameSize) * 1000 / kSampleRate;
+        const OboeAudioCapture::CaptureClock captureClock = mCapture->captureClock();
+        if (captureClock.observable) {
+            onsetFrameMs = (captureClock.timestampNs
+                + (mLastChunkEndPosition - static_cast<int64_t>(kVadFrameSize) - captureClock.framePosition)
+                    * 1'000'000'000LL / captureClock.sampleRate) / 1'000'000LL;
+        }
+
 
         // 2. No cooldown gate and no forced duration endpoint. Internal framing retains and joins
         // audio until the natural endpoint, so no captured frames are discarded and no truncated
@@ -487,7 +506,11 @@ void NativeVadProcessor::runLoop() {
                 }
                 {
                     std::lock_guard<std::mutex> lock(mEventMutex);
-                    mPendingEvents.push_back({1, startedGeneration, bootTimeMs()}); // speech started
+                    // The onset stamp is the CAPTURE TIME of the frame that triggered the onset
+                    // (derived above), not the raise time: a segment physically starting just
+                    // before the failure's render must not submit because the detector noticed
+                    // it just after.
+                    mPendingEvents.push_back({1, startedGeneration, onsetFrameMs}); // speech started
                     mEventCv.notify_one();
                 }
             }

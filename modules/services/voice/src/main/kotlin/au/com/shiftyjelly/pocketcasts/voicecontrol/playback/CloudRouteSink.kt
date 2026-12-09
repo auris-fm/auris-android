@@ -662,9 +662,9 @@ class CloudRouteSink internal constructor(
                     // holding until a later speech releases it is safe.
                     Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", carriedSpeechEpoch, held.failureEpoch)
                 } else {
-                    // THE DISCARD closes the window — for REFUSED and BY_SUCCESSOR claims one
-                    // held utterance is the whole tail. A BY_TERMINAL discard stays open (see
-                    // above) — the obligation is consumed here — and its teardown is skipped:
+                    // THE DISCARD closes the window: REFUSED and BY_SUCCESSOR consume the
+                    // obligation here (one held utterance is the whole tail); a BY_TERMINAL
+                    // discard keeps it. Its teardown is skipped:
                     // the claim exists only because the predecessor's OWN error terminal
                     // already ran, which ended its transport; with transcription sequential
                     // no other turn is live, so terminating here could only kill a turn that

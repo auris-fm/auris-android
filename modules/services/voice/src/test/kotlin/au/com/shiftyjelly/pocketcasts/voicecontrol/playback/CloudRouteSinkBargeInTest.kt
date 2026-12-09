@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -170,16 +171,14 @@ internal class CloudRouteSinkBargeInTest {
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         assertTrue(sink.stopForSpeechOnset())
 
-        val turnB = launch(Dispatchers.Default) {
+        val turnB = launch {
             feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID).feedback)
         }
-        // Pinned: the error lands only after the follow-up has passed admission, which puts
-        // it inside the gate (registration happens before its next suspension).
-        // Pinned: the error lands only after the follow-up has REGISTERED at the gate (the
-        // probe reads the very flag settle's claim is decided against, under the same lock).
-        withTimeout(10_000) {
-            while (!sink.successorWaitingForTest(FIRST_WIRE_ID)) kotlinx.coroutines.delay(5)
-        }
+        // PINNED gate-first, no sleeps: the successor is launched on THIS test's dispatcher,
+        // so it runs only while this body suspends. One yield starts it; its route has no
+        // suspension between entry and the gate's own await, so when the yield returns the
+        // successorWaiting flag is already set and stable - then, and only then, the terminal.
+        withTimeout(10_000) { yield() }
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
 
         withTimeout(10_000) { turnA.join(); turnB.join() }
@@ -220,14 +219,11 @@ internal class CloudRouteSinkBargeInTest {
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         assertTrue(sink.stopForSpeechOnset())
 
-        val turnB = launch(Dispatchers.Default) {
+        val turnB = launch {
             feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID).feedback)
         }
-        // Pinned: the error lands only after the follow-up has REGISTERED at the gate (the
-        // probe reads the very flag settle's claim is decided against, under the same lock).
-        withTimeout(10_000) {
-            while (!sink.successorWaitingForTest(FIRST_WIRE_ID)) kotlinx.coroutines.delay(5)
-        }
+        // PINNED gate-first, no sleeps: same dispatcher parking as the internal_error control.
+        withTimeout(10_000) { yield() }
         stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
 
         withTimeout(10_000) { turnA.join(); turnB.join() }
@@ -959,11 +955,12 @@ internal class CloudRouteSinkBargeInTest {
 
     /**
      * The REAL transport loss arrives as an `Error(connection_lost)`: the follow-up is
-     * discarded, but the correction SURVIVES for a later explicit user request — only an
-     * unrecorded exchange (`internal_error`) drops it.
+     * discarded, and the correction is DROPPED with it like after any error terminal — the
+     * client cannot tell whether the exchange was stored, so the report is stale. Only a
+     * genuine refusal keeps its report.
      */
     @Test
-    fun `a connection_lost terminal discards the follow-up but keeps the correction`() = runBlocking {
+    fun `a connection_lost terminal discards the follow-up and drops the correction`() = runBlocking {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
         whenever(player.isPlaying).thenReturn(true)
@@ -1044,8 +1041,8 @@ internal class CloudRouteSinkBargeInTest {
         retryJob.join()
         assertEquals(VoiceResponse.Silent, retry?.feedback)
         assertEquals(
-            "a connection_lost keeps the pending report for the later explicit request",
-            CloudTurnFrame.InterruptReport(FIRST_WIRE_ID, 600L),
+            "a connection_lost drops the pending report, like any error terminal",
+            null,
             authFrames.last().interrupts,
         )
     }

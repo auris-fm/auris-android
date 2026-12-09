@@ -1051,7 +1051,7 @@ class CloudRouteSink internal constructor(
                         }
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false, dropReport = false)
+                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false)
                         // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: restore the host
                         // player to full volume only once the answer's own audio has drained, so
                         // the episode never plays over the answer's buffered tail. An interrupted
@@ -1185,18 +1185,16 @@ class CloudRouteSink internal constructor(
                         // stays silent. The claim is recorded inside settle, atomically with the
                         // settlement's completion, so both arrival orders end at one failure.
                         // `connection_lost` is CLIENT-authored (the transport synthesizes it on
-                        // socket loss), so like `internal_error` the exchange was never recorded
-                        // and the successor's generic failure is the honest one — but with no
-                        // server terminal seen, the pending correction is KEPT for a later
-                        // explicit request. Every SERVER error terminal drops it.
-                        val unrecordedExchange = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
-                            event.code == CloudRouteErrorCodes.CONNECTION_LOST
+                        // socket loss). Like `internal_error`, the exchange may never have been
+                        // recorded and the client cannot tell, so it hands the report to a
+                        // waiting successor exactly like `internal_error` — and like EVERY
+                        // error terminal, it drops the pending correction with it.
                         val (failureClaim, failureAlreadyReported) = settleInterruptedTurn(
                             turn.requestId,
                             SettlementOutcome.FAILED,
                             turn.conversationId,
-                            handToSuccessor = unrecordedExchange,
-                            dropReport = !unrecordedExchange,
+                            handToSuccessor = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
+                                event.code == CloudRouteErrorCodes.CONNECTION_LOST,
                         )
                         // The worker no longer holds this conversation. Forget it so the next request creates
                         // a new one; the refused request itself is never resubmitted.
@@ -1562,7 +1560,7 @@ class CloudRouteSink internal constructor(
      * recorded the report), the claim recorded earlier decides — an already-reported failure
      * never reports twice.
      */
-    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, handToSuccessor: Boolean, dropReport: Boolean): kotlin.Pair<FailureClaim, Boolean> {
+    private suspend fun settleInterruptedTurn(requestId: String, outcome: SettlementOutcome, conversationId: String, handToSuccessor: Boolean): kotlin.Pair<FailureClaim, Boolean> {
         return turnMutex.withLock {
             val held = interruptSettlement
             if (held?.requestId == requestId) {
@@ -1572,7 +1570,10 @@ class CloudRouteSink internal constructor(
                 // deferred, which is a no-op.
                 held.outcome.complete(outcome)
                 if (outcome == SettlementOutcome.FAILED) {
-                    if (dropReport) pendingInterrupts.remove(conversationId)
+                    // ANY error terminal drops the pending correction (final rule): the client
+                    // cannot tell whether the exchange was stored, so the report is stale —
+                    // `connection_lost` included. Only a genuine refusal keeps its report.
+                    pendingInterrupts.remove(conversationId)
                     held.failureEpoch = speechEpoch
                     held.failureClaim = if (handToSuccessor && held.successorWaiting) FailureClaim.BY_SUCCESSOR else FailureClaim.BY_TERMINAL
                     lastFailureClaim = requestId to held.failureClaim
@@ -1583,16 +1584,6 @@ class CloudRouteSink internal constructor(
                 (prior ?: FailureClaim.NONE) to (prior != null)
             }
         }
-    }
-
-    /**
-     * Test-only probe (the `currentOriginForTest` precedent): whether the settlement held for
-     * [requestId] has a successor REGISTERED at the gate. Lets a control pin the gate-first
-     * order without sleeps: once this returns true, the successor is inside `outcome.await()`,
-     * and the failure claim recorded at settle is decided against it.
-     */
-    suspend fun successorWaitingForTest(requestId: String): Boolean = turnMutex.withLock {
-        interruptSettlement?.takeIf { it.requestId == requestId }?.successorWaiting == true
     }
 
     override suspend fun stopForSpeechOnset(): Boolean {

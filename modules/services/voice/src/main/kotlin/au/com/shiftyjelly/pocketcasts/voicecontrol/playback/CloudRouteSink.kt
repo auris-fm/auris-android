@@ -640,7 +640,11 @@ class CloudRouteSink internal constructor(
         turnMutex.withLock { interruptSettlement }?.let { held ->
             turnMutex.withLock { if (interruptSettlement === held) held.successorWaiting = true }
             val outcome = withTimeoutOrNull(SETTLEMENT_WAIT_MS) { held.outcome.await() }
-            if (outcome != SettlementOutcome.SETTLED) {
+            if (outcome == SettlementOutcome.SETTLED) {
+                // A normally settled interrupt (the predecessor's `done` arrived) has no
+                // obligation left to enforce: clear it.
+                turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+            } else {
                 // The claim was recorded atomically with the settlement's completion; read it
                 // after the await. A discard reports only when nobody has reported yet.
                 val claim = held.failureClaim
@@ -648,14 +652,19 @@ class CloudRouteSink internal constructor(
                 if (claim == FailureClaim.BY_TERMINAL && freshSpeech) {
                     // The interrupted turn's own error line was the report, and THIS utterance
                     // belongs to speech that started after it: a fresh question, not the late
-                    // tail of the failed one. The obligation is NOT consumed here — a fresh
-                    // utterance dispatching does not close the window, so a late tail arriving
-                    // afterwards is still compared and still discards. The window closes only
-                    // on a discard below (or when the conversation is abandoned).
+                    // tail of the failed one. The obligation is NOT consumed here — neither a
+                    // fresh dispatch nor a BY_TERMINAL discard closes the window, so a late
+                    // tail arriving afterwards (a pause may split the interrupting speech into
+                    // two segments) is still compared and still discards. Epochs only grow, so
+                    // holding until a later speech releases it is safe.
                     Timber.i("[CloudRoute] settlement released: speech %d started after the failure reported in speech %d", carriedSpeechEpoch, held.failureEpoch)
                 } else {
-                    // THE DISCARD closes the window: the obligation is consumed.
-                    turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+                    // THE DISCARD closes the window — for REFUSED and BY_SUCCESSOR claims one
+                    // held utterance is the whole tail. A BY_TERMINAL discard stays open (see
+                    // above). The obligation is consumed here.
+                    if (claim != FailureClaim.BY_TERMINAL) {
+                        turnMutex.withLock { if (interruptSettlement === held) interruptSettlement = null }
+                    }
                     activeTransport.getAndSet(null)?.terminate()
                     transportByRequestId.clear()
                     Timber.w("[CloudRoute] follow-up turn discarded: the interrupted predecessor never settled (%s)", outcome ?: "bound expired")

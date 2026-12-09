@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.transformWhile
@@ -388,6 +390,59 @@ internal class CloudRouteSinkBargeInTest {
         val older = sink.routeToCloud("older utterance", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = latestStale - 2)
         assertEquals(VoiceResponse.Silent, older.feedback)
         assertEquals("the late tail never reached the wire", 1, authFrames.size)
+
+        // Speech started after the render: fresh, submits, no interruption report.
+        val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = FOURTH_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
+        assertEquals("fresh speech after the failure must be dispatched", 2, authFrames.size)
+        assertEquals("any error terminal drops the pending correction", null, authFrames[1].interrupts)
+        withTimeout(10_000) { turnA.join() }
+    }
+
+    /**
+     * A BY_TERMINAL DISCARD DOES NOT CLOSE THE WINDOW (reviewer f9bf0416 case): a pause can
+     * split the interrupting speech into two segments, both started before the error render.
+     * The first tail discards and the window STAYS OPEN, so the second tail still compares,
+     * still discards silently — and speech that started after the render then submits.
+     * (RED before the keep-across-discard fix: the first tail's discard cleared the
+     * settlement and the second tail submitted too.)
+     */
+    @Test
+    fun `two pre-render tails both discard - speech started after the error submits`() = runBlocking {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(800L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val stream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        stream.tryEmit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+        stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = stream.completingAtTerminal(),
+            interruptAccepted = true,
+        )
+        val sink = deps.sink(authFrames, interrupts)
+
+        val feedbackA = CompletableDeferred<VoiceResponse>()
+        val turnA = launch(Dispatchers.Default) {
+            feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechEpoch = deps.engineSpeechStarted()).feedback)
+        }
+        org.mockito.kotlin.verify(player, timeout(2_000)).play()
+        val onsetEpoch = deps.engineSpeechStarted()
+        assertTrue(sink.stopForSpeechOnset())
+
+        stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
+        assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
+
+        // First pre-render tail: discards, window stays open.
+        val tail1 = sink.routeToCloud("tail one", playbackContext, admitted = SECOND_WIRE_ID, speechEpoch = onsetEpoch)
+        assertEquals(VoiceResponse.Silent, tail1.feedback)
+        // Second pre-render tail (same speech, split by a pause): STILL discards.
+        val tail2 = sink.routeToCloud("tail two", playbackContext, admitted = THIRD_WIRE_ID, speechEpoch = onsetEpoch)
+        assertEquals(VoiceResponse.Silent, tail2.feedback)
+        assertEquals("neither pre-render tail reached the wire", 1, authFrames.size)
 
         // Speech started after the render: fresh, submits, no interruption report.
         val fresh = sink.routeToCloud("fresh question", playbackContext, admitted = FOURTH_WIRE_ID, speechEpoch = deps.engineSpeechStarted())
@@ -1189,12 +1244,11 @@ internal class CloudRouteSinkBargeInTest {
         stream.tryEmit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
         // A lost transport ENDS its exchange at the loss; the retry dials a NEW transport whose
         // exchange is a fresh socket: Connected, then Done once the retry has authenticated.
-        val loss = CompletableDeferred<Unit>()
-        val lossRelay = kotlinx.coroutines.flow.channelFlow {
-            val relay = launch { stream.collect { send(it) } }
-            loss.await()
-            relay.cancel()
-        }
+        // The first transport's events are relayed FINITELY (the three emissions that exist,
+        // ending at the connection_lost terminal): a channelFlow cancelled from outside raced
+        // the relay and could end the exchange before the terminal was delivered, making the
+        // report drop this test asserts nondeterministically skip.
+        val lossRelay = kotlinx.coroutines.flow.flow { emitAll(stream.take(3)) }
         val retryStream = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
         var dialCount = 0
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
@@ -1230,7 +1284,6 @@ internal class CloudRouteSinkBargeInTest {
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         assertTrue(sink.stopForSpeechOnset())
         stream.tryEmit(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, "socket dropped"))
-        loss.complete(Unit)
         withTimeout(5_000) { predecessor.join() }
 
         val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechEpoch = STALE_SPEECH_EPOCH)

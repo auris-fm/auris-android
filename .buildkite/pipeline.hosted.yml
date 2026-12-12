@@ -119,57 +119,12 @@ steps:
   # the pinned image carries everything the publish step needs. REMOVE before
   # merge -- reviewer forbids probe steps in the merged pipeline.
   - label: "tools probe (temporary)"
-    # bash -e would stop at the first failure, so every probe line carries
-    # its own guard and the step reports ALL findings. After the base
-    # inventory, it performs the step's actual rclone install (same
-    # version, same checksum) and re-probes, proving the install path.
-    command: |
-      set +e
-      echo "--- base inventory"
-      for t in ruby gem bundle unzip curl sha256sum rclone java; do
-        command -v "$t" >/dev/null 2>&1 || echo "$t: MISSING"
-      done
-      ruby -v 2>&1 | head -1
-      sha256sum --version 2>/dev/null | head -1
-      echo "--- rclone install (step's exact commands)"
-      ZIP="rclone-v1.68.2-linux-amd64.zip"
-      curl --fail --silent --show-error --retry 3 --retry-delay 5 --location -o "$ZIP" \
-        "https://github.com/rclone/rclone/releases/download/v1.68.2/$ZIP" \
-        || echo "rclone download: FAILED"
-      echo "0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c  $ZIP" | sha256sum --check - \
-        || echo "rclone checksum: FAILED"
-      unzip -q -o "$ZIP" && install -m 0755 rclone-v1.68.2-linux-amd64/rclone /usr/local/bin/rclone
-      echo "--- ruby install (step's exact commands)"
-      RTGZ="ruby-3.4.9-ubuntu-24.04-x64.tar.gz"
-      curl --fail --silent --show-error --retry 3 --retry-delay 5 --location -o "$RTGZ" \
-        "https://github.com/ruby/ruby-builder/releases/download/ruby-3.4.9/$RTGZ" \
-        || echo "ruby download: FAILED"
-      echo "pin: 5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f"
-      sha256sum "$RTGZ"
-      echo "5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f  $RTGZ" | sha256sum --check - \
-        || echo "ruby checksum: FAILED"
-      mkdir -p /opt/hostedtoolcache/Ruby/3.4.9
-      tar -xzf "$RTGZ" -C /opt/hostedtoolcache/Ruby/3.4.9
-      SRC="$(find /opt/hostedtoolcache/Ruby/3.4.9 -maxdepth 2 -name ruby -path '*/bin/ruby' | head -1 | xargs dirname | xargs dirname)"
-      [ -n "$SRC" ] && [ "$SRC" != "/opt/hostedtoolcache/Ruby/3.4.9/x64" ] && mv "$SRC" /opt/hostedtoolcache/Ruby/3.4.9/x64
-      export PATH="/opt/hostedtoolcache/Ruby/3.4.9/x64/bin:$PATH"
-      gem install bundler -v 4.0.17 --no-document || echo "bundler install: FAILED"
-      echo "--- post-install inventory"
-      rclone version | head -1 || echo "rclone: STILL MISSING"
-      ruby -v || echo "ruby: STILL MISSING"
-      bundle -v || echo "bundle: STILL MISSING"
-      ruby -ropenssl -rpsych -rzlib -e 'puts :ok' || echo "native extensions: FAILED"
-      ls "$ANDROID_HOME/build-tools" 2>&1 | sed 's/^/  build-tools: /'
-      ls "$ANDROID_HOME/build-tools/36.0.0/apksigner" 2>/dev/null || echo "apksigner at pinned 36.0.0: MISSING"
-      "$ANDROID_HOME/build-tools/36.0.0/apksigner" --version 2>/dev/null | head -1
-      # the step calls buildkite-agent (secret get, meta-data get); under
-      # the docker plugin that needs the binary mounted and the agent
-      # token passed in. rc=100 on meta-data exists means the token works.
-      buildkite-agent --version || echo "buildkite-agent: MISSING"
-      buildkite-agent meta-data exists probe-key || echo "meta-data exists rc=$?"
+    command: .buildkite/commands/auris-hosted-probe.sh
     agents:
       queue: linux-medium
     plugins:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # same block as the R2 step, incl. the agent mount the step needs
+          mount-buildkite-agent: true

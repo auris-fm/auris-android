@@ -28,6 +28,11 @@ cp "$DIR/.buildkite/commands/auris-r2-apk.sh" "$WORK/repo/.buildkite/commands/"
 # then test a laxer script than production runs.
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
+# The step sources auris-hosted-tools.sh (which sources the interpreter
+# gate) before anything else, so the fixture carries those from the start.
+cp "$DIR/.buildkite/commands/auris-hosted-tools.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
 # this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
 # fails at that gate and every case below reads as a hand-off defect.
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
@@ -106,6 +111,12 @@ for a in "$@"; do
   case "$a" in https://*) url="$a";; "If-None-Match: *") cond=1;; esac
   prev="$a"
 done
+# Release downloads (rclone zip, ruby tarball) get TAMPERED bytes: the
+# checksum controls below prove the step fails closed on a wrong digest,
+# so the mock must hand out bytes that do not match the pinned digests.
+case "$*" in
+  *releases/download/*) [ -n "$out" ] && printf 'tampered-bytes' > "$out"; exit 0 ;;
+esac
 if [ -n "${MOCK_CURL_FAIL_BODY:-}" ]; then
   # Like curl -o: the error body goes to the output file on ANY status.
   [ -n "$out" ] && printf '%s' "$MOCK_CURL_FAIL_BODY" > "$out"
@@ -149,7 +160,9 @@ chmod +x "$WORK/bin/buildkite-agent"
 # skip-install path the step takes when the image carries the right ruby
 cat > "$WORK/bin/ruby" <<'RUBYMOCK'
 #!/bin/bash
-[ "$1" = "-v" ] && { echo "ruby 3.4.9 (stub) [x86_64-linux]"; exit 0; }
+# MOCK_RUBY_VERSION simulates an image whose system ruby is too old, which
+# is what sends the step into the install branch.
+[ "$1" = "-v" ] && { echo "ruby ${MOCK_RUBY_VERSION:-3.4.9} (stub) [x86_64-linux]"; exit 0; }
 exec "$(command -v real-ruby || command -v ruby3 || echo /usr/bin/ruby)" "$@"
 RUBYMOCK
 chmod +x "$WORK/bin/ruby"
@@ -259,6 +272,41 @@ OUTS="$(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"legacy-mini-gate"
 check "secret-get denial fails the step" 1 "$RCS"
 echo "$OUTS" | grep -q "PLAY_SERVICE_ACCOUNT_JSON missing" && r=ok || r="wrong: $OUTS"
 check "denial names the missing credential" ok "$r"
+printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
+
+# 2b. CHECKSUM FAIL-CLOSED: the install branches are the security gates.
+# The curl mock serves tampered bytes for release downloads, so:
+# (a) an interpreter too old sends the step into the ruby install, whose
+#     digest check must fail the step BEFORE any tar unpacks; and
+# (b) rclone missing from PATH sends it into the rclone install, whose
+#     digest check must fail the step. Neither may publish anything.
+rm -f "$MOCK_CURL_ARGV" "$MOCK_CURL_STDIN" "$MOCK_LOG"
+# a clean slate, so "nothing published" is checkable after the failure
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+OUTC="$(cd "$WORK/repo" && MOCK_RUBY_VERSION=3.2.3 ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCC=$?
+check "old interpreter + tampered tarball fails the step" 1 "$RCC"
+echo "$OUTC" | grep -q "ruby tarball failed the checksum" && r=ok || r="wrong: $OUTC"
+check "ruby checksum failure names itself" ok "$r"
+find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
+check "nothing published after the ruby checksum failure" ok "$r"
+[ -f "$WORK/repo/ruby-3.4.9-ubuntu-24.04-x64.tar.gz" ] && r=kept || r=ok
+check "tampered ruby tarball removed" ok "$r"
+# (b) rclone not on PATH: same PATH minus the rclone stub
+rm -rf "$WORK/bin2"; mkdir -p "$WORK/bin2"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = rclone ] || ln -s "$f" "$WORK/bin2/$b"; done
+# The host may carry a REAL rclone (e.g. /usr/local/bin) that `command -v`
+# would find and use to skip the install branch; strip every PATH dir that
+# has one, so PATH resolves NO rclone anywhere.
+BASE_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -x "$d/rclone" ] || printf '%s\n' "$d"; done | paste -sd: -)"
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+rm -f "$MOCK_LOG"
+OUTR="$(cd "$WORK/repo" && PATH="$WORK/bin2:$BASE_PATH" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCR=$?
+check "rclone missing + tampered zip fails the step" 1 "$RCR"
+echo "$OUTR" | grep -q "rclone zip failed the checksum" && r=ok || r="wrong: $OUTR"
+check "rclone checksum failure names itself" ok "$r"
+find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
+check "nothing published after the rclone checksum failure" ok "$r"
+
 printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 
 # 1c. PUT failure with a canary in the R2 error body: fixed diagnostic only.

@@ -179,7 +179,9 @@ cat > "$WORK/bin/bundle" <<'MOCK'
 # Require `bundle install` before any `bundle exec` (checkout-local
 # vendor/bundle must be prepared in THIS step, like the Play step).
 if [ "$1" = "-v" ]; then
-  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ 	]/,""); print}' "$DIR/Gemfile.lock")"
+  # relative path: the stub runs at the fixture repo root and $DIR is not
+  # exported (it would be empty in the child and print a bare version)
+  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ 	]/,""); print}' Gemfile.lock)"
   exit 0
 fi
 # Order gate: the tools script exports AURIS_TOOLS_READY; if it were sourced

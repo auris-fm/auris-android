@@ -83,6 +83,8 @@ echo "--- :android: Fetching Play's signed universal APK (versionCode $UPLOADED_
 # on the pinned interpreter, not the image's system ruby.
 . .buildkite/commands/auris-hosted-tools.sh
 . .buildkite/commands/auris-require-interpreter.sh
+# sourcing only defines the gate; invoke it like the AAB and Play steps
+auris_require_interpreter
 
 # Frozen: the lockfile is the source of truth; a drift fails instead of
 # silently resolving different gems than the release build used.

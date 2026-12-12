@@ -44,6 +44,10 @@ fi
 # on PATH. Digest is GitHub's own release-API asset digest (computed on
 # GitHub's servers; this repo's link cannot pull 41 MB untruncated).
 # Verify BEFORE unpacking; fail closed on mismatch.
+# RUBY_DIR, the tarball name/URL and this digest (3.4.9), plus bundler
+# 4.0.17 below, are ONE pin: a deliberate .ruby-version/BUNDLED WITH bump
+# must change all of them together, or the step fails at the interpreter
+# gate.
 RUBY_DIR="/opt/hostedtoolcache/Ruby/3.4.9/x64"
 WANT_RUBY="$(cat .ruby-version)"
 HAVE_RUBY="$(ruby -v 2>/dev/null | awk '{print $2}' | sed 's/p[0-9]*$//')" || HAVE_RUBY=""

@@ -42,6 +42,12 @@ trap cleanup EXIT
 umask 077
 
 UPLOADED_VERSION_CODE="$(buildkite-agent meta-data get uploaded-version-code 2>/dev/null || true)"
+# The Play service account may arrive as job env (the mini's post-checkout
+# gate) or live in Buildkite's secret store (the hosted Linux queue, where
+# the mini gate does not exist). Prefer the env; fall back to the store.
+if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then
+  PLAY_SERVICE_ACCOUNT_JSON="$(buildkite-agent secret get PLAY_SERVICE_ACCOUNT_JSON)" || true
+fi
 for VAR in PLAY_SERVICE_ACCOUNT_JSON AURIS_PLAY_APP_SIGNING_SHA256 UPLOADED_VERSION_CODE; do
   if [ -z "${!VAR:-}" ]; then
     echo "--- $VAR missing: cannot publish" >&2

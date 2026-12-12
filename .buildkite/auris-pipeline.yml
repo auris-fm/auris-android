@@ -63,3 +63,10 @@ steps:
     concurrency_group: "auris-android/r2-publish"
     command: .buildkite/commands/auris-r2-apk.sh
     timeout_in_minutes: 20
+    # Hosted Linux: the runner mini's uplink gave the download stage
+    # ~14-50 KB/s; the hosted queue's link carries the ~286 MB APK in
+    # minutes. Same pipeline, so the secrets' main-branch-only policy
+    # still applies; the step now reads the Play service account from
+    # the secret store like the R2 keys it already reads there.
+    agents:
+      queue: linux-medium

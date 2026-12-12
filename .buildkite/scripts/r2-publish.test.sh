@@ -152,6 +152,9 @@ mkdir -p "$MOCK_ARTIFACTS"
 printf 'id' > "$MOCK_SECRETS/R2_APK_ACCESS_KEY_ID"
 printf 'secret' > "$MOCK_SECRETS/R2_APK_SECRET_ACCESS_KEY"
 export PLAY_SERVICE_ACCOUNT_JSON='{}'
+# The store also carries the Play service account: the hosted-queue path
+# reads it from here (the mini supplies it as env instead).
+printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 # The step passes the job's CA bundle to rclone explicitly (Go ignores SSL_CERT_FILE on macOS)
 # and fails closed without one. These controls are about identity and atomicity, so give the
 # fixture a readable bundle; the CA rule has its own suite.
@@ -160,11 +163,16 @@ export SSL_CERT_FILE="$WORK/ca.pem"
 printf '9522' > "$MOCK_META/uploaded-version-code"
 
 run_r2() { (cd "$WORK/repo" && ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1); }
+# run_r2_noenv: the env cleared, not merely empty -- `env -u` cannot run a
+# shell function, so this variant empties the variable (the script treats
+# empty and unset alike) with the same effect for the store-fallback path.
+run_r2_noenv() { (cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON= ./.buildkite/commands/auris-r2-apk.sh >/dev/null 2>&1); }
 
 # 1. Fresh publish: versioned + aliases exist, conditional header used.
 run_r2; check "fresh publish succeeds" 0 "$?"
 [ -f "$MOCK_STORE/auris-download/apk/auris-8.20-9522.apk" ] && r=ok || r=missing
 check "versioned object created" ok "$r"
+
 grep -q 'If-None-Match: \*' "$MOCK_LOG" && r=ok || r=missing
 check "create-only header sent" ok "$r"
 grep -q '"versionCode": 9522' "$MOCK_STORE/auris-download/apk/latest.json" && r=ok || r=missing
@@ -198,6 +206,21 @@ grep -q 'If-None-Match' "$MOCK_CURL_ARGV" && r=ok || r=missing
 check "condition still passed as header arg" ok "$r"
 grep -q 'user = "id:secret"' "$MOCK_CURL_STDIN" && r=ok || r=missing
 check "expected credential arrives via stdin config" ok "$r"
+
+# 2. HOSTED MOVE: with the env unset, the step must pull the Play service
+# account from the Buildkite secret store (the mini's file gate does not
+# exist on hosted agents) and still publish; with the store answer empty
+# AND the env unset it must fail closed.
+rm -f "$MOCK_CURL_ARGV" "$MOCK_CURL_STDIN" "$MOCK_LOG"
+run_r2_noenv
+check "publish succeeds with the SA from the secret store" 0 "$?"
+GOT="$(cat "$MOCK_CURL_STDIN" 2>/dev/null)"
+check "store SA reached the upload config" 'user = "id:secret"' "$GOT"
+rm -f "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON" "$MOCK_LOG"
+OUTS="$(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON= ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCS=$?
+check "missing SA in env AND store fails the step" 1 "$RCS"
+echo "$OUTS" | grep -q "PLAY_SERVICE_ACCOUNT_JSON missing" && r=ok || r="wrong: $OUTS"
+check "failure names the missing credential" ok "$r"
 
 # 1c. PUT failure with a canary in the R2 error body: fixed diagnostic only.
 # Remove the versioned object first so the PUT actually runs (an existing

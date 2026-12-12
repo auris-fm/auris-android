@@ -1,6 +1,6 @@
 #!/bin/bash -eu
-# Sourced by the release steps and by the hosted tools probe, so the probe
-# exercises the SAME provisioning code the R2 step runs. Installs what the
+# Sourced by the R2 release step and by the hosted tools probe (the only
+# two callers), so the probe exercises the SAME provisioning code. Installs what the
 # pinned android-sdk image lacks: rclone and the pinned Ruby interpreter.
 # Expects the caller's cwd to be the repository root.
 
@@ -21,11 +21,13 @@ if ! command -v rclone >/dev/null 2>&1; then
   echo "${RCLONE_SHA256}  ${ZIP}" | sha256sum --check --status \
     || { echo "FAIL: rclone zip failed the checksum; nothing published" >&2; rm -f "$ZIP"; exit 1; }
   unzip -q -o "$ZIP"
+  echo "--- tools: rclone ${RCLONE_VERSION} extracted"
   # the container runs as root; /usr/local/bin is writable. No fallback:
   # a binary dropped in the checkout is not on PATH and would only fail later.
   install -m 0755 "rclone-v${RCLONE_VERSION}-linux-amd64/rclone" /usr/local/bin/rclone
   rm -rf "$ZIP" "rclone-v${RCLONE_VERSION}-linux-amd64"
   command -v rclone >/dev/null 2>&1 || { echo "FAIL: rclone not usable after install" >&2; exit 1; }
+  echo "--- tools: rclone ${RCLONE_VERSION} installed"
 fi
 
 # --- pinned Ruby ---------------------------------------------------------
@@ -47,16 +49,23 @@ if [ "$HAVE_RUBY" != "$WANT_RUBY" ] && [ ! -x "$RUBY_DIR/bin/ruby" ]; then
     "https://github.com/ruby/ruby-builder/releases/download/ruby-3.4.9/${RTGZ}"
   echo "${RUBY_SHA256}  ${RTGZ}" | sha256sum --check --status \
     || { echo "FAIL: ruby tarball failed the checksum; nothing published" >&2; rm -f "$RTGZ"; exit 1; }
-  mkdir -p "$(dirname "$RUBY_DIR")/tmp-extract"
-  tar -xzf "$RTGZ" -C "$(dirname "$RUBY_DIR")/tmp-extract"
+  echo "--- tools: ruby tarball checksum ok"
+  # ruby-builder tarballs unpack as x64/bin/ruby for this platform, into
+  # exactly the toolcache path they were built for (prebuilts are not
+  # relocatable). Known layout; no search.
+  mkdir -p "$(dirname "$RUBY_DIR")"
+  tar -xzf "$RTGZ" -C "$(dirname "$RUBY_DIR")"
   rm -f "$RTGZ"
-  EXTRACTED="$(dirname "$RUBY_DIR")/tmp-extract"
-  # the tarball's top dir may be x64/ or ./ — find the dir holding bin/ruby
-  SRC="$(find "$EXTRACTED" -maxdepth 2 -name ruby -path '*/bin/ruby' | head -1 | xargs dirname | xargs dirname)"
-  [ -n "$SRC" ] || { echo "FAIL: no bin/ruby in the tarball" >&2; exit 1; }
-  mv "$SRC" "$RUBY_DIR" && rm -rf "$EXTRACTED"
-  [ -x "$RUBY_DIR/bin/ruby" ] || { echo "FAIL: ruby not usable after install" >&2; exit 1; }
+  if [ ! -x "$RUBY_DIR/bin/ruby" ]; then
+    echo "FAIL: no ruby at ${RUBY_DIR}/bin/ruby after unpack; tarball layout:" >&2
+    tar -tzf "$RTGZ" 2>/dev/null | head >&2 || true
+    exit 1
+  fi
+  echo "--- tools: ruby 3.4.9 extracted"
   "$RUBY_DIR/bin/gem" install bundler -v 4.0.17 --no-document \
     || { echo "FAIL: bundler install failed" >&2; exit 1; }
 fi
 export PATH="$RUBY_DIR/bin:$PATH"
+
+# Marker for the suites: provisioning ran (and PATH ordering held).
+export AURIS_TOOLS_READY=1

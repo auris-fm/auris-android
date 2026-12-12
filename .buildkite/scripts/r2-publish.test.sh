@@ -175,7 +175,16 @@ if [ "$1" = "-v" ]; then
   echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ 	]/,""); print}' "$DIR/Gemfile.lock")"
   exit 0
 fi
-if [ "$1" = install ]; then touch "$MOCK_BUNDLE_INSTALLED"; exit 0; fi
+# Order gate: the tools script exports AURIS_TOOLS_READY; if it were sourced
+# AFTER the bundle block (the regression that ran bundle on system 3.2.3),
+# install would run without the marker and the step must fail here.
+if [ "$1" = install ]; then
+  if [ "${AURIS_TOOLS_READY:-}" != 1 ]; then
+    echo "FAIL: bundle install ran before auris-hosted-tools.sh (system ruby, not pinned)" >&2
+    exit 1
+  fi
+  touch "$MOCK_BUNDLE_INSTALLED"; exit 0
+fi
 if [ "$1 $2" = "exec ruby" ]; then
   if [ ! -f "$MOCK_BUNDLE_INSTALLED" ]; then
     echo "FAIL: bundle exec without bundle install" >&2

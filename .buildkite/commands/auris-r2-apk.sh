@@ -77,6 +77,14 @@ echo "--- :android: Fetching Play's signed universal APK (versionCode $UPLOADED_
 # A stalled fetch then prints nothing at all, so the log's last line is whatever ran before
 # bundler and the step burns its whole timeout without saying where it stopped. Progress output
 # is what makes a hang diagnosable; the step's own timeout still bounds a true hang.
+# Tool provisioning shared with the tools probe: one script, so the probe
+# runs the SAME code as this step and cannot drift from it. Sourced (not
+# executed) so PATH and the install dirs persist in this step's shell.
+# MUST sit before the bundle block: bundle install and the Play fetch run
+# on the pinned interpreter, not the image's system ruby.
+. .buildkite/commands/auris-hosted-tools.sh
+. .buildkite/commands/auris-require-interpreter.sh
+
 # Frozen: the lockfile is the source of truth; a drift fails instead of
 # silently resolving different gems than the release build used.
 bundle config set --local frozen true
@@ -130,11 +138,6 @@ else
   # system bundle -- natively; no override needed or wanted.
   unset RCLONE_CA_CERT
 fi
-
-# Tool provisioning shared with the tools probe: one script, so the probe
-# runs the SAME code as this step and cannot drift from it. Sourced (not
-# executed) so PATH and the install dirs persist in this step's shell.
-. .buildkite/commands/auris-hosted-tools.sh
 
 # rclone reads its config from env; nothing written to disk.
 export RCLONE_CONFIG_R2_TYPE=s3

@@ -166,6 +166,10 @@ end
 
 ZERO_BACKOFF = [0, 0].freeze
 
+# All four proxy variables, so a test that fakes one can fully clear the
+# environment regardless of what the host had set.
+PROXY_KEYS = %w[https_proxy HTTPS_PROXY all_proxy ALL_PROXY].freeze
+
 # One 0-byte "success", then real bytes: the empty body must RETRY (attempt 2),
 # not abort.
 class EmptyThenGoodService
@@ -209,18 +213,19 @@ end
 
 check('configure_client sets proxy_url from the proxy env (explicit, not inherited)') do
   svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
-  old = ENV.to_h.slice('https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY')
+  old = ENV.to_h.slice(*PROXY_KEYS)
   begin
     ENV['https_proxy'] = 'http://127.0.0.1:7890'
     configure_client(svc)
     with_proxy = svc.client_options.proxy_url
-    old.keys.each { |k| ENV.delete(k) }
+    PROXY_KEYS.each { |k| ENV.delete(k) }
     configure_client(svc)
     no_proxy = svc.client_options.proxy_url
   ensure
-    # Delete all four keys first: a key that was unset before the test must
-    # not stay set to the fake credentialed value for the rest of the file.
-    old.keys.each { |k| ENV.delete(k) }
+    # Delete ALL four keys first (not just the ones the host had set): a key
+    # that was unset before the test must not stay set to the fake value for
+    # the rest of the file.
+    PROXY_KEYS.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   with_proxy == 'http://127.0.0.1:7890' && no_proxy.nil?
@@ -230,16 +235,17 @@ check('the proxy log line never carries userinfo credentials') do
   # A proxy URL can embed credentials (http://user:pass@host:port); the log
   # must show only scheme://host:port -- never the userinfo.
   svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
-  old = ENV.to_h.slice('https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY')
+  old = ENV.to_h.slice(*PROXY_KEYS)
   out_text = nil
   begin
     ENV['https_proxy'] = 'http://secretuser:secretpass@proxy.internal:3128'
     _r, o, _e = capture { configure_client(svc) }
     out_text = o
   ensure
-    # Delete all four keys first: a key that was unset before the test must
-    # not stay set to the fake credentialed value for the rest of the file.
-    old.keys.each { |k| ENV.delete(k) }
+    # Delete ALL four keys first (not just the ones the host had set): a key
+    # that was unset before the test must not stay set to the fake value for
+    # the rest of the file.
+    PROXY_KEYS.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   !out_text.nil? && out_text.include?('proxy.internal:3128') &&
@@ -250,7 +256,7 @@ check('a scheme-less proxy URL is never logged raw, but the client still gets it
   # 'user:pass@host:port' parses as a URI with scheme="user" and no host; the
   # log must print (unparseable) rather than any form of the raw value.
   svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
-  old = ENV.to_h.slice('https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY')
+  old = ENV.to_h.slice(*PROXY_KEYS)
   out_text = nil
   raw = 'secretuser2:secretpass2@proxy.internal:3128'
   begin
@@ -259,9 +265,10 @@ check('a scheme-less proxy URL is never logged raw, but the client still gets it
     out_text = o
     applied = svc.client_options.proxy_url
   ensure
-    # Delete all four keys first: a key that was unset before the test must
-    # not stay set to the fake credentialed value for the rest of the file.
-    old.keys.each { |k| ENV.delete(k) }
+    # Delete ALL four keys first (not just the ones the host had set): a key
+    # that was unset before the test must not stay set to the fake value for
+    # the rest of the file.
+    PROXY_KEYS.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   !out_text.nil? && !out_text.include?('secretuser2') && !out_text.include?('secretpass2') &&

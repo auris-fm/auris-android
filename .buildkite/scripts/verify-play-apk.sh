@@ -12,7 +12,16 @@ PLAY_SHA256="${3:?Play app-signing SHA-256 pin required}"
 
 [ -f "$APK" ] || { echo "FAIL: APK not found: $APK" >&2; exit 1; }
 
-BT="$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/build-tools/* | sort -V | tail -1)"
+# Pinned build-tools version: the newest-pick could silently change the
+# tool that signs the verdict, and the old $HOME macOS fallback never
+# exists on the hosted Linux image. Fail closed, listing what IS there.
+AURIS_BUILD_TOOLS_VERSION="${AURIS_BUILD_TOOLS_VERSION:-36.0.0}"
+BT="${ANDROID_HOME:?ANDROID_HOME must be set}/build-tools/${AURIS_BUILD_TOOLS_VERSION}"
+if [ ! -x "${BT}/apksigner" ]; then
+  echo "FAIL: apksigner not at ${BT}/apksigner (AURIS_BUILD_TOOLS_VERSION=${AURIS_BUILD_TOOLS_VERSION}); available:" >&2
+  ls -1 "${ANDROID_HOME:?}/build-tools" 2>&1 | sed 's/^/  build-tools\//' >&2
+  exit 1
+fi
 APKSIGNER="$BT/apksigner"
 AAPT2="$BT/aapt2"
 

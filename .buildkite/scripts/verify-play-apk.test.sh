@@ -14,10 +14,14 @@ check() {
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/sdk/build-tools/35.0.0" "$WORK/repo/.buildkite/scripts"
+mkdir -p "$WORK/sdk/build-tools/35.0.0" "$WORK/sdk/build-tools/36.0.0" "$WORK/repo/.buildkite/scripts"
 cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
 printf 'apk-bytes' > "$WORK/app.apk"
 export ANDROID_HOME="$WORK/sdk"
+# the script pins 36.0.0 (AURIS_BUILD_TOOLS_VERSION default); the suite
+# overrides it to point at the stubbed 35.0.0
+touch "$WORK/sdk/build-tools/36.0.0/keep"
+export AURIS_BUILD_TOOLS_VERSION=35.0.0
 PIN="AA:BB:CC"
 
 # Stub apksigner: emits a chosen REAL output shape. The shapes below are copied from actual

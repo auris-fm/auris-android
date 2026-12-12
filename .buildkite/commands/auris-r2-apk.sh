@@ -11,7 +11,10 @@ set -euo pipefail
 #   PLAY_SERVICE_ACCOUNT_JSON                        (same account as the upload)
 #   AURIS_PLAY_APP_SIGNING_SHA256                    (pin from Console App integrity)
 #   uploaded-version-code meta-data                  (set by the Play step)
-# rclone and build-tools (apksigner) come with the hosted image; endpoint is not secret.
+# rclone is NOT in the hosted image: the step installs a pinned release
+# from rclone's own GitHub release, verified against that release's
+# SHA256SUMS asset before anything runs. apksigner comes with the image's
+# build-tools (pinned in verify-play-apk.sh). endpoint is not secret.
 
 cd "$(dirname "$0")/../.."
 
@@ -73,6 +76,9 @@ echo "--- :android: Fetching Play's signed universal APK (versionCode $UPLOADED_
 # A stalled fetch then prints nothing at all, so the log's last line is whatever ran before
 # bundler and the step burns its whole timeout without saying where it stopped. Progress output
 # is what makes a hang diagnosable; the step's own timeout still bounds a true hang.
+# Frozen: the lockfile is the source of truth; a drift fails instead of
+# silently resolving different gems than the release build used.
+bundle config set --local frozen true
 bundle install
 bundle exec ruby .buildkite/scripts/fetch-play-apk.rb \
   google-upload-credentials.json "$UPLOADED_VERSION_CODE" play-universal.apk \
@@ -122,6 +128,28 @@ else
   # Linux (the hosted queue): Go reads SSL_CERT_FILE's default -- the
   # system bundle -- natively; no override needed or wanted.
   unset RCLONE_CA_CERT
+fi
+
+# --- pinned rclone -------------------------------------------------------
+# The hosted image does not ship rclone. Install the pinned release from
+# rclone's own GitHub releases; the checksum is the linux-amd64 line of
+# that release's SHA256SUMS asset, so the zip is verified against the
+# publisher's manifest, not against this file.
+RCLONE_VERSION="1.68.2"
+RCLONE_SHA256="0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c"
+if ! command -v rclone >/dev/null 2>&1; then
+  command -v unzip >/dev/null 2>&1 || { echo "FAIL: unzip missing; cannot install rclone" >&2; exit 1; }
+  ZIP="rclone-v${RCLONE_VERSION}-linux-amd64.zip"
+  curl --fail --silent --show-error --retry 3 --retry-delay 5 \
+    --location -o "$ZIP" \
+    "https://github.com/rclone/rclone/releases/download/v${RCLONE_VERSION}/${ZIP}"
+  echo "${RCLONE_SHA256}  ${ZIP}" | sha256sum --check --status \
+    || { echo "FAIL: rclone zip failed the checksum; nothing published" >&2; rm -f "$ZIP"; exit 1; }
+  unzip -q -o "$ZIP"
+  install -m 0755 "rclone-v${RCLONE_VERSION}-linux-amd64/rclone" /usr/local/bin/rclone 2>/dev/null \
+    || install -m 0755 "rclone-v${RCLONE_VERSION}-linux-amd64/rclone" "$PWD/rclone"
+  rm -rf "$ZIP" "rclone-v${RCLONE_VERSION}-linux-amd64"
+  command -v rclone >/dev/null 2>&1 || { echo "FAIL: rclone not usable after install" >&2; exit 1; }
 fi
 
 # rclone reads its config from env; nothing written to disk.

@@ -15,6 +15,7 @@
 # guard, and the flow methods are driven with a fake service.
 require 'stringio'
 require 'tmpdir'
+require 'socket'
 require 'net/protocol' # Net::OpenTimeout/ReadTimeout
 require 'timeout'      # Timeout::Error
 require 'open3'
@@ -199,6 +200,43 @@ class HangingTokenAuth
   def fetch_access_token!
     sleep 300
   end
+end
+
+# --- Real local HTTP servers: the timeout/floor/progress guards must be
+# proven against the download path main actually drives, not against stubs.
+def start_slow_server(header, chunker: nil)
+  server = TCPServer.new('127.0.0.1', 0)
+  port = server.addr[1]
+  acceptor = Thread.new do
+    loop do
+      begin
+        sock = server.accept
+      rescue StandardError
+        break
+      end
+      Thread.new(sock) do |s|
+        begin
+          req = +''
+          req << s.readpartial(4096) until req.include?("\r\n\r\n")
+          s.write(header)
+          chunker&.call(s)
+          sleep 600 # keep the socket open; the test kills this thread
+        rescue StandardError
+          nil
+        end
+      end
+    end
+  end
+  [server, acceptor, port]
+end
+
+def stop_server(server, acceptor)
+  acceptor.kill rescue nil
+  server.close rescue nil
+end
+
+def apk_header(total)
+  "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: #{total}\r\n\r\n"
 end
 
 ZERO_BACKOFF = [0, 0].freeze
@@ -484,7 +522,7 @@ class SlowSteadyDownloadService
   end
 end
 
-check('a slow but steady download completes even though it would breach the token/list cap') do
+check('a download inside the budget cap completes even though it would breach the token/list cap') do
   svc = SlowSteadyDownloadService.new
   out_path = File.join(dir, 'slow.apk')
   raised = nil
@@ -527,11 +565,13 @@ check('a slow but steady download completes even though it would breach the toke
     end
   end
   body = File.read(SCRIPT)
-  default_uncapped = body.include?('per_attempt_seconds: nil)')
+  # The download's default outer bound is the budget-derived cap (not the
+  # token/list 90 s), and main's call site passes no cap kwarg.
+  budget_cap_default = body.include?('per_attempt_seconds: DOWNLOAD_CAP_SECONDS')
   call_site = body.include?('download_universal_apk(service, version_code, group.generated_universal_apk.download_id, out_path)')
   raised.nil? && svc.download_calls == 1 && File.size(out_path) == 24 &&
     out.include?('24 bytes') && capped.is_a?(Timeout::Error) &&
-    default_uncapped && call_site
+    budget_cap_default && call_site
 end
 
 check('a zero or negative per-attempt limit falls back to the default (0 would disable the bound)') do
@@ -614,6 +654,162 @@ end
 check('the per-attempt limit is sized to fit the step (bounded default, env-overridable)') do
   body = File.read(SCRIPT)
   body.include?('FETCH_PLAY_PER_ATTEMPT_SECONDS') && body.include?('Timeout.timeout')
+end
+
+check('the read timeout of the PRODUCTION configuration fires on the real download path') do
+  header = apk_header(1_000_000)
+  server, acceptor, port = start_slow_server(header) # sends headers, then silence
+  keys = ENV.to_h.keys.grep(/\A(https?_proxy|all_proxy)\z/i)
+  saved = keys.to_h { |k| [k, ENV[k]] }
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  raised = nil
+  start = Time.now
+  begin
+    keys.each { |k| ENV.delete(k) }
+    # The service carries the options main's configure_client sets (kwarg only
+    # to make the timeout observable in seconds, values otherwise identical).
+    configure_client(svc, open_timeout_sec: 3, read_timeout_sec: 3)
+    svc.root_url = "http://127.0.0.1:#{port}/"
+    download_universal_apk(svc, 9616, 'dl-1', File.join(dir, 'rt.apk'),
+                           attempts: 1, backoff: ZERO_BACKOFF)
+  rescue StandardError => e
+    raised = e
+  ensure
+    saved.each { |k, v| ENV[k] = v }
+    stop_server(server, acceptor)
+  end
+  elapsed = Time.now - start
+  !raised.nil? && elapsed < 10 && (raised.is_a?(Net::ReadTimeout) || raised.is_a?(Google::Apis::TransmissionError))
+end
+
+check('a slow trickle is caught by the rate floor and the .part file is removed') do
+  header = apk_header(1_000_000)
+  chunker = proc do |sock|
+    40.times do
+      sleep 0.3
+      sock.write('CHUNK8__')
+    end
+  end
+  server, acceptor, port = start_slow_server(header, chunker: chunker)
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 5
+  svc.client_options.read_timeout_sec = 30
+  out_path = File.join(dir, 'trickle.apk')
+  raised = nil
+  start = Time.now
+  begin
+    download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF,
+                           progress_interval_seconds: 1, rate_floor_bytes_per_sec: 100,
+                           rate_window_samples: 2)
+  rescue StandardError => e
+    raised = e
+  ensure
+    stop_server(server, acceptor)
+  end
+  elapsed = Time.now - start
+  raised.is_a?(SlowDownloadError) && elapsed < 30 &&
+    !File.exist?("#{out_path}.part") && !File.exist?(out_path)
+end
+
+check('the progress monitor prints bytes and rate DURING the download, not after it') do
+  header = apk_header(1_000_000)
+  chunker = proc do |sock|
+    40.times do
+      sleep 0.3
+      sock.write('CHUNK8__')
+    end
+  end
+  server, acceptor, port = start_slow_server(header, chunker: chunker)
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 5
+  svc.client_options.read_timeout_sec = 30
+  out_path = File.join(dir, 'progress.apk')
+  out_text = nil
+  begin
+    _r, o, _e = capture do
+      begin
+        download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF,
+                               progress_interval_seconds: 1, rate_floor_bytes_per_sec: 100,
+                               rate_window_samples: 60)
+      rescue StandardError
+        nil
+      end
+    end
+    out_text = o
+  ensure
+    stop_server(server, acceptor)
+  end
+  # two ticks inside a ~3 s window can only come from the monitor thread
+  !out_text.nil? && out_text.scan(/bytes so far/).length >= 2 &&
+    out_text.include?('KB/s')
+end
+
+check('each download attempt keeps its outer wall clock (a silent server cannot eat the step)') do
+  header = apk_header(1_000_000)
+  server, acceptor, port = start_slow_server('') # accepts, never responds
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 30
+  svc.client_options.read_timeout_sec = 30
+  out_path = File.join(dir, 'silent.apk')
+  raised = nil
+  start = Time.now
+  begin
+    download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF,
+                           per_attempt_seconds: 2,
+                           progress_interval_seconds: 1, rate_floor_bytes_per_sec: 100,
+                           rate_window_samples: 60)
+  rescue StandardError => e
+    raised = e
+  ensure
+    stop_server(server, acceptor)
+  end
+  elapsed = Time.now - start
+  raised.is_a?(Timeout::Error) && elapsed < 10 && !File.exist?("#{out_path}.part")
+end
+
+check('a finished download logs the real size, duration and average rate; a failed one logs no summary') do
+  header = apk_header(1000)
+  chunker = proc { |sock| sock.write(('x' * 999 + 'x')) }
+  server, acceptor, port = start_slow_server(header, chunker: chunker)
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 5
+  svc.client_options.read_timeout_sec = 30
+  out_path = File.join(dir, 'summary.apk')
+  _r, out, _e = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF) }
+  stop_server(server, acceptor)
+  success = out.include?('downloaded 1000 bytes in')
+
+  header2 = apk_header(500)
+  failer = proc { |sock| sleep 300 }
+  server2, acceptor2, port2 = start_slow_server(header2, chunker: failer)
+  svc2 = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc2.root_url = "http://127.0.0.1:#{port2}/"
+  svc2.client_options.open_timeout_sec = 5
+  svc2.client_options.read_timeout_sec = 3
+  out_path2 = File.join(dir, 'summary-fail.apk')
+  _r2, out2, _e2 = capture do
+    begin
+      download_universal_apk(svc2, 9616, 'dl-1', out_path2, attempts: 1, backoff: ZERO_BACKOFF)
+    rescue StandardError
+      nil
+    end
+  end
+  stop_server(server2, acceptor2)
+  success && !out2.include?('downloaded')
+end
+
+check('the download cap is env-overridable and must be positive') do
+  libs = Dir[File.expand_path('../../vendor/bundle/ruby/*/gems/*/lib', __dir__)]
+  args = [RbConfig.ruby, *libs.flat_map { |l| ['-I', l] }, '-e',
+          "load '#{SCRIPT}'; puts DOWNLOAD_CAP_SECONDS"]
+  p0 = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '0' }, *args]) { |io| io.read.to_i }
+  pn = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '-5' }, *args]) { |io| io.read.to_i }
+  pj = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '7' }, *args]) { |io| io.read.to_i }
+  p0 == 360 && pn == 360 && pj == 7
 end
 
 puts "#{PASS[0]} passed, #{FAIL[0]} failed"

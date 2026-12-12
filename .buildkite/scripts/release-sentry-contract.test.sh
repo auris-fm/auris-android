@@ -33,12 +33,17 @@ check() {
 }
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac }
 
-# 0. STATIC: the control's own Gradle runs must never publish a build scan.
-# CI=true arms scan publishing (uploadInBackground=false), so a run whose
-# result depends on reaching scans.gradle.com is a flaky control: a dropped
-# link turned a passing contract run red. --no-scan keeps it offline.
-check "the control's gradle runs never publish a build scan" yes \
-  "$(grep -q -- '--no-scan' "$0" && echo yes || echo no)"
+# 0. The control's own Gradle runs must never publish a build scan: CI=true
+# arms scan publishing (uploadInBackground=false), so a run whose result
+# depends on reaching scans.gradle.com is a flaky control -- a dropped link
+# turned a passing contract run red.
+# STATIC: every non-comment invocation line must carry --no-scan, and there
+# must be at least one. (gradlew_pat keeps this check's own lines from
+# matching the invocation grep.)
+gradlew_pat='./gradlew'
+invocations="$(grep -v '^[[:space:]]*#' "$0" | grep -F "$gradlew_pat" | grep -v 'gradlew_pat' || true)"
+check "every gradle invocation in the control carries --no-scan" yes \
+  "$(if [ -n "$invocations" ] && [ -z "$(printf '%s\n' "$invocations" | grep -vF -- '--no-scan')" ]; then echo yes; else echo no; fi)"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -89,6 +94,12 @@ run_release_config() {
     case "$out" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
         echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring); last lines:" >&2
         printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
+        return 1 ;;
+    esac
+    # BEHAVIOUR: the run must not have published -- or tried to publish -- a
+    # build scan; that network call is what made the control flaky.
+    case "$out" in *"Publishing build scan"*|*"scans.gradle.com"*)
+        echo "--- FAIL: the gradle run reached the build-scan publisher; --no-scan must keep it offline" >&2
         return 1 ;;
     esac
     printf '%s\n' "$out"

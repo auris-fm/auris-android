@@ -659,7 +659,7 @@ end
 check('the read timeout of the PRODUCTION configuration fires on the real download path') do
   header = apk_header(1_000_000)
   server, acceptor, port = start_slow_server(header) # sends headers, then silence
-  keys = ENV.to_h.keys.grep(/\A(https?_proxy|all_proxy|ALL_PROXY)\z/)
+  keys = ENV.to_h.keys.grep(/\A(https?_proxy|all_proxy)\z/i)
   saved = keys.to_h { |k| [k, ENV[k]] }
   svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
   raised = nil
@@ -803,8 +803,13 @@ check('a finished download logs the real size, duration and average rate; a fail
 end
 
 check('the download cap is env-overridable and must be positive') do
-  body = File.read(SCRIPT)
-  body.include?('FETCH_PLAY_DOWNLOAD_CAP_SECONDS')
+  libs = Dir[File.expand_path('../../vendor/bundle/ruby/*/gems/*/lib', __dir__)]
+  args = [RbConfig.ruby, *libs.flat_map { |l| ['-I', l] }, '-e',
+          "load '#{SCRIPT}'; puts DOWNLOAD_CAP_SECONDS"]
+  p0 = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '0' }, *args]) { |io| io.read.to_i }
+  pn = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '-5' }, *args]) { |io| io.read.to_i }
+  pj = IO.popen([{ 'FETCH_PLAY_DOWNLOAD_CAP_SECONDS' => '7' }, *args]) { |io| io.read.to_i }
+  p0 == 360 && pn == 360 && pj == 7
 end
 
 puts "#{PASS[0]} passed, #{FAIL[0]} failed"

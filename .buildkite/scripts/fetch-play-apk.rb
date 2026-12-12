@@ -346,11 +346,15 @@ def download_universal_apk(service, version_code, download_id, out_path, attempt
   tmp = "#{out_path}.part"
   host = api_host(service)
   download_clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-  started = download_clock.call
+  attempt_started = nil
   moved = nil
   begin
     moved = with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff,
                per_attempt_seconds: per_attempt_seconds) do
+      # the summary reports the SUCCESSFUL attempt only: a failed attempt's
+      # bytes (truncated file) and the backoff sleep say nothing about the
+      # link rate the floor is checked against
+      attempt_started = download_clock.call
       dest = ByteCountingDest.new(File.open(tmp, 'wb'), 'download universal APK')
       watchdog = DownloadWatchdog.new(dest, 'download universal APK',
                                       interval: progress_interval_seconds,
@@ -370,7 +374,7 @@ def download_universal_apk(service, version_code, download_id, out_path, attempt
       puts "download universal APK from #{host}: attempt complete, #{downloaded} bytes"
       downloaded
     end
-    elapsed = download_clock.call - started
+    elapsed = download_clock.call - attempt_started
     puts "download universal APK from #{host}: downloaded #{moved} bytes in #{elapsed.round(1)} s (avg #{(moved / elapsed / 1024).round(1)} KB/s)"
     File.rename(tmp, out_path)
   rescue StandardError

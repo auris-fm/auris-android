@@ -177,8 +177,11 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 # The output is captured because gradle's exit code proves nothing about the
 # Sentry uploads (see the gate below); the log IS the evidence.
 GRADLE_LOG="$PWD/gradle-bundle-release.log"
+# --console=plain: the captured log is parsed by the proof gate below, so it
+# must not depend on whether gradle thinks its stdout is a PTY (an ANSI-
+# decorated run would still parse, but plain output is the contract).
 env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY \
-  ./gradlew :app:bundleRelease --no-daemon --stacktrace 2>&1 | tee "$GRADLE_LOG"
+  ./gradlew :app:bundleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee "$GRADLE_LOG"
 
 # Sentry-upload proof gate: the plugin logs upload failures instead of failing
 # its tasks (build 139 passed with both uploads dead on curl error 6), so the

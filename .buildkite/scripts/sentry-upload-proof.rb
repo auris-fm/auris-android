@@ -15,15 +15,14 @@ REQUIRED_TASKS = %w[
   :app:uploadSentryProguardMappingsRelease
 ].freeze
 
-# sentry-cli's own conclusive outcomes. A section must contain at least one.
-# NOT anchored at line start: consoles prefix output lines ("> ", timestamps),
-# and a new commit's first build must not fail a good upload because of a
-# prefix ("> " is sentry-cli's own status-line marker).
-SUCCESS_MARKERS = [
-  /Nothing to upload, all files are on the server/,
-  /\bUploaded .+/,
-  /uploaded successfully/i,
-].freeze
+# sentry-cli's own CONCLUSIVE outcomes. A per-file progress line ("> Uploaded
+# N missing debug information files") is NOT proof: build 139's mapping task
+# printed one and then died silently. Only these prove the upload finished:
+# "Nothing to upload, all files are on the server", or "File upload complete:"
+# followed by an UPLOADED line. The "> " prefixes are sentry-cli's own.
+NOTHING_TO_UPLOAD = /Nothing to upload, all files are on the server/.freeze
+UPLOAD_COMPLETE = /File upload complete:/.freeze
+UPLOADED_LINE = /^\s*UPLOADED \S+/.freeze
 
 # Dropped-link and CLI failure signatures. Any one of these in a section is
 # fatal even if a success marker is also present (the success of one file does
@@ -55,9 +54,13 @@ def main(args)
   # header carrying an annotation (SKIPPED, FROM-CACHE) still starts a section
   # but the annotation is checked below.
   header = /^> Task (:\S+?)(?:\s+(\S+))?$/
+  ansi = /\e\[[0-9;]*[A-Za-z]/
   sections = {}
   current = nil
   File.foreach(log_path) do |line|
+    # A PTY run keeps ANSI escapes on gradle's task headers; strip them so the
+    # section boundaries parse either way (a piped run is already plain).
+    line = line.gsub(ansi, '')
     if (m = line.match(header))
       current = m[1]
       sections[current] = { annotation: m[2], body: +'', present: true }
@@ -86,8 +89,10 @@ def main(args)
       failures << "#{task}: failed (#{line})"
       next
     end
-    unless SUCCESS_MARKERS.any? { |re| re.match(body) }
-      failures << "#{task}: no success outcome in its section (need sentry-cli's own upload result)"
+    has_nothing = NOTHING_TO_UPLOAD.match?(body)
+    has_complete = UPLOAD_COMPLETE.match?(body) && body.lines.any? { |l| UPLOADED_LINE.match?(l) }
+    unless has_nothing || has_complete
+      failures << "#{task}: no completion outcome in its section (need sentry-cli's own \"Nothing to upload\" or \"File upload complete:\" + UPLOADED line; a progress \"Uploaded N missing\" line proves nothing)"
     end
   end
 

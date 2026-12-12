@@ -153,9 +153,34 @@ cat > "$TMP/prefixed.log" <<'LOG'
 
 > Task :app:uploadSentryProguardMappingsRelease
 > Uploaded 1 missing mapping file for fm.auris version 9616
+> File upload complete:
+
+  UPLOADED c60e068e-f29d-383f-8e63-27912a0f4cba (Proguard mapping)
 
 BUILD SUCCESSFUL in 27m
 LOG
+
+# Build 139's REAL console sections (verbatim from the Buildkite job log):
+# the mapping task even printed "> Uploaded 1 missing debug information file"
+# and THEN failed silently. A per-file progress line is not proof -- only the
+# completion lines are ("Nothing to upload" or "File upload complete:" + an
+# UPLOADED line). The gate MUST fail both of these sections.
+cat > "$TMP/build139-failure.log" <<'LOG'
+> Task :app:sentryUploadSourceBundleRelease
+> Found 1 debug information file (1 with embedded sources)
+> Prepared debug information file for upload
+
+> Task :app:uploadSentryProguardMappingsRelease
+> Uploaded 1 missing debug information file
+
+BUILD SUCCESSFUL in 25m 59s
+LOG
+
+# A log where gradle's PTY kept ANSI escapes on the task headers; the gate
+# must strip them so the section parser still finds the boundaries.
+# Write REAL escape bytes with printf %b (a quoted heredoc would keep '\e'
+# as two literal characters).
+printf '%b' '\e[1m> Task :app:sentryUploadSourceBundleRelease\e[m\n> Found 1 debug information file (1 with embedded sources)\n> Prepared debug information file for upload\n> Nothing to upload, all files are on the server\n\n\e[1m> Task :app:uploadSentryProguardMappingsRelease\e[m\n> Nothing to upload, all files are on the server\n\n\e[32;1mBUILD SUCCESSFUL\e[0;39m in 16m 58s\n' > "$TMP/ansi-headers.log"
 
 pass=0
 fail=0
@@ -189,6 +214,11 @@ expect 'a SKIPPED upload task fails the gate' 1 task-skipped
 expect 'an error after another task line still fails the gate' 1 interleaved
 # 7. Prefixed success lines still prove the upload.
 expect 'prefixed sentry-cli lines pass the gate' 0 prefixed
+# Build 139's real console sections MUST fail: a progress "Uploaded" line
+# without a completion line proves nothing.
+expect 'build 139 sections without a completion line fail the gate' 1 build139-failure
+# ANSI-escaped task headers must not break the section parser.
+expect 'ANSI-escaped task headers still parse and pass' 0 ansi-headers
 
 # Named evidence in the gate's output: a red gate must say WHICH task failed.
 out="$(ruby "$GATE" "$TMP/api-error.log" 2>&1 || true)"

@@ -435,27 +435,30 @@ end
 require 'faraday'
 require 'signet/oauth_2/client'
 
-check('the token stage retries Faraday connection failures, timeouts and Signet 5xx errors') do
+check('the token stage retries Faraday failures, timeouts and Signet RemoteServerError (the real 5xx)') do
+  # Signet raises RemoteServerError for any 5xx from the token endpoint
+  # (oauth_2/client.rb: AuthorizationError is reserved for 400/401/403), so
+  # that is the class the retry set must cover and the log must name.
   auth = FlakyTokenAuth.new([Faraday::ConnectionFailed.new('connection refused'),
                              Faraday::TimeoutError.new('timed out'),
-                             FlakyTokenAuth.signet_error(503)])
+                             Signet::RemoteServerError.new('Remote server error.')])
   _r, out, err = capture { fetch_token(auth, attempts: 4, backoff: ZERO_BACKOFF) }
   auth.calls == 4 && out.include?('attempt 4/4 ok') && out.include?('fetching token') &&
     err.include?('Faraday::ConnectionFailed') && err.include?('Faraday::TimeoutError') &&
-    err.include?('Signet::AuthorizationError')
+    err.include?('Signet::RemoteServerError')
 end
 
-check('a Signet 4xx (bad key, revoked account) is NOT retried: it fails on attempt 1') do
+check('a Signet AuthorizationError (bad key, revoked account; 4xx) is NOT retried') do
   auth = FlakyTokenAuth.new([FlakyTokenAuth.signet_error(401)])
   raised = nil
-  _r, _o, err = capture do
+  _r, _o, _e = capture do
     begin
       fetch_token(auth, attempts: 3, backoff: ZERO_BACKOFF)
     rescue Signet::AuthorizationError => e
       raised = e
     end
   end
-  auth.calls == 1 && !raised.nil? && err.include?('not retryable')
+  auth.calls == 1 && !raised.nil?
 end
 
 # A slow but steady download must NOT be killed by the per-attempt wall clock:

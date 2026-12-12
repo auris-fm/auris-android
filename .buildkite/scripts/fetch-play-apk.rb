@@ -56,9 +56,10 @@ RETRYABLE_ERRORS = [
   Google::Apis::TransmissionError,
   EmptyDownloadError,
   Timeout::Error,
-  # RemoteServerError is Signet's 5xx class. AuthorizationError is handled
-  # separately in with_retry: a 4xx there (bad key, revoked account) is
-  # permanent and must fail on attempt 1, a 5xx retries like a dropped link.
+  # RemoteServerError is Signet's 5xx class from the token endpoint.
+  # AuthorizationError (Signet's 400/401/403 class) stays out: a bad key or
+  # revoked account is permanent and must fail on attempt 1, never retry.
+  # A non-2xx like 429 arrives as UnexpectedStatusError and is not retried.
   Faraday::ConnectionFailed,
   Faraday::TimeoutError,
   Signet::RemoteServerError,
@@ -155,17 +156,6 @@ def with_retry(label, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECON
                else
                  yield(attempt)
                end
-    rescue Signet::AuthorizationError => e
-      status = begin
-        e.response.status.to_i
-      rescue StandardError
-        0
-      end
-      unless status >= 500
-        warn "#{label}: attempt #{attempt}/#{attempts} failed (Signet::AuthorizationError, HTTP #{status}) -- not retryable"
-        raise
-      end
-      retry_or_raise(label, e, attempt, attempts, backoff)
     rescue *RETRYABLE_ERRORS => e
       retry_or_raise(label, e, attempt, attempts, backoff)
     else

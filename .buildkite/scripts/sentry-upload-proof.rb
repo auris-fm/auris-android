@@ -29,9 +29,16 @@ SUCCESS_MARKERS = [
 
 # Dropped-link and CLI failure signatures. Any one of these in a section is
 # fatal even if a success marker is also present (the success of one file does
-# not excuse an error later in the same section).
+# not excuse an error later in the same section). Anchored at the start of the
+# line, optionally after a console prefix ("> "), against the real build-139
+# text ci-mon pulled from the daemon logs: "error: API request failed" and
+# "curl: (6) Could not resolve host: sentry.io".
 FAILURE_MARKERS = [
-  /^curl: \(\d+\)/,
+  # The real build-139 failure text (ci-mon, daemon logs): "error: API request
+  # failed" followed by "Caused by: [6] Couldn't resolve host name (...)".
+  /error: API request failed/,
+  /^\s*Caused by:/,
+  /^\s*>?\s*curl: \(\d+\)/,
   /Could not resolve host/i,
   /SSL_ERROR_SYSCALL/,
   /error sending request/i,

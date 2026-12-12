@@ -22,40 +22,92 @@ ruby -c "$GATE" >/dev/null
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# A green build's log: both tasks ran and sentry-cli reported success.
+# A green build's log: both tasks ran and sentry-cli reported success. Lines
+# are REAL sentry-cli output (ci-mon, PR 152 proof run, daemon-4188; the "> "
+# prefixes are sentry-cli's own), wrapped in the console's > Task sections.
 cat > "$TMP/success.log" <<'LOG'
 > Task :app:sentryUploadSourceBundleRelease
-Found 1 debug information file
-Prepared 1 debug information file
-Nothing to upload, all files are on the server
+Created /…/app/build/intermediates/sentry/release/source-bundle/672a0247-80f5-4487-8aa4-b7187460a0ce.zip
+> Found 32 files
+> Bundled 32 files for upload
+> Bundle ID: 672a0247-80f5-4487-8aa4-b7187460a0ce
+> Found 4 debug information files (4 with embedded sources)
+> Prepared debug information files for upload
+> Uploaded 3 missing debug information files
+> File upload complete:
+
+  UPLOADED 1342d312-acd2-44dd-9a2a-73ecbfabd8d8 (1342d312-acd2-44dd-9a2a-73ecbfabd8d8.zip;  sources)
+  UPLOADED b797ff19-1696-4b56-b945-83744d55e2c6 (b797ff19-1696-4b56-b945-83744d55e2c6.zip;  sources)
+  UPLOADED 672a0247-80f5-4487-8aa4-b7187460a0ce (672a0247-80f5-4487-8aa4-b7187460a0ce.zip;  sources)
 
 > Task :app:uploadSentryProguardMappingsRelease
-Uploading Proguard mapping file for fm.auris version 9616 (42a1b2c3)
-Nothing to upload, all files are on the server
+> Uploaded 1 missing debug information file
+> File upload complete:
+
+  UPLOADED c60e068e-f29d-383f-8e63-27912a0f4cba (Proguard mapping)
 
 BUILD SUCCESSFUL in 27m
 LOG
 
-# Build 139's failure shape, first variant: the source-bundle task's sentry-cli
-# could not reach sentry.io at all, yet gradle reported the build green.
-cat > "$TMP/curl6-sourcebundle.log" <<'LOG'
+# The already-present case (ci-mon, daemon-8325): "Uploaded 1 missing" then
+# "Nothing to upload" -- both are sentry-cli's own conclusive outcomes.
+cat > "$TMP/already-present.log" <<'LOG'
 > Task :app:sentryUploadSourceBundleRelease
-curl: (6) Could not resolve host: sentry.io
-error sending request: SSL connect error
+> Uploaded 1 missing debug information file
+> Nothing to upload, all files are on the server
 
 > Task :app:uploadSentryProguardMappingsRelease
-Nothing to upload, all files are on the server
+> Uploaded 1 missing debug information file
+> Nothing to upload, all files are on the server
 
 BUILD SUCCESSFUL in 27m
 LOG
 
-# Second variant: the proguard-mapping task is the one that failed.
-cat > "$TMP/curl6-proguard.log" <<'LOG'
-> Task :app:sentryUploadSourceBundleRelease
-Nothing to upload, all files are on the server
+# Build 139's REAL failure text (ci-mon, daemon-8754), console shape: the
+# sentry-cli error block sits inside the task's section. Note there is NO
+# "curl: (6)" line -- the error surfaces as "error: API request failed" plus
+# a "Caused by:" chain. Gradle still printed BUILD SUCCESSFUL (the premise
+# under review; see the task thread), so the gate is the line of defence.
+real_failure_section() {
+  cat <<LOG
+> Task :app:$1
+error: API request failed
+
+Caused by:
+    [6] Couldn't resolve host name (Could not resolve host: sentry.io)
+
+Add --log-level=[info|debug] or export SENTRY_LOG_LEVEL=[info|debug] to see more output.
+Please attach the full debug log to all bug reports.
+LOG
+}
+cat > "$TMP/curl6-sourcebundle.log" <<LOG
+$(real_failure_section sentryUploadSourceBundleRelease)
 
 > Task :app:uploadSentryProguardMappingsRelease
-curl: (6) Could not resolve host: sentry.io
+> Uploaded 1 missing debug information file
+
+BUILD SUCCESSFUL in 27m
+LOG
+cat > "$TMP/curl6-proguard.log" <<LOG
+> Task :app:sentryUploadSourceBundleRelease
+> Uploaded 1 missing debug information file
+
+$(real_failure_section uploadSentryProguardMappingsRelease)
+
+BUILD SUCCESSFUL in 27m
+LOG
+
+# A 401/TLS-shaped failure with NO resolve-host text: only the real
+# "error: API request failed" block. The gate must still name and fail it.
+cat > "$TMP/api-error.log" <<LOG
+> Task :app:sentryUploadSourceBundleRelease
+error: API request failed
+
+Caused by:
+    [401] Unauthorized (https://sentry.io/api/0/.../files/)
+
+> Task :app:uploadSentryProguardMappingsRelease
+> Uploaded 1 missing debug information file
 
 BUILD SUCCESSFUL in 27m
 LOG
@@ -125,11 +177,13 @@ expect() {
   printf '%s\n' "$out"
 }
 
-# 1. Green build passes the gate.
+# 1. Green build passes the gate (real PR 152 upload lines).
 expect 'a green log with both uploads proven passes' 0 success
+expect 'the already-present case passes (Uploaded + Nothing to upload)' 0 already-present
 # 2-3. A curl failure inside either task fails the gate DESPITE BUILD SUCCESSFUL.
-expect 'curl-6 in the source-bundle task fails the gate' 1 curl6-sourcebundle
-expect 'curl-6 in the proguard task fails the gate' 1 curl6-proguard
+expect 'the real build-139 failure fails the gate' 1 curl6-sourcebundle
+expect 'the real failure in the proguard task fails the gate' 1 curl6-proguard
+expect 'a 401-shaped API failure fails the gate' 1 api-error
 # 4-5. No section, or a skipped task, is no proof.
 expect 'a log without the upload tasks fails the gate' 1 tasks-missing
 expect 'a SKIPPED upload task fails the gate' 1 task-skipped
@@ -139,7 +193,7 @@ expect 'an error after another task line still fails the gate' 1 interleaved
 expect 'prefixed sentry-cli lines pass the gate' 0 prefixed
 
 # Named evidence in the gate's output: a red gate must say WHICH task failed.
-out="$(ruby "$GATE" "$TMP/curl6-sourcebundle.log" 2>&1 || true)"
+out="$(ruby "$GATE" "$TMP/api-error.log" 2>&1 || true)"
 case "$out" in
   *sentryUploadSourceBundleRelease*)
     echo "ok: gate names the failing task"

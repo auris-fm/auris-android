@@ -218,6 +218,9 @@ check('configure_client sets proxy_url from the proxy env (explicit, not inherit
     configure_client(svc)
     no_proxy = svc.client_options.proxy_url
   ensure
+    # Delete all four keys first: a key that was unset before the test must
+    # not stay set to the fake credentialed value for the rest of the file.
+    old.keys.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   with_proxy == 'http://127.0.0.1:7890' && no_proxy.nil?
@@ -234,6 +237,9 @@ check('the proxy log line never carries userinfo credentials') do
     _r, o, _e = capture { configure_client(svc) }
     out_text = o
   ensure
+    # Delete all four keys first: a key that was unset before the test must
+    # not stay set to the fake credentialed value for the rest of the file.
+    old.keys.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   !out_text.nil? && out_text.include?('proxy.internal:3128') &&
@@ -253,6 +259,9 @@ check('a scheme-less proxy URL is never logged raw, but the client still gets it
     out_text = o
     applied = svc.client_options.proxy_url
   ensure
+    # Delete all four keys first: a key that was unset before the test must
+    # not stay set to the fake credentialed value for the rest of the file.
+    old.keys.each { |k| ENV.delete(k) }
     old.each { |k, v| ENV[k] = v }
   end
   !out_text.nil? && !out_text.include?('secretuser2') && !out_text.include?('secretpass2') &&

@@ -187,6 +187,13 @@ fail=0
 
 expect() {
   local name="$1" want="$2" log="$TMP/$3.log"; shift 3
+  # A missing fixture must fail the row outright: running the gate on a
+  # nonexistent log also exits 1, which would let a broken rename "pass".
+  if [ ! -f "$log" ]; then
+    echo "FAIL: $name (missing fixture $log)"
+    fail=$((fail + 1))
+    return
+  fi
   local out rc
   out="$(ruby "$GATE" "$log" 2>&1)"; rc=$?
   if [ "$rc" -eq "$want" ]; then
@@ -204,8 +211,8 @@ expect() {
 expect 'a green log with both uploads proven passes' 0 success
 expect 'the already-present case passes (Uploaded + Nothing to upload)' 0 already-present
 # 2-3. A curl failure inside either task fails the gate DESPITE BUILD SUCCESSFUL.
-expect 'the real build-139 failure fails the gate' 1 curl6-sourcebundle
-expect 'the real failure in the proguard task fails the gate' 1 curl6-proguard
+expect 'the real build-139 failure fails the gate' 1 failure-sourcebundle
+expect 'the real failure in the proguard task fails the gate' 1 failure-proguard
 expect 'a 401-shaped API failure fails the gate' 1 api-error
 # 4-5. No section, or a skipped task, is no proof.
 expect 'a log without the upload tasks fails the gate' 1 tasks-missing

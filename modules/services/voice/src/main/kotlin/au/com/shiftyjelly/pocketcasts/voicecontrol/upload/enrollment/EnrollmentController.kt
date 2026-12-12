@@ -85,7 +85,7 @@ class EnrollmentController(
      * consults the fence at its effects, not trusting its issue.
      */
     private val enrollOperation: suspend (acceptedDisclosureVersion: String, applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
-    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
+    private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?, admittedSession: Long?) -> VoiceSharingMutationResult,
     private val deleteOperation: suspend () -> Boolean,
     private val clearLocalPending: () -> Unit,
     /**
@@ -94,9 +94,15 @@ class EnrollmentController(
      * place while the request is in flight and after it fails, so no stale ENROLLED record resumes
      * admission. Returns true when the record is durably in place.
      */
-    private val recordLocalWithdrawal: () -> Boolean = { false },
+    private val recordLocalWithdrawal: (account: String?) -> Boolean = { false },
     /** Owner session each operation is issued under; a change drops in-flight results. */
     private val ownerSession: () -> Long,
+    /**
+     * The account name of the live session, or null. Presence is resolved from the ACTUAL account,
+     * never from the generation alone: a signed-in cold start has a live account while the
+     * generation is still 0, and a tap then must still be admitted.
+     */
+    private val liveAccount: () -> String? = { null },
     /**
      * Runs a block under the OWNER transaction, so an account/session transition cannot interleave
      * with a currency decision and its effect (reviewer e313b32c). Absent in tests that have no owner
@@ -196,6 +202,31 @@ class EnrollmentController(
     }
 
     /**
+     * THE TAP-TIME ADMISSION STEP: supersede older enrollment effects, then write
+     * the durable WITHDRAWN record — synchronously, bound to the tapped session, before any async
+     * work starts. The returned admission MUST be carried into [withdraw] so the request reuses the
+     * SAME attempt instead of issuing a second intent (a second supersede would invalidate the
+     * admission itself). Returns null when no live session exists to bind the stop to.
+     */
+    fun admitWithdrawal(): WithdrawalAdmission? {
+        val scoped = underOwnerTransaction
+        val step: () -> WithdrawalAdmission? = {
+            val session = ownerSession()
+            // Presence comes from the REAL account: a signed-in cold start has generation 0. A tap
+            // WITHOUT a live account never becomes a bound admission — it falls back to the
+            // unbound legacy path, so it can never bind the request to a user who signs in later.
+            val account = liveAccount()
+            if (account.isNullOrBlank()) {
+                null
+            } else {
+                val attempt = fence.supersedeAndIssue(session)
+                WithdrawalAdmission(attempt, session, account, recordLocalWithdrawal(account))
+            }
+        }
+        return if (scoped != null) scoped { step() } as WithdrawalAdmission? else step()
+    }
+
+    /**
      * Withdraw the CURRENT enrollment. The epoch is deliberately not a parameter: the account layer
      * captures it from the fresh projection inside its owner transaction, so the withdrawal always
      * targets the enrollment that was current at issue time rather than one the caller remembered.
@@ -204,28 +235,34 @@ class EnrollmentController(
      * already stopped collecting, and the failure is reported as a server-side status rather than as
      * a reason collection might resume.
      */
-    suspend fun withdraw(): EnrollmentOutcome {
+    suspend fun withdraw(admission: WithdrawalAdmission? = null): EnrollmentOutcome {
         // ORDER MATTERS: before the request, not after. A later clear would keep collecting for the
         // duration of the round trip, which is exactly the state the user just asked to leave.
         clearLocalPending()
-        // THE LOCAL STOP IS THE DURABLE WITHDRAWN RECORD, written at tap time (before the server
-        // answers). A failed write still leaves the in-memory preference value in place.
-        recordLocalWithdrawal()
-        // SUPERSEDE BEFORE ANYTHING ELSE. An in-flight enrollment must lose here rather than complete
-        // and restore the UI to "on"; waiting for it (or for the serialization lock it holds) would
-        // make the user's decision queue behind a request they have already changed their mind about.
+        // THE LOCAL STOP IS THE DURABLE WITHDRAWN RECORD. When the tap-time admission already wrote
+        // it and superseded older intents (the Settings entry point always passes [admission]), the
+        // request carries THAT attempt: issuing a second intent here would supersede the admission
+        // itself. Without an admission (legacy callers), this path writes and supersedes itself.
+        if (admission?.recorded != true) {
+            // LEGACY CALL (no admission): the local stop still lands synchronously for the CURRENT
+            // account, exactly as it did before admissions existed.
+            recordLocalWithdrawal(admission?.account ?: liveAccount())
+        }
         mutableState.value = EnrollmentState.Pending
-        // ONE atomic step: kill every earlier attempt and make this withdrawal the authoritative one.
-        val attempt = fence.supersedeAndIssue(ownerSession())
+        val attempt = admission?.attempt ?: fence.supersedeAndIssue(ownerSession())
         // NOT serialized behind the enrollment lock. Serializing here would make the user's stop wait
         // for the very request they are stopping — the deadlock this control produced. The withdrawal
         // is already the newest intent, and the fence guarantees the older enrollment cannot apply, so
         // the two requests need not be ordered against each other.
-        val result = withdrawOperation { effect ->
-            // Same critical-section guard as enroll: the withdrawal's effects also run under the
-            // fence lock, so its answer cannot interleave with a newer intent's either.
-            fence.applyIfCurrent(attempt, ::sessionLive, effect = effect) != null
-        }
+        val result = withdrawOperation(
+            { effect ->
+                // Same critical-section guard as enroll: the withdrawal's effects also run under
+                // the fence lock, so its answer cannot interleave with a newer intent's either.
+                fence.applyIfCurrent(attempt, ::sessionLive, effect = effect) != null
+            },
+            admission?.account,
+            admission?.ownerSession,
+        )
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentState.Applied
@@ -255,3 +292,12 @@ class EnrollmentController(
         return EnrollmentOutcome.DataDeleted(DeletionState.Done)
     }
 }
+
+/** A tap-time withdrawal admission: the fence attempt the request must carry, its session, and whether the durable WITHDRAWN record landed. */
+data class WithdrawalAdmission(
+    val attempt: MutationFence.Attempt,
+    val ownerSession: Long,
+    /** The account that received the tap; the request is issued for THIS identity or refused. */
+    val account: String?,
+    val recorded: Boolean,
+)

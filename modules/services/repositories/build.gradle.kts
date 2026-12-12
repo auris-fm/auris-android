@@ -21,6 +21,9 @@ dependencies {
     ksp(libs.dagger.hilt.compiler)
     ksp(libs.hilt.compiler)
     ksp(libs.moshi.kotlin.codegen)
+    // Test-source Moshi adapters (@JsonClass fixtures inside tests): upstream relies on the
+    // main-scope KSP variant covering tests; explicit here so test codegen cannot regress.
+    kspTest(libs.moshi.kotlin.codegen)
 
     api(libs.billing.ktx)
     api(libs.dagger.hilt.android)
@@ -34,7 +37,6 @@ dependencies {
     api(libs.rx2.java)
     api(libs.rx2.relay)
     api(libs.work.runtime)
-    api(libs.work.rx2)
 
     api(projects.modules.services.analytics)
     api(projects.modules.services.coroutines)
@@ -53,7 +55,6 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.palette)
-    implementation(libs.androidx.preference.ktx)
     implementation(libs.coil)
     implementation(libs.coil.network.okhttp)
     implementation(libs.compose.ui.graphics)
@@ -63,7 +64,6 @@ dependencies {
     implementation(libs.guava)
     implementation(libs.lifecycle.process)
     implementation(libs.lifecycle.reactivestreams.ktx)
-    implementation(libs.material)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.exoplayer.hls)
     api(libs.media3.session)
@@ -72,7 +72,6 @@ dependencies {
     implementation(libs.play.cast)
     implementation(libs.protobuf.javalite)
     implementation(libs.retrofit)
-    implementation(libs.room.ktx)
     implementation(libs.rx2.android)
     implementation(libs.rx2.kotlin)
     implementation(libs.timber)
@@ -82,11 +81,13 @@ dependencies {
 
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
+    testImplementation(libs.lifecycle.runtime.testing)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.okHttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.turbine)
+    testImplementation(libs.work.test)
 
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)

@@ -47,6 +47,13 @@ jobs:
       - run: bash .buildkite/scripts/aab-handoff.test.sh
       - run: bash .buildkite/scripts/native-deps.test.sh
       - run: bash .buildkite/scripts/sentry-upload-proof.test.sh
+      # The JVM-caps control needs no Java: it drives the caps arithmetic directly.
+      - run: bash .buildkite/scripts/release-jvm-caps.test.sh
+      # The Sentry-contract control configures the real project (Gradle help on :app),
+      # so it needs the toolchain the repo pins.
+      - run: bash .buildkite/scripts/release-sentry-contract.test.sh
+      # The signing-path control: the lane-written keystore path must be the one Gradle reads.
+      - run: bash .buildkite/scripts/release-signing-path.test.sh
 
 
   play-api-surface:

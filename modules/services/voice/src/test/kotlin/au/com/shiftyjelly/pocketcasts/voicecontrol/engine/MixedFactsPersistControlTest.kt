@@ -160,7 +160,7 @@ class MixedFactsPersistControlTest {
             whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
             whenever(voiceAudioProcessor.startProcessing()).thenReturn(
                 flowOf(
-                    VoiceSegmenterResult.SpeechStarted,
+                    VoiceSegmenterResult.SpeechStarted(0L),
                     VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
                     VoiceSegmenterResult.SpeechEnded(listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000))),
                 ),

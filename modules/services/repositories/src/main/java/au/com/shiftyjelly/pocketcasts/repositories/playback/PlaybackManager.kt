@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
@@ -51,8 +53,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelp
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationOpenReceiverActivity
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_DUCK
-import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.Companion.VOLUME_NORMAL
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.PlaylistManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.AlternateEnclosureManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
@@ -69,6 +69,7 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncResponse
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import au.com.shiftyjelly.pocketcasts.utils.Network
 import au.com.shiftyjelly.pocketcasts.utils.Util
+import au.com.shiftyjelly.pocketcasts.utils.extensions.getLaunchIntent
 import au.com.shiftyjelly.pocketcasts.utils.extensions.isPositive
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
@@ -101,7 +102,6 @@ import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.reactivex.BackpressureStrategy
 import io.reactivex.Completable
-import io.reactivex.Maybe
 import io.reactivex.Observable
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
@@ -126,20 +126,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx2.asFlow
 import kotlinx.coroutines.rx2.asFlowable
-import kotlinx.coroutines.rx2.await
-import kotlinx.coroutines.rx2.awaitSingleOrNull
 import kotlinx.coroutines.rx2.rxCompletable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -177,6 +177,7 @@ open class PlaybackManager @Inject constructor(
     private val browseTreeProvider: BrowseTreeProvider,
     private val alternateEnclosureManager: AlternateEnclosureManager,
     private val generatedChapterSeeker: Lazy<GeneratedChapterSeeker>,
+    private val playbackServiceErrorReporter: PlaybackServiceErrorReporter,
 ) : FocusManager.FocusChangeListener,
     AudioNoisyManager.AudioBecomingNoisyListener,
     CoroutineScope {
@@ -188,6 +189,9 @@ open class PlaybackManager @Inject constructor(
         private const val MAX_TIME_WITHOUT_FOCUS_FOR_RESUME = (MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES * 60 * 1000).toLong()
         private const val PAUSE_TIMER_DELAY = ((MAX_TIME_WITHOUT_FOCUS_FOR_RESUME_MINUTES + 1) * 60 * 1000).toLong()
         private const val HLS_ENGINE_EXOPLAYER = "exoplayer"
+
+        private const val CAUSE_VOICE_ANSWER = "voice_answer"
+        private const val CAUSE_THIRD_PARTY_DUCK = "third_party_duck"
     }
 
     private var notificationPermissionChecker: NotificationPermissionChecker? = null
@@ -203,10 +207,17 @@ open class PlaybackManager @Inject constructor(
         mainThreadContext = Dispatchers.Main,
     )
 
-    private var audioNoisyManager = AudioNoisyManager(application)
+    private var audioNoisyManager = AudioNoisyManager(application, pausesOnHdmiDisconnect = Util.isTv(application))
+
+    // Usage stays on the media stream so the tones keep the volume they have always had.
+    private val toneAudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
     private val bookmarkTonePlayer: MediaPlayer by lazy {
         MediaPlayer().apply {
+            setAudioAttributes(toneAudioAttributes)
             setDataSource(application, "android.resource://${application.packageName}/${R.raw.bookmark_creation_sound}".toUri())
             prepare()
         }
@@ -214,6 +225,7 @@ open class PlaybackManager @Inject constructor(
 
     private val sleepTimeTonePlayer: MediaPlayer by lazy {
         MediaPlayer().apply {
+            setAudioAttributes(toneAudioAttributes)
             setDataSource(application, "android.resource://${application.packageName}/${R.raw.sleep_time_device_shake_confirmation_sound}".toUri())
             prepare()
         }
@@ -307,6 +319,7 @@ open class PlaybackManager @Inject constructor(
         settings = settings,
         context = application,
         eventHorizon = eventHorizon,
+        errorReporter = playbackServiceErrorReporter,
         bookmarkManager = bookmarkManager,
         browseTreeProvider = browseTreeProvider,
         applicationScope = applicationScope,
@@ -317,6 +330,13 @@ open class PlaybackManager @Inject constructor(
 
     private val _playerFlow = MutableStateFlow<Player?>(null)
     val playerFlow = _playerFlow.asStateFlow()
+
+    private val _videoSurfaceState = MutableStateFlow(VideoSurfaceState.NONE)
+    val videoSurfaceState = _videoSurfaceState.asStateFlow()
+
+    fun setVideoSurfaceState(state: VideoSurfaceState) {
+        _videoSurfaceState.value = state
+    }
 
     // HLS starts Unknown until the player's tracks resolve it to HasVideo or AudioOnly; the video
     // surface is shown only once HasVideo is known.
@@ -333,13 +353,16 @@ open class PlaybackManager @Inject constructor(
     private var videoStreamPreferredEpisodeUuid: String? = null
     private val isVideoToggleReloading = AtomicBoolean(false)
 
-    private var lastPlaybackSource: SourceView? = null
+    @Volatile
+    var lastPlaybackSource: SourceView? = null
+        private set
 
     private class PendingContentTypeEvent(
         val episodeUuid: String,
         val build: (PlaybackContentType) -> Trackable,
     )
     private val pendingContentTypeEvents = mutableListOf<PendingContentTypeEvent>()
+    private val castSessionEvents = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     var player: Player?
         get() = _playerFlow.value
@@ -353,6 +376,12 @@ open class PlaybackManager @Inject constructor(
         upNextQueue.setupBlocking()
         mediaSessionManager.startObserving()
         val playbackManagerNetworkWatcher = playbackManagerNetworkWatcherFactory.create(::onSwitchedToMeteredConnection)
+
+        launch {
+            for (castSessionEvent in castSessionEvents) {
+                castSessionEvent()
+            }
+        }
 
         launch {
             updatePausedPlaybackState()
@@ -369,21 +398,32 @@ open class PlaybackManager @Inject constructor(
                     castReconnected()
                 }
 
-                override fun sessionFailed(errorCode: Int) {
+                override fun sessionFailed(errorCode: Int, failureType: CastManager.SessionFailureType) {
+                    val action = castSessionFailureAction(failureType, isCastPlayerActive = player?.isRemote == true)
+                    if (action == CastSessionFailureAction.Ignore) {
+                        LogBuffer.i(
+                            LogBuffer.TAG_PLAYBACK,
+                            "Ignoring Cast session resume failure with error code $errorCode while not casting",
+                        )
+                        return
+                    }
                     LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Cast session failed with error code $errorCode")
                     launch(Dispatchers.Main) {
                         val message = application.getString(LR.string.error_cast_connection_failed)
                         Toast.makeText(application, message, Toast.LENGTH_LONG).show()
-                        playbackStateRelay.blockingFirst().let { playbackState ->
-                            playbackStateRelay.accept(
-                                playbackState.copy(
-                                    state = PlaybackState.State.ERROR,
-                                    lastErrorMessage = message,
-                                    lastChangeFrom = LastChangeFrom.OnPlayerError.value,
-                                ),
-                            )
+                        if (action == CastSessionFailureAction.ShowToastAndError) {
+                            playbackStateRelay.blockingFirst().let { playbackState ->
+                                playbackStateRelay.accept(
+                                    playbackState.copy(
+                                        state = PlaybackState.State.ERROR,
+                                        lastErrorMessage = message,
+                                        lastChangeFrom = LastChangeFrom.OnPlayerError.value,
+                                    ),
+                                )
+                            }
                         }
                     }
+                    castSessionEvents.trySend { releaseCastPlayerFromLostSession() }
                 }
             })
             playbackManagerNetworkWatcher.observeConnection()
@@ -692,6 +732,25 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+    /**
+     * Plays the queue only if playback isn't already running, unlike the [playPause] toggle.
+     * Used for KEYCODE_MEDIA_PLAY, which has explicit play semantics: some head units
+     * (wireless Android Auto in particular) send it redundantly while playback is already
+     * running, and toggling would pause playback. Media-button callbacks invoke it immediately
+     * instead of waiting for multi-tap disambiguation.
+     */
+    fun playIfNotPlaying(sourceView: SourceView = SourceView.UNKNOWN) {
+        if (isPlaying()) {
+            LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Ignoring play request because playback is already playing")
+        } else {
+            LogBuffer.i(
+                LogBuffer.TAG_PLAYBACK,
+                "Explicit play request from source=$sourceView",
+            )
+            playQueue(sourceView)
+        }
+    }
+
     fun playQueue(
         sourceView: SourceView = SourceView.UNKNOWN,
         showedStreamWarning: Boolean = false,
@@ -862,7 +921,9 @@ open class PlaybackManager @Inject constructor(
         SourceView.ABOUT,
         SourceView.APPEARANCE,
         SourceView.STORAGE_AND_DATA_USAGE,
+        SourceView.HEADPHONES,
         SourceView.NOTIFICATION_BOOKMARK,
+        SourceView.TRANSCRIPT,
         SourceView.METERED_NETWORK_CHANGE,
         SourceView.WIDGET_PLAYER_SMALL,
         SourceView.WIDGET_PLAYER_MEDIUM,
@@ -898,6 +959,9 @@ open class PlaybackManager @Inject constructor(
         SourceView.PODCAST_SCREEN,
         SourceView.STARRED,
         SourceView.MEDIA_BUTTON_BROADCAST_ACTION,
+        // Car commands used to be reported as MEDIA_BUTTON_BROADCAST_ACTION, so they keep its behavior.
+        SourceView.ANDROID_AUTO,
+        SourceView.AUTOMOTIVE,
         -> settings.trackingAutoPlaySource.value
     }
 
@@ -921,6 +985,7 @@ open class PlaybackManager @Inject constructor(
         source: SourceView,
         userInitiated: Boolean = true,
     ) = withContext(Dispatchers.Default) {
+        if (upNextQueue.isCurrentEpisode(episode)) return@withContext
         val wasEmpty: Boolean = upNextQueue.isEmpty
         upNextQueue.playNextBlocking(episode, onAdd = null, isUserInitiated = userInitiated)
         if (userInitiated) {
@@ -943,6 +1008,7 @@ open class PlaybackManager @Inject constructor(
         source: SourceView,
         userInitiated: Boolean = true,
     ) {
+        if (upNextQueue.isCurrentEpisode(episode)) return
         val wasEmpty: Boolean = upNextQueue.isEmpty
         upNextQueue.playLast(episode, onAdd = null, isUserInitiated = userInitiated)
         if (userInitiated) {
@@ -1098,6 +1164,12 @@ open class PlaybackManager @Inject constructor(
         notePlaybackCommand(sourceView)
         if (!transientLoss) {
             focusManager.giveUpAudioFocus()
+            // Focus is abandoned outright: no GAIN will arrive, so the third-party DUCK cause
+            // must be released here or the arbiter would hold it forever and every later play
+            // would start at the ducked volume. A held voice-answer cause is untouched. Ordered
+            // on MAIN, the player's thread: an effective-volume change reaches the player's
+            // setVolume synchronously, and the player refuses off-thread writes.
+            withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
             playbackStateRelay.blockingFirst().let { playbackState ->
                 // The pause's source rides ON this emission, so an observer processing it later
                 // attributes the stop to the command that caused it rather than to whatever command
@@ -1161,6 +1233,8 @@ open class PlaybackManager @Inject constructor(
 
         flushPendingContentTypeEvents()
 
+        mediaSessionManager.isSwitchingPlayer = false
+
         cancelPrefetchNextEpisode()
         cancelUpdateTimer()
         cancelBufferUpdateTimer()
@@ -1193,6 +1267,9 @@ open class PlaybackManager @Inject constructor(
         focusManager.giveUpAudioFocus()
 
         withContext(Dispatchers.Main) {
+            // Shutdown abandons focus permanently; release the third-party DUCK cause on the
+            // player's thread (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -1978,26 +2055,33 @@ open class PlaybackManager @Inject constructor(
     }
 
     fun castReconnected() {
-        launch(Dispatchers.Main) {
-            val old = synchronized(selectedPlayerLock) { player }
-            old?.stop()
-            val fresh = playerManager.createCastPlayer(this@PlaybackManager::onPlayerEvent)
-            synchronized(selectedPlayerLock) {
-                player = fresh
-            }
-            mediaSessionManager.installCastPlayer()
-            (player as? CastPlayer)?.updateFromRemoteIfRequired()
-            Timber.i("Cast reconnected. Creating media player of type CastPlayer")
+        // Upstream 8.26 routes the reconnect through the serialized castSessionEvents
+        // channel; our lock-guarded old-player stop / fresh replacement is re-applied
+        // inside it so the swap stays atomic against selectedPlayerLock readers.
+        castSessionEvents.trySend {
+            withContext(Dispatchers.Main) {
+                val old = synchronized(selectedPlayerLock) { player }
+                old?.stop()
+                val fresh = playerManager.createCastPlayer(this@PlaybackManager::onPlayerEvent)
+                synchronized(selectedPlayerLock) {
+                    player = fresh
+                }
+                mediaSessionManager.installCastPlayer()
+                (player as? CastPlayer)?.updateFromRemoteIfRequired()
+                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Cast reconnected. Creating media player of type CastPlayer")
 
-            setupUpdateTimer()
+                setupUpdateTimer()
+            }
         }
     }
 
     fun castConnected() {
         upNextQueue.currentEpisode ?: return
         cancelPrefetchNextEpisode()
-        launch {
-            if (isPlayerSwitchRequired()) {
+        castSessionEvents.trySend {
+            val switchRequired = isPlayerSwitchRequired()
+            LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Cast connected with ${player?.name} player, switch required: $switchRequired")
+            if (switchRequired) {
                 loadCurrentEpisode(true, sourceView = SourceView.CHROMECAST)
             }
         }
@@ -2005,7 +2089,7 @@ open class PlaybackManager @Inject constructor(
 
     fun castDisconnected() {
         upNextQueue.currentEpisode ?: return
-        launch {
+        castSessionEvents.trySend {
             updateCurrentPositionInDatabase()
 
             stop()
@@ -2020,6 +2104,7 @@ open class PlaybackManager @Inject constructor(
 
     @OptIn(UnstableApi::class)
     suspend fun onPlayerError(event: PlayerEvent.PlayerError) {
+        mediaSessionManager.isSwitchingPlayer = false
         settings.recordErrorSession()
         val episode = getCurrentEpisode()
 
@@ -2192,6 +2277,7 @@ open class PlaybackManager @Inject constructor(
 
     fun onPlayerPlaying() {
         Timber.i("PlaybackService onPlayerPlaying")
+        mediaSessionManager.isSwitchingPlayer = false
         val episode = getCurrentEpisode() ?: return
 
         playbackStateRelay.blockingFirst().let { playbackState ->
@@ -2211,6 +2297,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     suspend fun onPlayerPaused() {
+        mediaSessionManager.isSwitchingPlayer = false
         withContext(Dispatchers.Main) {
             playbackStateRelay.blockingFirst().let { playbackState ->
                 playbackStateRelay.accept(playbackState.copy(state = PlaybackState.State.PAUSED, lastChangeFrom = LastChangeFrom.OnPlayerPaused.value))
@@ -2323,14 +2410,19 @@ open class PlaybackManager @Inject constructor(
                         .subscribe()
                 } else if (episode is UserEpisode) {
                     userEpisodeManager.findEpisodeByUuid(episode.uuid)?.let { userEpisode ->
-                        syncManager.postFilesRxSingle(listOf(userEpisode.toServerPostFile()))
-                            .ignoreElement()
-                            .subscribeOn(Schedulers.io())
-                            .observeOn(AndroidSchedulers.mainThread())
-                            .doOnComplete { Timber.d("Synced user episode completion") }
-                            .doOnError { Timber.e("Could not sync user episode completion ${it.message}") }
-                            .onErrorComplete()
-                            .subscribe()
+                        // Fire and forget so completion handling does not wait on the network before auto play
+                        applicationScope.launch(Dispatchers.IO) {
+                            try {
+                                val response = syncManager.postFiles(listOf(userEpisode.toServerPostFile()))
+                                if (response.isSuccessful) {
+                                    Timber.d("Synced user episode completion")
+                                } else {
+                                    Timber.e("Could not sync user episode completion ${response.code()}")
+                                }
+                            } catch (e: Exception) {
+                                Timber.e("Could not sync user episode completion ${e.message}")
+                            }
+                        }
                     }
                 }
             }
@@ -2528,6 +2620,37 @@ open class PlaybackManager @Inject constructor(
             .launchIn(this)
     }
 
+    // Effective-volume arbitration: every volume cause (our answer's duck, a third party's DUCK
+    // loss) is tracked separately, and the player's volume is computed from the set. The write
+    // goes to the CURRENT local player; a remote (Cast) player owns its own volume elsewhere.
+    private val episodeVolumeArbiter = EpisodeVolumeArbiter { volume ->
+        val player = player
+        if (player != null && !player.isRemote) {
+            player.setVolume(volume)
+        }
+    }
+
+    /** TRUE while a LOCAL player is playing and WE hold audio focus: the in-app duck's admission. */
+    fun isLocalPlaybackWithFocus(): Boolean = isPlaying() && player?.isRemote != true && focusManager.isFocused
+
+    private val mainThreadWrites = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * Lower the episode player's volume in-app as the VOICE ANSWER cause, without touching audio
+     * focus. Concurrent causes (a third party's DUCK loss) are honoured by the arbiter: ours ducks
+     * on top of theirs, and theirs lifting does not lift ours. Routed onto the MAIN thread: the
+     * player's volume is written on the player's application thread, the same thread FocusManager
+     * delivers focus changes on, so all cause arrivals are ordered.
+     */
+    fun duckEpisodeVolume() {
+        mainThreadWrites.post { episodeVolumeArbiter.acquire(CAUSE_VOICE_ANSWER) }
+    }
+
+    /** Drop the VOICE ANSWER cause; full volume returns only when no other cause remains. */
+    fun restoreEpisodeVolume() {
+        mainThreadWrites.post { episodeVolumeArbiter.release(CAUSE_VOICE_ANSWER) }
+    }
+
     override fun onFocusGain(shouldResume: Boolean) {
         val lastPlayingTime = focusWasPlaying
         if (shouldResume && lastPlayingTime != null) {
@@ -2540,7 +2663,8 @@ open class PlaybackManager @Inject constructor(
             }
         }
 
-        player?.setVolume(VOLUME_NORMAL)
+        // The third-party focus loss is over; the voice answer's duck, if still held, stays.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
 
         focusWasPlaying = null
     }
@@ -2556,6 +2680,8 @@ open class PlaybackManager @Inject constructor(
             LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Focus lost permanently, stopping playback")
             focusWasPlaying = null
             focusManager.giveUpAudioFocus()
+            // A permanent Automotive loss abandons focus; no GAIN follows (see pause).
+            episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             stopAsync(sourceView = SourceView.AUTO_PAUSE)
             return
         }
@@ -2574,14 +2700,25 @@ open class PlaybackManager @Inject constructor(
 
         // check if we need to reduce the volume
         if (playOverNotification == PlayOverNotificationSetting.DUCK) {
-            player.setVolume(VOLUME_DUCK)
+            // Through the arbiter: the third-party cause must not clobber a voice-answer duck that
+            // is still active, and releasing it later must not lift that duck either.
+            episodeVolumeArbiter.acquire(CAUSE_THIRD_PARTY_DUCK)
             return
         }
 
-        player.setVolume(VOLUME_NORMAL)
+        // UPSTREAM INTENT, THROUGH THE ARBITER: a loss with a non-DUCK setting holds no duck of
+        // its own, so the third-party cause is released and NORMAL is written only when NO cause
+        // — the answer's included — is still held. A held answer's duck therefore survives a
+        // NEVER pause (the episode resumes ducked) and an ALWAYS-setting loss alike; the direct
+        // reset it replaces would have lifted our duck while our answer was still playing.
+        episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
     }
 
     override fun onFocusRequestFailed() {
+        val player = player
+        if (player == null || player.isRemote) {
+            return
+        }
         LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Could not get audio focus, stopping")
         stopAsync(isAudioFocusFailed = true)
     }
@@ -2596,6 +2733,12 @@ open class PlaybackManager @Inject constructor(
         focusWasPlaying = null
     }
 
+    override fun onHdmiAudioDisconnected() {
+        if (isPlaying()) {
+            onAudioBecomingNoisy()
+        }
+    }
+
     /**
      * Check the player is initialised and if we are using the correct player either the system or cast player.
      */
@@ -2607,12 +2750,25 @@ open class PlaybackManager @Inject constructor(
             forcePlayerSwitch = false
             return true
         }
-        // using Chrome Cast make sure the player is connected
-        return if (!castManager.isConnected()) {
-            player is CastPlayer
-        } else {
-            player is SimplePlayer
-        } // otherwise use the ExoPlayer
+        val castPlayer = player as? CastPlayer
+        return castPlayerSwitchRequired(
+            isCastConnected = castManager.isConnected(),
+            isCastPlayer = castPlayer != null,
+            isBoundToCurrentSession = castPlayer?.isBoundToCurrentSession() == true,
+        )
+    }
+
+    private suspend fun releaseCastPlayerFromLostSession() {
+        withContext(Dispatchers.Main) {
+            val castPlayer = player as? CastPlayer ?: return@withContext
+            if (!castPlayer.isBoundToCurrentSession()) {
+                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Releasing Cast player from a lost Cast session")
+                cancelUpdateTimer()
+                cancelBufferUpdateTimer()
+                castPlayer.stop()
+                player = null
+            }
+        }
     }
 
     /**
@@ -2649,15 +2805,12 @@ open class PlaybackManager @Inject constructor(
             }
 
             is UserEpisode -> {
-                userEpisodeManager.findEpisodeByUuidRxMaybe(currentUpNextEpisode.uuid)
-                    .flatMap {
-                        if (it.serverStatus == UserEpisodeServerStatus.MISSING) {
-                            userEpisodeManager.downloadMissingUserEpisodeRxMaybe(currentUpNextEpisode.uuid, placeholderTitle = currentUpNextEpisode.title, placeholderPublished = null)
-                        } else {
-                            Maybe.just(it)
-                        }
-                    }
-                    .awaitSingleOrNull()
+                val userEpisode = userEpisodeManager.findEpisodeByUuid(currentUpNextEpisode.uuid)
+                if (userEpisode?.serverStatus == UserEpisodeServerStatus.MISSING) {
+                    userEpisodeManager.downloadMissingUserEpisode(currentUpNextEpisode.uuid, placeholderTitle = currentUpNextEpisode.title, placeholderPublished = null)
+                } else {
+                    userEpisode
+                }
             }
 
             else -> {
@@ -2680,6 +2833,7 @@ open class PlaybackManager @Inject constructor(
         cancelUpdateTimer()
         cancelBufferUpdateTimer()
 
+        releaseCastPlayerFromLostSession()
         val currentPlayer = this.player
         val sameEpisode = currentPlayer != null && episode.uuid == currentPlayer.episodeUuid
 
@@ -2702,14 +2856,7 @@ open class PlaybackManager @Inject constructor(
 
             is UserEpisode -> {
                 if (episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                    try {
-                        val newDownloadUrl = userEpisodeManager.getPlaybackUrlRxSingle(episode).await()
-                        episode.downloadUrl = newDownloadUrl
-                    } catch (e: Exception) {
-                        onPlayerError(PlayerEvent.PlayerError("Could not load cloud file ${e.message}"))
-                        removeEpisode(episode, source = sourceView)
-                        return
-                    }
+                    episode.downloadUrl = userEpisodeManager.getPlaybackUrl(episode)
                 }
             }
         }
@@ -2791,7 +2938,10 @@ open class PlaybackManager @Inject constructor(
                     }
 
                     is UserEpisode -> {
-                        userEpisodeManager.episodeRxFlowable(episode.uuid).cast(BaseEpisode::class.java)
+                        userEpisodeManager.episodeFlow(episode.uuid)
+                            .filterNotNull()
+                            .asFlowable()
+                            .cast(BaseEpisode::class.java)
                     }
                 }
                 episodeSubscription = episodeObservable
@@ -2946,7 +3096,7 @@ open class PlaybackManager @Inject constructor(
     private fun sendDataWarningNotification(episode: BaseEpisode) {
         val manager = NotificationManagerCompat.from(application)
 
-        val intent = application.packageManager.getLaunchIntentForPackage(application.packageName)?.apply {
+        val intent = application.getLaunchIntent()?.apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = if (Util.getAppPlatform(application) == AppPlatform.Phone && intent != null) {
@@ -3038,10 +3188,40 @@ open class PlaybackManager @Inject constructor(
             return
         }
 
-        val hasAudioFocus = focusManager.tryToGetAudioFocus()
+        // Android 17: reach the foreground service before requesting audio focus, otherwise focus is denied.
+        if (FeatureFlag.isEnabled(Feature.FOREGROUND_BEFORE_PLAYBACK) && !Util.isAutomotive(application) && player?.isRemote != true) {
+            when (mediaSessionManager.ensureForegroundServiceStarted(application)) {
+                ForegroundStart.Started -> Unit
+
+                ForegroundStart.Unconfirmed -> {
+                    LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Foreground service not ready before playback, proceeding with fallback")
+                }
+
+                ForegroundStart.Refused -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                        LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Foreground service start refused, abandoning playback")
+                        abandonPlaybackStart()
+                        return
+                    }
+                    LogBuffer.e(LogBuffer.TAG_PLAYBACK, "Foreground service start refused, proceeding with fallback")
+                }
+            }
+        }
+
+        val hasAudioFocus = player?.isRemote == true || focusManager.tryToGetAudioFocus()
         if (!hasAudioFocus) {
             return
         }
+        // A synchronously granted focus request delivers no GAIN callback, so the stale
+        // third-party DUCK cause is released here: the play that follows must start at NORMAL
+        // (the start volume reads the arbiter). A held voice-answer cause is untouched. Awaited
+        // on MAIN, not posted: it must land BEFORE the player reads its start volume, and it
+        // writes the player's setVolume, which refuses off-thread calls.
+        withContext(Dispatchers.Main) { episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK) }
+
+        // Set before the relay emits playing
+        lastPlaybackSource = sourceView
+        playbackServiceErrorReporter.resetFailureCount()
 
         cancelPauseTimer()
         setupBufferUpdateTimer(episode)
@@ -3095,7 +3275,6 @@ open class PlaybackManager @Inject constructor(
 
         sleepTimer.restartSleepTimerIfApplies(currentEpisodeUuid = episode.uuid)
 
-        lastPlaybackSource = sourceView
         trackPlaybackPlay(sourceView, episode)
     }
 
@@ -3119,6 +3298,9 @@ open class PlaybackManager @Inject constructor(
     private suspend fun resetPlayer() {
         if (resettingPlayer) return
         resettingPlayer = true
+        if (FeatureFlag.isEnabled(Feature.FOREGROUND_BEFORE_PLAYBACK)) {
+            mediaSessionManager.isSwitchingPlayer = true
+        }
 
         val oldPlayer = synchronized(selectedPlayerLock) { player }
         oldPlayer?.stop()
@@ -3132,10 +3314,21 @@ open class PlaybackManager @Inject constructor(
                     mediaSessionManager.installCastPlayer()
                     Timber.i("Creating media player of type CastPlayer.")
                 } else {
-                    player = playerManager.createSimplePlayer(this@PlaybackManager::onPlayerEvent)
+                    // The play path itself starts at the arbiter's current volume (see
+                    // LocalPlayer.startVolume): a (re)start during a held answer — a voice play,
+                    // an auto-advance, the resume after a focus gain — comes back DUCKED from the
+                    // first frame, not after a player-playing event corrects it.
+                    player = playerManager.createSimplePlayer(
+                        this@PlaybackManager::onPlayerEvent,
+                        startVolume = { episodeVolumeArbiter.currentVolume() },
+                    )
                     // Start the service early so it's ready when we install the player later.
                     // The ExoPlayer doesn't exist yet — SimplePlayer creates it lazily in prepare().
-                    mediaSessionManager.startServiceIfNeeded(application)
+                    // Upstream 8.26: when the flag is on, play() starts the foreground service via
+                    // the gate instead (except on Automotive); ours keeps the same condition here.
+                    if (!FeatureFlag.isEnabled(Feature.FOREGROUND_BEFORE_PLAYBACK) || Util.isAutomotive(application)) {
+                        mediaSessionManager.startServiceIfNeeded(application)
+                    }
                     Timber.i("Creating media player of type SimplePlayer.")
                 }
             }
@@ -3444,6 +3637,20 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+    private suspend fun abandonPlaybackStart() {
+        mediaSessionManager.isSwitchingPlayer = false
+        withContext(Dispatchers.Main) {
+            playbackStateRelay.blockingFirst().let { playbackState ->
+                playbackStateRelay.accept(
+                    playbackState.copy(
+                        state = PlaybackState.State.PAUSED,
+                        lastChangeFrom = LastChangeFrom.OnForegroundServiceRefused.value,
+                    ),
+                )
+            }
+        }
+    }
+
     private suspend fun updatePausedPlaybackState() {
         val previousPlaybackState = playbackStateRelay.blockingFirst()
         if (previousPlaybackState != null && previousPlaybackState.isPlaying) {
@@ -3588,6 +3795,7 @@ open class PlaybackManager @Inject constructor(
         OnCompletion("onCompletion"),
         OnDurationAvailable("onDurationAvailable"),
         OnEffectsChanged("effectsChanged"),
+        OnForegroundServiceRefused("foregroundServiceRefused"),
         OnPlay("play"),
         OnPlayerError("onPlayerError"),
         OnPlayerPaused("onPlayerPaused"),
@@ -3604,6 +3812,37 @@ open class PlaybackManager @Inject constructor(
         OnUpdatePausedPlaybackState("updatePausedPlaybackState"),
         OnUpdateSleepTimerStatus("updateSleepTimerStatus"),
         OnUserSeeking("onUserSeeking"),
+    }
+}
+
+internal enum class CastSessionFailureAction {
+    Ignore,
+    ShowToast,
+    ShowToastAndError,
+}
+
+internal fun castPlayerSwitchRequired(
+    isCastConnected: Boolean,
+    isCastPlayer: Boolean,
+    isBoundToCurrentSession: Boolean,
+): Boolean {
+    return if (isCastConnected) {
+        !isCastPlayer || !isBoundToCurrentSession
+    } else {
+        isCastPlayer
+    }
+}
+
+internal fun castSessionFailureAction(
+    failureType: CastManager.SessionFailureType,
+    isCastPlayerActive: Boolean,
+): CastSessionFailureAction {
+    if (isCastPlayerActive) {
+        return CastSessionFailureAction.ShowToastAndError
+    }
+    return when (failureType) {
+        CastManager.SessionFailureType.START -> CastSessionFailureAction.ShowToast
+        CastManager.SessionFailureType.RESUME -> CastSessionFailureAction.Ignore
     }
 }
 

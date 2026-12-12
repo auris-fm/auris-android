@@ -276,6 +276,8 @@ printf 'aab' > "$MOCK_ARTIFACTS/app/build/outputs/bundle/release/app-release.aab
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" "$WORK/repo/.buildkite/commands/"
 # The release step runs the sentry-upload-proof gate on gradle's captured log.
 cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" "$WORK/repo/.buildkite/scripts/"
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" "$WORK/repo/.buildkite/commands/"
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 # Both release steps now assert the repo's pinned ruby and bundler before doing any work. This
 # control targets the artifact hand-off, so give the fixture the pinned pair rather than whatever
@@ -365,7 +367,7 @@ sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
   https_proxy=http://localhost:7897 \
-  BUILDKITE_BUILD_NUMBER=8522 \
+  BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
@@ -393,7 +395,7 @@ check "producer runs and carries its built version" 0 "$?"
 sentryAuthToken=$(printf '\t\t')
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project" \
-  BUILDKITE_BUILD_NUMBER=8522 \
+  BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
     ./.buildkite/commands/auris-release-aab.sh > "$WORK/ws.out" 2>&1
 )
 # Exit 1 alone is not the evidence: any later failure would give the same code.

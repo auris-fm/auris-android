@@ -29,9 +29,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.model.PodcastGridLayoutType
 import au.com.shiftyjelly.pocketcasts.preferences.model.SelectedPlaylist
 import au.com.shiftyjelly.pocketcasts.preferences.model.ShelfItem
 import au.com.shiftyjelly.pocketcasts.preferences.model.ThemeSetting
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.RemoteConfigFetchSettings
 import com.automattic.eventhorizon.UpNextSwipeActionType
 import com.automattic.eventhorizon.UploadedFilesSortType
-import io.reactivex.Observable
 import java.time.Instant
 import java.util.Date
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
-interface Settings {
+interface Settings : RemoteConfigFetchSettings {
 
     companion object {
         const val SERVER_MAIN_URL = BuildConfig.SERVER_MAIN_URL
@@ -128,9 +128,14 @@ interface Settings {
 
         const val AUTOMOTIVE_CONNECTED_TO_MEDIA_SESSION = "automotive_connected_to_media_session"
 
-        const val SHOW_REFERRALS_TOOLTIP = "show_referrals_tooltip"
-
         const val SHOW_UP_NEXT_SORT_DURATION_TOOLTIP = "show_up_next_sort_duration_tooltip"
+
+        const val SHOW_SMART_BOOKMARKS_TOOLTIP = "show_smart_bookmarks_tooltip"
+
+        const val SMART_BOOKMARKS_TOOLTIP_DISMISSED = "smart_bookmarks_tooltip_dismissed"
+        const val EPISODE_CHAT_TOOLTIP_DISMISSED = "episode_chat_tooltip_dismissed"
+        const val EPISODE_CHAT_BETA_SHEET_SEEN = "episode_chat_beta_sheet_seen"
+        const val EPISODE_CHAT_SURVEY_SEEN = "episode_chat_survey_seen"
     }
 
     enum class NotificationChannel(val id: String) {
@@ -296,8 +301,8 @@ interface Settings {
     val currentSessionId: String
     val sessionIds: List<String>
 
-    val selectPodcastSortTypeObservable: Observable<PodcastsSortType>
-    val multiSelectItemsObservable: Observable<List<String>>
+    val selectPodcastSortTypeFlow: StateFlow<PodcastsSortType>
+    val multiSelectItemsFlow: StateFlow<List<String>>
     val refreshStateFlow: StateFlow<RefreshState>
 
     val shelfItems: UserSetting<List<ShelfItem>>
@@ -305,7 +310,7 @@ interface Settings {
     val upNextShuffle: UserSetting<Boolean>
 
     fun getVersion(): String
-    fun getVersionCode(): Int
+    override fun getVersionCode(): Int
 
     val skipForwardInSecs: UserSetting<Int>
     val skipBackInSecs: UserSetting<Int>
@@ -390,6 +395,7 @@ interface Settings {
     val keepScreenAwake: UserSetting<Boolean>
     val openPlayerAutomatically: UserSetting<Boolean>
     val showGeneratedChapters: UserSetting<Boolean>
+    val showWhatsNewDot: UserSetting<Boolean>
 
     val autoDownloadUnmeteredOnly: UserSetting<Boolean>
     val autoDownloadOnlyWhenCharging: UserSetting<Boolean>
@@ -407,6 +413,7 @@ interface Settings {
 
     val podcastBadgeType: UserSetting<BadgeType>
     val podcastGridLayout: UserSetting<PodcastGridLayoutType>
+    val hidePlayedPodcasts: UserSetting<Boolean>
 
     fun getNotificationLastSeen(): Date?
     fun setNotificationLastSeen(lastSeen: Date?)
@@ -600,7 +607,15 @@ interface Settings {
     fun automotiveConnectedToMediaSession(): Boolean
     fun setAutomotiveConnectedToMediaSession(isLoaded: Boolean)
 
-    val showReferralsTooltip: UserSetting<Boolean>
+    val showSmartBookmarksTooltip: UserSetting<Boolean>
+
+    val smartBookmarksTooltipDismissed: UserSetting<Boolean>
+
+    val episodeChatTooltipDismissed: UserSetting<Boolean>
+
+    val episodeChatBetaSheetSeen: UserSetting<Boolean>
+
+    val episodeChatSurveySeen: UserSetting<Boolean>
 
     val showUpNextSortDurationTooltip: UserSetting<Boolean>
 
@@ -611,6 +626,11 @@ interface Settings {
     val showReferralWelcome: UserSetting<Boolean>
 
     val lastEoySyncTimestamp: UserSetting<Instant>
+
+    val lastEoySyncYear: UserSetting<Int>
+
+    /** Whether the Playback 2026 announcement sheet has been shown. It is shown once. */
+    val playback2026SheetShown: UserSetting<Boolean>
 
     val useRealTimeForPlaybackRemaingTime: UserSetting<Boolean>
 

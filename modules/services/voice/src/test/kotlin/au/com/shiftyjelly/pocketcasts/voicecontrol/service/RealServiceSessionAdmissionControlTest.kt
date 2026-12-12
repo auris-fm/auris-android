@@ -121,10 +121,9 @@ class RealServiceSessionAdmissionControlTest {
 
     /** Whether the start got as far as accepting the engine. */
     private fun engineStarted(service: VoiceControlService): Boolean {
-        val state = service.javaClass.getDeclaredField("engineStart")
-            .apply { isAccessible = true }.get(service)
-        return state.javaClass.getDeclaredField("isStarted")
-            .apply { isAccessible = true }.getBoolean(state)
+        val lifecycle = service.javaClass.getDeclaredField("engineStart")
+            .apply { isAccessible = true }.get(service) as EngineSessionLifecycle
+        return lifecycle.isStarted
     }
 
     private fun takenSession(service: VoiceControlService): Any? = service.javaClass.getDeclaredField("voiceSession").apply { isAccessible = true }.get(service)

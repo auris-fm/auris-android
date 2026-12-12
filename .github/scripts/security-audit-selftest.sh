@@ -162,6 +162,47 @@ expect "enforcing the workflow scanner passes an already-pinned workflow" 0 \
   "Unsafe workflows (zizmor): 0" \
   AUDIT_SCANNERS=workflows AUDIT_ENFORCE="workflows" bash "$audit" pr 'HEAD^1'
 
+# --- A finding about a whole job or a whole workflow -----------------------------------------
+# zizmor reports a missing `permissions:` block against each job and, with more than one job,
+# against the workflow, and marks all of their text. Told apart by that text, the findings came
+# back as new with every pull request that edited the file, and a warning that is always there
+# is not read.
+new_repo whole-job
+mkdir -p .github/workflows
+printf 'name: loose\non: pull_request\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo one\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo two\n' \
+  > .github/workflows/loose.yml
+commit_all "add a workflow with no permissions block"
+# The control for the cases below: these are the three findings they are about.
+expect "two jobs and their workflow with no permissions block are each reported" 0 \
+  "Unsafe workflows (zizmor): 3" \
+  AUDIT_SCANNERS=workflows bash "$audit" pr 'HEAD^1'
+
+printf '      - run: echo three\n' >> .github/workflows/loose.yml
+commit_all "add a step to a job"
+expect "a step added to a job does not make the job's and the workflow's findings new" 0 \
+  "Unsafe workflows (zizmor): 0" \
+  AUDIT_SCANNERS=workflows bash "$audit" pr 'HEAD^1'
+
+# The other side: what stopped being reported must be only what was already there.
+printf '  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo four\n' >> .github/workflows/loose.yml
+commit_all "add a third job"
+expect "another job with no permissions block is new" 0 \
+  "Unsafe workflows (zizmor): 1" \
+  AUDIT_SCANNERS=workflows bash "$audit" pr 'HEAD^1'
+if ! grep -qF "at \`.github/workflows/loose.yml:13\`" "$work/stdout"; then
+  echo "FAIL the finding reported for the added job is not at that job"
+  failures=$((failures + 1))
+fi
+
+# One job taken out and another put in leaves the number of findings as it was. Counting them
+# would call that nothing new; a job is told apart by its id, so the one put in is reported.
+sed -i.bak 's/^  lint:$/  deploy:/' .github/workflows/loose.yml
+rm .github/workflows/loose.yml.bak
+commit_all "replace the third job with another"
+expect "a job that replaces another is new" 0 \
+  "Unsafe workflows (zizmor): 1" \
+  AUDIT_SCANNERS=workflows bash "$audit" pr 'HEAD^1'
+
 new_repo broken-workflow
 mkdir -p .github/workflows
 printf 'name: broken\non: [push\njobs: {}\n' > .github/workflows/broken.yml
@@ -184,6 +225,12 @@ expect "a misspelt name inside an enforcement list is refused" 2 "" \
 # setting, and "true,code" would silently enforce only code.
 expect "true combined with a scanner name is refused" 2 "" \
   AUDIT_SCANNERS=workflows AUDIT_ENFORCE="true,code" bash "$audit" full
+# A setting that is nearly right must be refused as written, not read as the nearest valid
+# one: `true,` once passed the check as `true` and then enforced nothing.
+for malformed in "true," "workflows," ",workflows" "workflows,,deps" "workflows, deps" "workflows deps"; do
+  expect "the malformed enforcement setting '$malformed' is refused" 2 "" \
+    AUDIT_SCANNERS=workflows AUDIT_ENFORCE="$malformed" bash "$audit" full
+done
 expect "an unknown history bound is refused" 2 "" \
   AUDIT_SCANNERS=secrets AUDIT_HISTORY_SINCE=no-such-tag bash "$audit" full
 expect "an unknown base commit is refused" 2 "" \
@@ -637,6 +684,19 @@ if ! cut -f4 "$last_out/unverified.tsv" | grep -qxF -- "- \`selftest-eval\` at \
   echo "FAIL the wrong one of two findings on a line was kept"
   failures=$((failures + 1))
 fi
+
+# Where a finding is, as a path of keys, is read to tell a zizmor finding about a whole job
+# from another. A result that states that path in some other shape, or states something that
+# is no path at all, is still a finding: it must be listed, not dropped while it is being read.
+odd_place() {
+  printf '{"ruleId":"selftest-eval","level":"error","message":{"text":"%s"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"long.py"},"region":{"startLine":%s}},"logicalLocations":[{"properties":{"symbolic":%s}}]}]}' \
+    "$1" "$2" "$3"
+}
+expect "a result whose place has an unexpected shape is still listed" 0 \
+  "Risky code patterns (semgrep): 3" \
+  PATH="$work/fake-bin:$PATH" AUDIT_SCANNERS=code FAKE_ERRORS="" \
+  FAKE_RESULTS="$(odd_place "no path" 3 '"text"'),$(odd_place "path of text" 4 '{"route":{"route":"jobs"}}'),$(odd_place "job that is no key" 5 '{"route":{"route":[{"Key":"jobs"},"build"]}}')" \
+  bash "$audit" full
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures case(s) failed"

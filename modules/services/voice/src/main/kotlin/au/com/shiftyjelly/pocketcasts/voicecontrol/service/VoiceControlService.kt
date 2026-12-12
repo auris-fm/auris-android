@@ -18,6 +18,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Reason
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Source
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
@@ -62,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -145,14 +147,6 @@ class VoiceControlService : Service() {
      */
     private var offeredSurfaceJob: Job? = null
 
-    /**
-     * The start that has been ACCEPTED but may still be waiting for model readiness. `engineStart`
-     * only flips true once capture is really up, so without this a second start would slip into the
-     * readiness window (reviewer a85cf8fe). Cleared when the start coroutine finishes, so a failed
-     * start can be retried.
-     */
-    private var startInFlightJob: Job? = null
-
     /** The teardown currently running, so a stop can return a job that really completes. */
     private var stopInFlightJob: Deferred<TeardownResult>? = null
 
@@ -170,7 +164,64 @@ class VoiceControlService : Service() {
     private var teardownSession: VoiceSessionGate.Session? = null
     private var lastIntentType: String? = null
     private var lastCommandTime: Long = 0L
-    private val engineStart = EngineStartState()
+    // ONE OWNER of the session lifecycle: start/attached/committed/ended
+    // are queued events on a single lane; the state machine is Starting -> Live(job) -> Ended and
+    // Live requires an active job. A session's Ended is the only thing the job's completion
+    // handler posts; the accounting runs serialized on Main (budget, log, recovery nudge).
+    private val engineStart = EngineSessionLifecycle(
+        actions = object : EngineSessionLifecycle.Actions {
+            override fun admitStart(session: EngineSessionLifecycle.Session): Job? =
+                this@VoiceControlService.admitStart(session)
+
+            override fun beginEngine(session: EngineSessionLifecycle.Session, backend: Any): Job? =
+                this@VoiceControlService.beginEngine(session, backend as AsrBackend)
+
+            override fun publishLive(session: EngineSessionLifecycle.Session): Unit {
+                spentRestartSessionId = null
+                publishLiveCapture(session)
+            }
+
+            override fun publishCapture(running: Boolean) = captureStateHolder.update(running)
+
+            override fun stopEngineAndRelease() {
+                voiceAsrEngine.get().stop()
+                routeAcquisition.release()
+            }
+
+            override fun releaseRouting(): Unit {
+                // A spent restart whose attempt never reached Live (the attach failed) is the
+                // restart failing: log it exactly once, at the release the owner runs.
+                if (spentRestartSessionId != null) {
+                    spentRestartSessionId = null
+                    // voice-control-core.md > Microphone lifecycle logging: the restart was
+                    // attempted and failed to start.
+                    Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
+                }
+                routeAcquisition.release()
+            }
+
+            override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) =
+                processSessionEnded(session, ranMs)
+
+            override fun applyLiveStop(reason: EngineSessionLifecycle.StopReason) {
+                // The owner's table decided Live; this is the whole effect, in table order.
+                voiceAsrEngine.get().stop()
+                routeAcquisition.release()
+                reason.logReasons?.let { logCaptureStopped(it, reason.logUserRequested) }
+                when (reason.kind) {
+                    EngineSessionLifecycle.StopReason.Kind.Eligibility ->
+                        recordStoppedTraces(Reason.EligibilityOff, Source.ServiceObserver)
+                    EngineSessionLifecycle.StopReason.Kind.Intentional,
+                    EngineSessionLifecycle.StopReason.Kind.Shutdown,
+                    -> recordStoppedTraces(Reason.ServiceStopped, Source.ServiceStop)
+                }
+                clearCaptureState()
+                Timber.i("[VoicePipeline] engine stopped")
+            }
+
+            override fun isGateAllowed(): Boolean = gate.state.value.allowed
+        },
+    )
 
     // One atomic shutdown barrier: closing it refuses every later start and returns every job owned
     // At that instant, which is what a snapshot-then-cancel cannot do (reviewers 902e0c1a1,
@@ -216,7 +267,6 @@ class VoiceControlService : Service() {
      * past this bound the restart is attempted rather than left pending in silence.
      */
     private val restartReconfirmationBoundMs = 1_500L
-    private var captureStartedAtMs = 0L
 
     /**
      * The observer's restart wake-up: bumped to ask the mode observer to re-evaluate capture
@@ -268,7 +318,16 @@ class VoiceControlService : Service() {
     // normal side effects of setting SCO up, and a device-set change is already covered by
     // recording the START availability — only a blocker clearing mid-attempt needs this flag.
     @Volatile private var gateBlockedDuringAttempt = false
-    private var lastConnectedDeviceIdentity: String? = null
+    /** The last observed eligible input set (sorted device IDs) the settle rule compares. */
+    private var lastConnectedInputIdentity: String? = null
+
+    /**
+     * The input identity capture DIED on, recorded before the death handling releases routing.
+     * A device change re-arms the budget only when the identity settles on a usable input that
+     * differs from this — so the release's own enumeration blip (the SCO input vanishing and
+     * returning) cannot re-arm it.
+     */
+    private var deviceIdentityCaptureDiedOn: String? = null
     private var lastGateAllowedSeenByObserver: Boolean? = null
 
     /**
@@ -276,7 +335,7 @@ class VoiceControlService : Service() {
      *
      * A teardown that leaves resources in place is NOT a success: the audio stack may still be held
      * and a retry is required. This makes that visible to whatever observes the teardown job
-     * (reviewer 6ce4ad78) instead of reporting a normal completion.
+     * instead of reporting a normal completion.
      */
     internal var teardownFailure: TeardownFailure? = null
 
@@ -293,7 +352,7 @@ class VoiceControlService : Service() {
     private val releasedResources = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // Guards creation of a retry so two concurrent stops cannot each publish an attempt, letting an
-    // older one overwrite a newer one (reviewer 9d15bb44 follow-up).
+    // older one overwrite a newer one.
     private val retryLock = Any()
 
     // The settled record for the CURRENT teardown attempt (reviewers 9f873b94 + a9271b39).
@@ -303,7 +362,7 @@ class VoiceControlService : Service() {
     private var teardownOutcome: TeardownOutcome? = null
 
     companion object {
-        // Bounded re-sampling rounds for engine work; exhaustion refuses to release (reviewer 1092c632).
+        // Bounded re-sampling rounds for engine work; exhaustion refuses to release.
         private const val MAX_ENGINE_JOIN_ROUNDS = 8
 
         // A barrier-owned job that never finishes must not hang the teardown; the engine quiescence
@@ -318,7 +377,7 @@ class VoiceControlService : Service() {
         private const val SESSION_ACQUIRE_TIMEOUT_MS = 10_000L
 
         // Every kind of resource this service releases, in release order. Shared by the initial
-        // teardown and the retry so both track progress identically (reviewer a9271b39).
+        // teardown and the retry so both track progress identically.
         private val ALL_RELEASES = listOf(
             "backend",
             "session",
@@ -333,6 +392,7 @@ class VoiceControlService : Service() {
 
         /** The spec's closed runtime-reason mapping for a pipeline that ended on its own. */
         private const val REASON_CAPTURE_FAILURE = "capture_failure"
+        private const val REASON_USER_STOP = "user_stop"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -380,7 +440,7 @@ class VoiceControlService : Service() {
         val response = try {
             voicePlaybackIntentExecutor.execute(intent, outcome = turnOutcome, timingRequestId = requestId)
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
-            // CANCELLATION AT THE EXECUTE→HANDOFF BOUNDARY (reviewer b25287c6): the sink may already
+            // CANCELLATION AT THE EXECUTE→HANDOFF BOUNDARY: the sink may already
             // have transferred this turn's hold to the renderer path. Rethrow without releasing and
             // the hold is orphaned — the render handoff below never runs. Release whatever was
             // transferred (a no-op when nothing was), then rethrow so structured concurrency unwinds.
@@ -401,7 +461,7 @@ class VoiceControlService : Service() {
         // 7c7575f6): the sink reports the resolved language for cloud turns; anything unspoken or
         // local defaults to English, never the raw detected language nor the device locale.
         val renderLanguage = turnOutcome.feedbackLanguage ?: "en"
-        // ACKNOWLEDGED HANDOFF (reviewer 664f82d0): the renderer accepts ownership of the hold by
+        // ACKNOWLEDGED HANDOFF: the renderer accepts ownership of the hold by
         // returning true. If it cannot (disposed, non-spoken, or a throw before acceptance), the
         // service releases the transferred hold here at the actual failure boundary — never leaving
         // it in the map. Cancellation is re-thrown after release so structured concurrency still
@@ -420,13 +480,13 @@ class VoiceControlService : Service() {
     }
 
     /**
-     * THE LIFECYCLE SEAM, reporting THIS service's own authority (reviewer a85cf8fe):
+     * THE LIFECYCLE SEAM, reporting THIS service's own authority:
      * `startedOrStarting` covers the readiness window, and `stopPipeline` returns a job that
      * completes only after the pipeline has finished tearing down.
      */
     internal val lifecycle: VoiceServiceLifecycle by lazy {
         VoiceServiceLifecycle.FromServiceState(
-            startedOrStarting = { engineStart.isStarted || startInFlightJob?.isActive == true },
+            startedOrStarting = { engineStart.startedOrStarting },
             scope = object : VoiceServiceLifecycle.LifetimeScope {
                 override val isActive get() = serviceScope.coroutineContext[Job]?.isActive == true
             },
@@ -456,14 +516,14 @@ class VoiceControlService : Service() {
 
     /** Returns true when a start was accepted; false when one is already running or in flight. */
     private fun startVoiceControl(): Boolean {
-        // FINAL SHUTDOWN EXCLUDES NEW STARTS (reviewer fd3f5a4d): once teardown has begun, a start
+        // FINAL SHUTDOWN EXCLUDES NEW STARTS: once teardown has begun, a start
         // must be refused rather than opening a capture the teardown is about to release from under
         // it. The teardown retains its job, so this stays true for the rest of the service's life.
         if (stopInFlightJob != null) {
             Timber.i("Voice control is stopping; refusing a new start")
             return false
         }
-        if (engineStart.isStarted || startInFlightJob?.isActive == true) {
+        if (engineStart.startedOrStarting) {
             Timber.i("Voice control already started")
             return false
         }
@@ -500,11 +560,11 @@ class VoiceControlService : Service() {
         // Handle models first: defer mode observation until readiness completes.
         // This avoids lazy init on first utterance — the ASR model and the
         // LFM inference runtime are fully prepared before audio capture.
-        // ALL-EXIT OWNERSHIP CLEANUP (reviewer dab802ec): invokeOnCompletion runs even when the
+        // ALL-EXIT OWNERSHIP CLEANUP: invokeOnCompletion runs even when the
         // coroutine is cancelled BEFORE its body first runs (a launch finally does not), and the
         // try/catch below covers a launch that fails before the Job exists. Settlement is one-shot
         // in the engine, so every exit path converges on exactly one publication.
-        // ADMIT THE START TO THE SHUTDOWN BARRIER (round 35). Until now this barrier was only ever
+        // ADMIT THE START TO THE SHUTDOWN BARRIER. Until now this barrier was only ever
         // CLOSED, never admitted to: `beginStart` had no production caller, so `close()` always
         // returned an empty set and the owned-job join below looped over nothing. A start is the one
         // place the pipeline takes ownership of work, so that is where admission must happen.
@@ -513,7 +573,7 @@ class VoiceControlService : Service() {
         // created at all: the teardown already owns the shutdown and will not wait for a job that
         // did not exist when it closed. The foreground notification started above is undone the
         // same way every other early refusal in this method undoes it.
-        // ADMIT AN OWNERSHIP TICKET BEFORE ANY WORK RUNS (reviewer a9271b39). The previous version
+        // ADMIT AN OWNERSHIP TICKET BEFORE ANY WORK RUNS. The previous version
         // launched first and admitted afterwards, which had two holes: the body could already be
         // running (and spawning children) before `beginStart` had a chance to refuse, and a start that
         // completed very fast could release its own registration before it was ever inserted,
@@ -585,7 +645,7 @@ class VoiceControlService : Service() {
                         Trace.record(
                             Event(
                                 Kind.Eligibility, Reason.Observed, Source.ServiceObserver,
-                                generation = gracePeriodSignal.currentGeneration, owner = engineStart.generation().toLong(), gate = Trace.gateMask(gate.state.value),
+                                generation = gracePeriodSignal.currentGeneration, owner = engineStart.currentSessionId().toLong(), gate = Trace.gateMask(gate.state.value),
                                 previousMode = currentMode, mode = mode, previousCapture = engineStart.isStarted,
                                 route = route, availability = audioRouteMonitor.availability.value, acquiring = acquisitionJob != null,
                             ),
@@ -612,11 +672,24 @@ class VoiceControlService : Service() {
                     // availability answer our own acquire and release toggle. And a blocker
                     // clearing is the gate's Blocked -> Allowed transition, not any emission
                     // while blocked. Both re-arm the restart budget.
-                    val deviceIdentity = audioRouteMonitor.connectedDeviceIdentity()
-                    if (deviceIdentity != lastConnectedDeviceIdentity) {
-                        lastConnectedDeviceIdentity = deviceIdentity
-                        captureRestartBudget.rearm()
-                        clearPendingRestart()
+                    // SETTLE RULE (voice-control-core.md > Restart budget): the input
+                    // identity is the SET of eligible input devices by device ID — sorted,
+                    // outputs excluded, order-insensitive. A callback re-arms the restart
+                    // budget only when ALL THREE hold on it: it changed from the last observed
+                    // input set, it is non-empty (a settled usable input set — our own release
+                    // blips the enumeration and the empty mid-blip identity is not settled),
+                    // and it differs from the input set capture died on (a return to the death
+                    // inputs is not a change). An output-only callback and a same-type
+                    // replacement are handled exactly by this: outputs are not part of the
+                    // identity; a same-type replacement changes the ID set. Implemented in the
+                    // trigger rule, not by suppressing events.
+                    val inputIdentity = audioRouteMonitor.connectedInputIdentity()
+                    if (inputIdentity != lastConnectedInputIdentity) {
+                        lastConnectedInputIdentity = inputIdentity
+                        if (inputIdentity.isNotBlank() && inputIdentity != deviceIdentityCaptureDiedOn) {
+                            captureRestartBudget.rearm()
+                            clearPendingRestart()
+                        }
                     }
                     val gateAllowed = gate.state.value.allowed
                     if (lastGateAllowedSeenByObserver == false && gateAllowed) {
@@ -641,9 +714,9 @@ class VoiceControlService : Service() {
                             // A gate loss, route change, or Off can arrive while a start is
                             // still suspended in ensureReady(); the acquisition caller clears
                             // its own job before that suspension, so nothing else can cancel
-                            // it. Bumping the generation makes the pending start abandon
-                            // itself instead of committing capture.
-                            engineStart.invalidatePendingStart()
+                            // it. A start suspended in ensureReady() posts StartRequested
+                            // AFTER this; the owner's start transition refuses it there, so
+                            // no supersede signal is needed.
                             // The user turning voice control off is a fresh start, not a retry: clear
                             // the automatic-restart cap so re-enabling it can capture again.
                             if (gate.state.value.rules[EnabledByUserCondition.ID] is VoiceControlRuleState.Blocked) {
@@ -665,19 +738,30 @@ class VoiceControlService : Service() {
                                 failedAttemptAvailability = null
                                 failedAttemptSkipLogged = false
                             }
-                            if (engineStart.isStarted) {
-                                // Active capture was ongoing, now stopping
+                            if (engineStart.startedOrStarting) {
+                                // Eligibility stops are delivered in Starting too: a gate
+                                // closing while an engine is starting must stop it —
+                                // the attach callback that would otherwise stop it need never
+                                // arrive. The started read is BEFORE the post (no owner-state
+                                // read after posting); the stop carries only the reason and the
+                                // OWNER'S TABLE decides the effects — the live-only log runs in
+                                // the Live row, never from the caller.
                                 // One snapshot: rules must be read once so the log and the
                                 // user-requested check describe the same evaluation.
+                                val wasLive = engineStart.isStarted
                                 val rules = gate.state.value.rules
                                 val blockedRules = rules
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
-                                val reasons = joinedBlockedReasons(rules)
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }
-                                logCaptureStopped(reasons, isUserRequested)
-                                stopEngine(Reason.EligibilityOff)
+                                engineStart.stop(
+                                    EngineSessionLifecycle.StopReason(
+                                        EngineSessionLifecycle.StopReason.Kind.Eligibility,
+                                        logReasons = if (wasLive) joinedBlockedReasons(rules) else null,
+                                        logUserRequested = isUserRequested,
+                                    ),
+                                )
                             } else if (!acquireExternalMicrophoneIfCandidate() &&
                                 !captureWasEverActive && !acquisitionLogged
                             ) {
@@ -718,32 +802,15 @@ class VoiceControlService : Service() {
                                 }
                                 currentMode = mode
                                 updateListeningState()
-                            } else if (captureRestartBudget.allows()) {
-                                // ONE place decides whether this run IS the granted automatic
-                                // restart (beginAutomaticRestart spends the credit when it is).
-                                // A granted restart that is still waiting on its acquisition must
-                                // not start the engine here: the recovery nudge can run BEFORE the
-                                // route re-flips (the release is still settling), and a start then
-                                // either fails for lack of a stream or opens capture on the
-                                // released routing — which dies at once and muddies the restart
-                                // accounting. The acquisition path brings the decision back here.
-                                val spendingRestart = beginAutomaticRestart(audioRouteMonitor.route.value)
-                                val waitingOnAcquisition =
-                                    pendingAutomaticRestart && !spendingRestart
-                                if (waitingOnAcquisition) scheduleReconfirmationBoundTimer()
-                                if (!waitingOnAcquisition) {
-                                    @Suppress("MissingPermission") // permission checked in hasRequiredPermissions() above
-                                    if (startEngine(mode)) {
-                                        currentMode = mode
-                                        updateListeningState()
-                                    } else if (spendingRestart) {
-                                        // voice-control-core.md > Microphone lifecycle logging: the
-                                        // restart was attempted and failed to start.
-                                        Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
-                                    }
-                                }
                             } else {
-                                Timber.w("[VoicePipeline] start skipped: automatic restart withheld")
+                                // THE OBSERVER NEVER LAUNCHES STARTS: it posts the
+                                // active mode to the owner. The owner admits from Idle only —
+                                // spending the restart credit and launching THE one start job
+                                // (readiness, then the native start) — and a post while Starting
+                                // or Live just updates the pending mode. One attempt exists by
+                                // construction; an eligibility change posts a stop that cancels
+                                // the readiness job and runs the Starting row.
+                                engineStart.requestStart(mode)
                             }
                         }
                     }
@@ -761,7 +828,7 @@ class VoiceControlService : Service() {
             stopSelf()
             return false
         }
-        // REGISTER THE RELEASE ONLY AFTER ADMISSION SUCCEEDED (reviewer 9d15bb44 follow-up). It used
+        // REGISTER THE RELEASE ONLY AFTER ADMISSION SUCCEEDED. It used
         // to be installed BEFORE beginStart, so if the parent scope was already cancelled the job's
         // completion could fire first: release() ran for a job that had not been registered yet, and
         // beginStart then registered it into a set nothing would ever clear — a stale registration
@@ -774,7 +841,6 @@ class VoiceControlService : Service() {
         } else {
             startJob.invokeOnCompletion { shutdownBarrier.release(listOf(startJob)) }
         }
-        startInFlightJob = startJob
         startGate.complete(Unit)
 
         Timber.i("Voice control service started, observing listening mode")
@@ -795,7 +861,7 @@ class VoiceControlService : Service() {
         }
         Timber.i("Selected ASR backend: %s", backend::class.simpleName)
 
-        // Digest verification runs on IO (reviewer ff30b294): hashing a cached model never
+        // Digest verification runs on IO: hashing a cached model never
         // blocks the main/audio path.
         val needDownload = !modelManager.isModelReadyVerified(backend.requiredModel) ||
             !modelManager.isLfmModelReady()
@@ -865,7 +931,7 @@ class VoiceControlService : Service() {
     }
 
     /**
-     * P1 (reviewer a00bb77d): wiring hands each backend WHAT IT NEEDS TO RUN, plus — where the
+     * P1: wiring hands each backend WHAT IT NEEDS TO RUN, plus — where the
      * bytes were verified — the manifest identity that verification already produced. The lookup
      * reuses ModelManager's cache predicate and MAY hash a cached artifact, which is why its only
      * caller is [ensureModelsReady] — reached from the start job launched on `Dispatchers.IO`
@@ -887,191 +953,264 @@ class VoiceControlService : Service() {
     }
 
     /**
-     * Starts the engine. The mode-flow collector is the only caller, and a `StateFlow` collector is
-     * sequential, so one start cannot overlap another and no start lock is needed: serialization is
-     * a consequence of there being one caller, not of [EngineStartState]. A second caller would not
-     * be safe — two `VoiceAsrEngine.start` calls overwrite `processingJob` and attach two pipelines
-     * to one stream. Returns true when the engine is running afterwards.
+     * THE OWNER'S ADMISSION (Main, from Idle only): shutdown/gate rechecks and the restart-budget
+     * decision — the credit is spent HERE, at admission — then the launch of THE one start job.
+     * The collector never launches starts, so two active-mode emissions cannot overlap: while a
+     * session exists the owner only updates the pending mode.
      */
-    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
-    private suspend fun startEngine(mode: ListeningMode): Boolean {
-        // Final shutdown excludes every engine start, not only the top-level one (reviewer
-        // E1b11171). A child that is already inside a start when teardown begins must not open a
-        // Capture the teardown is about to release from under it.
+    private fun admitStart(session: EngineSessionLifecycle.Session): Job? {
+        // Final shutdown excludes every engine start: a session admitted while teardown begins
+        // would open a capture the teardown is about to release from under it.
         if (stopInFlightJob != null) {
             Timber.i("[VoicePipeline] stopping; refusing to start the engine")
-            return false
+            return null
         }
-        // Captured before the attempt: validated after ensureReady() so a start that was
-        // invalidated while suspended (gate loss, stop) does not commit.
-        val generation = engineStart.generation()
-        val started = engineStart.startIfNotRunning(
-            start = {
-                val backend = asrBackendSelector.select()
-                if (backend == null) {
-                    Timber.w(
-                        "[VoicePipeline] ASR locale unsupported — refusing to start engine",
-                    )
-                    return@startIfNotRunning false
-                }
-
-                // Prepare the model before telling the user we are listening. The engine also checks
-                // this (it refuses to run a pipeline that would only ever return empty results), but
-                // by then the listening earcon and notification have already gone out, leaving the
-                // user told "listening" with a microphone that never opens.
-                if (backend.ensureReady().isFailure) {
-                    Timber.e("[VoicePipeline] engine not started: ASR backend not ready")
-                    return@startIfNotRunning false
-                }
-
-                // Eligibility is re-checked after the only suspension in this path. The mode-flow
-                // collector can run while the acquisition start is suspended here, and a start
-                // committed after the gate went Off would open a microphone the user is no
-                // longer eligible to have open.
-                if (!engineStart.isCurrent(generation)) {
-                    Timber.i("[VoicePipeline] engine not started: start was invalidated")
-                    return@startIfNotRunning false
-                }
-                // RECHECK SHUTDOWN AFTER THE SUSPENSION (reviewer 543d284b): the pre-suspension guard
-                // only proves teardown had not begun when the start was admitted. ensureReady() can
-                // block for a model load, and a teardown that began meanwhile would release the
-                // backend this start is about to use.
-                if (stopInFlightJob != null) {
-                    Timber.i("[VoicePipeline] engine not started: teardown began while readying")
-                    return@startIfNotRunning false
-                }
-                if (!gate.state.value.allowed) {
-                    Timber.i("[VoicePipeline] engine not started: gate no longer allows capture")
-                    return@startIfNotRunning false
-                }
-                // Route eligibility. An Isolated route is directly eligible; a candidate route
-                // is eligible once acquisition has opened and confirmed its stream, because the
-                // (debounced) route monitor can still report BluetoothA2dpOnly at this point.
-                // The opened stream is confirmed below, so anything else fails closed there.
-                if (audioRouteMonitor.route.value.toMicExposure() != MicExposure.Isolated &&
-                    !routeAcquisition.hasConfirmedStream
-                ) {
-                    Timber.i("[VoicePipeline] engine not started: route is not an isolated headset")
-                    return@startIfNotRunning false
-                }
-
-                // Every capture start confirms the device the stream selected, not only
-                // acquisition. The route classification can be wrong (an enumerated BLE input
-                // is not a selected one), and native start must never open-and-start an
-                // unconfirmed stream: the opened stream is the authority. Fails closed.
-                if (!routeAcquisition.confirmCaptureStream()) {
-                    Timber.e("[VoicePipeline] engine not started: selected device is not an external microphone")
-                    return@startIfNotRunning false
-                }
-
-                val attachment = try {
-                    voiceAsrEngine.get().start(
-                        backend = backend,
-                        audioRoute = audioRouteMonitor.route.value,
-                        listeningMode = mode,
-                        playbackBufferProvider = playbackBufferRecorder::reference,
-                        // The onset gate judges RENDERED audio: what has sounded, per the
-                        // render timestamp — never queued PCM. Before the first valid
-                        // timestamp (or when nothing can be said) the unpositioned window is
-                        // the honest fallback: samples for offset matching, no claimed time.
-                        onsetReferenceProvider =
-                            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
-                                playbackBufferRecorder.renderedReference()
-                                    ?: playbackBufferRecorder.window()
-                            },
-                        micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
-                        onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
-                        onTerminated = {
-                            serviceScope.launch(Dispatchers.Main) { onPipelineTerminated(generation) }
-                        },
-                    )
-                } catch (e: Exception) {
-                    // The engine did not take the stream; it is still ours to close.
-                    routeAcquisition.release()
-                    Timber.e(e, "[VoicePipeline] engine start failed")
-                    return@startIfNotRunning false
-                }
-                // Wait for the native capture pipeline to attach to the confirmed stream before
-                // handing it over. Until then the stream is still ours: a start that ends before
-                // attaching (backend failure, cancellation) must be closed here, or it stays live
-                // with no consumer. Fail closed.
-                val attached = try {
-                    attachment.await()
-                } catch (e: CancellationException) {
-                    // The start caller was cancelled while the pipeline was attaching; the
-                    // stream is still ours to stop and close.
-                    voiceAsrEngine.get().stop()
-                    routeAcquisition.release()
-                    throw e
-                }
-                if (!attached) {
-                    routeAcquisition.release()
-                    Timber.e("[VoicePipeline] engine did not attach capture — confirmed stream closed")
-                    return@startIfNotRunning false
-                }
-                // A gate loss/Off can arrive while the pipeline is attaching; the engine is now
-                // running, so stop it rather than hand over a stream the user is no longer
-                // eligible to have open.
-                if (!engineStart.isCurrent(generation) || !gate.state.value.allowed) {
-                    voiceAsrEngine.get().stop()
-                    routeAcquisition.release()
-                    Timber.i("[VoicePipeline] engine stopped: start was invalidated while attaching")
-                    return@startIfNotRunning false
-                }
-                // The engine owns the confirmed stream from here; release() must not close it.
-                routeAcquisition.handOffStream()
-                true
-            },
-            // Post-start side effects run only after the coordinator has recorded the engine as
-            // started. They must not be able to un-set it: acquireCandidate hands the acquired
-            // stream to the engine based on this result, and a false would close a live stream.
-            onStarted = {
-                captureStartedAtMs = SystemClock.elapsedRealtime()
-                // Only when the microphone opens where the user cannot see it: the decision is
-                // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is
-                // covered in ListeningModePolicyTest.
-                if (shouldPlayListeningStartCue(mode, gate.state.value.rules)) {
-                    audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
-                }
-
-                val notification = notificationManager.createListeningNotification(
-                    wakeWordRequired = mode == ListeningMode.WakeWord,
-                )
-                notificationManager.notify(notification)
-                Trace.record(
-                    Event(
-                        Kind.Capture, Reason.CaptureStarted, Source.ServiceObserver,
-                        generation = gracePeriodSignal.currentGeneration, owner = generation.toLong(), gate = Trace.gateMask(gate.state.value),
-                        previousMode = currentMode, mode = mode, previousCapture = false, capture = true,
-                        route = audioRouteMonitor.route.value, availability = audioRouteMonitor.availability.value,
-                    ),
-                )
-                Timber.i("[VoicePipeline] engine started mode=%s", mode)
-            },
-        )
-        // Publish whether capture is actually running: the mode reads WakeWord/Continuous whenever
-        // the route is eligible, including when a start fails, so settings must not equate the two.
-        captureStateHolder.update(started)
-        if (!started) {
-            // A start that failed before taking the stream leaves acquisition's opened stream
-            // unowned; close it rather than let it stay live with no consumer.
-            routeAcquisition.release()
+        if (!gate.state.value.allowed) {
+            Timber.i("[VoicePipeline] engine not started: gate no longer allows capture")
+            return null
         }
-        return started
+        if (!captureRestartBudget.allows()) {
+            Timber.w("[VoicePipeline] start skipped: automatic restart withheld")
+            return null
+        }
+        // ONE place decides whether this run IS the granted automatic restart (the credit is
+        // spent when beginAutomaticRestart returns true). A granted restart still waiting on its
+        // acquisition must not start the engine: the recovery nudge can run BEFORE the route
+        // re-flips (the release is still settling), and a start then either fails for lack of a
+        // stream or opens capture on the released routing — which dies at once and muddies the
+        // restart accounting. The acquisition path brings the decision back here.
+        val spendingRestart = beginAutomaticRestart(audioRouteMonitor.route.value)
+        spentRestartSessionId = if (spendingRestart) session.id else null
+        val waitingOnAcquisition = pendingAutomaticRestart && !spendingRestart
+        if (waitingOnAcquisition) {
+            scheduleReconfirmationBoundTimer()
+            return null
+        }
+        return serviceScope.launch {
+            try {
+                runStartReadiness(session, spendingRestart)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // A readiness throw is a failed start: settle it THROUGH THE OWNER, whose
+                // Starting row releases what admission opened.
+                Timber.e(t, "[VoicePipeline] engine not started: readiness failed")
+                readinessFailed(session, spendingRestart)
+            }
+        }
+    }
+
+    /** The one start job's readiness phase, off Main. Posts back to the owner when done. */
+    private suspend fun runStartReadiness(session: EngineSessionLifecycle.Session, spendingRestart: Boolean) {
+        val backend = asrBackendSelector.select()
+        if (backend == null) {
+            Timber.w("[VoicePipeline] ASR locale unsupported — refusing to start engine")
+            readinessFailed(session, spendingRestart)
+            return
+        }
+        // Prepare the model before telling the user we are listening. The engine also checks
+        // this (it refuses to run a pipeline that would only ever return empty results), but by
+        // then the listening earcon and notification have already gone out, leaving the user
+        // told "listening" with a microphone that never opens.
+        if (backend.ensureReady().isFailure) {
+            Timber.e("[VoicePipeline] engine not started: ASR backend not ready")
+            readinessFailed(session, spendingRestart)
+            return
+        }
+        // READY: hand the decision back to the owner. The backend TRAVELS WITH THE TICKETED
+        // EVENT, so a cancelled or superseded readiness cannot overwrite a successor's choice —
+        // the ticket check drops the whole event.
+        engineStart.postReady(session, backend)
     }
 
     /**
-     * The processing pipeline can end on its own — a backend failure, or a stream that stops. Capture
-     * state must not stay `Active`: settings would report listening and a later start would be
-     * skipped as "already running". Scoped to the start generation, so an intentional stop (which
-     * bumps it) is ignored.
+     * The session whose admission SPENT the restart credit. If its native start then fails, the
+     * failure is the restart failing — logged once, at the owner's single release site.
      */
-    private fun onPipelineTerminated(generation: Int) {
-        if (!engineStart.isCurrent(generation) || !engineStart.isStarted) return
+    @Volatile
+    private var spentRestartSessionId: Int? = null
+
+    /** A readiness failure ends the attempt; the owner's Starting row releases what was opened. */
+    private fun readinessFailed(session: EngineSessionLifecycle.Session, spendingRestart: Boolean) {
+        if (spendingRestart) {
+            // voice-control-core.md > Microphone lifecycle logging: the restart was attempted
+            // and failed to start. The link is CLEARED here so the owner's release seam —
+            // which reads the same link — does not log the same withheld restart a second time.
+            logWithheldIfRestart(session)
+        }
+        engineStart.postEnded(session)
+    }
+
+    /**
+     * THE OWNER'S NATIVE START (Main, after readiness): gate and shutdown rechecks (time has
+     * passed during readiness), eligibility, stream confirmation, engine start. Returns the
+     * engine job, or null when refused or throwing — the attempt opened a stream, so the OWNER
+     * releases it. This function itself releases NOTHING (one cleanup site).
+     */
+    private fun beginEngine(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {
+        try {
+            return beginEngineChecked(session, backend)
+        } catch (e: Exception) {
+            logWithheldIfRestart(session)
+            throw e
+        }
+    }
+
+    /** The restart failed to start: logged exactly once, at the attempt that spent the credit. */
+    private fun logWithheldIfRestart(session: EngineSessionLifecycle.Session) {
+        if (spentRestartSessionId == session.id) {
+            spentRestartSessionId = null
+            // voice-control-core.md > Microphone lifecycle logging: the restart was attempted
+            // and failed to start.
+            Timber.e("[VoicePipeline] mic_restart_withheld: reason=start_failed ran_ms=0")
+        }
+    }
+
+    private fun beginEngineChecked(session: EngineSessionLifecycle.Session, backend: AsrBackend): Job? {
+        // RECHECK SHUTDOWN: readiness suspended, so teardown may have begun meanwhile and would
+        // release the backend this start is about to use.
+        if (stopInFlightJob != null) {
+            Timber.i("[VoicePipeline] engine not started: teardown began while readying")
+            logWithheldIfRestart(session)
+            return null
+        }
+        // RECHECK THE GATE: readiness suspended, so eligibility may have closed meanwhile. The
+        // observer's Stop may still be pending (queued behind this Ready), so admission's check
+        // is not enough: the native start must not open capture after eligibility has closed.
+        if (!gate.state.value.allowed) {
+            Timber.i("[VoicePipeline] engine not started: eligibility closed during readiness")
+            logWithheldIfRestart(session)
+            return null
+        }
+        // Route eligibility. An Isolated route is directly eligible; a candidate route is
+        // eligible once acquisition has opened and confirmed its stream, because the (debounced)
+        // route monitor can still report BluetoothA2dpOnly at this point. The opened stream is
+        // confirmed below, so anything else fails closed there.
+        if (audioRouteMonitor.route.value.toMicExposure() != MicExposure.Isolated &&
+            !routeAcquisition.hasConfirmedStream
+        ) {
+            Timber.i("[VoicePipeline] engine not started: route is not an isolated headset")
+            logWithheldIfRestart(session)
+            return null
+        }
+        // Every capture start confirms the device the stream selected, not only acquisition.
+        // The route classification can be wrong (an enumerated BLE input is not a selected
+        // one), and native start must never open-and-start an unconfirmed stream: the opened
+        // stream is the authority. Fails closed.
+        if (!routeAcquisition.confirmCaptureStream()) {
+            Timber.e("[VoicePipeline] engine not started: selected device is not an external microphone")
+            logWithheldIfRestart(session)
+            return null
+        }
+        val attachment = try {
+            // RECORD_AUDIO and FOREGROUND_SERVICE_MICROPHONE are checked by
+            // hasRequiredPermissions() once, when the service is admitted: onStartCommand
+            // refuses the start without them, and automatic restarts reuse the
+            // already-admitted service. The engine's @RequiresPermission annotation cannot
+            // see that check across the lifecycle boundary.
+            @android.annotation.SuppressLint("MissingPermission")
+            voiceAsrEngine.get().start(
+                backend = backend,
+                audioRoute = audioRouteMonitor.route.value,
+                // THE OWNER'S CURRENT MODE: admission may have been superseded by a newer
+                // active mode while readiness ran.
+                listeningMode = session.mode,
+                playbackBufferProvider = playbackBufferRecorder::reference,
+                // The onset gate judges RENDERED audio: what has sounded, per the render
+                // timestamp — never queued PCM. Before the first valid timestamp (or when
+                // nothing can be said) the unpositioned window is the honest fallback: samples
+                // for offset matching, no claimed time.
+                onsetReferenceProvider =
+                    au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+                        playbackBufferRecorder.renderedReference()
+                            ?: playbackBufferRecorder.window()
+                    },
+                micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
+                onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
+                onTerminated = { engineStart.postEnded(session) },
+                // NATIVE ATTACH POSTS INTO THE OWNER, in the order it happened and BEFORE the
+                // attachment is reported complete: an Ended queued after this is a death with
+                // accounting, never a failed start.
+                onAttached = { engineStart.postAttached(session) },
+            )
+        } catch (e: Exception) {
+            // The engine did not take the stream. NO release here (one cleanup site): the
+            // exception reaches the owner, whose refusal row releases the stream and route.
+            Timber.e(e, "[VoicePipeline] engine start failed")
+            throw e
+        }
+        // The spent-restart link survives until Live (a pending attach can still fail later);
+        // publishLive clears it.
+        // The native attach path posts Attached; the caller does NOT await the attachment and
+        // does NOT stop the engine on resume — the owner owns every cancellation and release
+        // decision for this session, so a late caller cannot stop its successor.
+        return attachment.session
+    }
+
+    /**
+     * THE OWNER'S LIVE PUBLICATION (Main): the stream is handed off at the Attached transition,
+     * and the start clock, capture state, cue, notification and trace happen ONLY inside this
+     * transition — never from a caller acting on a guess.
+     */
+    private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {
+        // The engine owns the confirmed stream from here; release() must not close it.
+        routeAcquisition.handOffStream()
+        // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING" AND THE MODE: the mode reads
+        // WakeWord/Continuous whenever the route is eligible, including when a start fails, so
+        // settings must not equate the two. Written here, in the Live transition, never by the
+        // caller.
+        captureStateHolder.update(true)
+        // THE PUBLISHED MODE IS THE OWNER'S SESSION MODE — the same value the native start
+        // received. A mode that posted while the engine was mid-start reached the session but
+        // not the engine, so it is applied to the live engine here, before publication: cue,
+        // notification and engine all agree on one mode.
+        val mode = session.mode
+        if (mode != currentMode) voiceAsrEngine.get().updateListeningMode(mode)
+        val previousMode = currentMode
+        currentMode = mode
+        updateListeningState()
+        // A job that already finished between the attach post and this publication must not
+        // tell the user we are listening: skip the cue and the notification, the Ended
+        // transition that follows clears capture and accounts for the death.
+        val jobAlive = session.job?.isActive == true
+        if (jobAlive) {
+            // Only when the microphone opens where the user cannot see it: the decision is
+            // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is
+            // covered in ListeningModePolicyTest.
+            if (shouldPlayListeningStartCue(mode, gate.state.value.rules)) {
+                audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
+            }
+            val notification = notificationManager.createListeningNotification(
+                wakeWordRequired = mode == ListeningMode.WakeWord,
+            )
+            notificationManager.notify(notification)
+        }
+        Trace.record(
+            Event(
+                Kind.Capture, Reason.CaptureStarted, Source.ServiceObserver,
+                generation = gracePeriodSignal.currentGeneration, owner = session.id.toLong(), gate = Trace.gateMask(gate.state.value),
+                previousMode = previousMode, mode = mode, previousCapture = false, capture = true,
+                route = audioRouteMonitor.route.value, availability = audioRouteMonitor.availability.value,
+            ),
+        )
+        Timber.i("[VoicePipeline] engine started mode=%s", mode)
+    }
+
+    /**
+     * Runs serialized on Main for every session the actor reports Ended with accounting (a
+     * death: Live->Ended, or died at the commit boundary after attachment). Intentional stops
+     * and failed starts never reach here — the stop path and the start-failure path own their
+     * own logging. An event that lands after teardown cancelled the scope is dropped with it.
+     */
+    private fun processSessionEnded(session: EngineSessionLifecycle.Session, ranForMs: Long) {
         // Budget the automatic restarts before anything releases routing: the release fires
         // selection callbacks that re-enter acquisition and the start path, and they consult the
-        // same budget.
-        val ranForMs = SystemClock.elapsedRealtime() - captureStartedAtMs
+        // same budget. ran_ms measures from the OWNER's attach transition: an
+        // attach-then-die loop counts as fast deaths and the budget withholds the restart,
+        // instead of reading the previous capture's clock and granting forever.
+        // Record what capture died on BEFORE anything releases routing: the release's transient
+        // enumeration blip must not count as the death identity.
+        deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()
         captureRestartBudget.onTerminated(ranForMs)
         pendingAutomaticRestart = captureRestartBudget.allows()
         if (!captureRestartBudget.allows()) {
@@ -1085,8 +1224,8 @@ class VoiceControlService : Service() {
         Trace.record(
             Event(
                 Kind.Capture, Reason.PipelineTerminated, Source.CapturePipeline,
-                generation = gracePeriodSignal.currentGeneration, owner = generation.toLong(), gate = Trace.gateMask(gate.state.value),
-                previousMode = currentMode, mode = ListeningMode.Off, previousCapture = engineStart.isStarted, capture = false,
+                generation = gracePeriodSignal.currentGeneration, owner = session.id.toLong(), gate = Trace.gateMask(gate.state.value),
+                previousMode = currentMode, mode = ListeningMode.Off, previousCapture = false, capture = false,
             ),
         )
         clearCaptureState()
@@ -1175,7 +1314,6 @@ class VoiceControlService : Service() {
      * the mode as Off. A caller that still holds a running engine stops it first.
      */
     private fun clearCaptureState() {
-        engineStart.onStopped()
         captureStateHolder.update(false)
         currentMode = ListeningMode.Off
         routeAcquisition.release()
@@ -1370,25 +1508,30 @@ class VoiceControlService : Service() {
         clearPendingRestart()
         acquisitionJob?.cancel()
         acquisitionJob = null
-        // Stop the engine before releasing acquisition routing: the engine tears down the
-        // stream it owns in its own flow `finally`, and release() must never delete a live
-        // capture. After hand-off release() only undoes the acquired routing.
-        if (engineStart.isStarted) {
-            val priorMode = currentMode
-            val priorOwner = engineStart.generation().toLong()
-            voiceAsrEngine.get().stop()
-            clearCaptureState()
-            Trace.record(
-                Event(
-                    Kind.Capture, reason, if (reason == Reason.EligibilityOff) Source.ServiceObserver else Source.ServiceStop,
-                    generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
-                    previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
-                ),
-            )
-            Timber.i("[VoicePipeline] engine stopped")
-        } else {
-            routeAcquisition.release()
-        }
+        // THE OWNER DECIDES THE EFFECTS: the stop carries only the reason; the
+        // owner's table — keyed on the phase it held — stops the engine, releases the route,
+        // logs and traces, and clears capture. The owner is the single engine-stop site.
+        engineStart.stop(EngineSessionLifecycle.StopReason(EngineSessionLifecycle.StopReason.Kind.Intentional))
+    }
+
+    /** The two diagnostics traces of an engine stop with live capture, over the stop's moment. */
+    private fun recordStoppedTraces(reason: Reason, source: Source) {
+        val priorMode = currentMode
+        val priorOwner = engineStart.currentSessionId().toLong()
+        Trace.record(
+            Event(
+                Kind.Capture, Reason.PipelineTerminated, Source.CapturePipeline,
+                generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
+                previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
+            ),
+        )
+        Trace.record(
+            Event(
+                Kind.Capture, reason, source,
+                generation = gracePeriodSignal.currentGeneration, owner = priorOwner, gate = Trace.gateMask(gate.state.value),
+                previousMode = priorMode, mode = ListeningMode.Off, previousCapture = true, capture = false,
+            ),
+        )
     }
 
     /**
@@ -1456,7 +1599,7 @@ class VoiceControlService : Service() {
 
     /**
      * Stops the pipeline and returns a job that completes when teardown has REALLY finished
-     * (reviewer a85cf8fe). The previous version returned an already-completed job, which told an
+     *. The previous version returned an already-completed job, which told an
      * awaiting caller that children had settled when they had not. This awaits the cancelled
      * children — `modeJob`, the acquisition job and the in-flight start — under `NonCancellable`, so
      * the returned job is a truthful completion signal. `serviceScope` is cancelled first so nothing
@@ -1466,7 +1609,7 @@ class VoiceControlService : Service() {
         // A HELD teardown is RETRIED by its owner (spec d885d207), not joined forever: rechecking the
         // CURRENT state is the only thing that can turn a hold into a release. A running teardown is
         // still joined, and a RELEASED teardown keeps its identity so nothing is freed twice.
-        // CONSUME THE DEFERRED'S OWN RESULT (reviewer 9d15bb44 follow-up). Reading the separate
+        // CONSUME THE DEFERRED'S OWN RESULT. Reading the separate
         // `teardownFailure` field here raced the completion handler that writes it: a re-stop could
         // see `isCompleted == true` while the field still held its previous value, and treat a HELD
         // teardown as a finished, non-retryable one. The record now comes FROM the completed
@@ -1476,9 +1619,10 @@ class VoiceControlService : Service() {
             val failure = settleRecord(existing).failure ?: return existing
             return retryHeldTeardown(failure, existing)
         }
-        // INVALIDATE ANY PENDING START UP FRONT (reviewer 543d284b): a start suspended inside
-        // ensureReady() would otherwise commit after this teardown released the backend it needs.
-        engineStart.invalidatePendingStart()
+        // ORDERED STOP BEFORE ENGINE CANCELLATION: the engine stop below runs
+        // through the owner's stopIntentional — an inline Main transition that processes the
+        // queue first, so the cancellation can never observe an intentional stop as a runtime
+        // death. Admission stays open: the same instance can be started again.
         // CLOSE THE BARRIER FIRST: from here on no start is admitted, and the returned set is exactly
         // the work this teardown owns. Taking a snapshot and then cancelling would leave a start that
         // landed in between owned by nobody.
@@ -1487,7 +1631,7 @@ class VoiceControlService : Service() {
         // CAPTURE THE ROOT NOW, before the cancel below. A child that outlives this call (a job
         // created just before cancellation, or a child of a child) must not be able to make the
         // completion job observe a DIFFERENT root than the one this teardown is cancelling
-        // (reviewer f457fbad).
+        //.
         val rootJob = serviceScope.coroutineContext[Job]
 
         // Cancel, stop, join, then release (reviewers 0bba7db5 + dbde4427).
@@ -1527,7 +1671,7 @@ class VoiceControlService : Service() {
                 // before the close, work it spawned) would otherwise be left running while the
                 // backend is released underneath it — precisely what the barrier exists to prevent.
                 ownedByShutdown.forEach { owned ->
-                    // A TIMEOUT IS NOT PERMISSION TO RELEASE (reviewer 9d15bb44 follow-up). This
+                    // A TIMEOUT IS NOT PERMISSION TO RELEASE. This
                     // used to log and carry on toward the releases, so a job the barrier owned could
                     // still be running while the backend was freed underneath it — exactly what the
                     // barrier exists to prevent. An unproven join now becomes a Held teardown; the
@@ -1542,11 +1686,11 @@ class VoiceControlService : Service() {
                 }
                 // The engine's processing jobs are NOT children of the service scope, so they need
                 // their own join. SNAPSHOT THEM ONLY NOW, AFTER the service children have finished
-                // (reviewer e1b11171): the engine's stop() is called from several service children,
+                //: the engine's stop() is called from several service children,
                 // and a child that ran during this teardown may have cancelled a job that did not
                 // exist when the teardown started. Sampling before the join made that job
                 // invisible and let the backend be released under it.
-                // UNCONDITIONAL FINAL STOP before the snapshot (reviewer 543d284b): a child could
+                // UNCONDITIONAL FINAL STOP before the snapshot: a child could
                 // have left the engine with live work that no earlier stop() cancelled. Stopping
                 // here makes that work visible to the snapshot below instead of racing it.
                 // FAIL CLOSED (reviewers 1092c632 + 9294defb): a failed final stop, round
@@ -1556,11 +1700,11 @@ class VoiceControlService : Service() {
                     stop = { voiceAsrEngine.get().stop() },
                     unfinished = { voiceAsrEngine.get().unfinishedProcessingJobs },
                     join = { job -> job.join() },
-                    // JUDGE OWNERSHIP, NOT JUST WHAT COULD BE JOINED (reviewer a9271b39): a job
+                    // JUDGE OWNERSHIP, NOT JUST WHAT COULD BE JOINED: a job
                     // that failed before this snapshot was never in `join`'s path and never judged,
                     // so a pre-snapshot failure could still release as a clean stop.
                     owned = { voiceAsrEngine.get().ownedJobs },
-                    // EXPECTED CANCELLATION IS NOT FAILURE (reviewer 47a3a267): this teardown
+                    // EXPECTED CANCELLATION IS NOT FAILURE: this teardown
                     // cancels these very jobs, so blanket-treating isCancelled as abnormal marked a
                     // normal shutdown as Held. Job exposes no public failure-cause accessor in this
                     // coroutines version, so the service reports abnormal ONLY when the job can be
@@ -1615,7 +1759,7 @@ class VoiceControlService : Service() {
                 // The releases themselves run on MAIN: the media session and the feedback renderer
                 // own Main-confined state (the renderer's scope is Dispatchers.Main.immediate), so
                 // touching them from this IO job would be an off-thread release.
-                // PRUNE AFTER THE DECISION THAT CONSUMED THE OUTCOMES (reviewer 51baa020): the maps
+                // PRUNE AFTER THE DECISION THAT CONSUMED THE OUTCOMES: the maps
                 // must not grow one entry per stop, but pruning before judging would erase the very
                 // evidence the verdict depends on.
                 runCatching { voiceAsrEngine.get().pruneConsumedBookkeeping(onlyKeep = emptySet()) }
@@ -1630,7 +1774,7 @@ class VoiceControlService : Service() {
                     }
                 }.fold(
                     onSuccess = { TeardownResult.Released },
-                    // A THROWING RELEASE IS A HELD TEARDOWN TOO (reviewer 3104ba44): the outcome is
+                    // A THROWING RELEASE IS A HELD TEARDOWN TOO: the outcome is
                     // reported, never thrown out of this unrouted launch.
                     onFailure = { error ->
                         Timber.e(error, "[VoicePipeline] resource release failed")
@@ -1674,7 +1818,7 @@ class VoiceControlService : Service() {
         previousSource: Deferred<TeardownResult>,
     ): Deferred<TeardownResult> {
         Timber.i("[VoicePipeline] retrying held teardown (${previous.reason})")
-        // SERIALIZED CREATION (reviewer 9d15bb44 follow-up): two concurrent stops could each decide
+        // SERIALIZED CREATION: two concurrent stops could each decide
         // to retry, start an attempt, and let the SLOWER one publish last, so an older attempt's
         // outcome overwrote a newer one and resurrected a hold that had already been resolved.
         // Creation and publication happen under one lock, and an attempt is only started while the
@@ -1697,7 +1841,7 @@ class VoiceControlService : Service() {
                         abnormalFinish = { job -> abnormalEngineFinish(job) },
                         heldJobs = { voiceAsrEngine.get().ownedJobs.toList() },
                         // A hold that is NOT about quiescence cannot be cured by an empty list
-                        // (reviewer 9f873b94): a failed stop or abnormal finish stays unproven.
+                        //: a failed stop or abnormal finish stays unproven.
                         // ONLY A QUIESCENCE HOLD MAY BE CLEARED BY OBSERVING QUIESCENCE (reviewer
                         // 97ab6e9a). `Residual` with no error is a work-outstanding hold that a
                         // recheck can legitimately resolve. `AmbiguousRelease` is NOT: the release
@@ -1745,7 +1889,7 @@ class VoiceControlService : Service() {
                             )
                         }
                         // NO BATCH ADD: releaseResources records each kind as it confirms, so
-                        // re-adding would claim kinds whose release threw (reviewer 9f873b94).
+                        // re-adding would claim kinds whose release threw.
                         if (TeardownRetry.fullyReleased(all, releasedResources)) {
                             // Every release has now really happened, so the session may be given up.
                             // This is the only path that frees a session after a hold.
@@ -1774,7 +1918,7 @@ class VoiceControlService : Service() {
      * destructive, so only pending kinds may run (spec d885d207).
      */
     private fun releaseResources(pending: List<String>, session: VoiceSessionGate.Session?) {
-        // RECORD EACH RELEASE AS IT CONFIRMS (reviewer 9f873b94). Adding the whole batch after the
+        // RECORD EACH RELEASE AS IT CONFIRMS. Adding the whole batch after the
         // loop meant a throw halfway through lost the record of kinds that HAD already released, so a
         // retry would release them a second time — and a repeated media-session or renderer release
         // is destructive. Marking each one immediately makes the record match what really happened.
@@ -1822,7 +1966,7 @@ class VoiceControlService : Service() {
     }
 
     /**
-     * Observe a teardown result the platform path receives (reviewer 47a3a267).
+     * Observe a teardown result the platform path receives.
      *
      * The seam is the ONE stop authority, so its result must not be dropped here: a Held teardown
      * means the audio stack may still be owned, and that has to stay visible instead of the caller
@@ -1830,7 +1974,7 @@ class VoiceControlService : Service() {
      */
     // Judge an engine job's finish. The POLICY lives in EngineQuiescence so it is executable in a
     // control: a cancellation the engine initiated is expected shutdown, and a job that completed
-    // without cancellation is clean (reviewer 47a3a267).
+    // without cancellation is clean.
     private fun abnormalEngineFinish(job: Job): Throwable? {
         val engine = voiceAsrEngine.get()
         // The recorded outcome and the expected-cancellation set are passed through (reviewer
@@ -1849,7 +1993,7 @@ class VoiceControlService : Service() {
     }
 
     /**
-     * THE ONE OWNER OF A TEARDOWN'S OUTCOME (reviewer 9f873b94).
+     * THE ONE OWNER OF A TEARDOWN'S OUTCOME.
      *
      * There used to be two side-channel launches — one in the stop path, one at the platform seam —
      * each awaiting the same Deferred and then writing [teardownFailure]. They raced. A re-stop could
@@ -1857,20 +2001,20 @@ class VoiceControlService : Service() {
      * `isCompleted` also read a stale `teardownFailure = null` and treated a HELD teardown as a
      * successful, non-retryable stop.
      *
-     * The stop path does NOT read this field to decide a retry (reviewer 9d15bb44 follow-up): it
+     * The stop path does NOT read this field to decide a retry: it
      * consumes the completed Deferred's own result via [settleRecord], so an attempt's outcome is
      * always the one that attempt produced. This field exists for status and health surfaces, where a
      * slightly later publish is harmless. Claiming the two can never disagree would be false.
      */
     private fun recordTeardownOutcome(teardown: Deferred<TeardownResult>) {
-        // THE ATTEMPT THIS CALLBACK BELONGS TO, captured now (reviewer 97ab6e9a). Serializing
+        // THE ATTEMPT THIS CALLBACK BELONGS TO, captured now. Serializing
         // CREATION was not enough: the completion callbacks still published unconditionally, so an
         // older attempt finishing late could overwrite a newer attempt's outcome and reinstate a
         // hold that had already been resolved. Publication is guarded by the SAME ownership protocol
         // as creation, and an attempt may only publish while it is still the current one.
         val attempt = teardown
         teardown.invokeOnCompletion {
-            // KEYED BY ATTEMPT, NOT BY "FIRST EVER" (reviewer a9271b39). A compareAndSet(null, ...)
+            // KEYED BY ATTEMPT, NOT BY "FIRST EVER". A compareAndSet(null, ...)
             // recorded the FIRST teardown forever, so a Held->Released retry could never replace it
             // and `teardownFailure` stayed stale: the retry would succeed and the service would go on
             // reporting a hold. Each attempt now owns its own record, and the CURRENT attempt is the
@@ -1920,6 +2064,10 @@ class VoiceControlService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // SHUTDOWN IS THE DESTROY PATH: admission closes, what is queued is
+        // processed in order with the stop last, and later posts fail at trySend — dropped,
+        // no accounting.
+        engineStart.shutdown()
         stopVoiceControl()
         // stopVoiceControl ended this session. The renderer and TTS engine remain owned by Hilt's
         // singleton component and will be reused by the next Service instance.

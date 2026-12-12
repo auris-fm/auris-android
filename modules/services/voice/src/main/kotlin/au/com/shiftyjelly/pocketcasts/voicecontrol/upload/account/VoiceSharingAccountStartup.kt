@@ -79,6 +79,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             api = VoiceSharingAccountApi.create(retrofit.get()),
             state = state,
             currentAccountName = ::currentAccountName,
+            currentSession = ::ownerSessionGeneration,
             aurisToken = aurisToken, // the bearer SOURCE (Auris-issued only, no fallback branch)
             // A 401 here revokes only the AURIS credential (force a re-mint from the same account).
             // The upstream session is left alone -- clearing it would sign the user out of the
@@ -90,6 +91,33 @@ class VoiceSharingAccountStartup @Inject constructor(
     }
 
     /**
+     * The account-scoped durable WITHDRAWN writer, shared by the controller's withdrawal and the
+     * settings ViewModel's tap-time admission close: ONE path, ONE record, no second flag.
+     *
+     * The withdrawal TAP also writes the durable WITHDRAWN record BEFORE the server answer: the
+     * saved WITHDRAWN record IS the local stop, and it must be in place while the request is in
+     * flight or if it fails, so the next capture never admits under a stale ENROLLED record.
+     *
+     * SYNCHRONOUS COMMIT COST: the record commits on the caller's frame, before `withdraw()` even
+     * issues its request. That is the point — the stop exists at tap time — and the write is one
+     * small prefs commit; it never awaits the network and cannot be deferred behind the request.
+     */
+    fun localWithdrawalWriter(): (account: String?) -> Boolean = { tappedAccount ->
+        // The durable write runs under the publication lock, the same scope a refresh answer's
+        // check+persist takes: the stop binds to the account that received the tap and cannot
+        // interleave with a refresh republishing enrollment.
+        state.underPublicationLock {
+            // A stale tap (the account changed under it) writes NOTHING: only the tapped account's
+            // own record is ever stopped, and never the replacement account's.
+            if (tappedAccount.isNullOrBlank() || currentAccountName() != tappedAccount) {
+                false
+            } else {
+                savedSharingChoice.recordWithdrawn(tappedAccount)
+            }
+        }
+    }
+
+    /**
      * The enrollment UI's seam (plan Task 2 + UI shell). Built here because every piece it drives —
      * the operations, the state fence, the local purge — is owned by this startup.
      *
@@ -97,27 +125,23 @@ class VoiceSharingAccountStartup @Inject constructor(
      * sweep, so "stop everything now" uses the same ownership-locked path as every other revocation.
      * The caller supplies it because the store belongs to the upload composition; when nothing has
      * composed the queue yet, the no-op is correct — there is no pending work to stop.
-     *
-     * The withdrawal TAP also writes the durable WITHDRAWN record BEFORE the server answer: the
-     * saved WITHDRAWN record IS the local stop, and it must be in place while the request is in
-     * flight or if it fails, so the next capture never admits under a stale ENROLLED record.
      */
     fun enrollmentController(clearLocalPending: () -> Unit): EnrollmentController = EnrollmentController(
         enrollOperation = { acceptedDisclosureVersion, applyUnderGuard ->
             operations.enroll(acceptedDisclosureVersion, applyUnderGuard)
         },
-        withdrawOperation = { applyUnderGuard ->
-            // The epoch is captured from the fresh projection inside the account transaction.
-            operations.withdraw(applyUnderGuard)
+        withdrawOperation = { applyUnderGuard, admittedAccount, admittedSession ->
+            // The epoch is captured from the fresh projection inside the account transaction. The
+            // admission's account AND session ride through: a stale tap is refused at issue and at
+            // apply.
+            operations.withdraw(applyUnderGuard, admittedAccount, admittedSession)
         },
         deleteOperation = {
             operations.deleteData()
         },
         clearLocalPending = clearLocalPending,
-        recordLocalWithdrawal = {
-            val account = currentAccountName()
-            if (account.isNullOrBlank()) false else savedSharingChoice.recordWithdrawn(account)
-        },
+        recordLocalWithdrawal = localWithdrawalWriter(),
+        liveAccount = ::currentAccountName,
         // Results are fenced to the account they were issued under, so an account switch
         // mid-flight cannot apply one account's outcome to another's screen.
         ownerSession = { ownerSessionGeneration() },

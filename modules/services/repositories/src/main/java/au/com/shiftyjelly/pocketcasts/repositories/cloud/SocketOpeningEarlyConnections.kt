@@ -86,16 +86,16 @@ class SocketOpeningEarlyConnections(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (response.code != 101) {
                     rememberTerminalState()
-                    events.trySendBlocking(RawSocketEvent.Failed(code = response.code, message = response.message))
+                    events.trySendBlocking(RawSocketEvent.Failed(code = response.code, message = response.message, atNs = System.nanoTime()))
                 } else {
                     // 101 says nothing the adopting turn does not already know: it opened. Recorded
                     // as an event anyway so a consumer can tell a completed upgrade from a silent one.
-                    events.trySendBlocking(RawSocketEvent.Opened)
+                    events.trySendBlocking(RawSocketEvent.Opened(atNs = System.nanoTime()))
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                events.trySendBlocking(RawSocketEvent.Text(text))
+                events.trySendBlocking(RawSocketEvent.Text(text, atNs = System.nanoTime()))
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -104,22 +104,31 @@ class SocketOpeningEarlyConnections(
                     // until the client's auth frame, which has not been sent. Surface it as a
                     // failure rather than dropping a frame the adopting turn would wait for
                     // forever.
-                    events.trySendBlocking(RawSocketEvent.Failed(code = 0, message = "binary frame before adoption"))
+                    events.trySendBlocking(RawSocketEvent.Failed(code = 0, message = "binary frame before adoption", atNs = System.nanoTime()))
                 } else {
                     // After adoption the binary frames are the server's audio; the adopting turn
                     // decodes them with the same code a dialled connection would have used.
-                    events.trySendBlocking(RawSocketEvent.Binary(bytes.toByteArray()))
+                    events.trySendBlocking(RawSocketEvent.Binary(bytes.toByteArray(), atNs = System.nanoTime()))
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 rememberTerminalState()
-                events.trySendBlocking(RawSocketEvent.Failed(code = response?.code ?: 0, message = t.message ?: "failed"))
+                events.trySendBlocking(
+                    RawSocketEvent.Failed(
+                        code = response?.code ?: 0,
+                        message = t.message ?: "failed",
+                        atNs = System.nanoTime(),
+                        // Classified HERE, at the callback that saw the throwable — the
+                        // adopted replay must not have to guess from a code.
+                        category = CloudTurnTransportObserver.ExceptionCategory.of(t),
+                    ),
+                )
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 rememberTerminalState()
-                events.trySendBlocking(RawSocketEvent.Closed(code, reason))
+                events.trySendBlocking(RawSocketEvent.Closed(code, reason, atNs = System.nanoTime()))
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {

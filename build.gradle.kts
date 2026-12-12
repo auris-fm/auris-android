@@ -75,6 +75,21 @@ dependencyAnalysis {
                 // Mockito Android is incorrectly reported
                 // We need it to run instrumentation tests that mock Android classes
                 exclude("org.mockito:mockito-android")
+                // Multiplatform artifact that the plugin only sees as its Android variant
+                exclude("sh.calvin.reorderable:reorderable")
+            }
+        }
+
+        // The Hilt Gradle plugin fails the build without hilt-android, even when no code uses it directly
+        listOf(
+            ":modules:services:coroutines",
+            ":modules:services:media-noop",
+            ":modules:services:payment",
+        ).forEach { path ->
+            project(path) {
+                onUnusedDependencies {
+                    exclude("com.google.dagger:hilt-android")
+                }
             }
         }
 
@@ -195,16 +210,6 @@ tasks.withType(SpotlessTask::class.java).configureEach {
 
 val javaTarget = JvmTarget.fromTarget(libs.versions.java.get())
 
-allprojects {
-    configurations.configureEach {
-        resolutionStrategy.eachDependency {
-            if (requested.name.startsWith("kotlin-stdlib")) {
-                useVersion(libs.versions.kotlin.asProvider().get())
-            }
-        }
-    }
-}
-
 subprojects {
     apply(plugin = rootProject.libs.plugins.dependency.analysis.get().pluginId)
 
@@ -213,9 +218,6 @@ subprojects {
             compilerOptions {
                 jvmTarget.set(javaTarget)
                 allWarningsAsErrors.set(true)
-                freeCompilerArgs.addAll(
-                    "-Xannotation-default-target=param-property",
-                )
                 optIn.addAll("kotlin.RequiresOptIn")
             }
         }
@@ -465,6 +467,19 @@ subprojects {
             }
         }
 
+        // Without the upload key a release build still succeeds, unsigned, and only fails once something uploads it.
+        // Prototype is deliberately unsigned (AGENTS.md): only the release packages are guarded.
+        tasks.matching { it.name.matches(Regex("packageRelease(Bundle)?")) }.configureEach {
+            doFirst {
+                if (!canSignRelease) {
+                    throw GradleException(
+                        "The upload keystore or its credentials are missing, so this release build would not be signed. " +
+                            "Please run `bundle exec fastlane run configure_apply` to apply secrets.",
+                    )
+                }
+            }
+        }
+
         // Set Gradle property 'au.com.shiftyjelly.pocketcasts.leakcanary=true' to enable Leak Canary.
         // You can do this using the gradle.properties file or any other available Gradle mechanism.
         // See: https://docs.gradle.org/current/userguide/build_environment.html#sec:project_properties
@@ -482,18 +497,70 @@ subprojects {
     }
 }
 
+/**
+ * TRUE when this build carries what the Sentry mapping upload needs.
+ *
+ * How the values reach the plugin (io.sentry.android.gradle 6.19.0), cited from its source:
+ * the extension's `authToken` is handed ONLY to the sentry-cli child process
+ * (SentryCliExecTask.setSentryAuthTokenEnv, SentryCliProvider.kt:257) — the Gradle JVM's
+ * SENTRY_AUTH_TOKEN is never read, and a blank extension field becomes `SENTRY_AUTH_TOKEN=""`.
+ * `org`/`project` come from the root extra properties `sentryOrg`/`sentryProject`
+ * (SentryPlugin.kt:53-55, 72-73) when the extension does not set them; in THIS build each
+ * module sets the extension's `projectName` from its own property (app:
+ * `sentryAndroidProject`, automotive: `sentryAutomotiveProject`, wear: `sentryWearProject`),
+ * so the root extra is unused. `sentry.properties` is only consulted for the CLI executable
+ * path.
+ *
+ * The credentials themselves come from ONE place: `secret.properties`, which
+ * dependencies.gradle.kts copies into the root project's extra properties (subproject
+ * findProperty sees those; probed empirically). The warning in each module and the upload
+ * itself must read THIS function, never re-derive it, or a skipped upload can go un-warned.
+ */
+fun sentryConfigurationState(project: Project): SentryConfigState {
+    val authToken = project.findProperty("sentryAuthToken")?.toString()
+    val org = project.findProperty("sentryOrg")?.toString()
+    val ci = System.getenv()["CI"].toBoolean()
+    val skip = project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+    val uploadEnabled = ci && !skip
+    val missing = buildList {
+        if (authToken.isNullOrBlank()) add("sentryAuthToken")
+        if (org.isNullOrBlank()) add("sentryOrg")
+    }
+    // A DELIBERATE skip is not a missing configuration: a local release build
+    // outside CI, or -PskipSentryProguardMappingUpload=true, means the upload is
+    // intended to be off. Reporting that as "configuration not found" is a
+    // false alarm; the reason is carried separately so the modules can say so.
+    val skipReason = when {
+        skip -> "skipSentryProguardMappingUpload"
+        !ci -> "CI"
+        else -> null
+    }
+    return SentryConfigState(uploadEnabled = uploadEnabled, missing = missing, skipReason = skipReason)
+}
+
+data class SentryConfigState(
+    val uploadEnabled: Boolean,
+    val missing: List<String>,
+    val skipReason: String? = null,
+) {
+    val wired: Boolean get() = uploadEnabled && missing.isEmpty()
+}
+
 fun Project.applyCommonSentryConfiguration() {
+    val state = sentryConfigurationState(this)
     extensions.getByType(SentryPluginExtension::class.java).apply {
         authToken = project.findProperty("sentryAuthToken")?.toString()
         org = project.findProperty("sentryOrg")?.toString()
 
-        val shouldUploadDebugFiles = System.getenv()["CI"].toBoolean() &&
-            !project.properties["skipSentryProguardMappingUpload"]?.toString().toBoolean()
+        val shouldUploadDebugFiles = state.uploadEnabled
         // The module warning guards must read THIS decision, not re-derive it
         // (root's subprojects{} applies the plugin config before module scripts
         // run, so the extra property is set by then). If the two drift, a
         // skipped upload can go un-warned.
         project.extra["aurisSentryUpload"] = shouldUploadDebugFiles
+        project.extra["aurisSentryWired"] = state.wired
+        project.extra["aurisSentryMissing"] = state.missing
+        project.extra["aurisSentrySkipReason"] = state.skipReason
         includeProguardMapping = shouldUploadDebugFiles
         includeSourceContext = shouldUploadDebugFiles
 
@@ -504,6 +571,7 @@ fun Project.applyCommonSentryConfiguration() {
         includeDependenciesReport = false
         ignoredBuildTypes = setOf("debug", "debugProd", "prototype")
     }
+
 }
 
 tasks.register("aggregatedLintRelease") {

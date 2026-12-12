@@ -29,6 +29,9 @@ cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 # DECODE gate, so give it the helper and a stub that reports two already-present trees: no clone,
 # no network, and the step's own ordering still exercised.
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
+# The release step sources the JVM-caps helper; the fixture must carry it or the
+# step dies on the source line before the keystore gate is reached.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
 #!/bin/bash
@@ -131,7 +134,7 @@ touch app/build/outputs/bundle/release/app-release.aab
 FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_REAL_KEYTOOL_EARLY")")"
 run() { # b64-value expected_exit name
   rm -f gradlew-reached
-  JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$1" BUILDKITE_BUILD_NUMBER=9452 \
+  JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$1" BUILDKITE_BUILD_NUMBER=9452 AURIS_RELEASE_AGENT_RAM_GB=8 \
     ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
   check "$3" "$2" "$?"
 }
@@ -156,7 +159,7 @@ grep -qx 'built-version-code.txt' "$WORK/artifact-uploads" 2>/dev/null \
 # write, one step earlier. Run as an EXECUTABLE so the script's own `-eu` applies,
 # exactly as Buildkite invokes it.
 rm -f "$WORK/artifact-uploads" gradlew-reached
-JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$GOOD_B64" BUILDKITE_BUILD_NUMBER=9452 \
+JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$GOOD_B64" BUILDKITE_BUILD_NUMBER=9452 AURIS_RELEASE_AGENT_RAM_GB=8 \
   MOCK_UPLOAD_FAILS=1 ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 check "failed artifact upload fails the release step" 1 "$?"
 
@@ -181,7 +184,7 @@ exec /usr/bin/openssl "$@"
 STUB
 chmod +x "$WORK/libressl-bin/openssl"
 rm -f gradlew-reached
-PATH="$WORK/libressl-bin:$WORK/pin-bin:$PATH" JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$WRAPPED_B64" BUILDKITE_BUILD_NUMBER=9452 \
+PATH="$WORK/libressl-bin:$WORK/pin-bin:$PATH" JAVA_HOME="$FIXTURE_JAVA_HOME" ANDROID_UPLOAD_KEYSTORE_B64="$WRAPPED_B64" BUILDKITE_BUILD_NUMBER=9452 AURIS_RELEASE_AGENT_RAM_GB=8 \
   bash -eu .buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 check "wrapped base64 under LibreSSL-like PATH openssl still passes" 0 "$?"
 
@@ -204,7 +207,7 @@ exec "$REAL_KEYTOOL" "\$@"
 STUB
 chmod +x "$WORK/jh/bin/keytool"
 rm -f "$WORK/keytool-which" gradlew-reached
-JAVA_HOME="$WORK/jh" ANDROID_UPLOAD_KEYSTORE_B64="$GOOD_B64" BUILDKITE_BUILD_NUMBER=9452 \
+JAVA_HOME="$WORK/jh" ANDROID_UPLOAD_KEYSTORE_B64="$GOOD_B64" BUILDKITE_BUILD_NUMBER=9452 AURIS_RELEASE_AGENT_RAM_GB=8 \
   bash -eu .buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 check "JAVA_HOME keytool selected over failing PATH stub" 0 "$?"
 grep -q "JAVA_HOME-keytool-used" "$WORK/keytool-which" 2>/dev/null && ! grep -q "PATH-keytool-used" "$WORK/keytool-which" 2>/dev/null && { PASS=$((PASS+1)); echo "ok: only JAVA_HOME keytool invoked"; } || { FAIL=$((FAIL+1)); echo "FAIL: wrong keytool invoked"; }
@@ -225,7 +228,7 @@ STUB
 chmod +x "$WORK/empty-jh/bin/keytool"
 cp "$WORK/empty-jh/bin/keytool" "$WORK/bin/keytool"
 rm -f "$WORK/keytool-empty-marker"
-OUTE=$(JAVA_HOME="$WORK/empty-jh" ANDROID_UPLOAD_KEYSTORE_B64="   " BUILDKITE_BUILD_NUMBER=9452 \
+OUTE=$(JAVA_HOME="$WORK/empty-jh" ANDROID_UPLOAD_KEYSTORE_B64="   " BUILDKITE_BUILD_NUMBER=9452 AURIS_RELEASE_AGENT_RAM_GB=8 \
   bash -eu .buildkite/commands/auris-release-aab.sh 2>&1); CODEE=$?
 check "whitespace-only value fails" 1 "$CODEE"
 printf '%s' "$OUTE" | grep -q "decoded keystore is empty" && r=ok || r=missing

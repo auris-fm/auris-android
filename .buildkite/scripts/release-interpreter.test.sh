@@ -39,6 +39,8 @@ cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
 cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
+# The release step sources the JVM-caps helper; carry it so the step survives the source line.
+cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" .
 printf 'versionName=7.90\nversionCode=9452\n' > version.properties
 printf 'org.gradle.jvmargs=-Xmx1g\n' > gradle.properties
@@ -128,6 +130,7 @@ export ANDROID_UPLOAD_KEYSTORE_PASSWORD=testpass
 export ANDROID_UPLOAD_KEY_ALIAS=upload
 export ANDROID_UPLOAD_KEY_PASSWORD=testpass
 export BUILDKITE_BUILD_NUMBER=9452
+export AURIS_RELEASE_AGENT_RAM_GB=8
 export JAVA_HOME="$FIXTURE_JAVA_HOME"
 
 aab() { # bin-path out-file

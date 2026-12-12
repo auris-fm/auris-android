@@ -117,25 +117,29 @@ jobs:
           ./.github/scripts/upstream-sync-finalize.sh
 
       - name: Sync incomplete
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.has_unresolved_conflicts == 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.has_unresolved_conflicts == 'true'
         run: |
-          echo "::error::Upstream sync has unresolved merge conflicts. See the PR and workflow logs."
+          MSG="Upstream sync has unresolved merge conflicts — resolve it manually."
+          if [ -n "${{ steps.finalize.outputs.pr_number }}" ]; then
+            MSG="Upstream sync has unresolved merge conflicts. A PR listing them was opened/updated: #${{ steps.finalize.outputs.pr_number }} — resolve it manually."
+          fi
+          echo "::error::$MSG"
           exit 1
 
       - name: Push failed
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.push_succeeded != 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outcome != 'skipped' && steps.finalize.outputs.push_succeeded != 'true'
         run: |
           echo "::error::Upstream sync branch could not be pushed. See the PR body and workflow logs."
           exit 1
 
       - name: Workflow files deferred
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
         run: |
           echo "::warning::.github/workflows/ changes were deferred — apply the patch from the PR or workflow artifact manually."
           exit 1
 
       - name: Upload deferred workflow patch
-        if: steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.finalize.outputs.workflows_deferred == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: upstream-sync-workflows-patch
@@ -143,7 +147,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Pi session JSONL
-        if: steps.preflight.outputs.proceed == 'true' && steps.prepare.outputs.merge_conflicts == 'true' && steps.pi.outputs.session_jsonl_path != ''
+        if: always() && steps.preflight.outputs.proceed == 'true' && steps.prepare.outputs.merge_conflicts == 'true' && steps.pi.outputs.session_jsonl_path != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: upstream-sync-pi-session

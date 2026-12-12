@@ -69,6 +69,14 @@ data class CloudRouteTurn(
      * request would be admitted under its successor.
      */
     val capturedOrigin: Long? = null,
+        /**
+     * PER-SPEECH IDENTITY (one failure per interrupt): the monotonic onset time of the speech
+     * this turn was captured in, stamped by the VAD and frozen before recognition. The sink's
+     * settlement gate compares it against its render time of the failure: at or before the
+     * render is the late tail (discarded); after it is fresh speech (submits). Null when
+     * unknown: the turn is not identifiable as a tail, so it submits.
+     */
+    val speechStartedAtMs: Long? = null,
     /** Optional ASR source language; absence is unknown, not the UI locale. */
     val sourceLanguage: String? = null,
     /**

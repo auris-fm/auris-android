@@ -9,7 +9,7 @@ plugins {
 }
 
 sentry {
-    projectName = project.findProperty("sentryAutomotiveProject")?.toString()
+    projectName = "pocket-casts-automotive"
 }
 
 android {
@@ -19,6 +19,22 @@ android {
         minSdk = project.property("minSdkVersionAutomotive") as Int
         targetSdk = project.property("targetSdkVersionAutomotive") as Int
         applicationId = project.property("applicationId").toString()
+    }
+
+    // AGP 9.5 registers the Compose Preview runfiles task for every variant and
+    // refuses task creation unless every variant has unit tests that include
+    // Android resources; with the configuration cache on (the default) even a
+    // bare `./gradlew :tasks` failed. Release unit tests are enabled here for
+    // that registration only; no lane or hook runs the aggregate `test` task.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
+        }
     }
 
     buildFeatures {
@@ -39,18 +55,24 @@ android {
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            // Same sources the upload actually uses (see app/build.gradle.kts):
-            // environment first, then the module's Gradle property. Warn only
-            // when neither is present.
-            // Same decision the upload makes (see root build.gradle.kts): the plugin
-            // uploads only when CI is set and the skip flag is off, so without
-            // CI even a fully credentialed shell would skip silently.
-            val sentryWired = project.extra["aurisSentryUpload"] == true &&
-                !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
-                !System.getenv("SENTRY_ORG").isNullOrBlank() &&
-                !System.getenv("SENTRY_PROJECT").isNullOrBlank()
-            if (!sentryWired && project.findProperty("sentryAutomotiveProject")?.toString().isNullOrBlank()) {
-                println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
+            // ONE decision, made once in root build.gradle.kts (see the comment in
+            // app/build.gradle.kts): credentials come from secret.properties via the root
+            // extras. This module's own project slug is the extra check.
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(
+                    if (project.findProperty("sentryAutomotiveProject")?.toString().isNullOrBlank()) "sentryAutomotiveProject" else null,
+                )
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
+                    "WARNING: Sentry configuration not found (missing: " +
+                        missing.joinToString(", ") +
+                        "). The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
+                )
             }
         }
     }
@@ -79,27 +101,21 @@ dependencies {
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.preference.ktx)
-    implementation(libs.androidx.swiperefreshlayout)
-    implementation(libs.androidx.viewpager)
     implementation(libs.automattic.crashlogging)
     implementation(libs.compose.material)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.core)
-    implementation(libs.coroutines.rx2)
+    implementation(libs.coroutines.reactive)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
     implementation(libs.encryptedlogging)
-    implementation(libs.fragment.compose)
     implementation(libs.guava)
     implementation(libs.hilt.work)
-    implementation(libs.lifecycle.reactivestreams.ktx)
     implementation(libs.material)
     implementation(libs.material.progressbar)
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.extractor)
-    implementation(libs.media3.ui)
     implementation(libs.moshi)
     implementation(libs.okhttp)
     implementation(libs.retrofit)
@@ -140,10 +156,7 @@ dependencies {
     androidTestImplementation(libs.androidx.annotation)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
-    androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.mockito.core)
-    androidTestImplementation(libs.mockito.kotlin)
 }
 
 apply(plugin = "com.google.gms.google-services")

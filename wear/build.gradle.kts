@@ -11,7 +11,7 @@ plugins {
 }
 
 sentry {
-    projectName = project.findProperty("sentryWearProject")?.toString()
+    projectName = "pocket-casts-wear"
 }
 
 android {
@@ -35,19 +35,41 @@ android {
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
 
-            // Same sources the upload actually uses (see app/build.gradle.kts):
-            // environment first, then the module's Gradle property. Warn only
-            // when neither is present.
-            // Same decision the upload makes (see root build.gradle.kts): the plugin
-            // uploads only when CI is set and the skip flag is off, so without
-            // CI even a fully credentialed shell would skip silently.
-            val sentryWired = project.extra["aurisSentryUpload"] == true &&
-                !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank() &&
-                !System.getenv("SENTRY_ORG").isNullOrBlank() &&
-                !System.getenv("SENTRY_PROJECT").isNullOrBlank()
-            if (!sentryWired && project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) {
-                println("WARNING: Sentry configuration not found. The ProGuard mapping files won't be uploaded.")
+            // ONE decision, made once in root build.gradle.kts (see the comment in
+            // app/build.gradle.kts): credentials come from secret.properties via the root
+            // extras. This module's own project slug is the extra check.
+            @Suppress("UNCHECKED_CAST")
+            val missing = (project.extra["aurisSentryMissing"] as? List<String> ?: emptyList()) +
+                listOfNotNull(
+                    if (project.findProperty("sentryWearProject")?.toString().isNullOrBlank()) "sentryWearProject" else null,
+                )
+            val skipReason = project.extra["aurisSentrySkipReason"] as? String
+            when {
+                missing.isNotEmpty() -> println(
+                    "WARNING: Sentry configuration not found (missing: " +
+                        missing.joinToString(", ") +
+                        "). The ProGuard mapping files won't be uploaded.",
+                )
+                skipReason != null -> println(
+                    "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
+                )
             }
+        }
+    }
+
+    // AGP 9.5 registers the Compose Preview runfiles task for every variant and
+    // refuses task creation unless every variant has unit tests that include
+    // Android resources; with the configuration cache on (the default) even a
+    // bare `./gradlew :tasks` failed. Release unit tests are enabled here for
+    // that registration only; no lane or hook runs the aggregate `test` task.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    androidComponents {
+        beforeVariants { variant ->
+            (variant as? com.android.build.api.variant.HasUnitTestBuilder)?.enableUnitTest = true
         }
     }
 
@@ -103,7 +125,11 @@ dependencies {
     implementation(libs.coroutines.rx2)
     implementation(libs.dagger.hilt.android)
     implementation(libs.dagger.hilt.core)
-    implementation(libs.datastore)?.because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+    constraints {
+        implementation(libs.datastore) {
+            because("Force using the latest datastore version to stop the app crashing with Glance widgets. Glance and Horologist libraries both include this library. Pull request https://github.com/Automattic/pocket-casts-android/pull/4031.")
+        }
+    }
     implementation(libs.encryptedlogging)
     implementation(libs.firebase.config)
     implementation(libs.guava)
@@ -126,7 +152,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lottie)
     implementation(libs.lottie.compose)
-    implementation(libs.media3.extractor)
     implementation(libs.moshi)
     implementation(libs.navigation.compose)
     implementation(libs.navigation.runtime)
@@ -164,6 +189,7 @@ dependencies {
     implementation(projects.modules.services.mediaNoop)
     implementation(projects.modules.services.model)
     implementation(projects.modules.services.preferences)
+    implementation(projects.modules.services.qr)
     implementation(projects.modules.services.repositories)
     implementation(projects.modules.services.servers)
     implementation(projects.modules.services.sharing)
@@ -179,6 +205,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.robolectric)
     testImplementation(libs.turbine)
 
     testImplementation(projects.modules.services.sharedtest)

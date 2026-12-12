@@ -140,7 +140,7 @@ int main() {
     if (started) {
         while (true) {
             int32_t generation = -1;
-            const int event = processor.waitForEvent(30000, &generation);
+            const int event = processor.waitForEvent(30000, &generation, nullptr);
             if (event == 2) {
                 const int32_t size = processor.getSpeechPcmSize();
                 std::vector<int16_t> pcm(size > 0 ? static_cast<size_t>(size) : 0);
@@ -215,7 +215,7 @@ int main() {
             std::mutex gotLock;
             std::thread consumer([&] {
                 while (!stopConsumer.load()) {
-                    const int ev = p.waitForEvent(20, nullptr);
+                    const int ev = p.waitForEvent(20, nullptr, nullptr);
                     if (ev != 2) continue;
                     const int32_t n = p.getSpeechPcmSize();
                     std::vector<int16_t> pcm(n > 0 ? static_cast<size_t>(n) : 0);

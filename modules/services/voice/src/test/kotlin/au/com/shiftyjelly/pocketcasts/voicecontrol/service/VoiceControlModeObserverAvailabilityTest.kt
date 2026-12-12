@@ -30,6 +30,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleGroup
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -60,6 +61,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -94,6 +96,9 @@ import org.robolectric.shadows.AudioDeviceInfoBuilder
 class VoiceControlModeObserverAvailabilityTest {
     companion object {
         private const val SCO_INPUT_ID = 41
+
+        /** A second, wired input device: how a real device change presents a usable DIFFERENT input. */
+        private const val SECOND_INPUT_ID = 42
 
         /** One scheduler step per pass of a wait; the budget below is counted in these. */
         private const val WAIT_STEP_MS = 25L
@@ -245,8 +250,8 @@ class VoiceControlModeObserverAvailabilityTest {
         override fun clearCommunicationDevice() = Unit
 
         override fun deviceType(deviceId: Int): Int? = when {
-            deviceId != SCO_INPUT_ID -> null
-            wiredInput -> AudioDeviceInfo.TYPE_WIRED_HEADSET
+            deviceId != SCO_INPUT_ID && deviceId != SECOND_INPUT_ID -> null
+            wiredInput || deviceId == SECOND_INPUT_ID -> AudioDeviceInfo.TYPE_WIRED_HEADSET
             else -> AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
 
@@ -295,7 +300,18 @@ class VoiceControlModeObserverAvailabilityTest {
         var startStreamCount = 0
         var closeCount = 0
 
+        /** When set, the native attach is HELD inside the engine's capture start: the attach
+         *  callback (and everything after it) does not run until the latch is released. This is
+         *  the mid-start window — the native start has the OLD mode, the owner can still receive
+         *  a newer one. */
+        @Volatile var holdAttachLatch: java.util.concurrent.CountDownLatch? = null
+        @Volatile var startHoldReached = false
+
         override fun startCaptureAndVad(sampleRate: Int, channels: Int, assetManager: android.content.res.AssetManager): Boolean {
+            holdAttachLatch?.let {
+                startHoldReached = true
+                it.await()
+            }
             if (!capturing || failVadAttach) return false
             attachCount++
             return true
@@ -326,7 +342,7 @@ class VoiceControlModeObserverAvailabilityTest {
 
         override fun isCapturing() = capturing
 
-        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray): Int {
+        override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int {
             // ONE-SHOT: exactly the capture that is polling when the fault is armed dies; the
             // automatic restart gets clean polls from its first event wait on.
             if (faultVad) {
@@ -373,6 +389,27 @@ class VoiceControlModeObserverAvailabilityTest {
         fun allow() {
             stateFlow.value = VoiceControlRuleState.Allowed
         }
+    }
+
+    /**
+     * A backend whose readiness is HELD FROM ITS SECOND CALL: the first `ensureReady` is the
+     * service's startup warm-up and must pass so the observer installs; the second is the
+     * START JOB's readiness, which SUSPENDS (no blocked thread) until the test releases it.
+     */
+    private class HeldBackend : AsrBackend {
+        val readiness = kotlinx.coroutines.CompletableDeferred<Unit>()
+        private val calls = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var holdReached = false
+        override suspend fun ensureReady(): Result<Unit> {
+            if (calls.incrementAndGet() < 2) return Result.success(Unit)
+            holdReached = true
+            readiness.await()
+            return Result.success(Unit)
+        }
+        override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult = AsrResult(text = "")
+        override val requiredModel = ModelSpec(files = emptyList(), targetDir = "test")
+        override val capabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+        override fun release() = Unit
     }
 
     private class FakeBackend : AsrBackend {
@@ -504,14 +541,25 @@ class VoiceControlModeObserverAvailabilityTest {
         alwaysCaptureReady: Boolean = false,
         wiredInput: Boolean = false,
         startIsolated: Boolean = false,
+        deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
+        holdAttach: Boolean = false,
+        graceTimeoutMs: Long? = null,
+        customBackend: AsrBackend? = null,
+        gateStateOverride: kotlinx.coroutines.flow.MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState>? = null,
     ): Harness {
         val userRule = FakeRule(au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition.ID, VoiceControlRuleGroup.Setup)
         val gate = VoiceControlGate(
             listOf(userRule, otherAppRule, foregroundRule, modelsReady),
             CoroutineScope(Dispatchers.Main.immediate),
         )
+        // THE READY-BEFORE-STOP harness seam: the observer subscribes this flow, so the test
+        // controls exactly when the gate value moves relative to the owner's queue.
+        if (gateStateOverride != null) setField(gate, "state", gateStateOverride)
 
         var scoLinkUp: () -> Boolean = { false }
+        // ONE grace window shared by the engine, the policy and the service, so a window the
+        // test opens is seen by every consumer of the signal.
+        val graceSignal = if (graceTimeoutMs != null) GracePeriodSignal(graceTimeoutMs) else GracePeriodSignal()
         // Non-BT rows (wired) capture without an SCO link: the fake capture hardware accepts
         // the input unconditionally there.
         val hardware =
@@ -519,7 +567,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 FakeHardware(scoReady = { true })
             } else {
                 FakeHardware(scoReady = { scoLinkUp() })
-            }
+            }.also { if (holdAttach) it.holdAttachLatch = java.util.concurrent.CountDownLatch(1) }
         val microphoneCapture = MicrophoneCapture(context, hardware, mock(EpisodeReferenceEligibility::class.java))
         val voiceAudioProcessor = VoiceAudioProcessor(microphoneCapture)
         val engine = VoiceAsrEngine(
@@ -527,7 +575,7 @@ class VoiceControlModeObserverAvailabilityTest {
             utteranceFilter = UtteranceFilter(mock(), mock()),
             intentRecognizer = NoopRecognizer(),
             wakeWordDetector = mock(WakeWordDetector::class.java),
-            gracePeriodSignal = GracePeriodSignal(),
+            gracePeriodSignal = graceSignal,
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
                 override suspend fun ensureReady(sourceLanguage: String) = Result.success(Unit)
@@ -540,10 +588,14 @@ class VoiceControlModeObserverAvailabilityTest {
         )
 
         val backendSelector = mock(AsrBackendSelector::class.java)
-        whenever(backendSelector.select()).thenReturn(FakeBackend())
+        whenever(backendSelector.select()).thenReturn(customBackend ?: FakeBackend())
 
         val playbackBufferRecorder = PlaybackBufferRecorder(FingerprintPcmTap())
-        val monitor = AndroidAudioRouteMonitor(context, GracePeriodSignal())
+        val monitor = if (deviceSet != null) {
+            AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() })
+        } else {
+            AndroidAudioRouteMonitor(context, GracePeriodSignal())
+        }
         val scoPlatform = FakeScoPlatform(
             microphoneCapture,
             establish = scoEstablishes,
@@ -552,7 +604,7 @@ class VoiceControlModeObserverAvailabilityTest {
         if (startIsolated) scoPlatform.seedAlreadySelectedInput()
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = acquisitionTimeoutMs, pollIntervalMs = 10L)
 
-        val policy = ListeningModePolicy(gate, monitor, GracePeriodSignal(), CoroutineScope(Dispatchers.Main.immediate))
+        val policy = ListeningModePolicy(gate, monitor, graceSignal, CoroutineScope(Dispatchers.Main.immediate))
 
         val notificationManager = mock(VoiceControlNotificationManager::class.java)
         whenever(notificationManager.notificationId).thenReturn(1001)
@@ -569,7 +621,7 @@ class VoiceControlModeObserverAvailabilityTest {
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
         setField(service, "gate", gate)
-        setField(service, "notificationManager", notificationManager)
+       setField(service, "notificationManager", notificationManager)
         setField(service, "voiceRecognizer", NoopRecognizer())
         setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
         setField(service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
@@ -588,7 +640,7 @@ class VoiceControlModeObserverAvailabilityTest {
         setField(service, "modelManager", modelManager)
         setField(service, "modelsReadyCondition", modelsReady)
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
-        setField(service, "gracePeriodSignal", GracePeriodSignal())
+        setField(service, "gracePeriodSignal", graceSignal)
         setField(service, "routeAcquisition", acquisition)
         setField(service, "captureStateHolder", VoiceControlCaptureStateHolder())
         setField(service, "voiceControlServiceController", mock(VoiceControlServiceController::class.java))
@@ -604,10 +656,13 @@ class VoiceControlModeObserverAvailabilityTest {
             service = service,
             monitor = monitor,
             hardware = hardware,
+            deviceSet = deviceSet,
             scoPlatform = scoPlatform,
             policy = policy,
             microphoneCapture = microphoneCapture,
             acquisition = acquisition,
+            notificationManager = notificationManager,
+            otherAppRule = otherAppRule,
         )
     }
 
@@ -615,17 +670,30 @@ class VoiceControlModeObserverAvailabilityTest {
         val service: VoiceControlService,
         val monitor: AndroidAudioRouteMonitor,
         val hardware: FakeHardware,
+        val deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
 
         val scoPlatform: FakeScoPlatform,
         val policy: ListeningModePolicy,
         val microphoneCapture: MicrophoneCapture,
         val acquisition: RouteAcquisition,
+        val notificationManager: VoiceControlNotificationManager? = null,
+        val otherAppRule: FakeRule? = null,
     )
 
     /** Whether the service's engine coordinator has a live (committed) start. */
     private fun Harness.engineStarted(): Boolean = getField(service, "engineStart")!!.javaClass
         .getDeclaredMethod("isStarted").apply { isAccessible = true }
         .invoke(getField(service, "engineStart")) as Boolean
+
+    /** The owner's current session id — it moves only when a start is ADMITTED. */
+    private fun Harness.admittedSessionId(): Int =
+        (getField(service, "engineStart") as EngineSessionLifecycle).currentSessionId()
+
+    private fun Harness.restartAvailable(): Boolean {
+        val budget = getField(service, "captureRestartBudget")!!
+        return budget.javaClass.getDeclaredField("restartAvailable")
+            .apply { isAccessible = true }.get(budget) as Boolean
+    }
 
     /**
      * End the capture the way production dies: the capture stream FAULTS (FakeHardware reports
@@ -671,6 +739,129 @@ class VoiceControlModeObserverAvailabilityTest {
             awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
             assertEquals(
                 "exactly one automatic restart re-acquired the headset",
+                scoStartsAfterFirst + 1,
+                harness.scoPlatform.scoStarts,
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SERVICE PATH (commit-order): the session job dies right after attachment — commit
+     * has happened, liveness has already cleared — and the termination callback still arrives.
+     * The handler must process the death through the session-identity gate: the withheld log and
+     * the mic_capture_stopped for the death both land, even though `engineStarted()` is false by
+     * the time anyone samples it. The restart is held down (SCO) so the sampled state cannot race
+     * a fresh start.
+     */
+    @Test
+    fun `a termination processed after liveness cleared still logs and budgets`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Hold the restart's acquisition down so the sampled post-death state cannot be
+            // overwritten by a fresh start racing the test.
+            harness.scoPlatform.holdScoDown = true
+            val before = captureStoppedLogCount.get()
+            endCaptureByFault(harness)
+
+            // The death is processed (log landed) while the committed session's job is dead:
+            // liveness already cleared, yet the callback was not dropped.
+            assertFalse(
+                "liveness must already be cleared when the callback lands",
+                harness.engineStarted(),
+            )
+            assertTrue(
+                "the termination callback must pass the session gate after liveness cleared",
+                captureStoppedLogCount.get() > before,
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SERVICE PATH: shutdown through the real wiring. Admission closes, the stop
+     * applies inline on Main, the capture stops with the STOP path's log (never a runtime-death
+     * accounting), no restart is armed, and a start verdict after shutdown is refused without
+     * hanging.
+     */
+    @Test
+    fun `shutdown through the real wiring stops cleanly and refuses later starts`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            val attachesBefore = harness.hardware.attachCount
+
+            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
+            engineStart.shutdown() // inline on Main: admission closes, queue drains, stop applies
+
+            assertFalse("shutdown must end the session", harness.engineStarted())
+            assertEquals(
+                "shutdown must not arm a restart (no runtime-death accounting)",
+                attachesBefore,
+                harness.hardware.attachCount,
+            )
+            // A start post after shutdown: refused at the closed channel, no hang.
+            assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SERVICE PATH (late callback): a predecessor's termination callback arrives AFTER a
+     * replacement start is live. The session-identity gate makes it a no-op by construction —
+     * no double budget spend, no extra withheld log, no second restart.
+     */
+    @Test
+    fun `a late predecessor termination callback after a replacement starts is a no-op`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            val scoStartsAfterFirst = harness.scoPlatform.scoStarts
+
+            // The predecessor's session id, captured before its death: a Session shaped for a
+            // stale Ended post (the owner no longer hands its current session to callers).
+            val predecessor = EngineSessionLifecycle.Session(
+                (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionId(),
+                ListeningMode.WakeWord,
+            )
+
+            // The predecessor dies and the replacement starts through the normal path.
+            endCaptureByFault(harness)
+            awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            val logsBeforeStaleCallback = captureStoppedLogCount.get()
+
+            // The late predecessor callback: exactly what the job's completion handler posts,
+            // delivered for the predecessor after the replacement is live.
+            (getField(harness.service, "engineStart") as EngineSessionLifecycle).postEnded(predecessor)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(
+                "the stale callback must not log another capture stop",
+                logsBeforeStaleCallback,
+                captureStoppedLogCount.get(),
+            )
+            assertEquals(
+                "the stale callback must not re-acquire or restart",
                 scoStartsAfterFirst + 1,
                 harness.scoPlatform.scoStarts,
             )
@@ -745,6 +936,57 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * SERVICE PATH (the restart-loop proof): the capture dies immediately at
+     * attach (attach-then-die). ran_ms is measured from the OWNER'S attach transition, so the
+     * death counts as a fast one against the restart budget: the first self-end still gets one
+     * granted restart, the second quick death is WITHHELD. The final observable state is
+     * capture OFF and mode Off — no stale verdict may restore capture true over a dead session.
+     */
+    @Test
+    fun `an attach that dies at once accounts as a fast death and the second one withholds the restart`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Kill within milliseconds of the attach: the smallest ran_ms a real session can have.
+            endCaptureByFault(harness)
+            awaitState("capture restarted", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+
+            // The restarted capture dies fast again: the budget (fed attach-time ran_ms)
+            // withholds the second restart.
+            endCaptureByFault(harness)
+            awaitState("restarts withheld", probe = { harness.wedgeState() }) {
+                val budget = getField(harness.service, "captureRestartBudget")!!
+                !(
+                    budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                        .get(budget) as Boolean
+                    )
+            }
+            Thread.sleep(400)
+            testScheduler.advanceTimeBy(400.milliseconds)
+
+            // No stale verdict restored capture: the final flag is off and the mode is Off.
+            val captureHolder = getField(harness.service, "captureStateHolder")!!
+            val capturingField = captureHolder.javaClass.getDeclaredField("capturing")
+                .apply { isAccessible = true }
+                .get(captureHolder) as kotlinx.coroutines.flow.StateFlow<*>
+            @Suppress("UNCHECKED_CAST")
+            val capturing = capturingField as kotlinx.coroutines.flow.StateFlow<Boolean>
+            assertFalse("capture must be off after the withheld restart", capturing.value)
+            val mode = getField(harness.service, "currentMode") as
+                au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+            assertEquals(au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.Off, mode)
+        } finally {
+            harness.stop()
+        }
+    }
+
     @Test
     fun `a fast-dying capture with real acquire and release churn restarts once then stops`() = runBlocking {
         setAirPodsConnected()
@@ -783,22 +1025,29 @@ class VoiceControlModeObserverAvailabilityTest {
                 harness.scoPlatform.scoStarts,
             )
 
-            // A real device change re-arms and capture resumes. Let the removal's debounced
-            // refresh land first, so the add is a distinct identity change.
-            setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-            setInputDevices()
-            harness.monitor.onDevicesChanged()
-            awaitState("devices removed observed", probe = { harness.wedgeState() }) {
-                harness.monitor.availability.value == AudioRoute.Speaker
-            }
-            setAirPodsConnected()
+            // A real device change re-arms: the input identity settles on a usable input that
+            // DIFFERS from the identity capture died on. (Returning to the death identity —
+            // like the release blip or re-adding the same AirPods — is not a change.) A wired
+            // headset microphone joins the user's devices: the identity changes, and the budget
+            // re-arms. The attach itself waits for a ROUTED surface (an enumerated wired input
+            // is never routing evidence), which the blocked-route harness cannot present; the
+            // attach-level control lives in the stop-restart cycle test, where the trigger's
+            // route is startable.
+            setInputDevices(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADSET)
             harness.monitor.onDevicesChanged()
             // The add's debounced refresh drives the observer; settle it before asserting.
             Thread.sleep(500)
             testScheduler.advanceTimeBy(500.milliseconds)
-            awaitState("capture back up after the real trigger", probe = { harness.wedgeState() }) {
-                harness.hardware.attachCount >= 3
+            awaitState("the real device change re-arms the budget", probe = { harness.wedgeState() }) {
+                val budget = getField(harness.service, "captureRestartBudget")!!
+                budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                    .get(budget) as Boolean
             }
+            assertEquals(
+                "the withheld restart stays withheld until a startable surface",
+                2,
+                harness.hardware.attachCount,
+            )
         } finally {
             harness.stop()
         }
@@ -1004,7 +1253,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // seen would fire as a trigger between a death and its restart, however it was
             // staged. (8|7|0 is A2DP output + SCO input pair, the settled signature here.)
             awaitState("final device identity observed", probe = { harness.wedgeState() }) {
-                (getField(harness.service, "lastConnectedDeviceIdentity") as String) == "8|7|0"
+                (getField(harness.service, "lastConnectedInputIdentity") as String) == "0"
             }
 
             // The wired capture ends by itself: one restart at once (its stream was its own,
@@ -1152,7 +1401,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
             }
             settleUntil("observer has seen the final device identity", probe = { harness.wedgeState() }) {
-                (getField(harness.service, "lastConnectedDeviceIdentity") as? String) == "8|7|0"
+                (getField(harness.service, "lastConnectedInputIdentity") as? String) == "0"
             }
             // PIN THE ENGINE AS STARTED BEFORE THE CAPTURE DIES: onPipelineTerminated early-returns
             // when the engine generation is stale or the start was never committed, and then NO
@@ -1200,7 +1449,7 @@ class VoiceControlModeObserverAvailabilityTest {
             (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
         }
         awaitState("observer has seen the final device identity", probe = { harness.wedgeState() }) {
-            (getField(harness.service, "lastConnectedDeviceIdentity") as? String) == "8|7|0"
+            (getField(harness.service, "lastConnectedInputIdentity") as? String) == "0"
         }
         // STAGE THE ACQUISITION-WAIT SHAPE THE BOUND EXISTS FOR: a restart owed by a capture
         // whose acquisition has not re-opened its stream. beginAutomaticRestart's early return
@@ -1211,7 +1460,8 @@ class VoiceControlModeObserverAvailabilityTest {
         // after the staging would spend the restart through beginAutomaticRestart's expired
         // bypass. Wait until the start job has completed before staging anything.
         awaitState("the service start job has finished", probe = { harness.wedgeState() }) {
-            (getField(harness.service, "startInFlightJob") as? kotlinx.coroutines.Job)?.isCompleted == true
+            // The engine start is the owner's; liveness is the honest probe.
+            (getField(harness.service, "engineStart") as EngineSessionLifecycle).startedOrStarting
         }
         // QUIESCE ANY IN-FLIGHT ACQUISITION NEXT: an attempt started against the initial route
         // spends the pending restart when it fails (acquireCandidate's Failed branch), which
@@ -1577,11 +1827,12 @@ class VoiceControlModeObserverAvailabilityTest {
                                 // next self-end, so the two do not interleave.
                                 Thread.sleep(600)
                                 testScheduler.advanceTimeBy(600.milliseconds)
-                                setField(
-                                    harness.service,
-                                    "captureStartedAtMs",
-                                    android.os.SystemClock.elapsedRealtime() - 61_000L,
-                                )
+                                // The budget's ran_ms measures from the OWNER'S attach
+                                // transition, so a healthy long run is faked on the session's
+                                // attach clock (the service field is retired as the clock).
+                                (getField(harness.service, "engineStart") as EngineSessionLifecycle)
+                                    .currentSessionForTest!!
+                                    .attachedAtMs = android.os.SystemClock.elapsedRealtime() - 61_000L
                                 endCaptureByFault(harness)
                                 awaitState("$case: restarted", probe = { harness.wedgeState() }) {
                                     harness.hardware.attachCount >= attaches + 1 + it
@@ -2318,16 +2569,508 @@ class VoiceControlModeObserverAvailabilityTest {
                 restartAvailable(),
             )
 
-            // The user's devices change: a real device trigger re-arms the budget.
+            // DEATH sets the compare baseline: the settle rule compares the input capture
+            // DIED on, so a death must land first (triggerless self-end) and set the baseline
+            // to the SCO input identity.
+            fun bump(): Unit { restartSignal.value = restartSignal.value + 1L }
+            harness.hardware.capturing = false
+            awaitState("triggerless death lands", probe = { harness.wedgeState() }) {
+                harness.hardware.vadStopCount >= 1
+            }
+            val idAfterDeath = harness.admittedSessionId()
+            // OUTPUT-ONLY CHANGE: a new output joins the set while the SCO input stays. The
+            // observer re-runs (the recovery signal is one of its sources); the whole-identity
+            // compare reads this as a device change and re-arms; the settle rule compares the
+            // usable INPUT identity only — outputs are not part of it.
             setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+            harness.monitor.onDevicesChanged()
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
+            assertFalse(
+                "an output-only change does not re-arm the restart budget",
+                restartAvailable(),
+            )
+
+            // BLIP + RETURN: the input vanishes from the set (the empty mid-blip identity is
+            // not settled) and comes straight back (the death input is not a change).
             setInputDevices()
             harness.monitor.onDevicesChanged()
-            awaitState("capture down", probe = { harness.wedgeState() }) { harness.hardware.vadStopCount >= 1 }
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
             setAirPodsConnected()
             harness.monitor.onDevicesChanged()
-            awaitState("capture back up after the real trigger", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
-            assertTrue("a real device trigger re-arms the budget", restartAvailable())
+            bump()
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
+            assertFalse(
+                "the release blip and its return are not a change",
+                restartAvailable(),
+            )
+            assertEquals(
+                "the blip-and-return admits no start attempt",
+                idAfterDeath,
+                harness.admittedSessionId(),
+            )
+
+            // REAL INPUT CHANGE: a different usable input replaces the SCO input — the only
+            // settled input change the rule re-arms for.
+            setInputDevices(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            harness.monitor.onDevicesChanged()
+            bump()
+            awaitState("a real input change re-arms the budget", probe = { harness.wedgeState() }) {
+                restartAvailable()
+            }
         } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SETTLE RULE, id level: the input identity is the SET of eligible input device
+     * IDs — sorted, outputs excluded. A SAME-TYPE REPLACEMENT (a different microphone, same
+     * type) changes the id set and admits a new start; under the previous ordered-TYPES compare
+     * it looked unchanged and did not.
+     */
+    @Test
+    fun `a same-type input replacement re-arms the restart budget`() = runBlocking {
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(41),
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            deviceSet = deviceSet,
+        )
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Two triggerless deaths put the service in the withheld state: capture off, budget
+            // spent, the death input identity recorded (id 41).
+            endCaptureByFault(harness)
+            awaitState("restart attached", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            endCaptureByFault(harness)
+            awaitState("capture off after the second death", probe = { harness.wedgeState() }) {
+                !harness.service.captureStateHolder.capturing.value
+            }
+            val idAfterDeaths = harness.admittedSessionId()
+            assertFalse(harness.restartAvailable())
+
+            // SAME-TYPE REPLACEMENT: another SCO microphone — same type, different device id.
+            // The id set changes 41 -> 43: a real input change. The re-arm lets the acquisition
+            // that follows ADMIT (the budget gates admission), so the session id moves.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                    inputIds = listOf(43),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            // The observer re-runs on the recovery signal (one of its sources): the settle rule
+            // runs on this emission.
+            @Suppress("UNCHECKED_CAST")
+            val restartSignal = getField(harness.service, "captureRestartSignal") as MutableStateFlow<Long>
+            var bumps = 1
+            restartSignal.value = restartSignal.value + 1L
+            awaitState("the replacement admits a new session", probe = { harness.wedgeState() }) {
+                // The recovery signal is a legit re-trigger; keep the emission alive under
+                // scheduler-vs-real-thread races while the admission is pending.
+                if (harness.admittedSessionId() <= idAfterDeaths && bumps < 5) {
+                    restartSignal.value = restartSignal.value + 1L
+                    bumps++
+                }
+                harness.admittedSessionId() > idAfterDeaths
+            }
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * SETTLE RULE, id level: an OUTPUT-ONLY callback never admits, even while the
+     * input set already differs from the death snapshot — the input id set is unchanged from
+     * the last observed one, and that is the FIRST condition of the rule. Under the previous
+     * compare the differing input types alone re-armed on this callback.
+     */
+    @Test
+    fun `an output-only callback does not admit even when inputs differ from the death snapshot`() = runBlocking {
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(41),
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            deviceSet = deviceSet,
+        )
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Death on the SCO input (id 41), the granted restart lands, then a second death
+            // withholds. Capture is off; the budget is spent.
+            endCaptureByFault(harness)
+            awaitState("restart attached", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            endCaptureByFault(harness)
+            awaitState("capture off", probe = { harness.wedgeState() }) {
+                !harness.service.captureStateHolder.capturing.value
+            }
+            val budget = getField(harness.service, "captureRestartBudget")!!
+
+            // A REAL input change: another SCO microphone (id 41 -> 43). This re-arms and
+            // admits: capture 3 is live on the new input set.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                    inputIds = listOf(43),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            @Suppress("UNCHECKED_CAST")
+            val restartSignal = getField(harness.service, "captureRestartSignal") as MutableStateFlow<Long>
+            var bumps = 1
+            restartSignal.value = restartSignal.value + 1L
+            awaitState("the real input change admitted", probe = { harness.wedgeState() }) {
+                if (harness.hardware.attachCount < 3 && bumps < 5) {
+                    restartSignal.value = restartSignal.value + 1L
+                    bumps++
+                }
+                harness.hardware.attachCount >= 3
+            }
+            // The third attach was admitted WITHOUT spending (it was not a pending restart),
+            // so pin the budget down explicitly: the output-only callback must not RE-ARM it.
+            budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                .set(budget, false)
+            val idAfterRealChange = harness.admittedSessionId()
+
+            // OUTPUT-ONLY CALLBACK while capture 3 is LIVE: a new output joins; the input id
+            // set is unchanged. It must not re-arm — even though the input set still differs
+            // from the death snapshot. Under the previous compare the differing input TYPES
+            // re-armed right here.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                    inputIds = listOf(43),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            restartSignal.value = restartSignal.value + 1L
+            Thread.sleep(700)
+            testScheduler.advanceTimeBy(700.milliseconds)
+            assertFalse(
+                "the output-only callback does not re-arm",
+                harness.restartAvailable(),
+            )
+            assertEquals(
+                "the output-only callback admits nothing",
+                idAfterRealChange,
+                harness.admittedSessionId(),
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * PUBLICATION MODE, production path (spec): the Live publication publishes the OWNER's
+     * session mode and applies a mode that changed after the native start to the LIVE engine —
+     * the engine's actual mode and the published posture (cue and notification) must agree.
+     * Drives the real publication function over a real attach; the mode is then advanced on the
+     * owner's session, exactly as a requestStart posted while the engine was mid-start does.
+     */
+    /**
+     * THE MID-START MODE CHANGE, through the real wiring: the native start is HELD before its
+     * attach callback, the grace window opens (the observer posts the newer Continuous mode to
+     * the owner while the session is Starting), then the attach is released. The owner's Live
+     * publication must apply the session's CURRENT mode to the live engine and publish it —
+     * no reflection on the publication path.
+     */
+    @Test
+    fun `the Live publication applies a mid-start mode change to the engine and publishes it`() = runBlocking {
+        setAirPodsConnected()
+        // HOLD the native attach from the very start: the engine's capture start is invoked
+        // (the stream opened) but the attach callback — and everything after it — has not run.
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            holdAttach = true,
+            // The wait loop's virtual steps must not expire the window mid-assertion.
+            graceTimeoutMs = 600_000L,
+        )
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("the native start reached the held attach", probe = { harness.wedgeState() }) {
+                harness.hardware.startHoldReached
+            }
+            val gracePeriodSignal = getField(harness.service, "gracePeriodSignal") as GracePeriodSignal
+            // THE MODE CHANGE, posted through the owner by the real observer: the grace window
+            // opens, the policy mode flips to Continuous, and the observer posts it to the
+            // Starting session.
+            gracePeriodSignal.onWakeWordDetected()
+            awaitState("the newer mode reached the Starting session", probe = { harness.wedgeState() }) {
+                val session = (getField(harness.service, "engineStart") as EngineSessionLifecycle)
+                    .currentSessionForTest
+                session != null && session.mode == ListeningMode.Continuous
+            }
+
+            // RELEASE the attach: the owner's Live transition runs with the session's CURRENT
+            // mode.
+            harness.hardware.holdAttachLatch!!.countDown()
+            // The hardware attach counter increments BEFORE the engine posts Attached, so the
+            // barrier is the owner's Live publication itself, not the attach count.
+            awaitState("the owner's Live publication ran", probe = { harness.wedgeState() }) {
+                getField(harness.service, "currentMode") == ListeningMode.Continuous
+            }
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+            val lazyEngine = getField(harness.service, "voiceAsrEngine")!!
+            val engine = lazyEngine.javaClass.methods.first { it.name == "get" || it.name == "getValue" }.invoke(lazyEngine) as Any
+            fun engineMode(): Any =
+                engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
+            val sessionAtAssert = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
+            assertEquals(
+                "the engine's actual mode follows the owner's session mode " +
+                    "(engine=\${engineMode()} serviceMode=${getField(harness.service, "currentMode")} " +
+                    "session=${sessionAtAssert?.mode} attach=${harness.hardware.attachCount})",
+                ListeningMode.Continuous,
+                engineMode(),
+            )
+            assertEquals(
+                "the published mode is the session mode",
+                ListeningMode.Continuous,
+                getField(harness.service, "currentMode"),
+            )
+            val notificationManager = getField(harness.service, "notificationManager") as VoiceControlNotificationManager
+            org.mockito.kotlin.verify(notificationManager).createListeningNotification(wakeWordRequired = false)
+            // The cue is a WAKE-WORD-only signal (it plays when the microphone opens where the
+            // user cannot see it); a Continuous publication must not play it.
+            val renderer = getField(harness.service, "audioFeedbackRenderer") as AudioFeedbackRenderer
+            org.mockito.kotlin.verify(renderer, org.mockito.kotlin.never()).playEarcon(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId.LISTENING_START,
+            )
+            assertTrue("the session is published live", harness.service.captureStateHolder.capturing.value)
+        } finally {
+            // A pre-attach failure must not strand a native start held on the latch.
+            harness.hardware.holdAttachLatch?.countDown()
+            harness.stop()
+        }
+    }
+
+    /**
+     * The built-in mic is ALWAYS there and is never a change: the input identity counts
+     * EXTERNAL microphones only. A SCO release blip that leaves the built-in-only set behind
+     * must not re-arm the budget and must not admit. Red control: under the
+     * unfiltered id compare the blip's built-in-only set differed from the death set and
+     * re-armed the budget on its own.
+     */
+    @Test
+    fun `a built-in-only set left by the SCO blip does not re-arm or admit`() = runBlocking {
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(0, 41),
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            deviceSet = deviceSet,
+        )
+        try {
+            harness.awaitObserverInstalled()
+            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+
+            // Two triggerless deaths put the service in the withheld state: capture off, budget
+            // spent, the death input identity recorded (the SCO, id 41; the built-in is not part
+            // of the external identity).
+            endCaptureByFault(harness)
+            awaitState("restart attached", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 2 }
+            endCaptureByFault(harness)
+            awaitState("capture off", probe = { harness.wedgeState() }) {
+                !harness.service.captureStateHolder.capturing.value
+            }
+            val budget = getField(harness.service, "captureRestartBudget")!!
+            budget.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }
+                .set(budget, false)
+            val idAfterDeaths = harness.admittedSessionId()
+
+            @Suppress("UNCHECKED_CAST")
+            val restartSignal = getField(harness.service, "captureRestartSignal") as MutableStateFlow<Long>
+
+            // OBSERVATION BARRIER: the settle rule runs in the observer's emission and records
+            // the input identity it saw in lastConnectedInputIdentity — awaiting THAT field is
+            // proof the rule processed this enumeration, before any no-change assertion.
+            fun lastIdentity(): String = getField(harness.service, "lastConnectedInputIdentity") as String
+
+            fun observe(): Unit {
+                restartSignal.value = restartSignal.value + 1L
+                Thread.sleep(600) // past the monitor's 500 ms debounce, so later steps see settled state
+                testScheduler.advanceTimeBy(600.milliseconds)
+            }
+
+            // The identity the observer recorded at the death — the transition baseline.
+            val identityAtDeath = lastIdentity()
+
+            // THE BLIP: the SCO input vanishes from the enumeration; the built-in mic stays.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC),
+                    inputIds = listOf(0),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            // FILTER-INDEPENDENT BARRIER: the rule processed this enumeration when the identity
+            // it recorded moved off the death value — under the filtered compare that is the
+            // empty external set, under the unfiltered one the built-in-only id. Either way the
+            // settle rule has seen the blip before the no-change asserts run.
+            awaitState("the blip observed by the settle rule", probe = { harness.wedgeState() }) {
+                observe()
+                lastIdentity() != identityAtDeath
+            }
+            assertFalse("the built-in-only blip does not re-arm", harness.restartAvailable())
+            assertEquals("the built-in-only blip admits nothing", idAfterDeaths, harness.admittedSessionId())
+
+            // RETURN: the SCO input comes straight back — the death set is not a change.
+            deviceSet.set(
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                    inputIds = listOf(0, 41),
+                ),
+            )
+            harness.monitor.onDevicesChanged()
+            awaitState("the return observed by the settle rule", probe = { harness.wedgeState() }) {
+                observe()
+                lastIdentity() == identityAtDeath
+            }
+            assertFalse("the return to the death set does not re-arm", harness.restartAvailable())
+            assertEquals("the return admits nothing", idAfterDeaths, harness.admittedSessionId())
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
+     * THE READY-BEFORE-STOP WINDOW: readiness is HELD, the gate closes, and the
+     * owner processes Ready while the observer's Stop is still pending. The owner's native
+     * start must re-check the gate BEFORE stream confirmation — capture must not start after
+     * eligibility has closed — and the refusal row releases the acquired stream.
+     */
+    @Test
+    fun `a Ready processed before the pending Stop does not start capture after the gate closed`() = runBlocking {
+        setAirPodsConnected()
+        val heldBackend = HeldBackend()
+        // THE ORDER IS THE PRODUCTION RACE, DETERMINISTICALLY. The start job suspends in the
+        // HELD readiness with its session Starting. Readiness is then released and the gate
+        // value closed INSIDE ONE unconfined main task, so the owner's Ready is queued first
+        // and the observer's Stop second: the owner processes Ready after eligibility has
+        // closed and while the Stop is still pending. (Delivering the Stop first would only
+        // exercise ticket invalidation.)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        fun fullRules(other: VoiceControlRuleState) = mapOf(
+            "enabled_by_user" to VoiceControlRuleState.Allowed,
+            "models_ready" to VoiceControlRuleState.Unknown("models_loading"),
+            "other_app_playing" to other,
+            "app_in_foreground" to VoiceControlRuleState.Allowed,
+        )
+        val blockedState = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState(
+            allowed = false,
+            rules = fullRules(VoiceControlRuleState.Blocked("other_app_playing")),
+            setupPassed = true,
+            conflictsPassed = false,
+            contextPassed = true,
+        )
+        val gateFlow = kotlinx.coroutines.flow.MutableStateFlow(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGateState(
+                allowed = true,
+                rules = fullRules(VoiceControlRuleState.Allowed),
+                setupPassed = true,
+                conflictsPassed = true,
+                contextPassed = true,
+            ),
+        )
+        val harness = startService(
+            ModelsReadyCondition(isReady = false),
+            otherAppRule,
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            alwaysCaptureReady = true,
+            customBackend = heldBackend,
+            gateStateOverride = gateFlow,
+        )
+        try {
+            // The start job is suspended in the held readiness: the session exists, Starting.
+            awaitState("readiness held, session Starting", probe = { harness.wedgeState() }) {
+                heldBackend.holdReached &&
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest != null
+            }
+
+            // THE STREAM THE ATTEMPT WOULD RELEASE: staged as opened so the owner's native-start
+            // path is route-eligible at Ready (the observer's own acquisition trigger has not
+            // run) and a refusal has a real stream to release.
+            setField(harness.acquisition, "openedStream", true)
+            setField(harness.acquisition, "openedGeneration", 1L)
+
+            // THE EXPLICIT ORDERING, THROUGH THE SCHEDULER. Both triggers happen inside ONE
+            // unconfined main task: the suspending readiness's continuation and the observer's
+            // Stop resumption queue behind it on the scheduler in trigger order — Ready FIRST,
+            // Stop SECOND — and neither runs until the task returns. Between the two triggers,
+            // the delivery-time facts hold: the gate value is already closed and the same
+            // Starting session is still current.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                val startingSession = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
+                heldBackend.readiness.complete(Unit)
+                gateFlow.value = blockedState
+                assertTrue("the gate is closed before Ready is delivered", gateFlow.value.allowed.not())
+                assertEquals(
+                    "the same Starting session is still current when Ready is delivered",
+                    startingSession,
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest,
+                )
+            }
+
+            awaitState("the pending Stop landed", probe = { harness.wedgeState() }) {
+                harness.service.captureStateHolder.capturing.value.not() &&
+                    (getField(harness.service, "engineStart") as EngineSessionLifecycle).isStarted.not()
+            }
+
+            // ZERO native starts: the gate re-check refused the ready start.
+            assertEquals(
+                "capture must not start after eligibility has closed",
+                0,
+                harness.hardware.attachCount,
+            )
+            // No Live publication at any point in the sequence: a Live publication posts the
+            // listening notification, and the mock recorded none.
+            org.mockito.kotlin.verify(
+                harness.notificationManager!!,
+                org.mockito.kotlin.never(),
+            ).notify(org.mockito.kotlin.any())
+            // Capture state is read only AFTER the Stop confirms the final state.
+            assertEquals("nothing was published live", false, harness.service.captureStateHolder.capturing.value)
+            assertEquals(
+                "the refusal released the stream the attempt would have used exactly once",
+                1,
+                harness.hardware.closeCount,
+            )
+        } finally {
+            heldBackend.readiness.complete(Unit)
             harness.stop()
         }
     }

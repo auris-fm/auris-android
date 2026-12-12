@@ -53,6 +53,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -425,6 +426,32 @@ class CloudRouteSinkTest {
             }
             assertEquals(listOf(CloudRouteAnalyticsCall(if (terminal == CloudRouteEvent.Outcome.Completed) "done" else "interrupted", 3, 4)), deps.analytics.calls)
         }
+    }
+
+    @Test
+    fun `a completed turn restores the host only after the answer audio drained`() = runTest {
+        // "Server completion is not local playback completion": the host player regains full
+        // volume only once the answer's own audio has drained -- restoring at the terminal cuts
+        // the answer's buffered tail off under the episode it was answering.
+        val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        val deps = TestDeps(
+            audioPlayer = player,
+            events = kotlinx.coroutines.flow.flowOf(
+                CloudRouteEvent.Connected("pcm_s16le@24k"),
+                CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+                CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Completed),
+            ),
+        )
+        val drainMarker = "drain-completed"
+        whenever(player.drainAndAwaitCompletion()).thenAnswer {
+            deps.playback.calls += drainMarker
+            au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer.Completion.Consumed
+        }
+        deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+        val restoreIndex = deps.playback.calls.indexOf("restore")
+        val drainIndex = deps.playback.calls.indexOf(drainMarker)
+        assertTrue("restore ran before drain (calls=${deps.playback.calls})", restoreIndex > drainIndex && drainIndex >= 0 && restoreIndex >= 0)
     }
 
     @Test
@@ -3254,6 +3281,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         // THE ESTIMATE MAP: a pair with the ad offset that is UNCOVERED on the playback clock
         // (12 s apart), so the target takes the estimate path and a correction loop exists.
@@ -3323,6 +3353,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 160.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 164.0, referenceTime = 104.0))
@@ -3388,6 +3421,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         // THE ESTIMATE MAP: a stale 60-second offset, so the target takes the estimate path and the
         // seek lands at playback 140 s for a reference target of 200 s.
@@ -3454,6 +3490,9 @@ class CloudRouteSinkTest {
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
             decodePolicy = mock<FingerprintDecodePolicy>(),
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 100.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 104.0, referenceTime = 104.0))
@@ -4860,6 +4899,7 @@ class CloudRouteSinkTest {
             currentLocale = localeProvider,
             isHostPlaying = { host.playing },
             elapsedNowMs = { wallClockMs },
+            onsetClockNowMs = { wallClockMs },
             playbackCommandRevision = { commandRevision },
             isPrivacyClosed = { privacyClosed },
             privacyClosureCount = { playbackStopClosures },
@@ -4918,6 +4958,9 @@ class CloudRouteSinkTest {
 
         /** When set, resume() suspends until released (models play-queue loads). */
         var resumeGate: CompletableDeferred<Unit>? = null
+
+        /** Overrides the outcome a RESUME reports, on the same three-way contract. */
+        var resumeOutcomeForTest: EpisodeOperationResult? = null
         val resumeStarted = CompletableDeferred<Unit>()
 
         /** When set, pause() takes effect then suspends until released. */
@@ -4958,6 +5001,7 @@ class CloudRouteSinkTest {
         override suspend fun resume(expectedEpisodeId: String?): EpisodeOperationResult {
             resumeStarted.complete(Unit)
             resumeGate?.await()
+            resumeOutcomeForTest?.let { return it }
             calls += "resume"
             host?.playing = true
             return EpisodeOperationResult.Accepted(episodeId = expectedEpisodeId, preActionPositionMs = preActionPositionMsForTest)
@@ -4982,6 +5026,12 @@ class CloudRouteSinkTest {
             // MIRRORS THE PRODUCTION REFUSAL. The fake used to record every call unconditionally, so a
             // mutation removing the episode binding left it unchanged and the case could not fail for
             // the defect. The binding is part of the contract now, so the fake honours it.
+            seekGate?.let {
+                // ENTRY, then park: the test must know the owner call has been entered before it
+                // releases the gate, or it could assert on a log written before seekTo was reached.
+                seekEntered?.complete(Unit)
+                it.await()
+            }
             seekOutcomeForTest?.let { return it }
             if (!accepts(expectedEpisodeId)) {
                 calls += "seekToRefused:$positionSeconds"
@@ -5014,6 +5064,12 @@ class CloudRouteSinkTest {
 
         /** Overrides the outcome a seek reports, so a case can drive accepted/refused/unknown. */
         var seekOutcomeForTest: EpisodeOperationResult? = null
+
+        /** When set, every seek parks here before doing anything, so a test can hold the owner call. */
+        var seekGate: CompletableDeferred<Unit>? = null
+
+        /** Completed by the fake the moment it ENTERS `seekTo`, before the gate is awaited. */
+        var seekEntered: CompletableDeferred<Unit>? = null
 
         /** When set, each seek also emits here, mirroring the real manager's seek stream. */
         var userSeekFeedback: kotlinx.coroutines.flow.MutableStateFlow<Unit?>? = null
@@ -6425,6 +6481,917 @@ class CloudRouteSinkTest {
         assertFalse("local playback failure must derive succeeded=false", result2.succeeded)
     }
 
+    // ------------------------------------------------------------------
+    // Cloud action observability: a server action the app drops must be
+    // visible BY NAME in the persisted log. Every test below asserts the
+    // trace line the refusal path writes; against a sink that returned
+    // silent ActionOutcome.None values, all of them fail for want of the
+    // line -- which is the red that names the seek-retest blindness.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `every decoded cloud action is traced before any guard runs`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionReceived",
+                testWireId,
+                alsoContains = "feedback_kind=playback/seek_to",
+            )
+            awaitCaptureLine(
+                capture,
+                "reason=ActionDispatched",
+                testWireId,
+                alsoContains = "feedback_kind=seek_to/reference",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek from an unknown tool is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "seek_to_passage",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=unknown_tool",
+            )
+            assertTrue(
+                "an unknown tool must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek carrying both param forms is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("position_seconds" to 100, "reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=param_form_violation",
+            )
+            assertTrue(
+                "a both-forms seek must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an unparseable reference value is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to "45000000"),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=reference_parse_failed",
+            )
+            assertTrue(
+                "an unparseable reference must not reach the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek with no episode binding is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", PlaybackContext(episodeId = "", clientPositionMs = 0L), admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=episode_binding_missing",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a seek dispatched through the prepared path executes against the binding captured at prepare`() = runTest {
+        // EVERY production first dispatch goes through dispatchPreparedReporting, which used to pass
+        // an EMPTY PlaybackContext into routeTurn: the wire carried the episode the app captured at
+        // prepare (prepared.context), but executeAction read plannedEpisodeId from the parameter —
+        // always null — so every seek_to was refused episode_binding_missing on the device while the
+        // server had seen a perfectly bound context. The prepared turn's OWN context is the binding
+        // the action must run against: one capture, used for both the wire and the execution.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "go back to the funding",
+                context = playbackContext,
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "9f8c5d32-1a4b-4e7f-9c2d-6b3e8a1f5d47",
+            )!!
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                prepared.requestId,
+                alsoContains = "feedback_kind=call/seek_to/reference",
+            )
+            awaitCaptureLine(
+                capture,
+                "reason=ActionReceived",
+                prepared.requestId,
+                alsoContains = "feedback_kind=playback/seek_to/ep=episode-id",
+            )
+            assertTrue(
+                "a seek whose turn was prepared against a playing episode must reach the player " +
+                    "(calls=${deps.playback.calls})",
+                deps.playback.calls.any { it.startsWith("seekTo") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a prepared resume planned for A is refused when the selection has moved to B`() = runTest {
+        // THE FIX BINDS RESUME TOO. On main the prepared dispatch passed an empty context, so resume
+        // ran with a null binding, which the contract reads as episode-independent — a resume planned
+        // for A proceeded against B. Through the same prepared path, the binding captured at prepare
+        // must refuse a selection that has moved, before any player call.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                episodeId = "A",
+                events = flowOf(
+                    CloudRouteEvent.Action(tool = "playback", action = "resume", params = emptyMap()),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            val sink = deps.sink()
+            deps.conversationAdmission.beginOrigin(1)
+            val prepared = sink.prepareTurn(
+                request = "resume",
+                context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+                capturedOrigin = 1,
+                isWakeOriginated = true,
+                logicalRequestId = "3c2a7e91-5d48-4b6f-8a20-1e9f4c7b2d03",
+            )!!
+            // The selection moves to B BETWEEN prepare and dispatch.
+            deps.selectEpisodeForTest("B")
+            deps.playback.currentEpisodeIdForTest = "B"
+            sink.dispatchPrepared(prepared)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                prepared.requestId,
+                alsoContains = "feedback_kind=episode_binding_moved",
+            )
+            assertTrue(
+                "a resume planned for A must not reach the player holding B (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it == "resume" },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a prepared pause still executes when the selection has moved`() = runTest {
+        // PAUSE IS BINDING-INDEPENDENT BY DESIGN: stopping whatever is playing is safe under any
+        // selection, so the binding fix must not make a prepared pause refuse when the episode has
+        // changed — the same prepare-on-A, move-to-B setup as the resume refusal.
+        val deps = TestDeps(
+            episodeId = "A",
+            events = flowOf(
+                CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
+                CloudRouteEvent.Done(1, 0),
+            ),
+        )
+        val sink = deps.sink()
+        deps.conversationAdmission.beginOrigin(1)
+        val prepared = sink.prepareTurn(
+            request = "pause",
+            context = PlaybackContext(episodeId = "A", clientPositionMs = 0L),
+            capturedOrigin = 1,
+            isWakeOriginated = true,
+            logicalRequestId = "7d4b1f26-9e30-4c85-a163-2b8d5e6a9f14",
+        )!!
+        deps.selectEpisodeForTest("B")
+        deps.playback.currentEpisodeIdForTest = "B"
+        sink.dispatchPrepared(prepared)
+        assertTrue(
+            "a pause must stop whatever is playing regardless of the binding (calls=${deps.playback.calls})",
+            deps.playback.calls.contains("pause"),
+        )
+    }
+
+    @Test
+    fun `an owner-refused seek is traced by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.seekOutcomeForTest = EpisodeOperationResult.Refused
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=owner_refused",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `arbitrary frame text never reaches the action trace`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val hostile = "seek\u0000to\u00e9villain"
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = hostile,
+                        action = hostile,
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            val line = awaitCaptureLine(capture, "reason=ActionReceived", testWireId)
+            assertTrue(
+                "a non-token tool/action must collapse to the fixed marker (line=$line)",
+                line.contains("feedback_kind=unrecognized/unrecognized"),
+            )
+            assertFalse(
+                "the raw frame text must stay out of the persisted log (line=$line)",
+                line.contains(hostile) || line.contains("villain"),
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a non-numeric position_seconds is refused by its own name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("position_seconds" to "100"),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("seek", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=position_parse_failed",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an unsupported action is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "bookmark_add",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("bookmark", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=unsupported_action",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an unrecognized relative direction is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_relative",
+                        params = mapOf("direction" to "sideways"),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("skip", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=relative_direction_unrecognized",
+            )
+            assertTrue(
+                "an unrecognized direction must not move the player (calls=${deps.playback.calls})",
+                deps.playback.calls.none { it.startsWith("skip") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a refused relative skip names the owner refusal`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_relative",
+                        params = mapOf("delta_seconds" to 30),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.skipOutcomeForTest = EpisodeOperationResult.Refused
+            deps.sink().routeToCloud("skip", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=owner_refused",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a resume whose episode moved is refused by name`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            // The action was planned against an episode that is no longer the provider's current
+            // one: the binding-moved guard must name itself.
+            deps.sink().routeToCloud("resume", PlaybackContext(episodeId = "planned-elsewhere", clientPositionMs = 0L), admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=episode_binding_moved",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `an untaken turn-bound pause hold names its skip`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                hostPlaying = false,
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "pause",
+                        params = emptyMap(),
+                        turnId = testWireId,
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            // A bare turn reserves its hold, but the host is NOT playing, so the hold cannot be
+            // taken: the skip must be visible rather than silent.
+            deps.sink().routeToCloud("pause", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=pause_hold_skipped",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `the seek dispatch boundary is traced before the owner is invoked`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                testWireId,
+                alsoContains = "feedback_kind=call/seek_to/reference",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a resume whose outcome is unknown traces ActionUnknown, not owner_refused`() = runTest {
+        // An Unknown resume is NOT a refusal: collapsing it made an unestablished attempt read as
+        // "nothing happened, safe to retry". The line must name the attempt as unknown.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.resumeOutcomeForTest = EpisodeOperationResult.Unknown(
+                episodeId = null,
+                preActionPositionMs = null,
+            )
+            deps.sink().routeToCloud("resume", playbackContext, admitted = testWireId)
+            val line = awaitCaptureLine(
+                capture,
+                "reason=ActionUnknown",
+                testWireId,
+                alsoContains = "feedback_kind=resume",
+            )
+            assertTrue(
+                "an unknown resume must not carry a refusal line",
+                capture.lines().none {
+                    it.contains("reason=ActionRefused") && it.contains("request_id=$testWireId")
+                },
+            )
+            assertTrue(line.contains("terminal_origin=-"))
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a resume traces its call marker`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("resume", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                testWireId,
+                alsoContains = "feedback_kind=call/resume",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a pause traces its call marker`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "pause",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("pause", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionCalling",
+                testWireId,
+                alsoContains = "feedback_kind=call/pause",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a stated zero delta names its no-op decision`() = runTest {
+        // delta_seconds=0 is a deliberate stay-put decision, not a silent delivery: the trace
+        // must carry a reason token, or a jump that moved nobody reads as performed.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_relative",
+                        params = mapOf("delta_seconds" to 0),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionNoOp",
+                testWireId,
+                alsoContains = "feedback_kind=seek_relative/zero_delta_stated",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `a resume the owner refuses names owner_refused`() = runTest {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.playback.resumeOutcomeForTest = EpisodeOperationResult.Refused
+            deps.sink().routeToCloud("resume", playbackContext, admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=owner_refused",
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `the mapped reference seek boundary is visible while the owner call is still suspended`() {
+        // REAL TIME, not the test scheduler: the assertion is about the line existing WHILE the
+        // owner call is parked inside the fake seek, which a virtual clock cannot interleave.
+        kotlinx.coroutines.runBlocking {
+            val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+            try {
+                val deps = TestDeps(
+                    events = flowOf(
+                        CloudRouteEvent.Action(
+                            tool = "playback",
+                            action = "seek_to",
+                            params = mapOf("reference_position_ms" to 45_000_000L),
+                        ),
+                        CloudRouteEvent.Done(1, 0),
+                    ),
+                )
+                deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
+                deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
+                val scope = kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+                )
+                val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
+                try {
+                    // The owner call is ENTERED (the fake signalled), so a missing marker now is a
+                    // real defect rather than a race the assertion could win early.
+                    kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
+                    // Parked inside the fake seek: the call boundary must be in the log, and the
+                    // dispatch line must NOT be -- the owner has not answered.
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (capture.lines().none { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") }) kotlinx.coroutines.delay(10)
+                    }
+                    assertTrue(
+                        "a suspended owner call must not carry a dispatch line",
+                        capture.lines().none { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") },
+                    )
+                    deps.playback.seekGate?.complete(Unit)
+                    turn.join()
+                    val dispatched = capture.lines().firstOrNull { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") }
+                    assertNotNull("the released seek must dispatch: $dispatched", dispatched)
+                } finally {
+                    deps.playback.seekGate?.complete(Unit)
+                    scope.cancel()
+                }
+            } finally {
+                capture.close()
+            }
+        }
+    }
+
+    @Test
+    fun `an undecodable frame logs its tokenized type through the real transport`() = kotlinx.coroutines.runBlocking {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        // Each turn gets its OWN live socket; the driver feeds the frame while that turn's
+        // listener is still the live one — a frame pushed into a retired listener proves nothing
+        // about the production path.
+        // The factory reads the CURRENT turn's socket; the test sets it before launching each turn.
+        var currentClient: CapturingWebSocketClient? = null
+        val hostileWireId = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        try {
+            val deps = TestDeps(
+                templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
+                transportFactory = { _, _, observer ->
+                    au.com.shiftyjelly.pocketcasts.repositories.cloud.WebSocketCloudTurnTransport(
+                        "https://example.invalid",
+                        currentClient!!,
+                        observer,
+                    )
+                },
+            )
+            suspend fun drive(client: CapturingWebSocketClient, frame: String): Thread {
+                val driver = Thread {
+                    try {
+                        val deadline = System.currentTimeMillis() + 5_000
+                        while (client.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        client.listener!!.onOpen(client.socket, upgrading)
+                        while (client.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+                        client.listener!!.onMessage(client.socket, frame)
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
+                    }
+                }
+                driver.start()
+                return driver
+            }
+            suspend fun runTurn(wireId: String, frame: String) {
+                val client = CapturingWebSocketClient()
+                currentClient = client
+                val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+                lateinit var driver: Thread
+                val turn = turnScope.launch {
+                    runCatching {
+                        kotlinx.coroutines.withTimeout(8_000) {
+                            deps.sink().routeToCloud("question", playbackContext, admitted = wireId)
+                        }
+                    }
+                }
+                driver = drive(client, frame)
+                turn.join()
+                turnScope.cancel()
+                driver.join()
+            }
+            runTurn(testWireId, """{"type":"action","tool":"playback"}""")
+            runTurn(hostileWireId, """{"type":"seek\u0000to\u00e9villain","x":1}""")
+
+            val warnings = lines.filter { it.startsWith("Cloud route frame could not be decoded") }
+            assertEquals(
+                "both decode failures must be logged: $warnings",
+                listOf("Cloud route frame could not be decoded type=action", "Cloud route frame could not be decoded type=unrecognized"),
+                warnings,
+            )
+            assertFalse("raw frame text must stay out: $warnings", warnings.any { it.contains("villain") })
+            // PERSISTED support log, awaited per token — persistence is asynchronous, so each
+            // exact token is awaited in its own capture poll.
+            val knownKind = awaitCaptureLine(
+                capture,
+                "reason=TurnTerminalReceived",
+                testWireId,
+                alsoContains = "error_code=action",
+            )
+            assertTrue("the known kind must persist with the parse-failure origin: $knownKind", knownKind.contains("terminal_origin=LOCAL_PARSE_ERROR"))
+            val unknownKind = awaitCaptureLine(
+                capture,
+                "reason=TurnTerminalReceived",
+                hostileWireId,
+                alsoContains = "error_code=unrecognized",
+            )
+            assertTrue("the hostile kind must persist with the parse-failure origin: $unknownKind", unknownKind.contains("terminal_origin=LOCAL_PARSE_ERROR"))
+            // Raw frame text must stay out of the PERSISTED capture as well as debug output.
+            assertFalse(
+                "raw frame text must stay out of the persisted log",
+                capture.lines().any { it.contains("villain") },
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+            capture.close()
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION_ERROR")
+    fun `the estimated seek call boundary is visible while the owner call is still suspended`() {
+        // The unmapped-timing fake forces the estimated-correction path. REAL TIME: the assertion
+        // is about the line existing WHILE the owner call is parked inside the fake seek.
+        kotlinx.coroutines.runBlocking {
+            val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+            try {
+                val deps = TestDeps(
+                    fingerprintTimingManager = mock<FingerprintTimingManager>(),
+                    events = flowOf(
+                        CloudRouteEvent.Action(
+                            tool = "playback",
+                            action = "seek_to",
+                            params = mapOf("reference_position_ms" to 45_000_000L),
+                        ),
+                        CloudRouteEvent.Done(1, 0),
+                    ),
+                )
+                deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
+                deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
+                val scope = kotlinx.coroutines.CoroutineScope(
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+                )
+                val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
+                try {
+                    // The owner call is ENTERED (the fake signalled), so a missing marker now is a
+                    // real defect rather than a race the assertion could win early.
+                    kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        while (capture.lines().none {
+                                it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") && it.contains("call/seek_to/reference")
+                            }
+                        ) kotlinx.coroutines.delay(10)
+                    }
+                    assertTrue(
+                        "a suspended owner call must not carry a dispatch line",
+                        capture.lines().none { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") },
+                    )
+                    deps.playback.seekGate?.complete(Unit)
+                    turn.join()
+                    val dispatched = capture.lines().firstOrNull { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") }
+                    assertNotNull("the released estimated seek must dispatch: $dispatched", dispatched)
+                } finally {
+                    deps.playback.seekGate?.complete(Unit)
+                    scope.cancel()
+                }
+            } finally {
+                capture.close()
+            }
+        }
+    }
+
+    @Test
+    fun `a seek with no episode binding emits no call marker`() = runTest {
+        // The call boundary must stay BELOW the guards: an action refused before the owner is
+        // invoked leaves no ActionCalling line, so a missing marker can never be mistaken for a
+        // call that threw or hung.
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                fingerprintTimingManager = mock<FingerprintTimingManager>(),
+                events = flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 45_000_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                ),
+            )
+            deps.sink().routeToCloud("jump", PlaybackContext(episodeId = "", clientPositionMs = 0L), admitted = testWireId)
+            awaitCaptureLine(
+                capture,
+                "reason=ActionRefused",
+                testWireId,
+                alsoContains = "feedback_kind=episode_binding_missing",
+            )
+            assertTrue(
+                "no call marker may precede the guard refusal: ${capture.lines().filter { it.contains("ActionCalling") }}",
+                capture.lines().none { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") },
+            )
+        } finally {
+            capture.close()
+        }
+    }
+
     /** Deadline-bounded persisted-line lookup by reason and request ID, with an optional extra token. */
     private suspend fun awaitCaptureLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
@@ -6584,6 +7551,52 @@ class CloudRouteSinkTest {
             val line = awaitCaptureLine(capture, "reason=TurnTerminalReceived", testWireId)
             assertTrue("the diagnostic must carry the code, got: $line", line.contains("conversation_expired"))
             assertFalse("the code must not be bucketed as unknown, got: $line", line.contains("unknown"))
+        } finally {
+            capture.close()
+        }
+    }
+
+    @Test
+    fun `the persisted connection-failure diagnostic carries the socket end detail`() = kotlinx.coroutines.runBlocking {
+        val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
+        try {
+            val deps = TestDeps(
+                templateResolver = SpokenTemplateResolver(
+                    mapOf(
+                        "general.cloud_coming_soon" to "Cloud processing is coming soon",
+                        "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                        "cloud_error_generic" to "Sorry, I couldn't complete that request.",
+                    ),
+                ),
+                transportFactory = { _, _, observer ->
+                    object : CloudTurnTransport {
+                        override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                            val rid = (frame as CloudTurnFrame.Authenticate).requestId
+                            observer?.onSocketOpened(rid)
+                            observer?.onConnectionEnded(
+                                rid,
+                                stillNeeded = true,
+                                detail = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.SocketEndDetail(
+                                    phase = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.EndPhase.MID_FRAME,
+                                    httpResponseCode = null,
+                                    wsCloseCode = 1006,
+                                    exceptionCategory = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.ExceptionCategory.IO,
+                                    openToLastFrameMs = 3120,
+                                    openToEndMs = 3450,
+                                ),
+                            )
+                            emit(CloudRouteEvent.Error(code = au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes.CONNECTION_LOST, message = ""))
+                        }
+                    }
+                },
+            )
+            deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
+
+            val line = awaitCaptureLine(capture, "reason=TurnConnectionFailed", testWireId)
+            for (token in listOf("MID_FRAME", "close1006", "IO", "3120ms", "3450ms")) {
+                assertTrue("the end detail must carry $token, got: $line", line.contains(token))
+            }
+            assertFalse("no exception message text may be persisted, got: $line", line.contains("tunnel dropped"))
         } finally {
             capture.close()
         }

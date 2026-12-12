@@ -262,7 +262,8 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeWaitForV
     JNIEnv* env,
     jclass /*clazz*/,
     jint timeoutMs,
-    jlongArray generationOut)
+    jlongArray generationOut,
+    jlongArray raisedAtMsOut)
 {
     NativeVadProcessor* processor = gVadProcessor.acquire();
     if (processor == nullptr) {
@@ -270,12 +271,20 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_audio_OboeNative_nativeWaitForV
     }
     // Every event carries its utterance generation, so the Kotlin side can drop a delayed event
     // for a finished utterance instead of mistaking it for one about the utterance in progress.
+    // It also carries the monotonic time the event was RAISED on the VAD thread: the consumer
+    // may pop it seconds later (recognition in flight), and per-speech identity is the onset,
+    // not the pop time.
     int32_t generation = -1;
-    const int result = processor->waitForEvent(static_cast<int32_t>(timeoutMs), &generation);
+    int64_t raisedAtMs = -1;
+    const int result = processor->waitForEvent(static_cast<int32_t>(timeoutMs), &generation, &raisedAtMs);
     gVadProcessor.release();
     if (generationOut != nullptr && env->GetArrayLength(generationOut) > 0) {
         jlong value = static_cast<jlong>(generation);
         env->SetLongArrayRegion(generationOut, 0, 1, &value);
+    }
+    if (raisedAtMsOut != nullptr && env->GetArrayLength(raisedAtMsOut) > 0) {
+        jlong value = static_cast<jlong>(raisedAtMs);
+        env->SetLongArrayRegion(raisedAtMsOut, 0, 1, &value);
     }
     return result;
 }

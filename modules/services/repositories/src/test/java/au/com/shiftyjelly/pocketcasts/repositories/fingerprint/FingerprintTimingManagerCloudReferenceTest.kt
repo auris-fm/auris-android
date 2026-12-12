@@ -24,6 +24,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -61,6 +62,9 @@ class FingerprintTimingManagerCloudReferenceTest {
             cloudFetcher = fetcher,
             cloudReferenceStore = store,
             decodePolicy = decodePolicy,
+            generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
         )
     }
 
@@ -163,6 +167,9 @@ class FingerprintTimingManagerCloudReferenceTest {
                     cloudFetcher = fetcher,
                     cloudReferenceStore = store,
                     decodePolicy = mock(FingerprintDecodePolicy::class.java),
+                    generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
                 )
 
                 val payload = runBlocking {
@@ -220,6 +227,9 @@ class FingerprintTimingManagerCloudReferenceTest {
                     cloudFetcher = fetcher,
                     cloudReferenceStore = store,
                     decodePolicy = mock(FingerprintDecodePolicy::class.java),
+                    generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                on { isAllowed() } doReturn true
+            }
                 )
                 // Corrupt stored entry: a 304 against it must not trust it.
                 store.save("ep_retry", "not json".toByteArray(), "\"stale\"")

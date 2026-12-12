@@ -71,7 +71,11 @@ private const val WAKE_ONLY_TOLERANCE_MS = 120
  * hand the stream to the engine until [await] returns true; until then the stream is still the
  * caller's to close, so a start that never attaches cannot leave a hot microphone behind.
  */
-class CaptureAttachment internal constructor(private val attached: CompletableDeferred<Boolean>) {
+class CaptureAttachment internal constructor(
+    private val attached: CompletableDeferred<Boolean>,
+    /** The engine's session job; its liveness IS the engine running. */
+    val session: kotlinx.coroutines.Job,
+) {
     suspend fun await(): Boolean = attached.await()
 }
 
@@ -233,6 +237,12 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
+    /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
+     *  raised the event (and stamped it) on the audio thread, so the value is the physical
+     *  onset even if a previous segment's recognition delays this event's processing. */
+    @Volatile
+    private var utteranceSpeechOnsetMs: Long = 0L
+
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
 
@@ -298,6 +308,10 @@ class VoiceAsrEngine @Inject constructor(
         // state the pipeline no longer backs. The job ends on an intentional stop too; the caller
         // scopes the reaction to its start generation so only an unexpected end is acted on.
         onTerminated: () -> Unit = {},
+        // Invoked just before the attachment is reported as complete, IN THE ORDER IT
+        // HAPPENED: the lifecycle owner receives the attach event before any termination that
+        // follows, so an attach-then-die sequence is never mistaken for a failed start.
+        onAttached: () -> Unit = {},
     ): CaptureAttachment {
         this.backend = backend
         this.currentMode = listeningMode
@@ -345,6 +359,7 @@ class VoiceAsrEngine @Inject constructor(
                 Timber.e("[VoicePipeline] capture attach failed — not listening")
                 return@launch
             }
+            onAttached()
             attached.complete(true)
             // A Bluetooth candidate is acquired before the engine starts; the stream opened
             // by acquisition is the one this pipeline attaches to. Opening SCO here would
@@ -360,6 +375,16 @@ class VoiceAsrEngine @Inject constructor(
                 voiceAudioProcessor.startProcessing().collect { result ->
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
+                            // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
+                            // carries the onset time the VAD stamped where it fired on the audio
+                            // thread — processed here whenever the sequential flow reaches it
+                            // (a previous segment's recognition may delay that), but never
+                            // re-derived from the processing time. Independent of the barge-in
+                            // gate below, whose verdict may reject or never run. The onset rides
+                            // the utterance's cloud intent, and the sink compares it against its
+                            // render time: an utterance whose speech started at or before the
+                            // failure's render is the late tail; later speech submits.
+                            utteranceSpeechOnsetMs = result.startedAtMs
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -608,7 +633,7 @@ class VoiceAsrEngine @Inject constructor(
         ownedProcessingJobs[started] = Unit
         started.invokeOnCompletion { cause -> outcomes[started] = cause ?: CLEAN_COMPLETION }
         Timber.i("[VoicePipeline] engine start requested backend=%s mode=%s", backend::class.simpleName, listeningMode)
-        return CaptureAttachment(attached)
+        return CaptureAttachment(attached, started)
     }
 
     // THE EXECUTOR'S ACTUAL RESULT for a dispatched intent (spec audit): called by whoever ran the
@@ -1368,6 +1393,10 @@ class VoiceAsrEngine @Inject constructor(
         // the window that opened during the wait, so a request issued before a successor wake would
         // act as though it belonged to the successor.
         val windowAtRequest = gracePeriodSignal.capturedGeneration()
+        // PER-SPEECH IDENTITY, frozen BEFORE the recognition suspends, like the window above:
+        // a SpeechStarted that lands while recognition runs is the NEXT speech and must not
+        // re-stamp this utterance.
+        val speechOnsetAtRequest = utteranceSpeechOnsetMs
         // THE ADMITTED IDENTITY arrives from capture admission (TranscribeRequest.admittedId),
         // minted BEFORE ASR/trim/translation so every diagnostic from that point forward names
         // the same request. A retry of the same request reuses this value; two separate user acts
@@ -1400,6 +1429,8 @@ class VoiceAsrEngine @Inject constructor(
                         intent.copy(
                             request = input.sourceTranscript ?: input.routerTranscript,
                             sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                            // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
+                            speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                         )
                     } else {
                         intent
@@ -1515,6 +1546,8 @@ class VoiceAsrEngine @Inject constructor(
                         // logical request as the recognition it follows, so a retry of that request
                         // names one identity rather than two.
                         logicalRequestId = admittedId,
+                        // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
+                        speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,
                 )

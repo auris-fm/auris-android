@@ -55,6 +55,8 @@ class VoiceSharingAccountOperations(
     private val api: VoiceSharingAccountApi,
     private val state: VoiceSharingAccountState,
     private val currentAccountName: () -> String?,
+    /** Live owner-session generation, so a bound withdrawal is refused when the session moved. */
+    private val currentSession: () -> Long = { 0L },
     private val aurisToken: au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding,
     private val onCredentialInvalid: () -> Unit = {},
     private val onAurisCredentialRefused: suspend () -> Unit = { aurisToken.refreshToken() },
@@ -99,12 +101,18 @@ class VoiceSharingAccountOperations(
         enrolled: Boolean,
         acceptedDisclosureVersion: String?,
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedAccount: String? = null,
+        admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
-        val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null)
+        // A stale admission is refused at the boundary, before anything goes on the wire.
+        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+            return VoiceSharingMutationResult.Failure
+        }
+        val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null, admittedAccount, admittedSession)
             ?: return VoiceSharingMutationResult.Failure
         return when (val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }) {
-            is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard)
+            is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard, admittedAccount)
             is Outcome.Done, is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
         }
     }
@@ -122,11 +130,26 @@ class VoiceSharingAccountOperations(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
     ): VoiceSharingMutationResult = setVoiceSharing(enrolled = true, acceptedDisclosureVersion = acceptedDisclosureVersion, applyUnderGuard = applyUnderGuard)
 
-    suspend fun withdraw(applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() }): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard)
+    /**
+     * [admittedAccount] is the account the user's tap was admitted for. The withdrawal is issued and
+     * applied ONLY while that account still owns the session — the identity is resolved once here at
+     * issue time and checked again at apply time, so an account switch after the tap can never send
+     * or persist a withdrawal for the replacement account.
+     */
+    suspend fun withdraw(
+        applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedAccount: String? = null,
+        admittedSession: Long? = null,
+    ): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount, admittedSession = admittedSession)
 
-    private fun appliedOrFailure(json: String, issued: Issued, applyUnderGuard: (() -> Boolean) -> Boolean): VoiceSharingMutationResult {
+    private fun appliedOrFailure(
+        json: String,
+        issued: Issued,
+        applyUnderGuard: (() -> Boolean) -> Boolean,
+        admittedAccount: String? = null,
+    ): VoiceSharingMutationResult {
         val projection = state.parseProjection(json) ?: return VoiceSharingMutationResult.Failure
-        return if (apply(json, issued, fromRefresh = false, applyUnderGuard = applyUnderGuard)) {
+        return if (apply(json, issued, fromRefresh = false, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount)) {
             VoiceSharingMutationResult.Applied(projection)
         } else {
             VoiceSharingMutationResult.Failure
@@ -145,7 +168,26 @@ class VoiceSharingAccountOperations(
         issued: Issued,
         fromRefresh: Boolean,
         applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
+        admittedAccount: String? = null,
     ): Boolean {
+        // A REFRESH answer is checked and persisted under the publication lock, the same scope the
+        // tap-time WITHDRAWN write takes: without it, a refresh that passed its
+        // WITHDRAWN check just before the tap could persist ENROLLED just after it and reopen
+        // collection. Mutation answers keep the fence as their guard (see below).
+        if (fromRefresh) return state.underPublicationLock { applyInternal(json, issued, fromRefresh = true, applyUnderGuard) }
+        return applyInternal(json, issued, fromRefresh = false, applyUnderGuard, admittedAccount)
+    }
+
+    private fun applyInternal(
+        json: String,
+        issued: Issued,
+        fromRefresh: Boolean,
+        applyUnderGuard: (() -> Boolean) -> Boolean = { it() },
+        admittedAccount: String? = null,
+    ): Boolean {
+        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+            return false // the tap's account no longer owns the session: never apply onto it
+        }
         // ONE account read for the whole decision (bot review 5f2dd8e55b): a second read could
         // land after an account switch and persist the old account's answer under the new one.
         val account = currentAccountName()
@@ -214,12 +256,26 @@ class VoiceSharingAccountOperations(
         val publication: Long,
     )
 
-    private suspend fun issue(route: Route, disclosureVersion: String?): IssuedRequest? {
+    private suspend fun issue(
+        route: Route,
+        disclosureVersion: String?,
+        admittedAccount: String? = null,
+        admittedSession: Long? = null,
+    ): IssuedRequest? {
+        // ONE identity snapshot for the whole issue: the admitted account AND session (when bound)
+        // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
+        // live after the acquisition suspension — otherwise a switch in the gap would put another
+        // account's credential on the wire for this account's request.
+        fun stale(snapshotAccount: String?): Boolean =
+            (admittedAccount != null && snapshotAccount != admittedAccount) ||
+                (admittedSession != null && admittedSession != currentSession())
+
         val accountName = currentAccountName()
+        if (stale(accountName)) return null
         val bearer = aurisBearer() ?: return null
         // The account can change while the bearer is being obtained; never rebind one account's
         // credential to another.
-        if (currentAccountName() != accountName) return null
+        if (currentAccountName() != accountName || stale(accountName)) return null
         val op = frozen(bearer, route, disclosureVersion) ?: return null
         return IssuedRequest(op, Issued(accountName, state.publicationCount()))
     }

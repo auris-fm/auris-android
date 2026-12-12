@@ -770,6 +770,38 @@ check('each download attempt keeps its outer wall clock (a silent server cannot 
   raised.is_a?(Timeout::Error) && elapsed < 10 && !File.exist?("#{out_path}.part")
 end
 
+check('a finished download logs the real size, duration and average rate; a failed one logs no summary') do
+  header = apk_header(1000)
+  chunker = proc { |sock| sock.write(('x' * 999 + 'x')) }
+  server, acceptor, port = start_slow_server(header, chunker: chunker)
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 5
+  svc.client_options.read_timeout_sec = 30
+  out_path = File.join(dir, 'summary.apk')
+  _r, out, _e = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF) }
+  stop_server(server, acceptor)
+  success = out.include?('downloaded 1000 bytes in')
+
+  header2 = apk_header(500)
+  failer = proc { |sock| sleep 300 }
+  server2, acceptor2, port2 = start_slow_server(header2, chunker: failer)
+  svc2 = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc2.root_url = "http://127.0.0.1:#{port2}/"
+  svc2.client_options.open_timeout_sec = 5
+  svc2.client_options.read_timeout_sec = 3
+  out_path2 = File.join(dir, 'summary-fail.apk')
+  _r2, out2, _e2 = capture do
+    begin
+      download_universal_apk(svc2, 9616, 'dl-1', out_path2, attempts: 1, backoff: ZERO_BACKOFF)
+    rescue StandardError
+      nil
+    end
+  end
+  stop_server(server2, acceptor2)
+  success && !out2.include?('downloaded')
+end
+
 check('the download cap is env-overridable and must be positive') do
   body = File.read(SCRIPT)
   body.include?('FETCH_PLAY_DOWNLOAD_CAP_SECONDS')

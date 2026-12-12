@@ -33,6 +33,17 @@ if ! command -v rclone >/dev/null 2>&1; then
   echo "--- tools: rclone ${RCLONE_VERSION} installed"
 fi
 
+# Layout check, a function so its control can call it directly on a
+# fixture: the pinned tarball must unpack x64/bin/ruby at the toolcache
+# path. Returns 1, naming the path and listing the tarball's layout.
+check_ruby_layout() {
+  if [ ! -x "$1/bin/ruby" ]; then
+    echo "FAIL: no ruby at $1/bin/ruby after unpack; tarball layout:" >&2
+    tar -tzf "$2" 2>/dev/null | head >&2 || true
+    return 1
+  fi
+}
+
 # --- pinned Ruby ---------------------------------------------------------
 # One interpreter for all release steps. When PATH does not already resolve
 # .ruby-version's interpreter (the hosted image's system ruby is older),
@@ -41,14 +52,12 @@ fi
 # on PATH. Digest is GitHub's own release-API asset digest (computed on
 # GitHub's servers; this repo's link cannot pull 41 MB untruncated).
 # Verify BEFORE unpacking; fail closed on mismatch.
-# overridden by the wrong-layout control, which must extract off /opt
-RUBY_DIR="${AURIS_RUBY_DIR:-/opt/hostedtoolcache/Ruby/3.4.9/x64}"
+RUBY_DIR="/opt/hostedtoolcache/Ruby/3.4.9/x64"
 WANT_RUBY="$(cat .ruby-version)"
 HAVE_RUBY="$(ruby -v 2>/dev/null | awk '{print $2}' | sed 's/p[0-9]*$//')" || HAVE_RUBY=""
 if [ "$HAVE_RUBY" != "$WANT_RUBY" ] && [ ! -x "$RUBY_DIR/bin/ruby" ]; then
   RTGZ="ruby-3.4.9-ubuntu-24.04-x64.tar.gz"
-  # overridden by the wrong-layout control, which serves its own fixture
-  RUBY_SHA256="${AURIS_RUBY_SHA256:-5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f}"
+    RUBY_SHA256="5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f"
   curl --fail --silent --show-error --retry 3 --retry-delay 5 --location \
     -o "$RTGZ" \
     "https://github.com/ruby/ruby-builder/releases/download/ruby-3.4.9/${RTGZ}"
@@ -63,13 +72,7 @@ if [ "$HAVE_RUBY" != "$WANT_RUBY" ] && [ ! -x "$RUBY_DIR/bin/ruby" ]; then
   # relocatable). Known layout; no search.
   mkdir -p "$(dirname "$RUBY_DIR")"
   tar -xzf "$RTGZ" -C "$(dirname "$RUBY_DIR")"
-  if [ ! -x "$RUBY_DIR/bin/ruby" ]; then
-    echo "FAIL: no ruby at ${RUBY_DIR}/bin/ruby after unpack; tarball layout:" >&2
-    tar -tzf "$RTGZ" 2>/dev/null | head >&2 || true
-    rm -f "$RTGZ"
-    rm -f "$RTGZ"
-    exit 1
-  fi
+  check_ruby_layout "$RUBY_DIR" "$RTGZ" || { rm -f "$RTGZ"; exit 1; }
   rm -f "$RTGZ"
   echo "--- tools: ruby 3.4.9 extracted"
   "$RUBY_DIR/bin/gem" install bundler -v 4.0.17 --no-document \

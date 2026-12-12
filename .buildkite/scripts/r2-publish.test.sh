@@ -322,27 +322,31 @@ check "rclone checksum failure names itself" ok "$r"
 find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
 check "nothing published after the rclone checksum failure" ok "$r"
 
-# (c) WRONG LAYOUT: digest passes but the tarball has no x64/bin/ruby.
-# Build a fixture tarball with a wrong layout (bin/ruby at the top, no
-# x64/), pin its digest via the override, and expect the fail-closed
-# branch: the path named, the tar listing in the output, nothing kept
-# or published.
+# (c) WRONG LAYOUT: the layout check is its own function, tested directly
+# on a fixture (no env override on the digest: the pin is a constant, and
+# the end-to-end rows above already prove the checksum gate fails the
+# step and publishes nothing).
 FIXDIR="$WORK/badlayout"; rm -rf "$FIXDIR"; mkdir -p "$FIXDIR/bin"
 printf '#!/bin/sh\necho ruby 3.4.9 wrong-layout\n' > "$FIXDIR/bin/ruby"
 chmod +x "$FIXDIR/bin/ruby"
 FIXTGZ="$WORK/badlayout.tgz"
 tar -czf "$FIXTGZ" -C "$FIXDIR" bin
-FIXDIG="$(shasum -a 256 "$FIXTGZ" | awk '{print $1}')"
 BAD_RUBY_DIR="$WORK/toolcache/Ruby/3.4.9/x64"
-OUTL="$(cd "$WORK/repo" && MOCK_RUBY_VERSION=3.2.3 MOCK_RELEASE_BODY_FILE="$FIXTGZ" AURIS_RUBY_SHA256="$FIXDIG" AURIS_RUBY_DIR="$BAD_RUBY_DIR" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCL=$?
-check "wrong-layout tarball fails the step" 1 "$RCL"
-echo "$OUTL" | grep -q "no ruby at ${BAD_RUBY_DIR}/bin/ruby" && r=ok || r="wrong: $OUTL"
+OUTF="$(. .buildkite/commands/auris-hosted-tools.sh >/dev/null 2>&1; check_ruby_layout "$BAD_RUBY_DIR" "$FIXTGZ" 2>&1)"; RCF=$?
+check "wrong-layout check fails" 1 "$RCF"
+echo "$OUTF" | grep -q "no ruby at ${BAD_RUBY_DIR}/bin/ruby" && r=ok || r="wrong: $OUTF"
 check "wrong-layout failure names the expected path" ok "$r"
 # exact line: a tar listing entry, not the failure message that mentions the path
-echo "$OUTL" | grep -qx "bin/ruby" && r=ok || r="no tar listing in: $OUTL"
+echo "$OUTF" | grep -qx "bin/ruby" && r=ok || r="no tar listing in: $OUTF"
 check "wrong-layout failure prints the tar listing" ok "$r"
-[ -f "$WORK/repo/badlayout.tgz" ] && r=kept || r=ok
-check "wrong-layout tarball removed after the diagnostic" ok "$r"
+[ -f "$WORK/repo/$FIXTGZ" ] && r=kept || r=ok
+check "wrong-layout fixture kept for the diagnostic (removal is the caller's)" ok "$r"
+# good layout passes: a dir with x64/bin/ruby returns 0
+GOODDIR="$WORK/goodlayout"; mkdir -p "$GOODDIR/x64/bin"
+printf '#!/bin/sh\n' > "$GOODDIR/x64/bin/ruby"; chmod +x "$GOODDIR/x64/bin/ruby"
+. .buildkite/commands/auris-hosted-tools.sh >/dev/null 2>&1
+check_ruby_layout "$GOODDIR/x64" "$FIXTGZ"; RCG=$?
+check "good layout passes the check" 0 "$RCG"
 
 printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 

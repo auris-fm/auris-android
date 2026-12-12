@@ -14,14 +14,21 @@ PLAY_SHA256="${3:?Play app-signing SHA-256 pin required}"
 
 # Pinned build-tools version: the newest-pick could silently change the
 # tool that signs the verdict, and the old $HOME macOS fallback never
-# exists on the hosted Linux image. Fail closed, listing what IS there.
-AURIS_BUILD_TOOLS_VERSION="${AURIS_BUILD_TOOLS_VERSION:-36.0.0}"
-BT="${ANDROID_HOME:?ANDROID_HOME must be set}/build-tools/${AURIS_BUILD_TOOLS_VERSION}"
-if [ ! -x "${BT}/apksigner" ]; then
-  echo "FAIL: apksigner not at ${BT}/apksigner (AURIS_BUILD_TOOLS_VERSION=${AURIS_BUILD_TOOLS_VERSION}); available:" >&2
-  ls -1 "${ANDROID_HOME:?}/build-tools" 2>&1 | sed 's/^/  build-tools\//' >&2
-  exit 1
-fi
+# exists on the hosted Linux image. The pin is a constant -- no
+# environment read -- and the check is a function taking the version, so
+# a control can call it directly. Fail closed, listing what IS there.
+AURIS_BUILD_TOOLS_VERSION="36.0.0"
+
+require_apksigner() {
+  local bt="${ANDROID_HOME:?ANDROID_HOME must be set}/build-tools/$1"
+  if [ ! -x "${bt}/apksigner" ]; then
+    echo "FAIL: apksigner not at ${bt}/apksigner (pinned build-tools $1); available:" >&2
+    ls -1 "${ANDROID_HOME:?}/build-tools" 2>&1 | sed 's/^/  build-tools\//' >&2
+    return 1
+  fi
+  BT="$bt"
+}
+require_apksigner "$AURIS_BUILD_TOOLS_VERSION" || exit 1
 APKSIGNER="$BT/apksigner"
 AAPT2="$BT/aapt2"
 

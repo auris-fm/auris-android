@@ -18,12 +18,9 @@ mkdir -p "$WORK/sdk/build-tools/35.0.0" "$WORK/sdk/build-tools/36.0.0" "$WORK/re
 cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
 printf 'apk-bytes' > "$WORK/app.apk"
 export ANDROID_HOME="$WORK/sdk"
-# the script pins 36.0.0 (AURIS_BUILD_TOOLS_VERSION default); the suite
-# overrides it to point at the stubbed 35.0.0
-# 36.0.0 deliberately has NO apksigner: the default-pin row proves the
-# fail-closed listing
-mkdir -p "$WORK/sdk/build-tools/36.0.0"
-export AURIS_BUILD_TOOLS_VERSION=35.0.0
+# the script's pin is a constant (36.0.0): no env override, the stub
+# pair must live at the pinned path. 35.0.0 stays present as the
+# alternative the fail-closed listing must show.
 PIN="AA:BB:CC"
 
 # Stub apksigner: emits a chosen REAL output shape. The shapes below are copied from actual
@@ -54,6 +51,9 @@ cat > "$WORK/sdk/build-tools/35.0.0/aapt2" <<'STUB'
 echo "package: name='fm.auris' versionCode='${VC:-9522}' versionName='8.20'"
 STUB
 chmod +x "$WORK/sdk/build-tools/35.0.0/aapt2"
+# the pinned 36.0.0 carries the same stub pair
+cp "$WORK/sdk/build-tools/35.0.0/apksigner" "$WORK/sdk/build-tools/36.0.0/apksigner"
+cp "$WORK/sdk/build-tools/35.0.0/aapt2" "$WORK/sdk/build-tools/36.0.0/aapt2"
 
 # --- Real output shapes -------------------------------------------------------------
 # 36.1.0, single signer, no stamp.
@@ -254,17 +254,25 @@ run good 9522 9522 hybrid-wrongapp
 printf '%s' "$OUT" | grep -qE "APK size: [0-9]+ bytes" && r=ok || r=missing
 check "byte count survives a FAILED comparison" ok "$r"
 
-# Default pin exercised: with the override unset the script must look at
-# build-tools/36.0.0, find no apksigner there, fail closed and LIST the
-# available versions (35.0.0 among them).
+# Pin exercised for real: with the pinned 36.0.0 apksigner removed the
+# script must fail closed, name the pinned path and LIST the available
+# versions (35.0.0 among them). The stub is restored for later rows.
 # the APK existence check precedes the tool check, so pass a real file
 printf 'apk' > "$WORK/not-an-apk.bin"
-OUT2="$(env -u AURIS_BUILD_TOOLS_VERSION ./.buildkite/scripts/verify-play-apk.sh "$WORK/not-an-apk.bin" 1 deadbeef 2>&1)"; RC2=$?
-check "unset override fails the step" 1 "$RC2"
+rm "$WORK/sdk/build-tools/36.0.0/apksigner"
+OUT2="$(./.buildkite/scripts/verify-play-apk.sh "$WORK/not-an-apk.bin" 1 deadbeef 2>&1)"; RC2=$?
+check "missing pinned apksigner fails the step" 1 "$RC2"
 echo "$OUT2" | grep -q "apksigner not at .*build-tools/36.0.0/apksigner" && r=ok || r="wrong: $OUT2"
-check "unset override names the pinned path" ok "$r"
+check "failure names the pinned path" ok "$r"
 echo "$OUT2" | grep -q "build-tools/35.0.0" && r=ok || r="wrong: $OUT2"
-check "unset override lists the available versions" ok "$r"
+check "failure lists the available versions" ok "$r"
+cp "$WORK/sdk/build-tools/35.0.0/apksigner" "$WORK/sdk/build-tools/36.0.0/apksigner"
+
+# The pin ignores the environment: an env version with no tool on disk
+# must change nothing (the stub pair is at the pinned 36.0.0; a script
+# that READS the env override would fail here).
+OUT3="$(cd "$WORK/repo" && MODE=good VC=9522 SHAPE_FILE="$WORK/shape-plain" AURIS_BUILD_TOOLS_VERSION=34.0.0 bash .buildkite/scripts/verify-play-apk.sh "$WORK/app.apk" 9522 "$PIN" 2>&1)"; RC3=$?
+check "env override on the pin is ignored" 0 "$RC3"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

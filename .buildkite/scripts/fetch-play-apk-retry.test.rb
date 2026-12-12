@@ -2,7 +2,7 @@
 # runner's unstable link to androidpublisher.googleapis.com.
 #
 # The runner's direct path to Google hosts randomly resets TLS mid-call
-# (#116/#core:#116, build 141): Net::HTTP then sits in its read timeout until
+# (seen on release build 141): Net::HTTP then sits in its read timeout until
 # the job is killed, printing nothing. The fetcher must therefore (a) set
 # bounded client timeouts, (b) retry the retryable failures with backoff and a
 # progress line per attempt, (c) give up with a clear error after the last
@@ -295,8 +295,8 @@ check('an empty download is treated as retryable, then fatal with the .part remo
 end
 
 check('an empty FIRST attempt is retried and a later attempt succeeds') do
-  # reviewer on PR 181: the empty body must RETRY, not abort -- a connection
-  # that dies before the first byte is the same dropped link as a reset.
+  # The empty body must RETRY, not abort: a connection that dies before the
+  # first byte is the same dropped link as a reset.
   svc = EmptyThenGoodService.new
   out_path = File.join(dir, 'c.apk')
   _r, out, err = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF) }

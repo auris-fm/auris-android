@@ -2,14 +2,14 @@
 # Control for the SENTRY-UPLOAD PROOF gate: a failed Sentry upload inside the
 # release build must FAIL the release step.
 #
-# On build 139 (#core:#116) both upload tasks -- :app:sentryUploadSourceBundleRelease
+# On release build 139 both upload tasks -- :app:sentryUploadSourceBundleRelease
 # and :app:uploadSentryProguardMappingsRelease -- died on "curl: (6) Could not
 # resolve host: sentry.io", yet the gradle build (and the Buildkite step) came
 # out green: the Sentry gradle plugin logs upload failures instead of failing
 # the task, so gradle's exit code certifies nothing about the uploads. The
 # proof gate reads the captured gradle log and refuses to pass unless each of
 # the two tasks ran AND its section carries sentry-cli's own success outcome
-# with no failure markers -- the same standard the #116 Sentry proof used
+# with no failure markers -- sentry-cli's own words are the only proof.
 # ("Nothing to upload, all files are on the server" or an explicit upload line).
 # The release command tees gradle's output to the log the gate reads.
 

@@ -78,7 +78,7 @@ Add --log-level=[info|debug] or export SENTRY_LOG_LEVEL=[info|debug] to see more
 Please attach the full debug log to all bug reports.
 LOG
 }
-cat > "$TMP/curl6-sourcebundle.log" <<LOG
+cat > "$TMP/failure-sourcebundle.log" <<LOG
 $(real_failure_section sentryUploadSourceBundleRelease)
 
 > Task :app:uploadSentryProguardMappingsRelease
@@ -86,7 +86,7 @@ $(real_failure_section sentryUploadSourceBundleRelease)
 
 BUILD SUCCESSFUL in 27m
 LOG
-cat > "$TMP/curl6-proguard.log" <<LOG
+cat > "$TMP/failure-proguard.log" <<LOG
 > Task :app:sentryUploadSourceBundleRelease
 > Uploaded 1 missing debug information file
 

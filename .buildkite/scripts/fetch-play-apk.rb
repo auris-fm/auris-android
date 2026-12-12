@@ -65,7 +65,21 @@ def configure_client(service)
   # the instrumented build show whether the proxy path is where it sat.
   proxy = [ENV['https_proxy'], ENV['HTTPS_PROXY'], ENV['all_proxy'], ENV['ALL_PROXY']].compact.first
   service.client_options.proxy_url = proxy
-  puts "Play API client proxy: #{proxy || 'none (direct)'}"
+  # A proxy URL may embed credentials (user:pass@host); the log shows only
+  # scheme://host:port -- never the userinfo -- and a value that does not
+  # parse as scheme://host:port is never logged raw at all. The client still
+  # gets the raw URL either way.
+  parsed = begin
+    URI.parse(proxy.to_s)
+  rescue StandardError
+    nil
+  end
+  proxy_label = if parsed && parsed.host && parsed.scheme
+                  "#{parsed.scheme}://#{parsed.host}:#{parsed.port}"
+                else
+                  '(unparseable proxy URL)'
+                end
+  puts "Play API client proxy: #{proxy ? proxy_label : 'none (direct)'}"
   service
 end
 

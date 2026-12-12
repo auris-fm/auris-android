@@ -6,11 +6,7 @@
 
 cd "$(dirname "$0")/../.."
 
-# pipefail on its own line: a combined shebang form (#!/bin/bash -euo pipefail)
-# reaches bash as ONE argument on Linux, so -o would take the script path as its
-# option name, where a shebang reaches the interpreter as one argument).
-# pipefail is what keeps a failed gradle failing
-# through the tee below.
+# pipefail keeps a failed gradle failing through the tee below.
 set -o pipefail
 
 # Assert the pinned interpreter before anything uses it: the base64 decode below runs ruby,
@@ -184,7 +180,8 @@ env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTP
   ./gradlew :app:bundleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee "$GRADLE_LOG"
 
 # Sentry-upload proof gate: the plugin logs upload failures instead of failing
-# its tasks (build 139 passed with both uploads dead on curl error 6), so the
+# its tasks (build 139 passed with both uploads dead on sentry-cli's
+# "[6] Couldn't resolve host name"), so the
 # gate audits the two upload sections in the captured log and fails the step
 # unless sentry-cli's own output proves each upload. pipefail above keeps a
 # failed gradle failing through the tee.

@@ -223,6 +223,42 @@ check('configure_client sets proxy_url from the proxy env (explicit, not inherit
   with_proxy == 'http://127.0.0.1:7890' && no_proxy.nil?
 end
 
+check('the proxy log line never carries userinfo credentials') do
+  # A proxy URL can embed credentials (http://user:pass@host:port); the log
+  # must show only scheme://host:port -- never the userinfo.
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  old = ENV.to_h.slice('https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY')
+  out_text = nil
+  begin
+    ENV['https_proxy'] = 'http://secretuser:secretpass@proxy.internal:3128'
+    _r, o, _e = capture { configure_client(svc) }
+    out_text = o
+  ensure
+    old.each { |k, v| ENV[k] = v }
+  end
+  !out_text.nil? && out_text.include?('proxy.internal:3128') &&
+    !out_text.include?('secretuser') && !out_text.include?('secretpass')
+end
+
+check('a scheme-less proxy URL is never logged raw, but the client still gets it') do
+  # 'user:pass@host:port' parses as a URI with scheme="user" and no host; the
+  # log must print (unparseable) rather than any form of the raw value.
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  old = ENV.to_h.slice('https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY')
+  out_text = nil
+  raw = 'secretuser2:secretpass2@proxy.internal:3128'
+  begin
+    ENV['https_proxy'] = raw
+    _r, o, _e = capture { configure_client(svc) }
+    out_text = o
+    applied = svc.client_options.proxy_url
+  ensure
+    old.each { |k, v| ENV[k] = v }
+  end
+  !out_text.nil? && !out_text.include?('secretuser2') && !out_text.include?('secretpass2') &&
+    !out_text.include?(raw) && applied == raw
+end
+
 check('client timeouts are bounded (open 20s, read 60s: retries must fit the step)') do
   svc = configure_client(Google::Apis::AndroidpublisherV3::AndroidPublisherService.new)
   svc.client_options.open_timeout_sec == 20 && svc.client_options.read_timeout_sec == 60

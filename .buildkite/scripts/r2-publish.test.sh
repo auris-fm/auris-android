@@ -115,7 +115,13 @@ done
 # checksum controls below prove the step fails closed on a wrong digest,
 # so the mock must hand out bytes that do not match the pinned digests.
 case "$*" in
-  *releases/download/*) [ -n "$out" ] && printf 'tampered-bytes' > "$out"; exit 0 ;;
+  *releases/download/*)
+    [ -n "$out" ] || exit 0
+    # MOCK_RELEASE_BODY_FILE: serve this exact file instead of tampered
+    # bytes, so the wrong-layout control can ship a digest-pinned fixture.
+    if [ -n "${MOCK_RELEASE_BODY_FILE:-}" ]; then cp "$MOCK_RELEASE_BODY_FILE" "$out"
+    else printf 'tampered-bytes' > "$out"; fi
+    exit 0 ;;
 esac
 if [ -n "${MOCK_CURL_FAIL_BODY:-}" ]; then
   # Like curl -o: the error body goes to the output file on ANY status.
@@ -315,6 +321,28 @@ echo "$OUTR" | grep -q "rclone zip failed the checksum" && r=ok || r="wrong: $OU
 check "rclone checksum failure names itself" ok "$r"
 find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
 check "nothing published after the rclone checksum failure" ok "$r"
+
+# (c) WRONG LAYOUT: digest passes but the tarball has no x64/bin/ruby.
+# Build a fixture tarball with a wrong layout (bin/ruby at the top, no
+# x64/), pin its digest via the override, and expect the fail-closed
+# branch: the path named, the tar listing in the output, nothing kept
+# or published.
+FIXDIR="$WORK/badlayout"; rm -rf "$FIXDIR"; mkdir -p "$FIXDIR/bin"
+printf '#!/bin/sh\necho ruby 3.4.9 wrong-layout\n' > "$FIXDIR/bin/ruby"
+chmod +x "$FIXDIR/bin/ruby"
+FIXTGZ="$WORK/badlayout.tgz"
+tar -czf "$FIXTGZ" -C "$FIXDIR" bin
+FIXDIG="$(shasum -a 256 "$FIXTGZ" | awk '{print $1}')"
+BAD_RUBY_DIR="$WORK/toolcache/Ruby/3.4.9/x64"
+OUTL="$(cd "$WORK/repo" && MOCK_RUBY_VERSION=3.2.3 MOCK_RELEASE_BODY_FILE="$FIXTGZ" AURIS_RUBY_SHA256="$FIXDIG" AURIS_RUBY_DIR="$BAD_RUBY_DIR" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCL=$?
+check "wrong-layout tarball fails the step" 1 "$RCL"
+echo "$OUTL" | grep -q "no ruby at ${BAD_RUBY_DIR}/bin/ruby" && r=ok || r="wrong: $OUTL"
+check "wrong-layout failure names the expected path" ok "$r"
+# exact line: a tar listing entry, not the failure message that mentions the path
+echo "$OUTL" | grep -qx "bin/ruby" && r=ok || r="no tar listing in: $OUTL"
+check "wrong-layout failure prints the tar listing" ok "$r"
+[ -f "$WORK/repo/badlayout.tgz" ] && r=kept || r=ok
+check "wrong-layout tarball removed after the diagnostic" ok "$r"
 
 printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 

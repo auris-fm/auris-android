@@ -139,8 +139,26 @@ steps:
       echo "0e6fa18051e67fc600d803a2dcb10ddedb092247fc6eee61be97f64ec080a13c  $ZIP" | sha256sum --check - \
         || echo "rclone checksum: FAILED"
       unzip -q -o "$ZIP" && install -m 0755 rclone-v1.68.2-linux-amd64/rclone /usr/local/bin/rclone
+      echo "--- ruby install (step's exact commands)"
+      RTGZ="ruby-3.4.9-ubuntu-24.04-x64.tar.gz"
+      curl --fail --silent --show-error --retry 3 --retry-delay 5 --location -o "$RTGZ" \
+        "https://github.com/ruby/ruby-builder/releases/download/ruby-3.4.9/$RTGZ" \
+        || echo "ruby download: FAILED"
+      echo "pin: 5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f"
+      sha256sum "$RTGZ"
+      echo "5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f  $RTGZ" | sha256sum --check - \
+        || echo "ruby checksum: FAILED"
+      mkdir -p /opt/hostedtoolcache/Ruby/3.4.9
+      tar -xzf "$RTGZ" -C /opt/hostedtoolcache/Ruby/3.4.9
+      SRC="$(find /opt/hostedtoolcache/Ruby/3.4.9 -maxdepth 2 -name ruby -path '*/bin/ruby' | head -1 | xargs dirname | xargs dirname)"
+      [ -n "$SRC" ] && [ "$SRC" != "/opt/hostedtoolcache/Ruby/3.4.9/x64" ] && mv "$SRC" /opt/hostedtoolcache/Ruby/3.4.9/x64
+      export PATH="/opt/hostedtoolcache/Ruby/3.4.9/x64/bin:$PATH"
+      gem install bundler -v 4.0.17 --no-document || echo "bundler install: FAILED"
       echo "--- post-install inventory"
       rclone version | head -1 || echo "rclone: STILL MISSING"
+      ruby -v || echo "ruby: STILL MISSING"
+      bundle -v || echo "bundle: STILL MISSING"
+      ruby -ropenssl -rpsych -rzlib -e 'puts :ok' || echo "native extensions: FAILED"
       ls "$ANDROID_HOME/build-tools" 2>&1 | sed 's/^/  build-tools: /'
       ls "$ANDROID_HOME/build-tools/36.0.0/apksigner" 2>/dev/null || echo "apksigner at pinned 36.0.0: MISSING"
       "$ANDROID_HOME/build-tools/36.0.0/apksigner" --version 2>/dev/null | head -1

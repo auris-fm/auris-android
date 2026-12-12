@@ -20,7 +20,9 @@ printf 'apk-bytes' > "$WORK/app.apk"
 export ANDROID_HOME="$WORK/sdk"
 # the script pins 36.0.0 (AURIS_BUILD_TOOLS_VERSION default); the suite
 # overrides it to point at the stubbed 35.0.0
-touch "$WORK/sdk/build-tools/36.0.0/keep"
+# 36.0.0 deliberately has NO apksigner: the default-pin row proves the
+# fail-closed listing
+mkdir -p "$WORK/sdk/build-tools/36.0.0"
 export AURIS_BUILD_TOOLS_VERSION=35.0.0
 PIN="AA:BB:CC"
 
@@ -251,6 +253,18 @@ check "and it fails on the PIN comparison, not on a missing signer" ok "$r"
 run good 9522 9522 hybrid-wrongapp
 printf '%s' "$OUT" | grep -qE "APK size: [0-9]+ bytes" && r=ok || r=missing
 check "byte count survives a FAILED comparison" ok "$r"
+
+# Default pin exercised: with the override unset the script must look at
+# build-tools/36.0.0, find no apksigner there, fail closed and LIST the
+# available versions (35.0.0 among them).
+# the APK existence check precedes the tool check, so pass a real file
+printf 'apk' > "$WORK/not-an-apk.bin"
+OUT2="$(env -u AURIS_BUILD_TOOLS_VERSION ./.buildkite/scripts/verify-play-apk.sh "$WORK/not-an-apk.bin" 1 deadbeef 2>&1)"; RC2=$?
+check "unset override fails the step" 1 "$RC2"
+echo "$OUT2" | grep -q "apksigner not at .*build-tools/36.0.0/apksigner" && r=ok || r="wrong: $OUT2"
+check "unset override names the pinned path" ok "$r"
+echo "$OUT2" | grep -q "build-tools/35.0.0" && r=ok || r="wrong: $OUT2"
+check "unset override lists the available versions" ok "$r"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

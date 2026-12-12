@@ -28,6 +28,30 @@ cp "$DIR/.buildkite/commands/auris-r2-apk.sh" "$WORK/repo/.buildkite/commands/"
 # then test a laxer script than production runs.
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
+# this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
+# fails at that gate and every case below reads as a hand-off defect.
+cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
+mkdir -p "$WORK/repo/pin-bin"
+cat > "$WORK/repo/pin-bin/ruby" <<'PINSTUB'
+#!/bin/bash
+if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
+  echo "ruby $(cat .ruby-version) (fixture) [arm64-darwin]"
+  exit 0
+fi
+exec REAL_RUBY_PLACEHOLDER "$@"
+PINSTUB
+sed -i.bak "s|REAL_RUBY_PLACEHOLDER|$(command -v ruby)|" "$WORK/repo/pin-bin/ruby" && rm -f "$WORK/repo/pin-bin/ruby.bak"
+cat > "$WORK/repo/pin-bin/bundle" <<'PINSTUB'
+#!/bin/bash
+if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
+  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ \t]/,""); print}' Gemfile.lock)"
+  exit 0
+fi
+exit 0
+PINSTUB
+chmod +x "$WORK/repo/pin-bin/ruby" "$WORK/repo/pin-bin/bundle"
+
 printf 'versionName=8.20\nversionCode=9452\n' > "$WORK/repo/version.properties"
 printf 'dummy-apk-bytes-v1' > "$WORK/apk.bin"
 
@@ -121,10 +145,23 @@ MOCK
 chmod +x "$WORK/bin/buildkite-agent"
 
 # Mock bundle exec ruby fetcher: copies the fixture APK into place.
+# ruby stub: PATH already resolving the pinned interpreter is the
+# skip-install path the step takes when the image carries the right ruby
+cat > "$WORK/bin/ruby" <<'RUBYMOCK'
+#!/bin/bash
+[ "$1" = "-v" ] && { echo "ruby 3.4.9 (stub) [x86_64-linux]"; exit 0; }
+exec "$(command -v real-ruby || command -v ruby3 || echo /usr/bin/ruby)" "$@"
+RUBYMOCK
+chmod +x "$WORK/bin/ruby"
+
 cat > "$WORK/bin/bundle" <<'MOCK'
 #!/bin/bash
 # Require `bundle install` before any `bundle exec` (checkout-local
 # vendor/bundle must be prepared in THIS step, like the Play step).
+if [ "$1" = "-v" ]; then
+  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ 	]/,""); print}' "$DIR/Gemfile.lock")"
+  exit 0
+fi
 if [ "$1" = install ]; then touch "$MOCK_BUNDLE_INSTALLED"; exit 0; fi
 if [ "$1 $2" = "exec ruby" ]; then
   if [ ! -f "$MOCK_BUNDLE_INSTALLED" ]; then
@@ -306,29 +343,6 @@ cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" "$WORK/repo/.buildkite/c
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
 # Both release steps now assert the repo's pinned ruby and bundler before doing any work. This
 # control targets the artifact hand-off, so give the fixture the pinned pair rather than whatever
-# this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
-# fails at that gate and every case below reads as a hand-off defect.
-cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
-cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
-mkdir -p "$WORK/repo/pin-bin"
-cat > "$WORK/repo/pin-bin/ruby" <<'PINSTUB'
-#!/bin/bash
-if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
-  echo "ruby $(cat .ruby-version) (fixture) [arm64-darwin]"
-  exit 0
-fi
-exec REAL_RUBY_PLACEHOLDER "$@"
-PINSTUB
-sed -i.bak "s|REAL_RUBY_PLACEHOLDER|$(command -v ruby)|" "$WORK/repo/pin-bin/ruby" && rm -f "$WORK/repo/pin-bin/ruby.bak"
-cat > "$WORK/repo/pin-bin/bundle" <<'PINSTUB'
-#!/bin/bash
-if [ "$1" = "-v" ] || [ "$1" = "--version" ]; then
-  echo "Bundler version $(awk '/^BUNDLED WITH/{getline; gsub(/[ \t]/,""); print}' Gemfile.lock)"
-  exit 0
-fi
-exit 0
-PINSTUB
-chmod +x "$WORK/repo/pin-bin/ruby" "$WORK/repo/pin-bin/bundle"
 
 # The release step prepares native dependency trees before building; this control targets the
 # artifact hand-off, so stub that preparation with two already-present trees. No clone, no network.

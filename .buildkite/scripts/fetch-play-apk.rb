@@ -16,18 +16,36 @@
 require 'google/apis/androidpublisher_v3'
 require 'googleauth'
 require 'uri'
+require 'timeout'
+
+# Stage lines must reach the job log while the fetch is still running: under
+# Buildkite stdout is a pipe, and Ruby block-buffers it, so unflushed progress
+# would sit in the buffer until exit -- which is exactly when you no longer
+# need it. (Build 142: twelve silent minutes inside the fetch step.)
+$stdout.sync = true
+$stderr.sync = true
 
 PACKAGE = 'fm.auris'.freeze
 
 # Errors that mean "the link dropped mid-call" -- retry these. Permanent
-# protocol failures (4xx/5xx that the client itself surfaces as ClientError /
-# ServerError/ServerError-like) are NOT retried here: the client's own retry
-# handles transient HTTP statuses, and a 4xx will never succeed on a retry.
+# protocol failures that the Google API CLIENT itself surfaces as ClientError /
+# ServerError-like are NOT retried here (the client's own retry handles
+# transient HTTP statuses there, and a 4xx will never succeed on a retry);
+# note this does not cover the TOKEN transport: Signet's RemoteServerError
+# (a 5xx from the token endpoint) IS retried below.
 # A connection that dies before the first byte still "succeeds" at the HTTP
 # layer with a zero-byte file; that is the same dropped link and must retry
 # A 0-byte body MUST be in the retried set: aborting on attempt 1 would make
 # one unlucky connection fatal.
 class EmptyDownloadError < StandardError; end
+
+# The token does NOT go through the API client's bounded options: googleauth
+# fetches it via Signet/Faraday with its own client, so a reset or hang there
+# surfaces as Faraday or Signet errors. Both are locked dependencies of
+# googleauth, so they are required plainly -- a missing gem must fail the
+# load, not silently strip the token stage of its retries.
+require 'faraday'
+require 'signet/oauth_2/client'
 
 RETRYABLE_ERRORS = [
   Errno::ECONNRESET,
@@ -39,10 +57,37 @@ RETRYABLE_ERRORS = [
   Net::ReadTimeout,
   Google::Apis::TransmissionError,
   EmptyDownloadError,
+  Timeout::Error,
+  # RemoteServerError is Signet's 5xx class from the token endpoint.
+  # AuthorizationError (Signet's 400/401/403 class) stays out: a bad key or
+  # revoked account is permanent and must fail on attempt 1, never retry.
+  # A non-2xx like 429 arrives as UnexpectedStatusError and is not retried.
+  Faraday::ConnectionFailed,
+  Faraday::TimeoutError,
+  Signet::RemoteServerError,
 ].freeze
 
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_SECONDS = [2, 8].freeze
+# Each attempt is bounded from OUTSIDE by a wall-clock timeout, because some
+# transports ignore the client's open/read timeouts (the token fetch does).
+# Worst case is attempts x (limit + backoff); 90 s keeps three attempts well
+# inside the release step's time budget. Env-overridable so controls can run
+# it in seconds instead of minutes.
+DEFAULT_PER_ATTEMPT_SECONDS = begin
+  parsed = Integer(ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] || 90)
+  # Timeout.timeout(0) means NO timeout, so a 0 or negative value would
+  # silently reinstate the unlimited hang this bound exists to prevent.
+  if parsed.positive?
+    parsed
+  else
+    warn "FETCH_PLAY_PER_ATTEMPT_SECONDS=#{parsed} is not a positive number of seconds; using 90"
+    90
+  end
+rescue ArgumentError
+  warn "FETCH_PLAY_PER_ATTEMPT_SECONDS is not an integer; using 90"
+  90
+end.freeze
 
 def die(msg)
   warn "FAIL: #{msg}"
@@ -85,18 +130,36 @@ end
 
 # One progress line per attempt, backoff between attempts, and a raise (not a
 # hang) once the attempts are exhausted. `backoff` is seconds between attempts.
-def with_retry(label, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS)
+# Shared tail for a failed attempt: give up on the last attempt, otherwise
+# warn and back off before the next one.
+def retry_or_raise(label, error, attempt, attempts, backoff)
+  if attempt == attempts
+    warn "#{label}: attempt #{attempt}/#{attempts} failed (#{error.class}: #{first_line(error)}) -- giving up"
+    raise error
+  end
+  wait_seconds = backoff[attempt - 1] || backoff.last || 0
+  warn "#{label}: attempt #{attempt}/#{attempts} failed (#{error.class}: #{first_line(error)}); retrying in #{wait_seconds}s"
+  sleep(wait_seconds)
+end
+
+def with_retry(label, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS,
+               per_attempt_seconds: DEFAULT_PER_ATTEMPT_SECONDS)
   (1..attempts).each do |attempt|
+    # The starting line goes out BEFORE the call, flushed: a stall then has an
+    # address in the log (which stage, which attempt) instead of silence.
+    puts "#{label}: attempt #{attempt}/#{attempts} starting"
     begin
-      result = yield(attempt)
+      # per_attempt_seconds: nil disables the outer wall clock -- for the
+      # download stage, whose real bound is the client read timeout (no bytes
+      # for 60 s kills the attempt), because a slow but steady download of a
+      # large APK can legitimately outlast any fixed cap.
+      result = if per_attempt_seconds
+                 Timeout.timeout(per_attempt_seconds) { yield(attempt) }
+               else
+                 yield(attempt)
+               end
     rescue *RETRYABLE_ERRORS => e
-      if attempt == attempts
-        warn "#{label}: attempt #{attempt}/#{attempts} failed (#{e.class}: #{first_line(e)}) -- giving up"
-        raise
-      end
-      wait_seconds = backoff[attempt - 1] || backoff.last || 0
-      warn "#{label}: attempt #{attempt}/#{attempts} failed (#{e.class}: #{first_line(e)}); retrying in #{wait_seconds}s"
-      sleep(wait_seconds)
+      retry_or_raise(label, e, attempt, attempts, backoff)
     else
       puts "#{label}: attempt #{attempt}/#{attempts} ok"
       return result
@@ -108,9 +171,22 @@ def api_host(service)
   URI(service.root_url.to_s).host rescue nil
 end
 
-def fetch_generated_apks(service, version_code, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS)
+# Stage 1 of 3: token. The token transport (Signet/Faraday) ignores the API
+# client's timeout options, so this stage relies on with_retry's outer
+# Timeout for its bound and on RETRYABLE_ERRORS for its retry set.
+def fetch_token(auth, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS,
+                per_attempt_seconds: DEFAULT_PER_ATTEMPT_SECONDS)
+  with_retry('fetching token from oauth2.googleapis.com', attempts: attempts,
+             backoff: backoff, per_attempt_seconds: per_attempt_seconds) do
+    auth.fetch_access_token!
+  end
+end
+
+def fetch_generated_apks(service, version_code, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS,
+                         per_attempt_seconds: DEFAULT_PER_ATTEMPT_SECONDS)
   host = api_host(service)
-  with_retry("listing generated APKs from #{host}", attempts: attempts, backoff: backoff) do
+  with_retry("listing generated APKs from #{host}", attempts: attempts, backoff: backoff,
+             per_attempt_seconds: per_attempt_seconds) do
     resp = service.list_generatedapks(PACKAGE, version_code)
     resp.generated_apks || []
   end
@@ -151,11 +227,13 @@ end
 # Downloads to <out_path>.part and renames on success, so a killed or failed
 # attempt never leaves a partial file at the real path. An empty body is the
 # dropped-connection signature and retries like any other reset.
-def download_universal_apk(service, version_code, download_id, out_path, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS)
+def download_universal_apk(service, version_code, download_id, out_path, attempts: DEFAULT_ATTEMPTS,
+                           backoff: DEFAULT_BACKOFF_SECONDS, per_attempt_seconds: nil)
   tmp = "#{out_path}.part"
   host = api_host(service)
   begin
-    with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff) do
+    with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff,
+               per_attempt_seconds: per_attempt_seconds) do
       dest = ByteCountingDest.new(File.open(tmp, 'wb'), 'download universal APK')
       begin
         service.download_generatedapk(PACKAGE, version_code, download_id, download_dest: dest)
@@ -190,9 +268,7 @@ def main(args)
   auth = Google::Auth::ServiceAccountCredentials.make_creds(json_key_io: File.open(key_file), scope: scope)
   # Stage 1 of 3: token. The log must separate token / list / download so a
   # stall has an address.
-  with_retry('fetching token from oauth2.googleapis.com', attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS) do
-    auth.fetch_access_token!
-  end
+  fetch_token(auth)
   service = configure_client(Google::Apis::AndroidpublisherV3::AndroidPublisherService.new)
   service.authorization = auth
 

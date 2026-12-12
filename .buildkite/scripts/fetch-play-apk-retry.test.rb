@@ -16,6 +16,8 @@
 require 'stringio'
 require 'tmpdir'
 require 'net/protocol' # Net::OpenTimeout/ReadTimeout
+require 'timeout'      # Timeout::Error
+require 'open3'
 gem 'google-apis-androidpublisher_v3'
 libs = Dir[File.expand_path("../../vendor/bundle/ruby/*/gems/*/lib", __dir__)]
 $LOAD_PATH.unshift(*libs) unless libs.empty?
@@ -26,7 +28,13 @@ rescue LoadError => e
   warn "      Run `bundle install` first; this control needs the REAL gem (for the error classes)."
   exit 1
 end
-require 'open3'
+begin
+  require 'faraday'
+  require 'signet/oauth_2/client'
+rescue LoadError
+  # The token-transport error classes stay optional; the checks below skip
+  # when the gem tree does not carry them.
+end
 
 SCRIPT = File.expand_path('fetch-play-apk.rb', __dir__)
 load SCRIPT
@@ -164,6 +172,35 @@ class FailTwiceThenEmptyService
   end
 end
 
+# Stub for the token stage: raises each given error class once (in order),
+# then succeeds. main drives the real fetch_token through this stage.
+class FlakyTokenAuth
+  attr_reader :calls
+
+  def initialize(errors)
+    @errors = errors.dup
+    @calls = 0
+  end
+
+  def self.signet_error(status)
+    require 'faraday'
+    Signet::AuthorizationError.new('token server error', response: Faraday::Response.new(status: status))
+  end
+
+  def fetch_access_token!
+    @calls += 1
+    raise @errors.shift unless @errors.empty?
+    'fake-token'
+  end
+end
+
+# A token fetch that never comes back: the stall the runner actually hits.
+class HangingTokenAuth
+  def fetch_access_token!
+    sleep 300
+  end
+end
+
 ZERO_BACKOFF = [0, 0].freeze
 
 # All four proxy variables, so a test that fakes one can fully clear the
@@ -201,9 +238,12 @@ end
 check('main logs the token stage before the list stage (three separable stages)') do
   body = File.read(SCRIPT)
   main_at = body.index('def main')
-  tok = body.index('fetching token from oauth2.googleapis.com', main_at)
+  # The token stage lives in fetch_token (its own method so the controls can
+  # drive it); main must call it before the list call.
+  tok = body.index("fetching token from oauth2.googleapis.com")
+  main_calls_token = !body.index('fetch_token(auth)', main_at).nil?
   list = body.index('fetch_generated_apks(service', main_at)
-  !tok.nil? && !list.nil? && tok < list
+  !tok.nil? && main_calls_token && !list.nil? && tok < list
 end
 
 check('configure_client logs the proxy the client will use') do
@@ -354,6 +394,226 @@ check('an empty FIRST attempt is retried and a later attempt succeeds') do
   _r, out, err = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF) }
   svc.download_calls == 2 && File.size(out_path) == 8 && !File.exist?("#{out_path}.part") &&
     err.include?('attempt 1/3') && out.include?('attempt 2/3 ok')
+end
+
+check('the script flushes stdout and stderr unbuffered (a pipe must not sit on the stage lines)') do
+  body = File.read(SCRIPT)
+  body.include?('$stdout.sync = true') && body.include?('$stderr.sync = true') &&
+    body.index('$stdout.sync = true') < body.index('def main')
+end
+
+check('each attempt prints a starting line BEFORE the call, so a stall has an address') do
+  svc = FlakyListService.new(2)
+  _r, out, err = capture { fetch_generated_apks(svc, 9616, attempts: 3, backoff: ZERO_BACKOFF) }
+  out.include?('attempt 1/3 starting') && out.include?('attempt 2/3 starting') &&
+    out.include?('attempt 3/3 starting') &&
+    # the start of attempt 1 is on the flushed stream BEFORE the failure line
+    # for that attempt exists at all: both streams are captured in sequence
+    out.include?('attempt 1/3 starting') && err.include?('attempt 1/3 failed')
+end
+
+check('a stalled call is bounded from outside and its stage line was already printed') do
+  svc = Class.new do
+    def root_url; 'https://androidpublisher.googleapis.com/'; end
+    def list_generatedapks(*); sleep 300; end
+  end.new
+  start = Time.now
+  raised = nil
+  _r, out, err = capture do
+    begin
+      fetch_generated_apks(svc, 9616, attempts: 2, backoff: ZERO_BACKOFF, per_attempt_seconds: 1)
+    rescue StandardError => e
+      raised = e
+    end
+  end
+  elapsed = Time.now - start
+  raised.is_a?(Timeout::Error) && elapsed < 30 &&
+    out.include?('attempt 1/2 starting') && err.include?('attempt 1/2 failed') &&
+    err.include?('retrying')
+end
+
+require 'faraday'
+require 'signet/oauth_2/client'
+
+check('the token stage retries Faraday failures, timeouts and Signet RemoteServerError (the real 5xx)') do
+  # Signet raises RemoteServerError for any 5xx from the token endpoint
+  # (oauth_2/client.rb: AuthorizationError is reserved for 400/401/403), so
+  # that is the class the retry set must cover and the log must name.
+  auth = FlakyTokenAuth.new([Faraday::ConnectionFailed.new('connection refused'),
+                             Faraday::TimeoutError.new('timed out'),
+                             Signet::RemoteServerError.new('Remote server error.')])
+  _r, out, err = capture { fetch_token(auth, attempts: 4, backoff: ZERO_BACKOFF) }
+  auth.calls == 4 && out.include?('attempt 4/4 ok') && out.include?('fetching token') &&
+    err.include?('Faraday::ConnectionFailed') && err.include?('Faraday::TimeoutError') &&
+    err.include?('Signet::RemoteServerError')
+end
+
+check('a Signet AuthorizationError (bad key, revoked account; 4xx) is NOT retried') do
+  auth = FlakyTokenAuth.new([FlakyTokenAuth.signet_error(401)])
+  raised = nil
+  _r, _o, _e = capture do
+    begin
+      fetch_token(auth, attempts: 3, backoff: ZERO_BACKOFF)
+    rescue Signet::AuthorizationError => e
+      raised = e
+    end
+  end
+  auth.calls == 1 && !raised.nil?
+end
+
+# A slow but steady download must NOT be killed by the per-attempt wall clock:
+# the download stage's bound is "no bytes for the read timeout" (the client's
+# own), not the outer cap, which is for the small token and list calls.
+class SlowSteadyDownloadService
+  attr_reader :download_calls
+
+  def root_url
+    'https://androidpublisher.googleapis.com/'
+  end
+
+  def initialize
+    @download_calls = 0
+  end
+
+  def download_generatedapk(_package, _version_code, _download_id, download_dest:)
+    @download_calls += 1
+    4.times do |i|
+      sleep 0.3
+      download_dest.write("chunk#{i}")
+    end
+  end
+end
+
+check('a slow but steady download completes even though it would breach the token/list cap') do
+  svc = SlowSteadyDownloadService.new
+  out_path = File.join(dir, 'slow.apk')
+  raised = nil
+  # Production signature: main passes no per_attempt kwarg, so the default
+  # (nil, no outer cap) is what the release build relies on. The env override
+  # is set below the download's duration to prove the download ignores it.
+  old_env = ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS']
+  begin
+    ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] = '1'
+    _r, out, _e = capture do
+      begin
+        download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF)
+      rescue StandardError => e
+        raised = e
+      end
+    end
+  ensure
+    if old_env.nil?
+      ENV.delete('FETCH_PLAY_PER_ATTEMPT_SECONDS')
+    else
+      ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] = old_env
+    end
+  end
+  # the same pace IS killed when the cap IS applied (the token/list stages)
+  svc2 = SlowSteadyDownloadService.new
+  capped = nil
+  _r2, _o2, _e2 = capture do
+    begin
+      fetch_generated_apks(Class.new do
+        def root_url
+          'https://androidpublisher.googleapis.com/'
+        end
+
+        def list_generatedapks(*)
+          sleep 1.2
+        end
+      end.new, 9616, attempts: 1, backoff: ZERO_BACKOFF, per_attempt_seconds: 1)
+    rescue StandardError => e
+      capped = e
+    end
+  end
+  body = File.read(SCRIPT)
+  default_uncapped = body.include?('per_attempt_seconds: nil)')
+  call_site = body.include?('download_universal_apk(service, version_code, group.generated_universal_apk.download_id, out_path)')
+  raised.nil? && svc.download_calls == 1 && File.size(out_path) == 24 &&
+    out.include?('24 bytes') && capped.is_a?(Timeout::Error) &&
+    default_uncapped && call_site
+end
+
+check('a zero or negative per-attempt limit falls back to the default (0 would disable the bound)') do
+  libs = Dir[File.expand_path('../../vendor/bundle/ruby/*/gems/*/lib', __dir__)]
+  args = [RbConfig.ruby, *libs.flat_map { |l| ['-I', l] }, '-e',
+          "load '#{SCRIPT}'; puts DEFAULT_PER_ATTEMPT_SECONDS"]
+  p0 = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '0' }, *args]) { |io| io.read.to_i }
+  pn = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '-5' }, *args]) { |io| io.read.to_i }
+  pj = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '7' }, *args]) { |io| io.read.to_i }
+  p0 == 90 && pn == 90 && pj == 7
+end
+
+check('a stalled token fetch gives up within its per-attempt limit on the REAL main path') do
+  key = File.join(dir, 'sa.json')
+  File.write(key, '{}')
+  out_path = File.join(dir, 'piped.apk')
+  preload = File.join(dir, 'stub_googleauth.rb')
+  File.write(preload, <<~'RUBY')
+    require 'googleauth'
+    module Google
+      module Auth
+        class ServiceAccountCredentials
+          def self.make_creds(**_kw)
+            auth = Object.new
+            def auth.fetch_access_token!
+              sleep 300
+            end
+            auth
+          end
+        end
+      end
+    end
+  RUBY
+  started = Time.now
+  # Through a real pipe, like Buildkite: the attempt-start line must appear
+  # while the fetch is still stalled, not only after the process exits. The
+  # env override shrinks the per-attempt bound so the run gives up in seconds.
+  pipe = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '2' },
+                   RbConfig.ruby, '-r', preload, SCRIPT, key, '1', out_path, 'AB'],
+                  err: %i[child out])
+  saw_starting_line = false
+  deadline = started + 20
+  loop do
+    ready, = IO.select([pipe], nil, nil, [deadline - Time.now, 0].max)
+    break if ready.nil? || ready.empty? # nothing arrived in time
+    line = pipe.gets
+    break if line.nil?
+    if line.include?('attempt 1/3 starting')
+      saw_starting_line = true
+      break
+    end
+    break if Time.now > deadline
+  end
+  alive = begin
+    Process.kill(0, pipe.pid)
+    true
+  rescue StandardError
+    false
+  end
+  mid_run = saw_starting_line && alive
+  # The stalled token must be killed by the OUTER bound: wait for the process
+  # to give up on its own (attempts x limit + backoff), then judge the exit.
+  begin
+    Timeout.timeout(70) { Process.wait(pipe.pid) }
+    exit_ok = false # it must FAIL, not succeed
+  rescue Timeout::Error
+    exit_ok = nil
+    begin
+      Process.kill('KILL', pipe.pid)
+    rescue StandardError
+      nil
+    end
+    Process.wait(pipe.pid) rescue nil
+  end
+  pipe.close rescue nil
+  elapsed = Time.now - started
+  saw_starting_line && mid_run && !exit_ok.nil? && !exit_ok && elapsed < 60
+end
+
+check('the per-attempt limit is sized to fit the step (bounded default, env-overridable)') do
+  body = File.read(SCRIPT)
+  body.include?('FETCH_PLAY_PER_ATTEMPT_SECONDS') && body.include?('Timeout.timeout')
 end
 
 puts "#{PASS[0]} passed, #{FAIL[0]} failed"

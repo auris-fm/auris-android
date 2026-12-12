@@ -33,6 +33,13 @@ check() {
 }
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac }
 
+# 0. STATIC: the control's own Gradle runs must never publish a build scan.
+# CI=true arms scan publishing (uploadInBackground=false), so a run whose
+# result depends on reaching scans.gradle.com is a flaky control: a dropped
+# link turned a passing contract run red. --no-scan keeps it offline.
+check "the control's gradle runs never publish a build scan" yes \
+  "$(grep -q -- '--no-scan' "$0" && echo yes || echo no)"
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$DIR"
@@ -68,10 +75,10 @@ run_release_config() {
     # caller sees exactly what the assertions see.
     local out
     if [ "${SKIP_SENTRY:-}" = true ]; then
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain \
+        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan \
             -PskipSentryProguardMappingUpload=true 2>&1)"
     else
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain 2>&1)"
+        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1)"
     fi
     # A gradle run that DIED (transient download failure, daemon lock, missing
     # SDK) produces output that carries none of the assertions' strings, so the

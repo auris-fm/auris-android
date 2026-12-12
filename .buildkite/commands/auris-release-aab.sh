@@ -6,6 +6,9 @@
 
 cd "$(dirname "$0")/../.."
 
+# pipefail keeps a failed gradle failing through the tee below.
+set -o pipefail
+
 # Assert the pinned interpreter before anything uses it: the base64 decode below runs ruby,
 # and a stock macOS ruby is too old for this repo. Fails closed rather than decoding with
 # whatever PATH happens to resolve.
@@ -176,8 +179,26 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 # SSL_ERROR_SYSCALL through the runner's proxy, while direct connections
 # succeed (measured on the runner, #116). The Play and R2 steps after this
 # keep their environment — they work through the proxy today.
+# The output is captured because gradle's exit code proves nothing about the
+# Sentry uploads (see the gate below); the log IS the evidence.
+GRADLE_LOG="$PWD/gradle-bundle-release.log"
+# --console=plain: the captured log is parsed by the proof gate below, so it
+# must not depend on whether gradle thinks its stdout is a PTY (an ANSI-
+# decorated run would still parse, but plain output is the contract).
 env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY \
-  ./gradlew :app:bundleRelease --no-daemon --stacktrace
+  ./gradlew :app:bundleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee "$GRADLE_LOG"
+
+# Sentry-upload proof gate: the plugin logs upload failures instead of failing
+# its tasks (build 139 passed with both uploads dead on sentry-cli's
+# "[6] Couldn't resolve host name"), so the
+# gate audits the two upload sections in the captured log and fails the step
+# unless sentry-cli's own output proves each upload. pipefail above keeps a
+# failed gradle failing through the tee.
+echo "--- Proving the Sentry uploads succeeded"
+# Upload the captured log BEFORE the gate: with -e, a failing gate would exit
+# first and the evidence would be lost exactly when it is needed.
+buildkite-agent artifact upload "$(basename "$GRADLE_LOG")"
+ruby "$(dirname "$0")/../scripts/sentry-upload-proof.rb" "$GRADLE_LOG"
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

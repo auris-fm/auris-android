@@ -41,6 +41,7 @@ cd "$WORK"
 mkdir -p repo && cd repo
 mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
@@ -84,6 +85,11 @@ cat > gradlew <<'STUB'
 # Produce a NON-empty "bundle": the handoff must copy real bytes, not a stub.
 printf 'fixture-aab-bytes' > app/build/outputs/bundle/release/app-release.aab
 printf 'produced' > built-version-code.txt
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 STUB
 chmod +x gradlew

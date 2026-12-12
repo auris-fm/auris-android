@@ -274,6 +274,8 @@ printf 'aab' > "$MOCK_ARTIFACTS/app/build/outputs/bundle/release/app-release.aab
 # stay green if the release step stopped uploading it. Run the real release
 # script into the same artifact store the consumer downloads from.
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" "$WORK/repo/.buildkite/commands/"
+# The release step runs the sentry-upload-proof gate on gradle's captured log.
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" "$WORK/repo/.buildkite/scripts/"
 # The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" "$WORK/repo/.buildkite/commands/"
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
@@ -334,6 +336,13 @@ for v in all_proxy ALL_PROXY http_proxy HTTP_PROXY https_proxy HTTPS_PROXY; do
   val="${!v:-}"
   [ -n "$val" ] && printf '%s=%s\n' "$v" "$val" >> gradlew-env.txt
 done
+# The sentry-upload-proof gate audits this log; a realistic stub carries the
+# proven-upload lines.
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 PRODSTUB
   chmod +x gradlew

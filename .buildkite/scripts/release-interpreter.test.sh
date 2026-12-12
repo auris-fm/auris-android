@@ -36,6 +36,7 @@ FIXTURE_JAVA_HOME="$(dirname "$(dirname "$SAVED_KEYTOOL")")"
 
 mkdir -p app .buildkite/commands .buildkite/scripts bin
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
 # The release step sources the JVM-caps helper; carry it so the step survives the source line.
@@ -50,6 +51,11 @@ touch app/build/outputs/bundle/release/app-release.aab
 cat > gradlew <<'STUB'
 #!/bin/bash
 echo reached > gradlew-reached
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 STUB
 chmod +x gradlew

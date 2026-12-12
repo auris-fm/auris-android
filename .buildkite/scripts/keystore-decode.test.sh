@@ -22,6 +22,9 @@ keytool -genkeypair -keystore good.keystore -alias upload -storepass testpass \
 
 mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
+# The release step runs the sentry-upload-proof gate on gradle's captured log.
+mkdir -p .buildkite/scripts
+cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 # The release step prepares the native dependency trees before building. This control targets the
 # DECODE gate, so give it the helper and a stub that reports two already-present trees: no clone,
 # no network, and the step's own ordering still exercised.
@@ -66,10 +69,17 @@ chmod +x pin-bin/bundle
 printf 'versionName=7.90\nversionCode=9452\n' > version.properties
 printf 'org.gradle.jvmargs=-Xmx1g\n' > gradle.properties
 printf 'rootProject.name="x"\n' > settings.gradle.kts
-# Stub gradlew: records that it was reached, then succeeds.
+# Stub gradlew: records that it was reached, emits a log whose Sentry upload
+# sections pass the sentry-upload-proof gate (the gate audits gradle's output,
+# so a realistic stub must carry the proven-upload lines), then succeeds.
 cat > gradlew <<'STUB'
 #!/bin/bash
 echo reached > gradlew-reached
+echo '> Task :app:sentryUploadSourceBundleRelease'
+echo 'Nothing to upload, all files are on the server'
+echo '> Task :app:uploadSentryProguardMappingsRelease'
+echo 'Nothing to upload, all files are on the server'
+echo 'BUILD SUCCESSFUL in 1m'
 exit 0
 STUB
 chmod +x gradlew

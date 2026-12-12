@@ -296,7 +296,6 @@ class DownloadWatchdog
     @floor = floor
     @window = window
     @clock = clock
-    @samples = []
     @mutex = Mutex.new
     @thread = nil
     # The window starts with a sample at bytes 0, so the first full window

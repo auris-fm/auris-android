@@ -39,6 +39,10 @@ PACKAGE = 'fm.auris'.freeze
 # one unlucky connection fatal.
 class EmptyDownloadError < StandardError; end
 
+# Raised when the download's averaged rate falls below the floor: a link that
+# trickles would otherwise hold the step open for its whole time limit.
+class SlowDownloadError < StandardError; end
+
 # The token does NOT go through the API client's bounded options: googleauth
 # fetches it via Signet/Faraday with its own client, so a reset or hang there
 # surfaces as Faraday or Signet errors. Both are locked dependencies of
@@ -57,6 +61,7 @@ RETRYABLE_ERRORS = [
   Net::ReadTimeout,
   Google::Apis::TransmissionError,
   EmptyDownloadError,
+  SlowDownloadError,
   Timeout::Error,
   # RemoteServerError is Signet's 5xx class from the token endpoint.
   # AuthorizationError (Signet's 400/401/403 class) stays out: a bad key or
@@ -88,6 +93,44 @@ rescue ArgumentError
   warn "FETCH_PLAY_PER_ATTEMPT_SECONDS is not an integer; using 90"
   90
 end.freeze
+
+# Outer wall clock for each DOWNLOAD attempt. Play's API exposes no size
+# field for the universal APK, so this is budget-derived, not size-derived:
+# three attempts with backoff must fit the release step's 20-minute limit,
+# which puts a single attempt at ~6 minutes. Any download that cannot finish
+# inside one attempt would blow the step inside three anyway.
+DOWNLOAD_CAP_SECONDS = begin
+  parsed = Integer(ENV['FETCH_PLAY_DOWNLOAD_CAP_SECONDS'] || 360)
+  if parsed.positive?
+    parsed
+  else
+    warn "FETCH_PLAY_DOWNLOAD_CAP_SECONDS=#{parsed} is not a positive number of seconds; using 360"
+    360
+  end
+rescue ArgumentError
+  warn "FETCH_PLAY_DOWNLOAD_CAP_SECONDS is not an integer; using 360"
+  360
+end.freeze
+
+# The rate floor pairs with the cap: a link AT the floor (~250 KB/s) moves a
+# real ~90 MB APK inside the 360 s cap, so the floor only trips links that
+# cannot finish the download even with their full attempt -- a trickle then
+# fails fast and clearly instead of eating a whole silent step.
+MIN_RATE_BYTES_PER_SEC = begin
+  parsed = Integer(ENV['FETCH_PLAY_MIN_RATE_BYTES_PER_SEC'] || 250_000)
+  if parsed.positive?
+    parsed
+  else
+    warn "FETCH_PLAY_MIN_RATE_BYTES_PER_SEC=#{parsed} is not a positive rate; using 250000"
+    250_000
+  end
+rescue ArgumentError
+  warn "FETCH_PLAY_MIN_RATE_BYTES_PER_SEC is not an integer; using 250000"
+  250_000
+end.freeze
+
+PROGRESS_INTERVAL_SECONDS = 15
+RATE_WINDOW_SAMPLES = 4 # 4 x 15 s = the 60 s averaging window
 
 def die(msg)
   warn "FAIL: #{msg}"
@@ -204,9 +247,18 @@ class ByteCountingDest
     @label = label
     @bytes = 0
     @next_report = report_every
+    @slow = false
+  end
+
+  # Set by the rate monitor when the averaged rate drops below the floor; the
+  # NEXT write raises, so a trickle fails inside the running attempt instead
+  # of at some later checkpoint.
+  def slow!
+    @slow = true
   end
 
   def write(*args)
+    raise SlowDownloadError, 'download rate fell below the minimum floor' if @slow
     n = @io.write(*args)
     @bytes += n
     if @bytes >= @next_report
@@ -224,20 +276,83 @@ class ByteCountingDest
   end
 end
 
+# A background thread that (a) prints bytes-so-far and rate every interval,
+# so a stall or trickle is visible in the log WHILE it happens, and (b) flags
+# the destination when the averaged rate drops below the floor. A thread, not
+# return-time logging: a silent download prints nothing from the writer side,
+# because nothing arrives to write.
+class DownloadWatchdog
+  def initialize(dest, label, interval: PROGRESS_INTERVAL_SECONDS,
+                 floor: MIN_RATE_BYTES_PER_SEC, window: RATE_WINDOW_SAMPLES,
+                 clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+    @dest = dest
+    @label = label
+    @interval = interval
+    @floor = floor
+    @window = window
+    @clock = clock
+    @samples = []
+    @mutex = Mutex.new
+    @thread = nil
+  end
+
+  def start
+    @thread = Thread.new do
+      last_bytes = @dest.bytes
+      last_time = @clock.call
+      loop do
+        sleep @interval
+        now = @clock.call
+        bytes = @dest.bytes
+        rate = (bytes - last_bytes).to_f / (now - last_time)
+        @mutex.synchronize do
+          @samples << [bytes, now]
+          @samples.shift while @samples.length > @window
+          if @samples.length >= @window
+            first_bytes, first_time = @samples.first
+            avg = (bytes - first_bytes).to_f / (now - first_time)
+            if avg < @floor
+              warn "#{@label}: rate #{(avg / 1024).round(1)} KB/s over the last #{@interval * @window}s is below the #{(@floor / 1024).round(1)} KB/s floor -- failing this attempt"
+              @dest.slow!
+            end
+          end
+        end
+        puts "#{@label}: downloaded #{bytes} bytes so far (#{(rate / 1024).round(1)} KB/s)"
+        last_bytes = bytes
+        last_time = now
+      end
+    end
+  end
+
+  def stop
+    @thread&.kill
+    @thread&.join
+  end
+end
+
 # Downloads to <out_path>.part and renames on success, so a killed or failed
 # attempt never leaves a partial file at the real path. An empty body is the
 # dropped-connection signature and retries like any other reset.
 def download_universal_apk(service, version_code, download_id, out_path, attempts: DEFAULT_ATTEMPTS,
-                           backoff: DEFAULT_BACKOFF_SECONDS, per_attempt_seconds: nil)
+                           backoff: DEFAULT_BACKOFF_SECONDS, per_attempt_seconds: DOWNLOAD_CAP_SECONDS,
+                           progress_interval_seconds: PROGRESS_INTERVAL_SECONDS,
+                           rate_floor_bytes_per_sec: MIN_RATE_BYTES_PER_SEC,
+                           rate_window_samples: RATE_WINDOW_SAMPLES)
   tmp = "#{out_path}.part"
   host = api_host(service)
   begin
     with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff,
                per_attempt_seconds: per_attempt_seconds) do
       dest = ByteCountingDest.new(File.open(tmp, 'wb'), 'download universal APK')
+      watchdog = DownloadWatchdog.new(dest, 'download universal APK',
+                                      interval: progress_interval_seconds,
+                                      floor: rate_floor_bytes_per_sec,
+                                      window: rate_window_samples)
+      watchdog.start
       begin
         service.download_generatedapk(PACKAGE, version_code, download_id, download_dest: dest)
       ensure
+        watchdog.stop
         dest.io.close
       end
       downloaded = File.exist?(tmp) ? File.size(tmp) : 0

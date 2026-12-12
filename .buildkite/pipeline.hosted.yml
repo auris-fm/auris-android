@@ -128,6 +128,11 @@ steps:
       sha256sum --version | head -1
       shasum --version 2>/dev/null | head -1 || echo "shasum: MISSING"
       java -version 2>&1 | head -1
+      # the step calls buildkite-agent (meta-data get, secret get); under
+      # the docker plugin that needs the binary mounted and the agent
+      # token passed in. rc=100 on meta-data exists means the token works.
+      buildkite-agent --version
+      buildkite-agent meta-data exists probe-key; echo "meta-data exists rc=$?"
     agents:
       queue: linux-medium
     plugins:

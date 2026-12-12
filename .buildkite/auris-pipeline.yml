@@ -70,3 +70,12 @@ steps:
     # the secret store like the R2 keys it already reads there.
     agents:
       queue: linux-medium
+    # Same pinned image as the other hosted Android jobs: known tool
+    # versions (ruby, rclone, build-tools, JDK) instead of whatever the
+    # bare agent happens to have. `mount-buildkite-agent` (on by default
+    # on Linux) makes buildkite-agent's secret/meta-data calls work in
+    # the container.
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app

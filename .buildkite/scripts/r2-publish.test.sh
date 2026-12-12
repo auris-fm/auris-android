@@ -31,6 +31,7 @@ cp "$DIR/.buildkite/scripts/verify-play-apk.sh" "$WORK/repo/.buildkite/scripts/"
 # The step sources auris-hosted-tools.sh (which sources the interpreter
 # gate) before anything else, so the fixture carries those from the start.
 cp "$DIR/.buildkite/commands/auris-hosted-tools.sh" "$WORK/repo/.buildkite/commands/"
+cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" "$WORK/repo/.buildkite/commands/"
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" "$WORK/repo/.buildkite/commands/"
 cp "$DIR/.ruby-version" "$DIR/Gemfile.lock" "$WORK/repo/"
 # this machine's PATH resolves -- the interpreter gate has its own suite. Without this the producer
@@ -332,21 +333,24 @@ chmod +x "$FIXDIR/bin/ruby"
 FIXTGZ="$WORK/badlayout.tgz"
 tar -czf "$FIXTGZ" -C "$FIXDIR" bin
 BAD_RUBY_DIR="$WORK/toolcache/Ruby/3.4.9/x64"
-OUTF="$(. .buildkite/commands/auris-hosted-tools.sh >/dev/null 2>&1; check_ruby_layout "$BAD_RUBY_DIR" "$FIXTGZ" 2>&1)"; RCF=$?
+OUTF="$(. .buildkite/commands/auris-hosted-tools-lib.sh; check_ruby_layout "$BAD_RUBY_DIR" "$FIXTGZ" 2>&1)"; RCF=$?
 check "wrong-layout check fails" 1 "$RCF"
 echo "$OUTF" | grep -q "no ruby at ${BAD_RUBY_DIR}/bin/ruby" && r=ok || r="wrong: $OUTF"
 check "wrong-layout failure names the expected path" ok "$r"
 # exact line: a tar listing entry, not the failure message that mentions the path
 echo "$OUTF" | grep -qx "bin/ruby" && r=ok || r="no tar listing in: $OUTF"
 check "wrong-layout failure prints the tar listing" ok "$r"
-[ -f "$WORK/repo/$FIXTGZ" ] && r=kept || r=ok
+[ -f "$FIXTGZ" ] && r=ok || r=gone
 check "wrong-layout fixture kept for the diagnostic (removal is the caller's)" ok "$r"
 # good layout passes: a dir with x64/bin/ruby returns 0
 GOODDIR="$WORK/goodlayout"; mkdir -p "$GOODDIR/x64/bin"
 printf '#!/bin/sh\n' > "$GOODDIR/x64/bin/ruby"; chmod +x "$GOODDIR/x64/bin/ruby"
-. .buildkite/commands/auris-hosted-tools.sh >/dev/null 2>&1
+. .buildkite/commands/auris-hosted-tools-lib.sh
 check_ruby_layout "$GOODDIR/x64" "$FIXTGZ"; RCG=$?
 check "good layout passes the check" 0 "$RCG"
+# sourcing the lib only must NOT arm the order gate (definitions, no side effects)
+[ "${AURIS_TOOLS_READY:-UNSET}" = UNSET ] && r=ok || r="set to ${AURIS_TOOLS_READY}"
+check "lib sourcing sets no AURIS_TOOLS_READY" ok "$r"
 
 printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 

@@ -34,6 +34,7 @@ cp "$DIR/.buildkite/commands/auris-play-upload.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-r2-apk.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-hosted-tools.sh" .buildkite/commands/
+cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" .buildkite/commands/
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags and
 # the fixture would test a laxer script than production runs.
 chmod +x .buildkite/commands/*.sh

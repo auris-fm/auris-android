@@ -1,4 +1,7 @@
 #!/bin/bash -eu
+# Definitions-only functions live in the lib; this script does the work.
+. "$(dirname "${BASH_SOURCE[0]}")/auris-hosted-tools-lib.sh"
+
 # Sourced by the R2 release step. Installs what the
 # pinned android-sdk image lacks: rclone and the pinned Ruby interpreter.
 # Expects the caller's cwd to be the repository root.
@@ -33,17 +36,6 @@ if ! command -v rclone >/dev/null 2>&1; then
   echo "--- tools: rclone ${RCLONE_VERSION} installed"
 fi
 
-# Layout check, a function so its control can call it directly on a
-# fixture: the pinned tarball must unpack x64/bin/ruby at the toolcache
-# path. Returns 1, naming the path and listing the tarball's layout.
-check_ruby_layout() {
-  if [ ! -x "$1/bin/ruby" ]; then
-    echo "FAIL: no ruby at $1/bin/ruby after unpack; tarball layout:" >&2
-    tar -tzf "$2" 2>/dev/null | head >&2 || true
-    return 1
-  fi
-}
-
 # --- pinned Ruby ---------------------------------------------------------
 # One interpreter for all release steps. When PATH does not already resolve
 # .ruby-version's interpreter (the hosted image's system ruby is older),
@@ -57,7 +49,7 @@ WANT_RUBY="$(cat .ruby-version)"
 HAVE_RUBY="$(ruby -v 2>/dev/null | awk '{print $2}' | sed 's/p[0-9]*$//')" || HAVE_RUBY=""
 if [ "$HAVE_RUBY" != "$WANT_RUBY" ] && [ ! -x "$RUBY_DIR/bin/ruby" ]; then
   RTGZ="ruby-3.4.9-ubuntu-24.04-x64.tar.gz"
-    RUBY_SHA256="5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f"
+  RUBY_SHA256="5d6d6e1d9aa3834492de19dc29ae2c872e28989906b9ecf301824cf1c6b2093f"
   curl --fail --silent --show-error --retry 3 --retry-delay 5 --location \
     -o "$RTGZ" \
     "https://github.com/ruby/ruby-builder/releases/download/ruby-3.4.9/${RTGZ}"

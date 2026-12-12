@@ -488,12 +488,24 @@ check('a slow but steady download completes even though it would breach the toke
   svc = SlowSteadyDownloadService.new
   out_path = File.join(dir, 'slow.apk')
   raised = nil
-  _r, out, _e = capture do
-    begin
-      download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF,
-                             per_attempt_seconds: nil)
-    rescue StandardError => e
-      raised = e
+  # Production signature: main passes no per_attempt kwarg, so the default
+  # (nil, no outer cap) is what the release build relies on. The env override
+  # is set below the download's duration to prove the download ignores it.
+  old_env = ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS']
+  begin
+    ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] = '1'
+    _r, out, _e = capture do
+      begin
+        download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF)
+      rescue StandardError => e
+        raised = e
+      end
+    end
+  ensure
+    if old_env.nil?
+      ENV.delete('FETCH_PLAY_PER_ATTEMPT_SECONDS')
+    else
+      ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] = old_env
     end
   end
   # the same pace IS killed when the cap IS applied (the token/list stages)
@@ -514,8 +526,12 @@ check('a slow but steady download completes even though it would breach the toke
       capped = e
     end
   end
+  body = File.read(SCRIPT)
+  default_uncapped = body.include?('per_attempt_seconds: nil)')
+  call_site = body.include?('download_universal_apk(service, version_code, group.generated_universal_apk.download_id, out_path)')
   raised.nil? && svc.download_calls == 1 && File.size(out_path) == 24 &&
-    out.include?('24 bytes') && capped.is_a?(Timeout::Error)
+    out.include?('24 bytes') && capped.is_a?(Timeout::Error) &&
+    default_uncapped && call_site
 end
 
 check('a zero or negative per-attempt limit falls back to the default (0 would disable the bound)') do

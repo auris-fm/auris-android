@@ -28,9 +28,11 @@ $stderr.sync = true
 PACKAGE = 'fm.auris'.freeze
 
 # Errors that mean "the link dropped mid-call" -- retry these. Permanent
-# protocol failures (4xx/5xx that the client itself surfaces as ClientError /
-# ServerError/ServerError-like) are NOT retried here: the client's own retry
-# handles transient HTTP statuses, and a 4xx will never succeed on a retry.
+# protocol failures that the Google API CLIENT itself surfaces as ClientError /
+# ServerError-like are NOT retried here (the client's own retry handles
+# transient HTTP statuses there, and a 4xx will never succeed on a retry);
+# note this does not cover the TOKEN transport: Signet's RemoteServerError
+# (a 5xx from the token endpoint) IS retried below.
 # A connection that dies before the first byte still "succeeds" at the HTTP
 # layer with a zero-byte file; that is the same dropped link and must retry
 # A 0-byte body MUST be in the retried set: aborting on attempt 1 would make

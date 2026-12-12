@@ -118,8 +118,9 @@ end.freeze
 # (built with bundletool --mode=universal; debug-signed, size reference
 # only). Arithmetic: 285,756,591 x 1.2 = ~342.9 MB; / 360 s
 # = ~952 KB/s, rounded up to 1 MB/s. On hosted machines that is
-# comfortable; on a slow link the step now fails fast by design. The
-# Content-Length log at download start cross-checks the size every run.
+# comfortable; on a slow link the step now fails fast by design. Every
+# successful download logs its real byte total; recheck this constant
+# against that line.
 MIN_RATE_BYTES_PER_SEC = begin
   parsed = Integer(ENV['FETCH_PLAY_MIN_RATE_BYTES_PER_SEC'] || 1_000_000)
   if parsed.positive?
@@ -335,39 +336,6 @@ class DownloadWatchdog
   end
 end
 
-# Best-effort: ask the download endpoint for its size before the real
-# download, so the log shows the expected total (a stall can then be judged
-# against it). Uses Range so a conforming server answers 206 + Content-Range
-# with almost no transfer; a plain Content-Length works too. NEVER fatal:
-# a probe failure only means the size stays unknown.
-def expected_apk_bytes(service, version_code, download_id)
-  uri = URI.join(service.root_url,
-                 "androidpublisher/v3/applications/#{PACKAGE}/generatedApks/#{version_code}/downloads/#{download_id}:download")
-  token = service.authorization.respond_to?(:access_token) ? service.authorization.access_token : nil
-  proxy = service.client_options.proxy_url ? URI.parse(service.client_options.proxy_url) : nil
-  http = if proxy&.host
-           user = proxy.userinfo ? proxy.userinfo.split(':', 2)[0] : nil
-           pass = proxy.userinfo ? proxy.userinfo.split(':', 2)[1] : nil
-           Net::HTTP.new(uri.host, uri.port, proxy.host, proxy.port, user, pass)
-         else
-           Net::HTTP.new(uri.host, uri.port)
-         end
-  http.use_ssl = uri.scheme == 'https'
-  http.open_timeout = 3
-  http.read_timeout = 3
-  get = Net::HTTP::Get.new(uri.request_uri, 'Range' => 'bytes=0-0')
-  get['Authorization'] = "Bearer #{token}" if token
-  res = http.start { |h| h.request(get) }
-  if (cr = res['content-range'])
-    total = cr.split('/').last
-    return Integer(total) if total =~ /^\d+$/
-  end
-  Integer(res['content-length']) if res['content-length'] && res['content-length'].to_i > 1
-rescue StandardError => e
-  warn "expected size probe failed: #{e.class}"
-  nil
-end
-
 # Downloads to <out_path>.part and renames on success, so a killed or failed
 # attempt never leaves a partial file at the real path. An empty body is the
 # dropped-connection signature and retries like any other reset.
@@ -378,10 +346,11 @@ def download_universal_apk(service, version_code, download_id, out_path, attempt
                            rate_window_samples: RATE_WINDOW_SAMPLES)
   tmp = "#{out_path}.part"
   host = api_host(service)
-  expected = expected_apk_bytes(service, version_code, download_id)
-  puts "downloading universal APK from #{host}: expected #{expected ? "#{expected} bytes (Content-Length)" : 'size unknown (no Content-Length)'}"
+  download_clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+  started = download_clock.call
+  moved = nil
   begin
-    with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff,
+    moved = with_retry("downloading universal APK from #{host}", attempts: attempts, backoff: backoff,
                per_attempt_seconds: per_attempt_seconds) do
       dest = ByteCountingDest.new(File.open(tmp, 'wb'), 'download universal APK')
       watchdog = DownloadWatchdog.new(dest, 'download universal APK',
@@ -402,6 +371,8 @@ def download_universal_apk(service, version_code, download_id, out_path, attempt
       puts "download universal APK from #{host}: attempt complete, #{downloaded} bytes"
       downloaded
     end
+    elapsed = download_clock.call - started
+    puts "download universal APK from #{host}: downloaded #{moved} bytes in #{elapsed.round(1)} s (avg #{(moved / elapsed / 1024).round(1)} KB/s)"
     File.rename(tmp, out_path)
   rescue StandardError
     File.delete(tmp) if File.exist?(tmp)

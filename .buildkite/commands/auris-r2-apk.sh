@@ -11,7 +11,7 @@ set -euo pipefail
 #   PLAY_SERVICE_ACCOUNT_JSON                        (same account as the upload)
 #   AURIS_PLAY_APP_SIGNING_SHA256                    (pin from Console App integrity)
 #   uploaded-version-code meta-data                  (set by the Play step)
-# rclone is installed on the mini; endpoint is not secret.
+# rclone and build-tools (apksigner) come with the hosted image; endpoint is not secret.
 
 cd "$(dirname "$0")/../.."
 
@@ -42,11 +42,12 @@ trap cleanup EXIT
 umask 077
 
 UPLOADED_VERSION_CODE="$(buildkite-agent meta-data get uploaded-version-code 2>/dev/null || true)"
-# The Play service account may arrive as job env (the mini's post-checkout
-# gate) or live in Buildkite's secret store (the hosted Linux queue, where
-# the mini gate does not exist). Prefer the env; fall back to the store.
-if [ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" ]; then
-  PLAY_SERVICE_ACCOUNT_JSON="$(buildkite-agent secret get PLAY_SERVICE_ACCOUNT_JSON)" || true
+# One credential path: the Play service account lives only in Buildkite's
+# secret store, like the two R2 keys above. No env fallback -- a denial
+# here must fail the step, not fall through.
+if ! PLAY_SERVICE_ACCOUNT_JSON="$(buildkite-agent secret get PLAY_SERVICE_ACCOUNT_JSON)"; then
+  echo "--- PLAY_SERVICE_ACCOUNT_JSON missing: cannot publish" >&2
+  exit 1
 fi
 for VAR in PLAY_SERVICE_ACCOUNT_JSON AURIS_PLAY_APP_SIGNING_SHA256 UPLOADED_VERSION_CODE; do
   if [ -z "${!VAR:-}" ]; then
@@ -83,7 +84,13 @@ bash .buildkite/scripts/verify-play-apk.sh \
 
 VERSION_NAME="$(sed -n 's/^versionName=//p' version.properties | head -1)"
 [ -n "$VERSION_NAME" ] || { echo "FAIL: no versionName in version.properties" >&2; exit 1; }
-SHA256="$(shasum -a 256 play-universal.apk | awk '{print $1}')"
+# sha256 of stdin, portable: Linux images carry sha256sum (coreutils),
+# macOS carries shasum (Perl). Either output's first field is the digest.
+sha256_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}';
+  else shasum -a 256 | awk '{print $1}'; fi
+}
+SHA256="$(sha256_stdin < play-universal.apk)"
 SIZE="$(stat -f%z play-universal.apk 2>/dev/null || stat -c%s play-universal.apk)"
 VERSIONED_KEY="apk/auris-${VERSION_NAME}-${UPLOADED_VERSION_CODE}.apk"
 URL="${PUBLIC_BASE}/${VERSIONED_KEY}"
@@ -100,12 +107,22 @@ URL="${PUBLIC_BASE}/${VERSIONED_KEY}"
 # the job's own SSL_CERT_FILE -- never a hardcoded path, which would mask a runner where the hook
 # did not run. Missing or unreadable => fail closed HERE, before any rclone call, with our own
 # message rather than an x509 error three steps later.
-if [ -z "${SSL_CERT_FILE:-}" ] || [ ! -r "${SSL_CERT_FILE}" ]; then
-  echo "FAIL: SSL_CERT_FILE is unset or unreadable ('${SSL_CERT_FILE:-}'); rclone on macOS needs an" >&2
-  echo "      explicit CA bundle (Go ignores SSL_CERT_FILE there). Nothing published." >&2
-  exit 1
+if [ "$(uname -s)" = "Darwin" ]; then
+  # macOS: the agent runs as a system daemon with no GUI session, so Go's
+  # crypto/x509 falls back to the system trust evaluator and fails
+  # (measured in-job: x509: OSStatus -26276). An explicit bundle makes
+  # rclone build its own root pool and skip that evaluator.
+  if [ -z "${SSL_CERT_FILE:-}" ] || [ ! -r "${SSL_CERT_FILE}" ]; then
+    echo "FAIL: SSL_CERT_FILE is unset or unreadable ('${SSL_CERT_FILE:-}'); rclone on macOS needs an" >&2
+    echo "      explicit CA bundle (Go ignores SSL_CERT_FILE there). Nothing published." >&2
+    exit 1
+  fi
+  export RCLONE_CA_CERT="${SSL_CERT_FILE}"
+else
+  # Linux (the hosted queue): Go reads SSL_CERT_FILE's default -- the
+  # system bundle -- natively; no override needed or wanted.
+  unset RCLONE_CA_CERT
 fi
-export RCLONE_CA_CERT="${SSL_CERT_FILE}"
 
 # rclone reads its config from env; nothing written to disk.
 export RCLONE_CONFIG_R2_TYPE=s3
@@ -141,7 +158,7 @@ publish_versioned() {
     2??) return 0 ;;
     412)
       # Object exists. Resume only if byte-identical.
-      EXISTING_SHA="$(rclone cat "r2:${R2_BUCKET}/${VERSIONED_KEY}" | shasum -a 256 | awk '{print $1}')" || return 1
+      EXISTING_SHA="$(rclone cat "r2:${R2_BUCKET}/${VERSIONED_KEY}" | sha256_stdin)" || return 1
       if [ "$EXISTING_SHA" = "$SHA256" ]; then
         echo "--- ${VERSIONED_KEY} already published with identical bytes; resuming aliases"
         return 0

@@ -114,3 +114,23 @@ steps:
           volumes:
             - "/opt/gradle-cache:/root/.gradle"
             - "/opt/m2-cache:/root/.m2"
+
+  # TEMPORARY tools probe for the R2-move PR (android/hosted-r2-move): prove
+  # the pinned image carries everything the publish step needs. REMOVE before
+  # merge -- reviewer forbids probe steps in the merged pipeline.
+  - label: "tools probe (temporary)"
+    command: |
+      ruby -v
+      gem -v
+      (bundle check || true)
+      rclone version | head -1 || echo "rclone: MISSING"
+      apksigner --version || echo "apksigner: MISSING"
+      sha256sum --version | head -1
+      shasum --version 2>/dev/null | head -1 || echo "shasum: MISSING"
+      java -version 2>&1 | head -1
+    agents:
+      queue: linux-medium
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app

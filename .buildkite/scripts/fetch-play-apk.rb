@@ -7,7 +7,7 @@
 # (downloads to <out>.part, renames on success).
 #
 # The runner's direct link to Google hosts randomly resets TLS mid-call
-# (#116/#core:#116, build 141): the API client then either raises a connection
+# (seen on release build 141): the API client then either raises a connection
 # error or sits in its read timeout until the job is killed, printing nothing.
 # Every API call therefore runs with bounded client timeouts, inside a retry
 # loop with a progress line per attempt and backoff between attempts, and a
@@ -25,7 +25,8 @@ PACKAGE = 'fm.auris'.freeze
 # handles transient HTTP statuses, and a 4xx will never succeed on a retry.
 # A connection that dies before the first byte still "succeeds" at the HTTP
 # layer with a zero-byte file; that is the same dropped link and must retry
-# (reviewer, PR 181: EmptyDownloadError MUST be in the retried set).
+# A 0-byte body MUST be in the retried set: aborting on attempt 1 would make
+# one unlucky connection fatal.
 class EmptyDownloadError < StandardError; end
 
 RETRYABLE_ERRORS = [
@@ -53,14 +54,13 @@ def first_line(error)
 end
 
 # Bounded timeouts so a stalled link fails inside the attempt instead of
-# sitting until the job's own kill signal. spec (build 141, #android:#42):
-# keep the read timeout ~a minute without progress so several retries fit the
-# step's 20-minute limit.
+# sitting until the job's own kill signal. The read timeout is ~a minute
+# without progress so several retries fit the release step's time limit.
 def configure_client(service)
   service.client_options.open_timeout_sec = 20
   service.client_options.read_timeout_sec = 60
-  # ci-mon (#core:#116): the same call succeeds from a shell WITH proxy env set,
-  # while the job hangs. Don't let the client inherit an ambiguous proxy
+  # The same call succeeds from a shell WITH proxy env set while the job hangs,
+  # so don't let the client inherit an ambiguous proxy
   # context: read the proxy explicitly, log what the client will use, and let
   # the instrumented build show whether the proxy path is where it sat.
   proxy = [ENV['https_proxy'], ENV['HTTPS_PROXY'], ENV['all_proxy'], ENV['ALL_PROXY']].compact.first
@@ -103,8 +103,8 @@ def fetch_generated_apks(service, version_code, attempts: DEFAULT_ATTEMPTS, back
 end
 
 # Wraps the download file to count bytes as they land, so the log shows how
-# far a download got before a link drop or timeout -- reviewer's requirement
-# (#core:#116): a deterministic stall must be locatable, not guessable.
+# far a download got before a link drop or timeout: a deterministic stall
+# must be locatable, not guessable.
 class ByteCountingDest
   attr_reader :bytes
   attr_reader :io
@@ -174,8 +174,8 @@ def main(args)
 
   scope = 'https://www.googleapis.com/auth/androidpublisher'
   auth = Google::Auth::ServiceAccountCredentials.make_creds(json_key_io: File.open(key_file), scope: scope)
-  # Stage 1 of 3: token (spec, #android:#42). The log must separate token /
-  # list / download so a launchd-domain stall has an address.
+  # Stage 1 of 3: token. The log must separate token / list / download so a
+  # stall has an address.
   with_retry('fetching token from oauth2.googleapis.com', attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS) do
     auth.fetch_access_token!
   end

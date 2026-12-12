@@ -8,7 +8,8 @@ cd "$(dirname "$0")/../.."
 
 # pipefail on its own line: a combined shebang form (#!/bin/bash -euo pipefail)
 # reaches bash as ONE argument on Linux, so -o would take the script path as its
-# option name (reviewer, PR 181). pipefail is what keeps a failed gradle failing
+# option name, where a shebang reaches the interpreter as one argument).
+# pipefail is what keeps a failed gradle failing
 # through the tee below.
 set -o pipefail
 
@@ -186,8 +187,7 @@ env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTP
 # failed gradle failing through the tee.
 echo "--- Proving the Sentry uploads succeeded"
 # Upload the captured log BEFORE the gate: with -e, a failing gate would exit
-# first and the evidence would be lost exactly when it is needed (reviewer,
-# PR 181).
+# first and the evidence would be lost exactly when it is needed.
 buildkite-agent artifact upload "$(basename "$GRADLE_LOG")"
 ruby "$(dirname "$0")/../scripts/sentry-upload-proof.rb" "$GRADLE_LOG"
 

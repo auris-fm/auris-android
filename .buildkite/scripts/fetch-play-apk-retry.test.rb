@@ -167,7 +167,7 @@ end
 ZERO_BACKOFF = [0, 0].freeze
 
 # One 0-byte "success", then real bytes: the empty body must RETRY (attempt 2),
-# not abort -- reviewer's point 1 on PR 181.
+# not abort.
 class EmptyThenGoodService
   attr_reader :download_calls
 
@@ -194,7 +194,7 @@ check('script is loadable without executing main') do
   File.file?(SCRIPT) && File.read(SCRIPT).include?('$PROGRAM_NAME')
 end
 
-check('main logs the token stage before the list stage (spec: three separable stages)') do
+check('main logs the token stage before the list stage (three separable stages)') do
   body = File.read(SCRIPT)
   main_at = body.index('def main')
   tok = body.index('fetching token from oauth2.googleapis.com', main_at)
@@ -202,7 +202,7 @@ check('main logs the token stage before the list stage (spec: three separable st
   !tok.nil? && !list.nil? && tok < list
 end
 
-check('configure_client logs the proxy the client will use (ci-mon: explicit proxy)') do
+check('configure_client logs the proxy the client will use') do
   body = File.read(SCRIPT)
   body.include?('Play API client proxy:')
 end
@@ -273,9 +273,9 @@ check('a download that times out once succeeds on retry and renames the file') d
   _r, out, _e = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF) }
   svc.download_calls == 2 && File.size(out_path) == 8 && !File.exist?("#{out_path}.part") &&
     out.include?('download universal APK') &&
-    # The log must say WHERE and HOW MUCH: reviewer (#core:#116) -- two hangs on
-    # a "clean" path look deterministic, so each attempt names the host and a
-    # finished attempt reports the byte count it moved.
+    # The log must say WHERE and HOW MUCH: two hangs on a "clean" path looked
+    # deterministic, so each attempt names the host and a finished attempt
+    # reports the byte count it moved.
     out.include?('androidpublisher.googleapis.com') && out.include?('8 bytes')
 end
 

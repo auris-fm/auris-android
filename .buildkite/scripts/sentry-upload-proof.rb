@@ -2,10 +2,8 @@
 # Sentry-upload proof gate. Usage: sentry-upload-proof.rb <gradle-log>
 #
 # The Sentry gradle plugin surfaces upload failures inside its tasks without
-# failing them (build 139, #core:#116: both uploads died while the step passed;
-# whether gradle printed BUILD FAILED there is under review in #android:#42 --
-# the tee + pipefail now preserve gradle's exit code either way). sentry-cli's
-# own output is the proof; the plugin's exit code is not.
+# failing them (build 139: both uploads died while the step passed).
+# sentry-cli's own output is the proof; the plugin's exit code is not.
 #
 # This gate reads the gradle log captured by the release command and fails
 # unless each of the two upload tasks ran (not SKIPPED, section present) and
@@ -20,7 +18,7 @@ REQUIRED_TASKS = %w[
 # sentry-cli's own conclusive outcomes. A section must contain at least one.
 # NOT anchored at line start: consoles prefix output lines ("> ", timestamps),
 # and a new commit's first build must not fail a good upload because of a
-# prefix (reviewer, PR 181). Final anchor check against real build logs.
+# prefix ("> " is sentry-cli's own status-line marker).
 SUCCESS_MARKERS = [
   /Nothing to upload, all files are on the server/,
   /\bUploaded .+/,
@@ -30,12 +28,12 @@ SUCCESS_MARKERS = [
 # Dropped-link and CLI failure signatures. Any one of these in a section is
 # fatal even if a success marker is also present (the success of one file does
 # not excuse an error later in the same section). Anchored at the start of the
-# line, against the real build-139 text ci-mon pulled from the daemon logs:
-# "error: API request failed" followed by "Caused by: [6] Couldn't resolve
-# host name (...)" -- note there is NO "curl:" line in the real output.
+# line, against real build-139 sentry-cli output: "error: API request
+# failed" followed by "Caused by: [6] Couldn't resolve host name (...)" --
+# note there is NO "curl:" line in the real output.
 FAILURE_MARKERS = [
-  # The real build-139 failure text (ci-mon, daemon logs): "error: API request
-  # failed" followed by "Caused by: [6] Couldn't resolve host name (...)".
+  # The real build-139 failure text: "error: API request failed" followed by
+  # "Caused by: [6] Couldn't resolve host name (...)".
   /error: API request failed/,
   /^\s*Caused by:/,
   /^\s*>?\s*curl: \(\d+\)/,

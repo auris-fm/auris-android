@@ -23,8 +23,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # A green build's log: both tasks ran and sentry-cli reported success. Lines
-# are REAL sentry-cli output (ci-mon, PR 152 proof run, daemon-4188; the "> "
-# prefixes are sentry-cli's own), wrapped in the console's > Task sections.
+# REAL sentry-cli output from a successful upload (the "> " prefixes are
+# sentry-cli's own), wrapped in the console's > Task sections.
 cat > "$TMP/success.log" <<'LOG'
 > Task :app:sentryUploadSourceBundleRelease
 Created /…/app/build/intermediates/sentry/release/source-bundle/672a0247-80f5-4487-8aa4-b7187460a0ce.zip
@@ -49,7 +49,7 @@ Created /…/app/build/intermediates/sentry/release/source-bundle/672a0247-80f5-
 BUILD SUCCESSFUL in 27m
 LOG
 
-# The already-present case (ci-mon, daemon-8325): "Uploaded 1 missing" then
+# The already-present case: "Uploaded 1 missing" then
 # "Nothing to upload" -- both are sentry-cli's own conclusive outcomes.
 cat > "$TMP/already-present.log" <<'LOG'
 > Task :app:sentryUploadSourceBundleRelease
@@ -63,11 +63,9 @@ cat > "$TMP/already-present.log" <<'LOG'
 BUILD SUCCESSFUL in 27m
 LOG
 
-# Build 139's REAL failure text (ci-mon, daemon-8754), console shape: the
-# sentry-cli error block sits inside the task's section. Note there is NO
-# "curl: (6)" line -- the error surfaces as "error: API request failed" plus
-# a "Caused by:" chain. Gradle still printed BUILD SUCCESSFUL (the premise
-# under review; see the task thread), so the gate is the line of defence.
+# Build 139's REAL failure text, console shape: the sentry-cli error block
+# sits inside the task's section. Note there is NO "curl: (6)" line -- the
+# error surfaces as "error: API request failed" plus a "Caused by:" chain.
 real_failure_section() {
   cat <<LOG
 > Task :app:$1
@@ -146,7 +144,7 @@ LOG
 
 # Prefixed output: some consoles prefix sentry-cli's lines ("> ", timestamps).
 # The gate's success markers must not require line-start anchoring, or the
-# first build on a new commit fails a good upload (reviewer, PR 181).
+# first build on a new commit fails a good upload.
 cat > "$TMP/prefixed.log" <<'LOG'
 > Task :app:sentryUploadSourceBundleRelease
 > Found 1 debug information file

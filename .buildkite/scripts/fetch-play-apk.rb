@@ -23,6 +23,11 @@ PACKAGE = 'fm.auris'.freeze
 # protocol failures (4xx/5xx that the client itself surfaces as ClientError /
 # ServerError/ServerError-like) are NOT retried here: the client's own retry
 # handles transient HTTP statuses, and a 4xx will never succeed on a retry.
+# A connection that dies before the first byte still "succeeds" at the HTTP
+# layer with a zero-byte file; that is the same dropped link and must retry
+# (reviewer, PR 181: EmptyDownloadError MUST be in the retried set).
+class EmptyDownloadError < StandardError; end
+
 RETRYABLE_ERRORS = [
   Errno::ECONNRESET,
   Errno::ECONNREFUSED,
@@ -32,11 +37,8 @@ RETRYABLE_ERRORS = [
   Net::OpenTimeout,
   Net::ReadTimeout,
   Google::Apis::TransmissionError,
+  EmptyDownloadError,
 ].freeze
-
-# A connection that dies before the first byte still "succeeds" at the HTTP
-# layer with a zero-byte file; that is the same dropped link and must retry.
-class EmptyDownloadError < StandardError; end
 
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_SECONDS = [2, 8].freeze

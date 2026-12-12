@@ -18,9 +18,12 @@ REQUIRED_TASKS = %w[
 ].freeze
 
 # sentry-cli's own conclusive outcomes. A section must contain at least one.
+# NOT anchored at line start: consoles prefix output lines ("> ", timestamps),
+# and a new commit's first build must not fail a good upload because of a
+# prefix (reviewer, PR 181). Final anchor check against real build logs.
 SUCCESS_MARKERS = [
   /Nothing to upload, all files are on the server/,
-  /^Uploaded .+/,
+  /\bUploaded .+/,
   /uploaded successfully/i,
 ].freeze
 

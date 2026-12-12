@@ -1,10 +1,16 @@
-#!/bin/bash -euo pipefail
+#!/bin/bash -eu
 
 # Release AAB step for the auris-android pipeline. The pipeline YAML calls
 # this; the work lives here because Buildkite interpolates `$` in pipeline
 # YAML at upload time, which would destroy the shell variables below.
 
 cd "$(dirname "$0")/../.."
+
+# pipefail on its own line: a combined shebang form (#!/bin/bash -euo pipefail)
+# reaches bash as ONE argument on Linux, so -o would take the script path as its
+# option name (reviewer, PR 181). pipefail is what keeps a failed gradle failing
+# through the tee below.
+set -o pipefail
 
 # Assert the pinned interpreter before anything uses it: the base64 decode below runs ruby,
 # and a stock macOS ruby is too old for this repo. Fails closed rather than decoding with
@@ -179,8 +185,11 @@ env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTP
 # unless sentry-cli's own output proves each upload. pipefail above keeps a
 # failed gradle failing through the tee.
 echo "--- Proving the Sentry uploads succeeded"
-ruby "$(dirname "$0")/../scripts/sentry-upload-proof.rb" "$GRADLE_LOG"
+# Upload the captured log BEFORE the gate: with -e, a failing gate would exit
+# first and the evidence would be lost exactly when it is needed (reviewer,
+# PR 181).
 buildkite-agent artifact upload "$(basename "$GRADLE_LOG")"
+ruby "$(dirname "$0")/../scripts/sentry-upload-proof.rb" "$GRADLE_LOG"
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

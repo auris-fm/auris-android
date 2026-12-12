@@ -92,6 +92,21 @@ cat > "$TMP/interleaved.log" <<'LOG'
 BUILD SUCCESSFUL in 27m
 LOG
 
+# Prefixed output: some consoles prefix sentry-cli's lines ("> ", timestamps).
+# The gate's success markers must not require line-start anchoring, or the
+# first build on a new commit fails a good upload (reviewer, PR 181).
+cat > "$TMP/prefixed.log" <<'LOG'
+> Task :app:sentryUploadSourceBundleRelease
+> Found 1 debug information file
+> Prepared 1 debug information file
+> Nothing to upload, all files are on the server
+
+> Task :app:uploadSentryProguardMappingsRelease
+> Uploaded 1 missing mapping file for fm.auris version 9616
+
+BUILD SUCCESSFUL in 27m
+LOG
+
 pass=0
 fail=0
 
@@ -120,6 +135,8 @@ expect 'a log without the upload tasks fails the gate' 1 tasks-missing
 expect 'a SKIPPED upload task fails the gate' 1 task-skipped
 # 6. Interleaved logs must attribute the error to the right section.
 expect 'an error after another task line still fails the gate' 1 interleaved
+# 7. Prefixed success lines still prove the upload.
+expect 'prefixed sentry-cli lines pass the gate' 0 prefixed
 
 # Named evidence in the gate's output: a red gate must say WHICH task failed.
 out="$(ruby "$GATE" "$TMP/curl6-sourcebundle.log" 2>&1 || true)"

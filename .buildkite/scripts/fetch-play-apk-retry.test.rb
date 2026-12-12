@@ -166,6 +166,30 @@ end
 
 ZERO_BACKOFF = [0, 0].freeze
 
+# One 0-byte "success", then real bytes: the empty body must RETRY (attempt 2),
+# not abort -- reviewer's point 1 on PR 181.
+class EmptyThenGoodService
+  attr_reader :download_calls
+
+  def root_url
+    'https://androidpublisher.googleapis.com/'
+  end
+
+  def initialize
+    @download_calls = 0
+  end
+
+  def download_generatedapk(_package, _version_code, _download_id, download_dest:)
+    @download_calls += 1
+    if @download_calls == 1
+      download_dest.write('')
+    else
+      download_dest.write('APKBYTES')
+    end
+  end
+end
+
+
 check('script is loadable without executing main') do
   File.file?(SCRIPT) && File.read(SCRIPT).include?('$PROGRAM_NAME')
 end
@@ -268,6 +292,16 @@ check('an empty download is treated as retryable, then fatal with the .part remo
   end
   !raised_message.nil? && raised_message.include?('closed the connection') && svc.download_calls == 3 &&
     !File.exist?("#{out_path}.part") && !File.exist?(out_path)
+end
+
+check('an empty FIRST attempt is retried and a later attempt succeeds') do
+  # reviewer on PR 181: the empty body must RETRY, not abort -- a connection
+  # that dies before the first byte is the same dropped link as a reset.
+  svc = EmptyThenGoodService.new
+  out_path = File.join(dir, 'c.apk')
+  _r, out, err = capture { download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF) }
+  svc.download_calls == 2 && File.size(out_path) == 8 && !File.exist?("#{out_path}.part") &&
+    err.include?('attempt 1/3') && out.include?('attempt 2/3 ok')
 end
 
 puts "#{PASS[0]} passed, #{FAIL[0]} failed"

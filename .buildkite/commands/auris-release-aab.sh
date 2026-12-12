@@ -1,4 +1,4 @@
-#!/bin/bash -eu
+#!/bin/bash -euo pipefail
 
 # Release AAB step for the auris-android pipeline. The pipeline YAML calls
 # this; the work lives here because Buildkite interpolates `$` in pipeline
@@ -167,8 +167,20 @@ echo "--- native cmake args: $AURIS_NATIVE_CMAKE_ARGS"
 # SSL_ERROR_SYSCALL through the runner's proxy, while direct connections
 # succeed (measured on the runner, #116). The Play and R2 steps after this
 # keep their environment — they work through the proxy today.
+# The output is captured because gradle's exit code proves nothing about the
+# Sentry uploads (see the gate below); the log IS the evidence.
+GRADLE_LOG="$PWD/gradle-bundle-release.log"
 env -u all_proxy -u ALL_PROXY -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY \
-  ./gradlew :app:bundleRelease --no-daemon --stacktrace
+  ./gradlew :app:bundleRelease --no-daemon --stacktrace 2>&1 | tee "$GRADLE_LOG"
+
+# Sentry-upload proof gate: the plugin logs upload failures instead of failing
+# its tasks (build 139 passed with both uploads dead on curl error 6), so the
+# gate audits the two upload sections in the captured log and fails the step
+# unless sentry-cli's own output proves each upload. pipefail above keeps a
+# failed gradle failing through the tee.
+echo "--- Proving the Sentry uploads succeeded"
+ruby "$(dirname "$0")/../scripts/sentry-upload-proof.rb" "$GRADLE_LOG"
+buildkite-agent artifact upload "$(basename "$GRADLE_LOG")"
 
 # Prove the outcome, not just the inputs: when signing was requested the
 # bundle must carry a certificate, and it must be THE upload certificate.

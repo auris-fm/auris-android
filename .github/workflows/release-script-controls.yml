@@ -135,6 +135,10 @@ jobs:
         run: bash .buildkite/scripts/native-deps.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Sentry upload proof gate control
+        run: bash .buildkite/scripts/sentry-upload-proof.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Dependency vulnerability report control
         run: bash .github/scripts/dependency-vuln-report.test.sh
 
@@ -183,3 +187,6 @@ jobs:
           echo "Installing pinned version $PIN"
           gem install google-apis-androidpublisher_v3 -v "$PIN" --no-document
       - run: ruby .buildkite/scripts/fetch-play-apk-api.test.rb
+      # Same gem, so the retry control rides this job: it drives the fetcher's
+      # retry flow with fakes but needs the REAL gem for the error classes.
+      - run: ruby .buildkite/scripts/fetch-play-apk-retry.test.rb

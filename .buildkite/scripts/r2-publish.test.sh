@@ -531,8 +531,7 @@ for BAD in missing corrupt; do
   else
     printf 'not-a-number\n' > "$MOCK_ARTIFACTS/built-version-code.txt"
   fi
- 
-(cd "$WORK/repo" && \
+(cd "$WORK/repo" && PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}' \
     ./.buildkite/commands/auris-play-upload.sh >/dev/null 2>&1)
   check "$BAD carried version fails the step" 1 "$?"
   [ ! -f "$MOCK_FASTLANE_RAN" ] \

@@ -126,6 +126,18 @@ export WORK
 export PATH="$WORK/repo/pin-bin:$WORK/bin:$PATH"
 export PLAY_SERVICE_ACCOUNT_JSON='{"type":"service_account"}'
 
+# The CA rule is OS-branched in the step (macOS needs an explicit bundle for
+# rclone/Go; Linux reads the system bundle natively). These controls run on
+# ubuntu-latest, so uname is stubbed to drive both branches deterministically:
+# the Darwin sections below keep their assertions, and a new Linux section
+# proves the bundle requirement is really macOS-only.
+cat > "$WORK/bin/uname" <<'STUB'
+#!/bin/bash
+[ "$1" = "-s" ] && { echo "${FAKE_UNAME:-Darwin}"; exit 0; }
+exec /usr/bin/uname "$@"
+STUB
+chmod +x "$WORK/bin/uname"
+
 # The R2 step needs a readable CA bundle: on macOS Go ignores SSL_CERT_FILE, so the script
 # passes it to rclone explicitly and fails closed when it is missing. Give the fixture a real
 # file -- an empty one is enough, since these controls are about the variable reaching rclone,
@@ -188,3 +200,18 @@ else PASS=$((PASS+1)); echo "ok: no rclone call with an unreadable bundle"; fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
+
+# 5. Linux branch: no explicit bundle needed. Unset SSL_CERT_FILE must still
+#    succeed and rclone must NOT be forced onto a bundle path (the system
+#    trust store is what Go reads there).
+FAKE_UNAME=Linux rm -f "$WORK/rclone-ca-seen"
+FAKE_UNAME=Linux env -u SSL_CERT_FILE ./.buildkite/commands/auris-r2-apk.sh > "$WORK/r2-linux.log" 2>&1
+RC=$?
+if [ "$RC" = 0 ]; then PASS=$((PASS+1)); echo "ok: Linux without SSL_CERT_FILE succeeds";
+else FAIL=$((FAIL+1)); echo "FAIL: Linux without SSL_CERT_FILE failed the step (rc=$RC)"; fi
+if [ -s "$WORK/rclone-ca-seen" ] && grep -qx "UNSET" "$WORK/rclone-ca-seen"; then
+  PASS=$((PASS+1)); echo "ok: Linux rclone runs without an explicit CA bundle"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: Linux branch still forces a CA bundle ($(cat "$WORK/rclone-ca-seen" 2>/dev/null | tr '\n' ' '))"
+fi
+

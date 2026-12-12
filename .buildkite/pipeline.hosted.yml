@@ -119,20 +119,22 @@ steps:
   # the pinned image carries everything the publish step needs. REMOVE before
   # merge -- reviewer forbids probe steps in the merged pipeline.
   - label: "tools probe (temporary)"
+    # bash -e would stop at the first missing tool, so every line carries
+    # its own `|| echo MISSING` and the probe reports ALL of them.
     command: |
-      ruby -v
-      gem -v
-      (bundle check || true)
+      ruby -v || echo "ruby: MISSING"
+      gem -v || echo "gem: MISSING"
+      bundle check || echo "bundle: MISSING/unresolved"
       rclone version | head -1 || echo "rclone: MISSING"
       apksigner --version || echo "apksigner: MISSING"
-      sha256sum --version | head -1
+      sha256sum --version | head -1 || echo "sha256sum: MISSING"
       shasum --version 2>/dev/null | head -1 || echo "shasum: MISSING"
-      java -version 2>&1 | head -1
+      java -version 2>&1 | head -1 || echo "java: MISSING"
       # the step calls buildkite-agent (meta-data get, secret get); under
       # the docker plugin that needs the binary mounted and the agent
       # token passed in. rc=100 on meta-data exists means the token works.
-      buildkite-agent --version
-      buildkite-agent meta-data exists probe-key; echo "meta-data exists rc=$?"
+      buildkite-agent --version || echo "buildkite-agent: MISSING"
+      buildkite-agent meta-data exists probe-key || echo "meta-data exists rc=$?"
     agents:
       queue: linux-medium
     plugins:

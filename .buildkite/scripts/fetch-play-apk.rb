@@ -144,9 +144,9 @@ end
 # Bounded timeouts so a stalled link fails inside the attempt instead of
 # sitting until the job's own kill signal. The read timeout is ~a minute
 # without progress so several retries fit the release step's time limit.
-def configure_client(service)
-  service.client_options.open_timeout_sec = 20
-  service.client_options.read_timeout_sec = 60
+def configure_client(service, open_timeout_sec: 20, read_timeout_sec: 60)
+  service.client_options.open_timeout_sec = open_timeout_sec
+  service.client_options.read_timeout_sec = read_timeout_sec
   # The same call succeeds from a shell WITH proxy env set while the job hangs,
   # so don't let the client inherit an ambiguous proxy
   # context: read the proxy explicitly, log what the client will use, and let
@@ -294,6 +294,9 @@ class DownloadWatchdog
     @samples = []
     @mutex = Mutex.new
     @thread = nil
+    # The window starts with a sample at bytes 0, so the first full window
+    # really covers interval x window seconds of the attempt.
+    @samples = [[0, @clock.call]]
   end
 
   def start
@@ -307,14 +310,12 @@ class DownloadWatchdog
         rate = (bytes - last_bytes).to_f / (now - last_time)
         @mutex.synchronize do
           @samples << [bytes, now]
-          @samples.shift while @samples.length > @window
-          if @samples.length >= @window
-            first_bytes, first_time = @samples.first
-            avg = (bytes - first_bytes).to_f / (now - first_time)
-            if avg < @floor
-              warn "#{@label}: rate #{(avg / 1024).round(1)} KB/s over the last #{@interval * @window}s is below the #{(@floor / 1024).round(1)} KB/s floor -- failing this attempt"
-              @dest.slow!
-            end
+          @samples.shift while @samples.length > @window + 1
+          first_bytes, first_time = @samples.first
+          avg = (bytes - first_bytes).to_f / (now - first_time)
+          if @samples.length >= @window + 1 && avg < @floor
+            warn "#{@label}: rate #{(avg / 1024).round(1)} KB/s over the last #{@interval * (@samples.length - 1)}s is below the #{(@floor / 1024).round(1)} KB/s floor -- failing this attempt"
+            @dest.slow!
           end
         end
         puts "#{@label}: downloaded #{bytes} bytes so far (#{(rate / 1024).round(1)} KB/s)"

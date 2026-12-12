@@ -656,20 +656,26 @@ check('the per-attempt limit is sized to fit the step (bounded default, env-over
   body.include?('FETCH_PLAY_PER_ATTEMPT_SECONDS') && body.include?('Timeout.timeout')
 end
 
-check('the real client read timeout fires on the REAL download path (headers then nothing)') do
+check('the read timeout of the PRODUCTION configuration fires on the real download path') do
   header = apk_header(1_000_000)
   server, acceptor, port = start_slow_server(header) # sends headers, then silence
+  keys = ENV.to_h.keys.grep(/\A(https?_proxy|all_proxy|ALL_PROXY)\z/)
+  saved = keys.to_h { |k| [k, ENV[k]] }
   svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
-  svc.root_url = "http://127.0.0.1:#{port}/"
-  svc.client_options.open_timeout_sec = 3
-  svc.client_options.read_timeout_sec = 3
   raised = nil
   start = Time.now
   begin
-    svc.download_generatedapk('fm.auris', 1, 'x', download_dest: StringIO.new)
+    keys.each { |k| ENV.delete(k) }
+    # The service carries the options main's configure_client sets (kwarg only
+    # to make the timeout observable in seconds, values otherwise identical).
+    configure_client(svc, open_timeout_sec: 3, read_timeout_sec: 3)
+    svc.root_url = "http://127.0.0.1:#{port}/"
+    download_universal_apk(svc, 9616, 'dl-1', File.join(dir, 'rt.apk'),
+                           attempts: 1, backoff: ZERO_BACKOFF)
   rescue StandardError => e
     raised = e
   ensure
+    saved.each { |k, v| ENV[k] = v }
     stop_server(server, acceptor)
   end
   elapsed = Time.now - start

@@ -218,9 +218,15 @@ def start_slow_server(header, chunker: nil)
         begin
           req = +''
           req << s.readpartial(4096) until req.include?("\r\n\r\n")
-          s.write(header)
-          chunker&.call(s)
-          sleep 600 # keep the socket open; the test kills this thread
+          if req.include?('Range:') && header =~ /Content-Length: (\d+)/
+            # The size probe sends Range: bytes=0-0; a conforming server
+            # answers 206 with a Content-Range carrying the total.
+            s.write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/#{$1}\r\nContent-Length: 1\r\n\r\nx")
+          else
+            s.write(header)
+            chunker&.call(s)
+            sleep 600 # keep the socket open; the test kills this thread
+          end
         rescue StandardError
           nil
         end
@@ -768,6 +774,27 @@ check('each download attempt keeps its outer wall clock (a silent server cannot 
   end
   elapsed = Time.now - start
   raised.is_a?(Timeout::Error) && elapsed < 10 && !File.exist?("#{out_path}.part")
+end
+
+check('the download start logs Content-Length when the server gives one') do
+  header = apk_header(1000)
+  chunker = proc { |sock| sock.write('APKBYTES1000'.ljust(1000, 'x')) }
+  server, acceptor, port = start_slow_server(header, chunker: chunker)
+  svc = Google::Apis::AndroidpublisherV3::AndroidPublisherService.new
+  svc.root_url = "http://127.0.0.1:#{port}/"
+  svc.client_options.open_timeout_sec = 5
+  svc.client_options.read_timeout_sec = 30
+  svc.authorization = Object.new # token probe is best-effort; must not raise
+  out_path = File.join(dir, 'cl.apk')
+  _r, out, _e = capture do
+    begin
+      download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 1, backoff: ZERO_BACKOFF)
+    rescue StandardError
+      nil
+    end
+  end
+  stop_server(server, acceptor)
+  out.include?('Content-Length')
 end
 
 check('the download cap is env-overridable and must be positive') do

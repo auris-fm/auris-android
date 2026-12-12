@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
 # Sentry-upload proof gate. Usage: sentry-upload-proof.rb <gradle-log>
 #
-# The Sentry gradle plugin logs upload failures (via slf4j) instead of failing
-# its tasks, so on build 139 (#core:#116) both uploads died on
-# "curl: (6) Could not resolve host: sentry.io" while gradle reported
-# BUILD SUCCESSFUL and the release step passed. The plugin's exit code proves
-# nothing about the uploads; sentry-cli's own output is the only proof.
+# The Sentry gradle plugin surfaces upload failures inside its tasks without
+# failing them (build 139, #core:#116: both uploads died while the step passed;
+# whether gradle printed BUILD FAILED there is under review in #android:#42 --
+# the tee + pipefail now preserve gradle's exit code either way). sentry-cli's
+# own output is the proof; the plugin's exit code is not.
 #
 # This gate reads the gradle log captured by the release command and fails
 # unless each of the two upload tasks ran (not SKIPPED, section present) and
@@ -30,9 +30,9 @@ SUCCESS_MARKERS = [
 # Dropped-link and CLI failure signatures. Any one of these in a section is
 # fatal even if a success marker is also present (the success of one file does
 # not excuse an error later in the same section). Anchored at the start of the
-# line, optionally after a console prefix ("> "), against the real build-139
-# text ci-mon pulled from the daemon logs: "error: API request failed" and
-# "curl: (6) Could not resolve host: sentry.io".
+# line, against the real build-139 text ci-mon pulled from the daemon logs:
+# "error: API request failed" followed by "Caused by: [6] Couldn't resolve
+# host name (...)" -- note there is NO "curl:" line in the real output.
 FAILURE_MARKERS = [
   # The real build-139 failure text (ci-mon, daemon logs): "error: API request
   # failed" followed by "Caused by: [6] Couldn't resolve host name (...)".

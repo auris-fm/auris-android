@@ -182,6 +182,11 @@ class FlakyTokenAuth
     @calls = 0
   end
 
+  def self.signet_error(status)
+    require 'faraday'
+    Signet::AuthorizationError.new('token server error', response: Faraday::Response.new(status: status))
+  end
+
   def fetch_access_token!
     @calls += 1
     raise @errors.shift unless @errors.empty?
@@ -427,16 +432,97 @@ check('a stalled call is bounded from outside and its stage line was already pri
     err.include?('retrying')
 end
 
-if defined?(Faraday::ConnectionFailed) && defined?(Faraday::TimeoutError) && defined?(Signet::AuthorizationError)
-  check('the token stage retries Faraday connection failures, timeouts and Signet 5xx errors') do
-    auth = FlakyTokenAuth.new([Faraday::ConnectionFailed.new('connection refused'),
-                               Faraday::TimeoutError.new('timed out'),
-                               Signet::AuthorizationError.new('server 5xx')])
-    _r, out, err = capture { fetch_token(auth, attempts: 4, backoff: ZERO_BACKOFF) }
-    auth.calls == 4 && out.include?('attempt 4/4 ok') && out.include?('fetching token') &&
-      err.include?('Faraday::ConnectionFailed') && err.include?('Faraday::TimeoutError') &&
-      err.include?('Signet::AuthorizationError')
+require 'faraday'
+require 'signet/oauth_2/client'
+
+check('the token stage retries Faraday connection failures, timeouts and Signet 5xx errors') do
+  auth = FlakyTokenAuth.new([Faraday::ConnectionFailed.new('connection refused'),
+                             Faraday::TimeoutError.new('timed out'),
+                             FlakyTokenAuth.signet_error(503)])
+  _r, out, err = capture { fetch_token(auth, attempts: 4, backoff: ZERO_BACKOFF) }
+  auth.calls == 4 && out.include?('attempt 4/4 ok') && out.include?('fetching token') &&
+    err.include?('Faraday::ConnectionFailed') && err.include?('Faraday::TimeoutError') &&
+    err.include?('Signet::AuthorizationError')
+end
+
+check('a Signet 4xx (bad key, revoked account) is NOT retried: it fails on attempt 1') do
+  auth = FlakyTokenAuth.new([FlakyTokenAuth.signet_error(401)])
+  raised = nil
+  _r, _o, err = capture do
+    begin
+      fetch_token(auth, attempts: 3, backoff: ZERO_BACKOFF)
+    rescue Signet::AuthorizationError => e
+      raised = e
+    end
   end
+  auth.calls == 1 && !raised.nil? && err.include?('not retryable')
+end
+
+# A slow but steady download must NOT be killed by the per-attempt wall clock:
+# the download stage's bound is "no bytes for the read timeout" (the client's
+# own), not the outer cap, which is for the small token and list calls.
+class SlowSteadyDownloadService
+  attr_reader :download_calls
+
+  def root_url
+    'https://androidpublisher.googleapis.com/'
+  end
+
+  def initialize
+    @download_calls = 0
+  end
+
+  def download_generatedapk(_package, _version_code, _download_id, download_dest:)
+    @download_calls += 1
+    4.times do |i|
+      sleep 0.3
+      download_dest.write("chunk#{i}")
+    end
+  end
+end
+
+check('a slow but steady download completes even though it would breach the token/list cap') do
+  svc = SlowSteadyDownloadService.new
+  out_path = File.join(dir, 'slow.apk')
+  raised = nil
+  _r, out, _e = capture do
+    begin
+      download_universal_apk(svc, 9616, 'dl-1', out_path, attempts: 3, backoff: ZERO_BACKOFF,
+                             per_attempt_seconds: nil)
+    rescue StandardError => e
+      raised = e
+    end
+  end
+  # the same pace IS killed when the cap IS applied (the token/list stages)
+  svc2 = SlowSteadyDownloadService.new
+  capped = nil
+  _r2, _o2, _e2 = capture do
+    begin
+      fetch_generated_apks(Class.new do
+        def root_url
+          'https://androidpublisher.googleapis.com/'
+        end
+
+        def list_generatedapks(*)
+          sleep 1.2
+        end
+      end.new, 9616, attempts: 1, backoff: ZERO_BACKOFF, per_attempt_seconds: 1)
+    rescue StandardError => e
+      capped = e
+    end
+  end
+  raised.nil? && svc.download_calls == 1 && File.size(out_path) == 24 &&
+    out.include?('24 bytes') && capped.is_a?(Timeout::Error)
+end
+
+check('a zero or negative per-attempt limit falls back to the default (0 would disable the bound)') do
+  libs = Dir[File.expand_path('../../vendor/bundle/ruby/*/gems/*/lib', __dir__)]
+  args = [RbConfig.ruby, *libs.flat_map { |l| ['-I', l] }, '-e',
+          "load '#{SCRIPT}'; puts DEFAULT_PER_ATTEMPT_SECONDS"]
+  p0 = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '0' }, *args]) { |io| io.read.to_i }
+  pn = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '-5' }, *args]) { |io| io.read.to_i }
+  pj = IO.popen([{ 'FETCH_PLAY_PER_ATTEMPT_SECONDS' => '7' }, *args]) { |io| io.read.to_i }
+  p0 == 90 && pn == 90 && pj == 7
 end
 
 check('a stalled token fetch gives up within its per-attempt limit on the REAL main path') do

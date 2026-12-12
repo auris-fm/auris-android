@@ -39,14 +39,11 @@ class EmptyDownloadError < StandardError; end
 
 # The token does NOT go through the API client's bounded options: googleauth
 # fetches it via Signet/Faraday with its own client, so a reset or hang there
-# surfaces as Faraday or Signet errors. Load them when the gem tree carries
-# them and retry them like any other dropped link.
-begin
-  require 'faraday'
-  require 'signet/oauth_2/client'
-rescue LoadError
-  nil
-end
+# surfaces as Faraday or Signet errors. Both are locked dependencies of
+# googleauth, so they are required plainly -- a missing gem must fail the
+# load, not silently strip the token stage of its retries.
+require 'faraday'
+require 'signet/oauth_2/client'
 
 RETRYABLE_ERRORS = [
   Errno::ECONNRESET,
@@ -59,11 +56,13 @@ RETRYABLE_ERRORS = [
   Google::Apis::TransmissionError,
   EmptyDownloadError,
   Timeout::Error,
-].tap do |list|
-  list << Faraday::ConnectionFailed if defined?(Faraday::ConnectionFailed)
-  list << Faraday::TimeoutError if defined?(Faraday::TimeoutError)
-  list << Signet::AuthorizationError if defined?(Signet::AuthorizationError)
-end.freeze
+  # RemoteServerError is Signet's 5xx class. AuthorizationError is handled
+  # separately in with_retry: a 4xx there (bad key, revoked account) is
+  # permanent and must fail on attempt 1, a 5xx retries like a dropped link.
+  Faraday::ConnectionFailed,
+  Faraday::TimeoutError,
+  Signet::RemoteServerError,
+].freeze
 
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_SECONDS = [2, 8].freeze
@@ -73,8 +72,17 @@ DEFAULT_BACKOFF_SECONDS = [2, 8].freeze
 # inside the release step's time budget. Env-overridable so controls can run
 # it in seconds instead of minutes.
 DEFAULT_PER_ATTEMPT_SECONDS = begin
-  Integer(ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] || 90)
+  parsed = Integer(ENV['FETCH_PLAY_PER_ATTEMPT_SECONDS'] || 90)
+  # Timeout.timeout(0) means NO timeout, so a 0 or negative value would
+  # silently reinstate the unlimited hang this bound exists to prevent.
+  if parsed.positive?
+    parsed
+  else
+    warn "FETCH_PLAY_PER_ATTEMPT_SECONDS=#{parsed} is not a positive number of seconds; using 90"
+    90
+  end
 rescue ArgumentError
+  warn "FETCH_PLAY_PER_ATTEMPT_SECONDS is not an integer; using 90"
   90
 end.freeze
 
@@ -119,6 +127,18 @@ end
 
 # One progress line per attempt, backoff between attempts, and a raise (not a
 # hang) once the attempts are exhausted. `backoff` is seconds between attempts.
+# Shared tail for a failed attempt: give up on the last attempt, otherwise
+# warn and back off before the next one.
+def retry_or_raise(label, error, attempt, attempts, backoff)
+  if attempt == attempts
+    warn "#{label}: attempt #{attempt}/#{attempts} failed (#{error.class}: #{first_line(error)}) -- giving up"
+    raise error
+  end
+  wait_seconds = backoff[attempt - 1] || backoff.last || 0
+  warn "#{label}: attempt #{attempt}/#{attempts} failed (#{error.class}: #{first_line(error)}); retrying in #{wait_seconds}s"
+  sleep(wait_seconds)
+end
+
 def with_retry(label, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECONDS,
                per_attempt_seconds: DEFAULT_PER_ATTEMPT_SECONDS)
   (1..attempts).each do |attempt|
@@ -126,15 +146,28 @@ def with_retry(label, attempts: DEFAULT_ATTEMPTS, backoff: DEFAULT_BACKOFF_SECON
     # address in the log (which stage, which attempt) instead of silence.
     puts "#{label}: attempt #{attempt}/#{attempts} starting"
     begin
-      result = Timeout.timeout(per_attempt_seconds) { yield(attempt) }
-    rescue *RETRYABLE_ERRORS => e
-      if attempt == attempts
-        warn "#{label}: attempt #{attempt}/#{attempts} failed (#{e.class}: #{first_line(e)}) -- giving up"
+      # per_attempt_seconds: nil disables the outer wall clock -- for the
+      # download stage, whose real bound is the client read timeout (no bytes
+      # for 60 s kills the attempt), because a slow but steady download of a
+      # large APK can legitimately outlast any fixed cap.
+      result = if per_attempt_seconds
+                 Timeout.timeout(per_attempt_seconds) { yield(attempt) }
+               else
+                 yield(attempt)
+               end
+    rescue Signet::AuthorizationError => e
+      status = begin
+        e.response.status.to_i
+      rescue StandardError
+        0
+      end
+      unless status >= 500
+        warn "#{label}: attempt #{attempt}/#{attempts} failed (Signet::AuthorizationError, HTTP #{status}) -- not retryable"
         raise
       end
-      wait_seconds = backoff[attempt - 1] || backoff.last || 0
-      warn "#{label}: attempt #{attempt}/#{attempts} failed (#{e.class}: #{first_line(e)}); retrying in #{wait_seconds}s"
-      sleep(wait_seconds)
+      retry_or_raise(label, e, attempt, attempts, backoff)
+    rescue *RETRYABLE_ERRORS => e
+      retry_or_raise(label, e, attempt, attempts, backoff)
     else
       puts "#{label}: attempt #{attempt}/#{attempts} ok"
       return result
@@ -203,7 +236,7 @@ end
 # attempt never leaves a partial file at the real path. An empty body is the
 # dropped-connection signature and retries like any other reset.
 def download_universal_apk(service, version_code, download_id, out_path, attempts: DEFAULT_ATTEMPTS,
-                           backoff: DEFAULT_BACKOFF_SECONDS, per_attempt_seconds: DEFAULT_PER_ATTEMPT_SECONDS)
+                           backoff: DEFAULT_BACKOFF_SECONDS, per_attempt_seconds: nil)
   tmp = "#{out_path}.part"
   host = api_host(service)
   begin

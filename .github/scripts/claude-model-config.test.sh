@@ -80,7 +80,7 @@ echo "$out" | grep -q "zai/glm-5.3-flash" && r=yes || r=no
 check "the guard names the configured model" "$r" yes
 # RED for that check: the same grep against a guard body with the naming line
 # stripped out must NOT match, or the check above can never catch a silent guard.
-silent_out="$(CONFIGURED_MODEL="zai/glm-5.3-flash" GITHUB_OUTPUT=/dev/null bash -c "set -e; $(printf '%s\n' "$guard_body" | grep -v 'Review model:')")" 2>/dev/null; src=$?
+silent_out="$(CONFIGURED_MODEL="zai/glm-5.3-flash" GITHUB_OUTPUT=/dev/null bash -c "set -e; $(printf '%s\n' "$guard_body" | grep -v 'Review model:')")" 2>/dev/null
 echo "$silent_out" | grep -q "zai/glm-5.3-flash" && r=yes || r=no
 check "the naming check can fail" "$r" no
 

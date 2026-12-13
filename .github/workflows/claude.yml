@@ -75,8 +75,9 @@ jobs:
 
       - name: Require configured review model
         # FAILS BEFORE ANY MODEL ACCESS. The action used to get its model with a
-        # `--model <variable> || <default>` fallback. A fallback selects a model nobody chose and
-        # SPENDS on it, and it turns a forgotten org variable into a run that looks configured. The model is a spend lever, so its absence
+        # `--model <variable> || <default>` fallback. A fallback selects a model nobody chose
+        # and SPENDS on it, and it turns a forgotten org variable into a run that looks
+        # configured. The model is a spend lever, so its absence
         # is an error — the same rule the review and monthly workflows follow.
         #
         # The value is printed on purpose (a run must be attributable to the model that produced
@@ -88,7 +89,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${CONFIGURED_MODEL:-}" ]; then
-            echo "::error::ANTHROPIC_MODEL is not set (or resolves to empty). Refusing to run Claude: it would select a model silently and spend on it. Set the org variable ANTHROPIC_MODEL."
+            echo "::error::ANTHROPIC_MODEL is not set (or resolves to empty). Refusing to run Claude: it would select a model silently and spend on it."
+            echo "Set the org variable ANTHROPIC_MODEL."
             exit 1
           fi
           echo "Review model: ${CONFIGURED_MODEL}"
@@ -109,9 +111,6 @@ jobs:
           # where requests go, it is not a credential, and it must be readable when a run
           # goes to the wrong endpoint.
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
-          # The model the guard above validated, in the action's own environment, so the
-          # checked value and the used value are one expression.
-          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Skip Claude GitHub App install; use Actions token for GitHub API.

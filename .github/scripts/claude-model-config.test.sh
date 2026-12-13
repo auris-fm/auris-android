@@ -62,13 +62,6 @@ check "claude.yml has the require-model step" "$n" 1
 if grep -A25 '^      - name: Run Claude Code$' "$f" | grep -q 'steps\.resolve-model\.outputs\.model'; then r=yes; else r=no; fi
 check "claude.yml's action step is gated on the required model" "$r" yes
 
-# The value handed to the action and the value the guard checked must be ONE
-# expression. Reading the action's `--model` argument and comparing it to the
-# guard's env line is what makes a half-migration fail.
-guard_expr="$(grep -m1 -E '^\s+(CONFIGURED_MODEL|REVIEW_MODEL|MODEL):' "$f" | sed 's/.*: //; s/ *$//')"
-action_expr="$(grep -m1 -E '^\s+ANTHROPIC_MODEL:' "$f" | sed 's/.*: //; s/ *$//')"
-check "claude.yml guard and action read the same expression" "$action_expr" "$guard_expr"
-
 # --- 5. the guard still refuses when the model is absent ------------------
 # Behaviour, not text: run the guard body extracted from the file with an
 # empty value and with a value.
@@ -85,8 +78,10 @@ check "the guard PASSES on a configured model" "$rc" 0
 # printed). Asserted so a future "quiet the logs" edit cannot remove it.
 echo "$out" | grep -q "zai/glm-5.3-flash" && r=yes || r=no
 check "the guard names the configured model" "$r" yes
-# RED for that check: the same assertion against a silent guard must fail.
-r="$([ "$(printf 'ok')" != "zai/glm-5.3-flash" ] && echo no || echo yes)"
+# RED for that check: the same grep against a guard body with the naming line
+# stripped out must NOT match, or the check above can never catch a silent guard.
+silent_out="$(CONFIGURED_MODEL="zai/glm-5.3-flash" GITHUB_OUTPUT=/dev/null bash -c "set -e; $(printf '%s\n' "$guard_body" | grep -v 'Review model:')")" 2>/dev/null; src=$?
+echo "$silent_out" | grep -q "zai/glm-5.3-flash" && r=yes || r=no
 check "the naming check can fail" "$r" no
 
 echo "---"

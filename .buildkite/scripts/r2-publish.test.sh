@@ -391,15 +391,20 @@ check "broken apt-get + no headers fails closed" 1 "$RCN"
 echo "$OUTN" | grep -q "libffi-dev/pkg-config install failed" && r=ok || r="wrong: $OUTN"
 check "broken-apt failure names the install" ok "$r"
 # (v) NO apt-get reachable anywhere -> the command -v branch, whose
-# message only that branch prints. PATH points only at a directory of
-# symlinks to the tools the step needs, none of them apt-get.
+# message only that branch prints. PATH points ONLY at a directory of
+# symlinks to the system tools the step needs (none of them apt-get)
+# plus the stubs; works on the Linux runner, where /usr/bin has apt-get.
 rm -rf "$WORK/bin-noapt2"; mkdir -p "$WORK/bin-noapt2"
 for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt2/$b"; done
-# and a base PATH with every dir that itself carries an apt-get removed,
-# so no apt-get is reachable while everything else stays real
-BASE_NO_APT="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -x "$d/apt-get" ] || printf '%s\n' "$d"; done | paste -sd: -)"
+for d in /usr/bin /bin /usr/local/bin; do
+  [ -d "$d" ] || continue
+  for b in dirname mkdir cat sed awk grep tar find head xargs mv chmod tr shasum sha256sum uname cp rm basename install ruby bundle gem; do
+    [ -e "$WORK/bin-noapt2/$b" ] || [ -x "$d/$b" ] && ln -s "$d/$b" "$WORK/bin-noapt2/$b" 2>/dev/null
+  done
+done
+[ -x "$WORK/bin-noapt2/dirname" ] || { echo "test setup: no dirname on this host"; exit 1; }
 rm -f "$MOCK_LOG"
-OUTV="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt2:$BASE_NO_APT" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCV=$?
+OUTV="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt2" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCV=$?
 check "no apt-get reachable + no headers fails closed" 1 "$RCV"
 echo "$OUTV" | grep -q "libffi development headers unavailable" && r=ok || r="wrong: $OUTV"
 check "no-apt failure names the unavailable headers" ok "$r"

@@ -42,7 +42,6 @@ cache:
   size: "40g"
 
 steps:
-
   - label: "voice:testDebugUnitTest"
     key: voice-tests
     # Inline only via the script: the docker plugin runs commands with /bin/sh (dash, no

@@ -99,16 +99,23 @@ chmod +x "$WORK/bin/rclone"
 # tools script must install libffi-dev+pkg-config; the stub lets the
 # default controls pass through while the header rows exercise the
 # install/fail-closed branches.
+export MOCK_APT_DONE="$WORK/apt-installed"
 cat > "$WORK/bin/pkg-config" <<'MOCK'
 #!/bin/bash
-# MOCK_PKG_CONFIG_LIBFFI=absent simulates the image before the install.
-if [ "${MOCK_PKG_CONFIG_LIBFFI:-present}" = absent ]; then exit 1; fi
+# MOCK_PKG_CONFIG_LIBFFI=absent simulates the image before the install;
+# once the apt stub has "installed" (marker file), libffi exists.
+if [ "${MOCK_PKG_CONFIG_LIBFFI:-present}" = absent ]; then
+  [ -f "$MOCK_APT_DONE" ] && exit 0
+  exit 1
+fi
 exit 0
 MOCK
-# apt-get stub: records its argv; MOCK_APT_GET_EXIT sets its rc.
+# apt-get stub: records its argv; MOCK_APT_GET_EXIT sets its rc; a
+# successful `install` writes the marker the pkg-config stub honours.
 cat > "$WORK/bin/apt-get" <<'MOCK'
 #!/bin/bash
 echo "apt-get $*" >> "$MOCK_LOG"
+if [ "$1" = install ] && [ "${MOCK_APT_GET_EXIT:-0}" = 0 ]; then touch "$MOCK_APT_DONE"; fi
 exit "${MOCK_APT_GET_EXIT:-0}"
 MOCK
 chmod +x "$WORK/bin/pkg-config" "$WORK/bin/apt-get"
@@ -193,6 +200,7 @@ chmod +x "$WORK/bin/ruby"
 
 cat > "$WORK/bin/bundle" <<'MOCK'
 #!/bin/bash
+echo "bundle $*" >> "$MOCK_LOG"
 # Require `bundle install` before any `bundle exec` (checkout-local
 # vendor/bundle must be prepared in THIS step, like the Play step).
 if [ "$1" = "-v" ]; then
@@ -348,21 +356,40 @@ check "nothing published after the rclone checksum failure" ok "$r"
 # (b2) NATIVE GEM HEADERS: the pinned image has no libffi headers, so
 # the tools script must install libffi-dev+pkg-config BEFORE bundle
 # install, and fail closed when they are still unavailable.
+# (i) install fails -> fail closed, message names the install
 rm -f "$MOCK_LOG"
-OUTH="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCH=$?
-check "missing libffi headers fails the step (apt install fails)" 1 "$RCH"
-grep -q "apt-get update" "$MOCK_LOG" && r=ok || r="no apt-get update in log"
-check "header install runs apt-get update" ok "$r"
-echo "$OUTH" | grep -q "libffi" && r=ok || r="wrong: $OUTH"
-check "header failure names libffi" ok "$r"
+OUTH="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent MOCK_APT_GET_EXIT=100 ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCH=$?
+check "apt install failure fails the step" 1 "$RCH"
+echo "$OUTH" | grep -q "libffi-dev/pkg-config install failed" && r=ok || r="wrong: $OUTH"
+check "apt failure names the install" ok "$r"
+# (ii) success path: absent -> apt ok -> headers afterwards -> step goes on
+rm -f "$MOCK_LOG" "$MOCK_APT_DONE"
+rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
+OUTS="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCS=$?
+check "absent headers + successful install completes the step" 0 "$RCS"
+[ -f "$MOCK_APT_DONE" ] && r=ok || r="apt marker missing"
+check "success path ran the apt install" ok "$r"
 grep -q -- "--no-install-recommends" "$MOCK_LOG" && r=ok || r="missing --no-install-recommends"
 check "header install uses --no-install-recommends" ok "$r"
-# no apt-get at all -> fail closed, same message
+FIRST_APT="$(grep -n 'apt-get' "$MOCK_LOG" | head -1 | cut -d: -f1)"
+FIRST_BUNDLE="$(grep -n 'bundle' "$MOCK_LOG" | head -1 | cut -d: -f1)"
+[ -n "$FIRST_APT" ] && [ -n "$FIRST_BUNDLE" ] && [ "$FIRST_APT" -lt "$FIRST_BUNDLE" ] && r=ok || r="apt=$FIRST_APT bundle=$FIRST_BUNDLE"
+check "headers installed BEFORE any bundle call" ok "$r"
+# (iii) headers already present -> apt never called
+rm -f "$MOCK_LOG" "$MOCK_APT_DONE"
+OUTP="$(cd "$WORK/repo" && ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCP=$?
+check "headers present completes the step" 0 "$RCP"
+grep -q "apt-get" "$MOCK_LOG" && r="apt ran: $(grep apt-get "$MOCK_LOG" | head -1)" || r=ok
+check "headers present skips apt entirely" ok "$r"
+# (iv) broken apt-get -> fail closed, message names the consequence
+rm -rf "$WORK/bin-noapt"; mkdir -p "$WORK/bin-noapt"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt/$b"; done
+printf '#!/bin/bash\nexit 127\n' > "$WORK/bin-noapt/apt-get"; chmod +x "$WORK/bin-noapt/apt-get"
 rm -f "$MOCK_LOG"
 OUTN="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt:$BASE_PATH" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCN=$?
-check "no apt-get + no headers fails closed" 1 "$RCN"
-echo "$OUTN" | grep -q "unavailable" && r=ok || r="wrong: $OUTN"
-check "no-apt failure says headers unavailable" ok "$r"
+check "broken apt-get + no headers fails closed" 1 "$RCN"
+echo "$OUTN" | grep -q "native gems cannot build" && r=ok || r="wrong: $OUTN"
+check "no-apt failure names the consequence" ok "$r"
 
 # (c) WRONG LAYOUT: the layout check is its own function, tested directly
 # on a fixture (no env override on the digest: the pin is a constant, and

@@ -95,6 +95,23 @@ chmod +x "$WORK/bin/rclone"
 # Mock curl: the create-only SigV4 PUT. Honors If-None-Match: * against the
 # store (412 when the object exists), records the header so the control can
 # assert the condition rides the committing request.
+# pkg-config stub: the real hosted image has NO libffi headers, so the
+# tools script must install libffi-dev+pkg-config; the stub lets the
+# default controls pass through while the header rows exercise the
+# install/fail-closed branches.
+cat > "$WORK/bin/pkg-config" <<'MOCK'
+#!/bin/bash
+# MOCK_PKG_CONFIG_LIBFFI=absent simulates the image before the install.
+if [ "${MOCK_PKG_CONFIG_LIBFFI:-present}" = absent ]; then exit 1; fi
+exit 0
+MOCK
+# apt-get stub: records its argv; MOCK_APT_GET_EXIT sets its rc.
+cat > "$WORK/bin/apt-get" <<'MOCK'
+#!/bin/bash
+echo "apt-get $*" >> "$MOCK_LOG"
+exit "${MOCK_APT_GET_EXIT:-0}"
+MOCK
+chmod +x "$WORK/bin/pkg-config" "$WORK/bin/apt-get"
 cat > "$WORK/bin/curl" <<'MOCK'
 #!/bin/bash
 echo "curl $*" >> "$MOCK_LOG"
@@ -298,6 +315,9 @@ printf '{"type":"service_account"}' > "$MOCK_SECRETS/PLAY_SERVICE_ACCOUNT_JSON"
 #     digest check must fail the step BEFORE any tar unpacks; and
 # (b) rclone missing from PATH sends it into the rclone install, whose
 #     digest check must fail the step. Neither may publish anything.
+# a PATH without apt-get (pkg-config stays in $WORK/bin)
+rm -rf "$WORK/bin-noapt"; mkdir -p "$WORK/bin-noapt"
+for f in "$WORK/bin"/*; do b="$(basename "$f")"; [ "$b" = apt-get ] || ln -s "$f" "$WORK/bin-noapt/$b"; done
 rm -f "$MOCK_CURL_ARGV" "$MOCK_CURL_STDIN" "$MOCK_LOG"
 # a clean slate, so "nothing published" is checkable after the failure
 rm -rf "$MOCK_STORE/auris-download" "$WORK/repo"/*.apk* "$WORK/repo"/latest.*
@@ -324,6 +344,25 @@ echo "$OUTR" | grep -q "rclone zip failed the checksum" && r=ok || r="wrong: $OU
 check "rclone checksum failure names itself" ok "$r"
 find "$WORK/repo" "$WORK/store" -name '*.apk' 2>/dev/null | grep -q . && r=published || r=ok
 check "nothing published after the rclone checksum failure" ok "$r"
+
+# (b2) NATIVE GEM HEADERS: the pinned image has no libffi headers, so
+# the tools script must install libffi-dev+pkg-config BEFORE bundle
+# install, and fail closed when they are still unavailable.
+rm -f "$MOCK_LOG"
+OUTH="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCH=$?
+check "missing libffi headers fails the step (apt install fails)" 1 "$RCH"
+grep -q "apt-get update" "$MOCK_LOG" && r=ok || r="no apt-get update in log"
+check "header install runs apt-get update" ok "$r"
+echo "$OUTH" | grep -q "libffi" && r=ok || r="wrong: $OUTH"
+check "header failure names libffi" ok "$r"
+grep -q -- "--no-install-recommends" "$MOCK_LOG" && r=ok || r="missing --no-install-recommends"
+check "header install uses --no-install-recommends" ok "$r"
+# no apt-get at all -> fail closed, same message
+rm -f "$MOCK_LOG"
+OUTN="$(cd "$WORK/repo" && MOCK_PKG_CONFIG_LIBFFI=absent PATH="$WORK/bin-noapt:$BASE_PATH" ./.buildkite/commands/auris-r2-apk.sh 2>&1 >/dev/null)"; RCN=$?
+check "no apt-get + no headers fails closed" 1 "$RCN"
+echo "$OUTN" | grep -q "unavailable" && r=ok || r="wrong: $OUTN"
+check "no-apt failure says headers unavailable" ok "$r"
 
 # (c) WRONG LAYOUT: the layout check is its own function, tested directly
 # on a fixture (no env override on the digest: the pin is a constant, and

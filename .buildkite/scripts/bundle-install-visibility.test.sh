@@ -35,6 +35,14 @@ cp "$DIR/.buildkite/commands/auris-r2-apk.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-require-interpreter.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-hosted-tools.sh" .buildkite/commands/
 cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" .buildkite/commands/
+# the header check: stub pkg-config reports libffi present (macOS host
+# has no apt-get, so the stub answer is what the step needs)
+cat > "$WORK/bin/pkg-config" <<'STUB'
+#!/bin/bash
+exit 0
+STUB
+chmod +x "$WORK/bin/pkg-config"
+cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" .buildkite/commands/
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags and
 # the fixture would test a laxer script than production runs.
 chmod +x .buildkite/commands/*.sh

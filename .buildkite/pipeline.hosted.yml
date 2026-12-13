@@ -42,6 +42,18 @@ cache:
   size: "40g"
 
 steps:
+  # TEMPORARY image audit (android/hosted-libffi): provisioning + a full
+  # frozen bundle install in the pinned image, no secrets. REMOVE before
+  # merge.
+  - label: "image bundle audit (temporary)"
+    command: .buildkite/commands/auris-hosted-audit.sh
+    agents:
+      queue: linux-medium
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+
   - label: "voice:testDebugUnitTest"
     key: voice-tests
     # Inline only via the script: the docker plugin runs commands with /bin/sh (dash, no

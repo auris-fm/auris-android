@@ -63,3 +63,22 @@ steps:
     concurrency_group: "auris-android/r2-publish"
     command: .buildkite/commands/auris-r2-apk.sh
     timeout_in_minutes: 20
+    # Hosted Linux: the runner mini's uplink gave the download stage
+    # ~14-50 KB/s; the hosted queue's link carries the ~286 MB APK in
+    # minutes. Same pipeline, so the secrets' main-branch-only policy
+    # still applies; the step now reads the Play service account from
+    # the secret store like the R2 keys it already reads there.
+    agents:
+      queue: linux-medium
+    # Same pinned image as the other hosted Android jobs: known tool
+    # versions (ruby, rclone, build-tools, JDK) instead of whatever the
+    # bare agent happens to have. `mount-buildkite-agent` (on by default
+    # on Linux) makes buildkite-agent's secret/meta-data calls work in
+    # the container.
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # the step calls buildkite-agent (secret get, meta-data get);
+          # never rely on the plugin's default being on
+          mount-buildkite-agent: true

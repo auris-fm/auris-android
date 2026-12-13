@@ -42,7 +42,6 @@ cat > "$WORK/bin/pkg-config" <<'STUB'
 exit 0
 STUB
 chmod +x "$WORK/bin/pkg-config"
-cp "$DIR/.buildkite/commands/auris-hosted-tools-lib.sh" .buildkite/commands/
 # Buildkite runs these as EXECUTABLES: `bash script` would drop the `-eu` shebang flags and
 # the fixture would test a laxer script than production runs.
 chmod +x .buildkite/commands/*.sh

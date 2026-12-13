@@ -10,9 +10,9 @@
 # fiddle (gettext -> locale, pulled in by the release toolkit's fastlane
 # plugin) builds a native extension and needs libffi headers, which the
 # pinned android-sdk image does not ship. Install them at run time
-# (spec's call; a failing apt fetch fails a release run and we move to a
-# derived pinned image then), before any bundle install, with no
-# recommends, failing closed if they are still unavailable.
+# (if the apt fetch ever fails a release run, move to a derived pinned
+# image), before any bundle install, with no recommends, failing closed
+# if they are still unavailable.
 if ! pkg-config --exists libffi 2>/dev/null; then
   command -v apt-get >/dev/null 2>&1 || { echo "FAIL: libffi development headers unavailable; native gems (fiddle) cannot build" >&2; exit 1; }
   apt-get update -qq \

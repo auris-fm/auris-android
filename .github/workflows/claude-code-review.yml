@@ -264,11 +264,11 @@ jobs:
         id: resolve-model
         if: steps.workflow-changes.outputs.skip != 'true'
         env:
-          CONFIGURED_MODEL: ${{ secrets.ANTHROPIC_MODEL }}
+          CONFIGURED_MODEL: ${{ vars.ANTHROPIC_MODEL }}
         run: |
           set -euo pipefail
           if [ -z "${CONFIGURED_MODEL:-}" ]; then
-            echo "::error::ANTHROPIC_MODEL is not set (or resolves to empty). Refusing to run the review: it would select a model silently and spend on it. Set the repository secret and re-request the review."
+            echo "::error::ANTHROPIC_MODEL is not set (or resolves to empty). Refusing to run the review: it would select a model silently and spend on it. Set the org variable ANTHROPIC_MODEL and re-request the review."
             exit 1
           fi
           # Named, not valued: the model is one of the two levers on review cost, so a run must be
@@ -281,8 +281,10 @@ jobs:
         id: claude-review
         uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
-          # Anthropic-compatible gateway (Auris). Sourced from secrets for uniformity.
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+          # Anthropic-compatible gateway (Auris). An org VARIABLE, not a secret: it
+          # says where requests go, it is not a credential, and it must be readable
+          # when a run goes to the wrong endpoint.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
           GH_TOKEN: ${{ github.token }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}

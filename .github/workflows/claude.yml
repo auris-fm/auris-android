@@ -73,6 +73,29 @@ jobs:
             echo "Skipping Claude for external PR from ${head_repo:-unknown}."
           fi
 
+      - name: Require configured review model
+        # FAILS BEFORE ANY MODEL ACCESS. The action used to get its model with a
+        # `--model <variable> || <default>` fallback. A fallback selects a model nobody chose
+        # and SPENDS on it, and it turns a forgotten org variable into a run that looks
+        # configured. The model is a spend lever, so its absence
+        # is an error — the same rule the review and monthly workflows follow.
+        #
+        # The value is printed on purpose (a run must be attributable to the model that produced
+        # it); it is a model name, never a credential.
+        if: steps.pr-origin.outputs.is_internal == 'true'
+        id: resolve-model
+        env:
+          CONFIGURED_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CONFIGURED_MODEL:-}" ]; then
+            echo "::error::ANTHROPIC_MODEL is not set (or resolves to empty). Refusing to run Claude: it would select a model silently and spend on it."
+            echo "Set the org variable ANTHROPIC_MODEL."
+            exit 1
+          fi
+          echo "Review model: ${CONFIGURED_MODEL}"
+          echo "model=${CONFIGURED_MODEL}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         if: steps.pr-origin.outputs.is_internal == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,8 +107,10 @@ jobs:
         id: claude
         uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
-          # Anthropic-compatible gateway (Auris). Sourced from secrets for uniformity.
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+          # Anthropic-compatible gateway (Auris). An org VARIABLE, not a secret: it says
+          # where requests go, it is not a credential, and it must be readable when a run
+          # goes to the wrong endpoint.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Skip Claude GitHub App install; use Actions token for GitHub API.
@@ -96,7 +121,7 @@ jobs:
             actions: read
 
           claude_args: |
-            --model ${{ secrets.ANTHROPIC_MODEL || 'sonnet' }}
+            --model ${{ steps.resolve-model.outputs.model }}
 
           # Tools are intentionally left at the action's tag-mode defaults: file edits
           # are confined to the workspace (acceptEdits) and arbitrary Bash is blocked.

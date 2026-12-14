@@ -395,4 +395,8 @@ sealed interface ModelDownloadState {
     data class Downloading(val progressPercent: Int, val modelLabel: String = "") : ModelDownloadState
     data object Ready : ModelDownloadState
     data class Failed(val reason: String) : ModelDownloadState
+
+    /** The free-space gate refused to start (Onboarding, "Free space"). [requiredBytes]
+     *  is the total the download needs; Settings shows "Needs <size> free space" + retry. */
+    data class NeedsFreeSpace(val requiredBytes: Long) : ModelDownloadState
 }

@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
@@ -14,5 +16,13 @@
             android:name=".service.VoiceControlService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- First-launch model download job (Onboarding): a dataSync foreground service
+             below Android 14, a user-initiated data-transfer job from 14 (set at runtime
+             by ModelDownloadService via JobInfo). -->
+        <service
+            android:name=".download.ModelDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

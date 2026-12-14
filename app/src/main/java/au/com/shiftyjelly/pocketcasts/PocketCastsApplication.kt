@@ -115,6 +115,8 @@ class PocketCastsApplication :
 
     @Inject lateinit var appIcon: AppIcon
 
+    @Inject lateinit var modelDownloadLauncher: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadLauncher
+
     @Inject @ProcessLifecycle
     lateinit var processLifecycleOwner: LifecycleOwner
 
@@ -199,6 +201,9 @@ class PocketCastsApplication :
         setupAnalytics()
 
         setupApp()
+        // First-launch model download (Onboarding): starts before any UI, independent of
+        // the microphone permission and of the voice service.
+        modelDownloadLauncher.onAppStarted()
         cleanupDatabaseExportFileIfExists()
     }
 

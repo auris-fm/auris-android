@@ -140,9 +140,11 @@ done
 #     them fails the suite in a way no CI red elsewhere explains. No step may use the
 #     docker plugin: the mini has no Docker and native execution is the point.
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
-for need in "HOME=/opt/homebrew/var/buildkite-agent" "JAVA_TOOL_OPTIONS" "ANDROID_HOME=/opt/homebrew/share/android-commandlinetools"; do
-  if grep -q "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
-    PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
+# Anchored to a comment line: a bare substring also matches GRADLE_USER_HOME=/opt/homebrew/...
+# and would pass without the HOME line ever being present.
+for need in 'HOME=/opt/homebrew/var/buildkite-agent([[:space:]]|$)' 'JAVA_TOOL_OPTIONS' 'ANDROID_HOME=/opt/homebrew/share/android-commandlinetools'; do
+  if grep -qE "^#[[:space:]]+$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $(echo "$need" | cut -d'(' -f1)"
   else
     FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name the hook requirement $need"
   fi

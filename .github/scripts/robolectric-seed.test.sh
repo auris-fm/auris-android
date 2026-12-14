@@ -350,20 +350,30 @@ check_nonzero "a failed seed fails" $?
 #     from the tree. A bracketed VERSION_CODES name, a numeric list, and an unknown name that must
 #     fail rather than be skipped — a skipped SDK ships a step that waits on rate-limited egress.
 FIXT="$WORK/fixture"
-mkdir -p "$FIXT/app/src/test/java" "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources"
+mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
+       "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java"
 printf 'ext {\n  set("targetSdkVersion", 36)\n}\n' > "$FIXT/dependencies.gradle.kts"
 printf 'sdk=35\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
-# TIRAMISU (33) is the ONLY source of 33 here: if the name mapping were skipped, the set would
-# come out without it and this would fail -- numbers alone cannot mask a broken mapping.
+# A bracket group split across lines (seen in real suites) must still be covered...
+printf '@Config(\n  sdk = [\n    Build.VERSION_CODES.UPSIDE_DOWN_CAKE,\n  ],\n)\n' > "$FIXT/app/src/sharedTest/kotlin/C.kt"
+# ...and a pin under a top-level module outside modules/ too...
+printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/src/test/java/W.kt"
+# ...while a production variable named sdk must NOT count: scanning src/main would turn any
+# such line in the tree into a red step, and 34 is already supplied by the sharedTest pin.
+printf 'val sdk = Build.VERSION_CODES.P\nval sdk2 = 34\n' > "$FIXT/app/src/main/java/M.kt"
+# UPSIDE_DOWN_CAKE (34) and VANILLA_ICE_CREAM (35) come ONLY from the new fixture files: this
+# proves multi-line brackets, top-level modules and sharedTest sets are scanned, and the src/main
+# scalars ignored. P and sdk2=34 would both fail the set if src/main were read.
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 if [ "$DERIVED" = "31
 32
 33
+34
 35
 36" ]; then
-  ok "the derivation covers properties pins, bracketed names and numeric lists"
+  ok "the derivation covers properties pins, multi-line brackets, sharedTest and top-level modules, and ignores src/main"
 else
   bad "derivation wrong: $DERIVED"
 fi

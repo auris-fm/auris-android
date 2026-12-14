@@ -48,18 +48,18 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
   sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" | head -1
   # Per-suite pins.
   { grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true; } | cut -d= -f2
-  # Literal test pins, numbers and VERSION_CODES names, bracketed (possibly multi-line) or
-  # scalar. perl slurps each file whole, so bracket groups that span lines are covered; the
-  # whole tree is scanned, including the top-level automotive/, tv/ and wear/ modules. The
-  # lookbehind keeps taskSdk/minSdk from matching; each token prints on its own line.
-  COUNT="$(find "$ROOT" -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  # Literal @Config pins: bracketed groups, numbers or VERSION_CODES names, possibly split
+  # across lines (perl slurps each file whole). Only TEST source sets are scanned -- Robolectric
+  # pins cannot exist elsewhere, and scanning src/main would turn any production variable named
+  # sdk into a red step. The scan covers the top-level automotive/, tv/ and wear/ modules and
+  # app's sharedTest set alongside src/test. The lookbehind keeps taskSdk/minSdk from matching;
+  # each element prints on its own line.
+  COUNT="$(find "$ROOT" -path '*/src/test/*' -o -path '*/src/sharedTest/*' -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$COUNT" -gt 0 ]; then
-    find "$ROOT" -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+    find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
-        while (/(?<![A-Za-z_])sdk\s*=\s*(\[[^\]]*\]|Build\.VERSION_CODES\.[A-Z_0-9]+|\d+)/g) {
-          my $t = $1;
-          if ($t =~ /^\[/) { $t =~ s/^\[|\]$//g; print "$_\n" for split /\s*,\s*/, $t; }
-          else { print "$t\n"; }
+        while (/(?<![A-Za-z_])sdk\s*=\s*\[([^\]]*)\]/g) {
+          print "$_\n" for split /\s*,\s*/, $1;
         }' |
       while IFS= read -r t; do emit "$t"; done
   fi

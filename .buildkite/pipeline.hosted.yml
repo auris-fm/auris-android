@@ -3,13 +3,6 @@
 # labels are unchanged from the hosted pipeline this moved off of, so the
 # Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) —
 # and the merge-queue ruleset that points at them — read exactly as before.
-#
-# EXCEPTION on this PR's merge: the `all modules:testDebugUnitTest` step REPLACES the old
-# `app:testDebugUnitTest` label, so the merge that lands it must also swap the merge-queue
-# ruleset's required check from `buildkite/auris-android-hosted/app:testDebugUnitTest` to
-# `buildkite/auris-android-hosted/all modules:testDebugUnitTest` (GitHub settings, out of
-# tree) IN THE SAME CHANGE — until then, queued PRs would wait on a required status that
-# never reports.
 # The release workflows stay on the hosted queue; this pipeline is PR tests +
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change (after a day of green mini runs).

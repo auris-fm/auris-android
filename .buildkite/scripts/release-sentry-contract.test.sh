@@ -49,6 +49,15 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$DIR"
 
+# STATIC: every contract run must be offline, so an egress flap mid-control can
+# never kill one (the warm-up above carries the retries instead).
+gradlew_pat='./gradlew'
+invocations="$(grep -v '^[[:space:]]*#' "$0" | grep -F "$gradlew_pat" | grep -v 'gradlew_pat' || true)"
+check "the :app:tasks contract runs carry --offline" yes \
+  "$(if [ -n "$invocations" ] && [ -z "$(printf '%s\n' "$invocations" | grep ':app:tasks' | grep -v -- '--offline')" ]; then echo yes; else echo no; fi)"
+
+
+
 # 1. STATIC: dependencies.gradle.kts must copy the sentry keys from
 #    secret.properties into the root extras -- that copy IS the delivery path to
 #    findProperty, whatever the lane writes.
@@ -68,6 +77,26 @@ check "the app module no longer reads SENTRY_ORG from the env" no \
 #    secret.properties the release variant must NOT warn, and with an empty file
 #    it MUST warn (naming the missing keys). Gradle is driven through
 #    `help` + --dry-run on the app project, so no compile happens.
+# Warm the plugin/dependency caches once, with retries: the flake's real cause
+# (read from a failed run's own transcript) was a transient egress failure
+# resolving the com.gradle.develocity plugin on a cold runner, which killed the
+# first configuration run. Warm with retries until one succeeds; the contract
+# runs then go --offline and cannot touch the network at all.
+warm_gradle_caches() {
+    local attempt=1
+    while [ "$attempt" -le 5 ]; do
+        if env CI=true ./gradlew help --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1 |
+             grep -q 'BUILD SUCCESSFUL'; then
+            return 0
+        fi
+        echo "--- warm-up attempt $attempt failed (transient egress while resolving plugins); retrying" >&2
+        attempt=$((attempt + 1))
+        sleep 10
+    done
+    echo "--- FAIL: the cache warm-up never succeeded; the runner's egress is broken" >&2
+    return 1
+}
+
 # One gradle configuration run, through the controls' test seam (see below).
 run_gradle_config() {
     # Test seam, controls only: feed the controls a synthetic failed transcript
@@ -77,11 +106,13 @@ run_gradle_config() {
         printf 'FAILURE: Build failed with an exception.\nBUILD FAILED in 4s\n'
         return 0
     fi
+    # --offline: the caches were warmed above, so configuration resolves from
+    # disk only -- an egress flap mid-control can no longer kill a run.
     if [ "${SKIP_SENTRY:-}" = true ]; then
-        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan \
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan --offline \
             -PskipSentryProguardMappingUpload=true 2>&1
     else
-        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan --offline 2>&1
     fi
 }
 
@@ -131,6 +162,8 @@ if [ -f secret.properties ]; then
 else
     trap 'rm -rf "$WORK"; rm -f secret.properties' EXIT
 fi
+
+warm_gradle_caches || exit 1
 
 WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org

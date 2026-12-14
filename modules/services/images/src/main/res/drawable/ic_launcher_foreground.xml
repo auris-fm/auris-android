@@ -11,7 +11,7 @@
       android:translateY="21"
       android:scaleX="0.2578125"
       android:scaleY="0.2578125">
-    <group android:translateX="24" android:translateY="45" android:scaleX="1.62" android:scaleY="1.62">
+    <group android:translateX="-9.2" android:translateY="20.1" android:scaleX="2.14" android:scaleY="2.14">
       <path
           android:pathData="M18,82 C28,72 36,54 46,31 C51,20 57,14 64,14 C72,14 78,22 83,33 C91,51 98,68 110,82 C99,79 91,74 84,66 C76,56 72,45 66,33 C65,31 64,30 63,30 C61,30 59,33 57,37 C50,54 43,69 31,78 C27,81 22,83 18,82 Z"
           android:fillColor="#0B1324"/>

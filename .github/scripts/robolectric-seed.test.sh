@@ -275,9 +275,12 @@ else
   ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
     ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-warm2.out" 2>&1
   check_zero "a warm shared cache needs no repository (pinned sdk)" $?
-  grep -c "already present" "$WORK/sbs-warm1.out" "$WORK/sbs-warm2.out" >/dev/null \
-    && ok "both warm seeds short-circuit without a fetch" \
-    || bad "a warm side-by-side seed still fetched"
+  grep -q "already present" "$WORK/sbs-warm1.out" \
+    && ok "the default-pin warm seed short-circuits" \
+    || bad "the default-pin warm seed still fetched"
+  grep -q "already present" "$WORK/sbs-warm2.out" \
+    && ok "the pinned-sdk warm seed short-circuits" \
+    || bad "the pinned-sdk warm seed still fetched"
 
   # Corrupt ONE version; the other stays warm. The pinned seed refetches only its own version and
   # must not touch the healthy one.

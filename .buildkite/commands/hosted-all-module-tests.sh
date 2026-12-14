@@ -4,13 +4,13 @@
 # still reports the rest. Replaces the :app-only step: a broken test file in any module
 # sat on main with the pipeline green as long as no dedicated step compiled it.
 #
-# Robolectric seeding: suites in most modules (repositories, player, settings, ...) use
-# Robolectric without a robolectric.properties, so they resolve the module's targetSdk
-# default at run time; the voice suite pins sdk=35. Each resolves a different
-# android-all-instrumented jar, so both are seeded here before the run. Both coordinates
-# are derived inside the seed script, never hardcoded: the default-SDK one is read from
-# dependencies.gradle.kts's targetSdkVersion, the voice one from its robolectric.properties
-# pin, so a bump moves the requirement with it.
+# Robolectric seeding: suites resolve different android-all jars depending on their pins — the
+# targetSdk default for unpinned suites, sdk= robolectric.properties pins across the tree, and
+# literal @Config(sdk = [N]) pins (Build.VERSION_CODES.S counts as 31). Each resolves a different
+# android-all-instrumented jar at run time, and Robolectric fetches a missing one from Maven
+# directly — the rate-limited egress this step exists to avoid. So the SDK set is DERIVED from the
+# tree, never hardcoded: every robolectric.properties pin, every @Config literal, plus the
+# targetSdkVersion default. A new pin moves the requirement with it.
 #
 # Voice is excluded (-x): the dedicated voice:testDebugUnitTest step still owns that
 # suite, and running it here too would double its wall time for nothing.
@@ -19,12 +19,17 @@ set -euo pipefail
 # Same mirror as the voice step: Maven Central direct egress is the rate-limited endpoint.
 export ROBOLECTRIC_MAVEN_REPO="https://maven-central.storage-download.googleapis.com/maven2"
 
-# The module default Robolectric resolves when a suite has no robolectric.properties.
-DEFAULT_SDK="$(sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' dependencies.gradle.kts | head -1)"
-[ -n "$DEFAULT_SDK" ] || { echo "FAIL: no set(\"targetSdkVersion\", N) in dependencies.gradle.kts" >&2; exit 1; }
-
-ROBOLECTRIC_SDK="$DEFAULT_SDK" bash .github/scripts/robolectric-seed.sh
-bash .github/scripts/robolectric-seed.sh
+SDKS="$( {
+  sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' dependencies.gradle.kts | head -1
+  grep -rh '^sdk=[0-9]' --include='robolectric.properties' . 2>/dev/null | sed 's/^sdk=//' || true
+  grep -rhoE 'sdk *= *(\[[0-9, ]+\]|Build\.VERSION_CODES\.S\b)' --include='*.kt' app modules 2>/dev/null \
+    | { grep -oE '[0-9]+' || true; grep -oE 'VERSION_CODES\.S\b' | sed 's/.*/31/' || true; }
+} | sort -un )"
+[ -n "$SDKS" ] || { echo "FAIL: derived an empty SDK set" >&2; exit 1; }
+echo "--- seeding android-all for SDKs: $(echo "$SDKS" | tr '\n' ' ')"
+for sdk in $SDKS; do
+  ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
+done
 
 # Preserve the suite's failure status, but keep the full output as an artifact first:
 # the report upload only has meaning alongside the log that explains it.

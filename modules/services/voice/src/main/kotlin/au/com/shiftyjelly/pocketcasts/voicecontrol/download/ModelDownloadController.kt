@@ -71,9 +71,9 @@ class ModelDownloadController @Inject constructor(
      *  and then stick there via the high-water mark (review round 3). */
     private var downloadTotalBytes = 0L
 
-    /** Overall percent: bytes still to write against the set total captured at schedule
-     *  time; falls back to byte-weighted seen-file sums when the job was restarted by the
-     *  platform in a fresh process before any schedule recorded the total. */
+    /** Overall percent: bytes still to write against the set total — captured at schedule
+     *  time, or recovered from the pending job's extras / a one-time recompute on the
+     *  resume path (a fresh process that never scheduled). */
     private fun overallPercent(progress: ModelDownloadController.DownloadProgress?): Int {
         if (downloadTotalBytes <= 0) {
             // Resume path (review round 4): the process died mid-download and the job is

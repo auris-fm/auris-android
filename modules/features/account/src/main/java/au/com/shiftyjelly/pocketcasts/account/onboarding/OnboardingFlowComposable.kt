@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding
 
 import androidx.compose.runtime.Composable
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
@@ -28,6 +30,9 @@ fun OnboardingFlowComposable(
     exitOnboarding: (OnboardingExitInfo) -> Unit,
     signInState: SignInState,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
+    /** True when the phone's language has voice support (VoiceLanguages). */
+    voiceSupported: Boolean = true,
+    introStepTracker: IntroStepTracker = hiltViewModel(),
     navController: NavHostController = rememberNavController(),
 ) {
     if (flow is OnboardingFlow.PlusAccountUpgrade) {
@@ -40,6 +45,8 @@ fun OnboardingFlowComposable(
             signInState = signInState,
             navController = navController,
             onUpdateSystemBars = onUpdateSystemBars,
+            voiceSupported = voiceSupported,
+            introStepTracker = introStepTracker,
         )
     } else {
         AppThemeWithBackground(theme) {
@@ -52,6 +59,8 @@ fun OnboardingFlowComposable(
                 signInState = signInState,
                 navController = navController,
                 onUpdateSystemBars = onUpdateSystemBars,
+                voiceSupported = voiceSupported,
+                introStepTracker = introStepTracker,
             )
         }
     }
@@ -67,6 +76,8 @@ private fun Content(
     signInState: SignInState,
     navController: NavHostController,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
+    voiceSupported: Boolean,
+    introStepTracker: IntroStepTracker,
 ) {
     fun onAccountCreated(rootDestination: String) {
         fun goToUpsell() {
@@ -136,6 +147,8 @@ private fun Content(
             exitOnboarding = exitOnboarding,
             finishOnboardingFlow = ::finishOnboardingFlow,
             onLoginToExistingAccount = { flow, subscription, exitInfo -> onLoginToExistingAccount(flow, subscription, exitInfo, navController) },
+            voiceSupported = voiceSupported,
+            introStepTracker = if (flow is OnboardingFlow.InitialOnboarding) introStepTracker else null,
         )
     }
 }

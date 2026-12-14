@@ -1,4 +1,4 @@
-package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
+package au.com.shiftyjelly.pocketcasts.preferences.voice
 
 /**
  * The product's voice-supported languages and the single check for

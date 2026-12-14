@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
@@ -31,6 +32,10 @@ import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
+import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStep
+import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
+import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingMicPrivacyPage
+import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingWhatIsAurisPage
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireBoolean
@@ -44,6 +49,12 @@ object OnboardingFlowRoutes {
     const val LOG_IN = "log_in"
     const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
     const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
+
+    /** Intro flow step 2: "What Auris is" (the conversation card). */
+    const val ROUTE_WHAT_IS_AURIS = "what_is_auris"
+
+    /** Intro flow step 3: microphone & privacy. */
+    const val ROUTE_MIC_PRIVACY = "mic_privacy"
     const val ROUTE_LOG_IN = "new_log_in"
     const val ROUTE_SIGN_UP = "new_sign_up"
 
@@ -103,11 +114,24 @@ object OnboardingFlowRoutes {
         exitOnboarding: (OnboardingExitInfo) -> Unit,
         onAccountCreated: () -> Unit,
         onLoginToExistingAccount: (OnboardingFlow, Subscription?, (OnboardingExitInfo) -> Unit) -> Unit,
+        /** The intro flow's step persistence; set only for the InitialOnboarding flow. */
+        introStepTracker: IntroStepTracker? = null,
+        /** True when the phone's language has voice support (the ONE check in VoiceLanguages). */
+        voiceSupported: Boolean = true,
     ) {
         composable(LOG_IN_OR_SIGN_UP) {
             OnboardingLoginOrSignUpPage(
                 theme = theme,
                 flow = flow,
+                // Intro flow step 6: "Not now" lands in the app signed out (step 7).
+                onNotNow = if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
+                    {
+                        introStepTracker.clear()
+                        exitOnboarding(OnboardingExitInfo.Simple)
+                    }
+                } else {
+                    null
+                },
                 onDismiss = {
                     when (flow) {
                         // This should never happen. If the user isn't logged in they should be in the AccountUpgradeNeedsLogin flow
@@ -150,6 +174,30 @@ object OnboardingFlowRoutes {
             )
         }
 
+        composable(ROUTE_WHAT_IS_AURIS) {
+            OnboardingWhatIsAurisPage(
+                onNext = {
+                    introStepTracker?.save(
+                        if (voiceSupported) IntroStep.MicrophonePrivacy else IntroStep.PickSomething,
+                    )
+                    // The phone's language decides whether step 3 exists here:
+                    // no voice support, no microphone step (VoiceLanguages decides).
+                    if (voiceSupported) navController.navigate(ROUTE_MIC_PRIVACY) else navController.navigate(OnboardingRecommendationsFlow.ROUTE)
+                },
+                onUpdateSystemBars = onUpdateSystemBars,
+            )
+        }
+
+        composable(ROUTE_MIC_PRIVACY) {
+            OnboardingMicPrivacyPage(
+                onNext = {
+                    introStepTracker?.save(IntroStep.PickSomething)
+                    navController.navigate(OnboardingRecommendationsFlow.ROUTE)
+                },
+                onUpdateSystemBars = onUpdateSystemBars,
+            )
+        }
+
         composable(LOG_IN) {
             OnboardingLoginPage(
                 theme = theme,
@@ -164,13 +212,29 @@ object OnboardingFlowRoutes {
 
         composable(ROUTE_INTRO_CAROUSEL) {
             val viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
+            // Leaving the app mid-flow resumes at the same step on the next launch.
+            if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
+                LaunchedEffect(Unit) {
+                    when (introStepTracker.resumeStep()) {
+                        IntroStep.WhatIsAuris -> navController.navigate(ROUTE_WHAT_IS_AURIS)
+                        IntroStep.MicrophonePrivacy -> navController.navigate(ROUTE_MIC_PRIVACY)
+                        IntroStep.PickSomething -> navController.navigate(OnboardingRecommendationsFlow.ROUTE)
+                        IntroStep.Account -> navController.navigate(LOG_IN_OR_SIGN_UP)
+                        else -> Unit
+                    }
+                }
+            }
             OnboardingGetStartedPage(
                 viewModel = viewModel,
                 displayTheme = theme,
                 flow = flow,
                 onGetStartedClick = {
                     viewModel.onGetStartedClicked(flow)
-                    if (flow is OnboardingFlow.Upsell || flow is OnboardingFlow.LoggedOut) {
+                    if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
+                        // Intro flow: step 1 (launch) → step 2 (what Auris is).
+                        introStepTracker.save(IntroStep.WhatIsAuris)
+                        navController.navigate(ROUTE_WHAT_IS_AURIS)
+                    } else if (flow is OnboardingFlow.Upsell || flow is OnboardingFlow.LoggedOut) {
                         navController.navigate(ROUTE_SIGN_UP)
                     } else {
                         navController.navigate(OnboardingRecommendationsFlow.ROUTE)

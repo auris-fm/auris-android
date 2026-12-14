@@ -3149,4 +3149,10 @@
     <string name="onboarding_what_is_find_request">Play something on ancient Rome.</string>
     <string name="onboarding_what_is_find_reply">Here\'s one on Roman roads.</string>
     <string name="onboarding_next">Next</string>
+    <string name="onboarding_mic_privacy_title">Microphone and privacy</string>
+    <string name="onboarding_mic_privacy_on_device">Speech is recognised on your phone.</string>
+    <string name="onboarding_mic_privacy_cloud">A question that needs the cloud sends its text and what is playing — never audio.</string>
+    <string name="onboarding_mic_privacy_earbuds">Voice works with earbuds or a headset in.</string>
+    <string name="onboarding_mic_privacy_continue">Continue</string>
+    <string name="onboarding_not_now">Not now</string>
 </resources>

@@ -123,6 +123,8 @@ internal fun OnboardingLoginOrSignUpPage(
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
     modifier: Modifier = Modifier,
+    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    onNotNow: (() -> Unit)? = null,
     viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel(),
 ) {
     val pocketCastsTheme = MaterialTheme.theme
@@ -162,6 +164,7 @@ internal fun OnboardingLoginOrSignUpPage(
         },
         onContinueWithGoogleComplete = onContinueWithGoogleComplete,
         onNavigationClick = onNavigationClick,
+        onNotNow = onNotNow,
         modifier = modifier,
     )
 }
@@ -175,6 +178,8 @@ private fun Content(
     onSignUpClick: () -> Unit,
     onLoginClick: () -> Unit,
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
+    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    onNotNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -257,6 +262,14 @@ private fun Content(
 
             SignUpButton(onClick = onSignUpClick)
             LogInButton(onClick = onLoginClick)
+            if (onNotNow != null) {
+                Spacer(Modifier.height(8.dp))
+                RowTextButton(
+                    text = stringResource(LR.string.onboarding_not_now),
+                    onClick = onNotNow,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
         }
     }

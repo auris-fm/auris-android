@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingActivityViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesViewModel
+import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -74,6 +75,9 @@ class OnboardingActivity : AppCompatActivity() {
 
                 OnboardingFlowComposable(
                     featuresViewModel = upgradeFeaturesViewModel,
+                    voiceSupported = VoiceLanguages.supported(
+                        resources.configuration.locales[0].language,
+                    ),
                     state = onboardingState,
                     theme = theme.activeTheme,
                     flow = onboardingFlow,

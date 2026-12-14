@@ -205,6 +205,14 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         permissionGranted = context.isRecordAudioGranted()
+                        // A grant made in system settings (our own settings-page
+                        // route) lands while voice is already on — the user may
+                        // never tap the toggle. Returning from system settings
+                        // resumes the screen here, so this is where a grant is
+                        // noticed and a stale decline record is cleared.
+                        if (permissionGranted) {
+                            settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
+                        }
                     }
                 }
                 lifecycle.addObserver(observer)

@@ -183,20 +183,22 @@ class VoiceControlSettingsFragment : BaseFragment() {
             var permissionGranted by remember { mutableStateOf(context.isRecordAudioGranted()) }
             // The decline record is PERSISTED (settings.voiceControlMicDeclinedOnce):
             // it survives a rebuilt screen and is shared with the intro's step 3.
-            // Only a decline whose result flipped the rationale to true sets it;
-            // a Back dismissal (denied, rationale still false) never does.
-            val declinedMicOnce by settings.voiceControlMicDeclinedOnce.flow
-                .collectAsState(false)
+            // Read at TAP time via .value — a collectAsState initial would read
+            // "never declined" on the first frame after a rebuild. Only a decline
+            // whose result flipped the rationale to true sets it; a grant (result
+            // or already-granted at tap time) clears it, so a later revoke asks
+            // with the dialog again.
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 permissionGranted = granted
-                val record = MicRequestDecision.onPermissionResult(
+                when (MicRequestDecision.onPermissionResult(
                     granted = granted,
                     rationaleNow = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
-                )
-                if (record == MicRequestDecision.RecordDecline) {
-                    settings.voiceControlMicDeclinedOnce.set(true, updateModifiedAt = false)
+                )) {
+                    MicRequestDecision.RecordDecline -> settings.voiceControlMicDeclinedOnce.set(true, updateModifiedAt = false)
+                    MicRequestDecision.ClearDecline -> settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
+                    MicRequestDecision.NothingToRecord -> Unit
                 }
             }
             DisposableEffect(this) {
@@ -255,11 +257,13 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 onEnabledChange = { checked ->
                     // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)
                     // and in the intro's step 3 — never in a listening start (part B).
+                    val grantedNow = context.isRecordAudioGranted()
+                    if (grantedNow) settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
                     when (MicRequestDecision.onToggle(
                         checked = checked,
-                        granted = context.isRecordAudioGranted(),
+                        granted = grantedNow,
                         rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
-                        declinedOnce = declinedMicOnce,
+                        declinedOnce = settings.voiceControlMicDeclinedOnce.value,
                     )) {
                         MicRequestDecision.SystemDialog -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         MicRequestDecision.AppSettingsPage -> startActivity(

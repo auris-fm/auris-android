@@ -1,8 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.settings.voice
 
 /**
- * The microphone request policy for Settings → Voice Control enable (and the
- * intro's step 3, part C). Sealed so the call site cannot invent outcomes.
+ * The microphone request policy for Settings → Voice Control enable and the
+ * intro's step 3 (part C). BOTH call sites must route through onToggle and
+ * onPermissionResult and persist the same decline record
+ * (voiceControlMicDeclinedOnce): a decline in step 3 records the flag, a
+ * grant anywhere clears it. Step 3 does not exist yet; when part C builds it,
+ * this object is its only decision path. Sealed so call sites cannot invent
+ * outcomes.
  */
 object MicRequestDecision {
     sealed interface Outcome
@@ -20,6 +25,9 @@ object MicRequestDecision {
 
     /** The decline just made the rationale true: persist "declined once". */
     data object RecordDecline : ResultOutcome
+
+    /** The permission was granted: clear a stale decline record. */
+    data object ClearDecline : ResultOutcome
 
     /** Nothing to record from this result. */
     data object NothingToRecord : ResultOutcome
@@ -52,5 +60,9 @@ object MicRequestDecision {
      * a silent system deny — record nothing, so the dialog shows again.
      */
     fun onPermissionResult(granted: Boolean, rationaleNow: Boolean): ResultOutcome =
-        if (!granted && rationaleNow) RecordDecline else NothingToRecord
+        when {
+            granted -> ClearDecline
+            rationaleNow -> RecordDecline
+            else -> NothingToRecord
+        }
 }

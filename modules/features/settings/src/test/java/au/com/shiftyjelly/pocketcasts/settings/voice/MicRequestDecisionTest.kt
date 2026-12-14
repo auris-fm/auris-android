@@ -68,13 +68,18 @@ class MicRequestDecisionTest {
 
     @Test
     fun `back on the first dialog - denied but rationale still false, nothing recorded`() {
-        // So the dialog shows again on the next enable.
+        // NOTE: identical inputs to the "second deny" test on purpose — the two
+        // scenarios differ only in the EARLIER recorded decline (declinedOnce),
+        // which the next onToggle reads, not in this result.
         assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = false, rationaleNow = false))
     }
 
     @Test
-    fun `grant - nothing to record`() {
-        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = false))
-        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = true))
+    fun `grant - clear the decline record`() {
+        // Declines twice, grants in system settings, later revoked there: the
+        // system would show the dialog again, so a stale record would route the
+        // next enable to the settings page instead. A grant clears the record.
+        assertEquals(MicRequestDecision.ClearDecline, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = false))
+        assertEquals(MicRequestDecision.ClearDecline, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = true))
     }
 }

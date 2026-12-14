@@ -57,17 +57,17 @@ android {
 
     buildTypes {
         named("debug") {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_radioactive"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
             // Disable JNI check overhead so native inference runs at release speed.
             isJniDebuggable = false
         }
 
         named("debugProd") {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_3"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         }
 
         maybeCreate("prototype").apply {
-            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_prototype"
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         }
 
         named("release") {

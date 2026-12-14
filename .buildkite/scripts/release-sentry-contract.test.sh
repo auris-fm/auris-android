@@ -50,11 +50,11 @@ trap 'rm -rf "$WORK"' EXIT
 cd "$DIR"
 
 # STATIC: every contract run must be offline, so an egress flap mid-control can
-# never kill one (the warm-up above carries the retries instead).
-gradlew_pat='./gradlew'
-invocations="$(grep -v '^[[:space:]]*#' "$0" | grep -F "$gradlew_pat" | grep -v 'gradlew_pat' || true)"
+# never kill one; the warm-up (defined further down) carries the retries.
+# At least one :app:tasks invocation must exist, or the check would pass
+# vacuously if the task were renamed away.
 check "the :app:tasks contract runs carry --offline" yes \
-  "$(if [ -n "$invocations" ] && [ -z "$(printf '%s\n' "$invocations" | grep ':app:tasks' | grep -v -- '--offline')" ]; then echo yes; else echo no; fi)"
+  "$(if [ -n "$(printf '%s\n' "$invocations" | grep ':app:tasks')" ] && [ -z "$(printf '%s\n' "$invocations" | grep ':app:tasks' | grep -v -- '--offline')" ]; then echo yes; else echo no; fi)"
 
 
 
@@ -140,9 +140,9 @@ run_release_config() {
     case "$out" in *"BUILD SUCCESSFUL"*) : ;;
       *)
         echo "--- FAIL: the gradle run did not BUILD SUCCESSFUL; failure transcript:" >&2
-        # A Gradle lock timeout prints several lines (lock file, owner PID, our
-        # PID, operation) below "* What went wrong:", and "* Try:" can follow;
-        # dump from that header to the end so the real reason is never cut.
+        # Gradle failure reasons print several lines below "* What went wrong:"
+        # and "* Try:" can follow; dump from that header to the end so the real
+        # reason is never cut.
         printf '%s\n' "$out" | awk '/\* What went wrong:/{w=1} w' | sed 's/^/    /' >&2
         printf '%s\n' "$out" | grep -q '^\* What went wrong:' || printf '%s\n' "$out" | tail -60 | sed 's/^/    /' >&2
         return 1 ;;

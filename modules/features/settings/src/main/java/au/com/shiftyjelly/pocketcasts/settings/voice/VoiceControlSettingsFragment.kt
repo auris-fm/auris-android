@@ -187,12 +187,16 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 permissionGranted = granted
                 // The grant path: voice stays enabled and the next start captures; the user's
                 // deny leaves voice enabled-but-idle, re-asking on the next enable.
-                // Permanently denied (the request itself came back denied and the system will
-                // never show the dialog again): open the app's system settings page instead of
-                // doing nothing. Judging from the request's own result — rationale is ALSO
-                // false before the first-ever ask, where the dialog must still show.
-                if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-                    startActivity(
+                // Permanently denied is decided from the request's OWN result
+                // (MicRequestDecision; rationale alone is also false before the
+                // first-ever ask): the app's system settings page opens instead
+                // of re-launching a dialog the system will never show.
+                when (MicRequestDecision.afterRequest(
+                    granted = granted,
+                    rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                )) {
+                    MicRequestDecision.SystemDialog, MicRequestDecision.None -> Unit
+                    MicRequestDecision.AppSettingsPage -> startActivity(
                         android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                             .apply {
                                 data = android.net.Uri.fromParts("package", context.packageName, null)
@@ -257,7 +261,9 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 onEnabledChange = { checked ->
                     // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)
                     // and in the intro's step 3 — never in a listening start (part B).
-                    if (checked && !context.isRecordAudioGranted()) {
+                    if (MicRequestDecision.beforeFirstRequest(granted = context.isRecordAudioGranted()) ==
+                        MicRequestDecision.SystemDialog
+                    ) {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)

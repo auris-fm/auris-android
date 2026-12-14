@@ -44,8 +44,10 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
 }
 
 {
-  # The module default for suites with no robolectric.properties of their own.
-  sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" | head -1
+  # The module defaults for suites with no robolectric.properties of their own: the phone
+  # targetSdkVersion plus the wear/automotive/tv variants, so a bump of any one of them moves
+  # the jar requirement with it.
+  sed -n 's/^[[:space:]]*set("targetSdkVersion[A-Za-z]*", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" | sort -u
   # Per-suite pins.
   { grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true; } | cut -d= -f2
   # Literal @Config pins: bracketed groups, numbers or VERSION_CODES names, possibly split

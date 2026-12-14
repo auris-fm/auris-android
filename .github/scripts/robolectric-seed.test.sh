@@ -352,7 +352,7 @@ check_nonzero "a failed seed fails" $?
 FIXT="$WORK/fixture"
 mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
        "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java"
-printf 'ext {\n  set("targetSdkVersion", 36)\n}\n' > "$FIXT/dependencies.gradle.kts"
+printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 33)\n}\n' > "$FIXT/dependencies.gradle.kts"
 printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
@@ -363,9 +363,10 @@ printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/
 # ...while a pin in src/main must NOT count: scanning src/main would fail the step on the
 # unmapped name P, and the exact-set check below catches it either way.
 printf '@Config(sdk = [Build.VERSION_CODES.P])\n' > "$FIXT/app/src/main/java/M.kt"
-# 30 comes ONLY from the properties pin, 34 ONLY from the sharedTest multi-line bracket, 35 ONLY
-# from the wear pin: delete any fixture file and its level drops out of the set. This proves
-# multi-line brackets, top-level modules and sharedTest sets are scanned, and src/main is not.
+# 30 comes ONLY from the properties pin, 33 ONLY from targetSdkVersionWear, 34 ONLY from the
+# sharedTest multi-line bracket, 35 ONLY from the wear pin: delete any fixture file and its level
+# drops out of the set. This proves multi-line brackets, top-level modules, sharedTest sets and
+# the variant targetSdk pins are covered, and src/main is not.
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 if [ "$DERIVED" = "30
 31

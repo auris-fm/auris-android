@@ -159,6 +159,22 @@ class ModelDownloadController @Inject constructor(
         }
     }
 
+    /** The intro offer's language choice: derive the state for the new language and
+     *  schedule its download once (the app is visible; the next foreground skips while
+     *  the job is pending). */
+    fun onLanguageChosen() {
+        scope.launch {
+            try {
+                refreshFromDisk()
+                if (_state.value is ModelDownloadState.Ready) return@launch
+                if (jobScheduler.getPendingJob(JOB_ID) != null) return@launch
+                scheduleIfSpaceAllows()
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "schedule after language choice refused; the next foreground retries")
+            }
+        }
+    }
+
     /** Retry path for the NeedsFreeSpace and Failed states (Settings → Voice Control buttons;
      *  a Settings tap happens with the app visible, so the schedule is allowed). */
     fun retryFrom(previous: ModelDownloadState) {

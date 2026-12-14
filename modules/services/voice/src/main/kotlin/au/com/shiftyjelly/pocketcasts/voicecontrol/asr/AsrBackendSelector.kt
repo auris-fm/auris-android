@@ -11,6 +11,11 @@ class AsrBackendSelector @Inject constructor(
     private val senseVoiceBackend: Lazy<SenseVoiceBackend>,
     private val canaryFlashBackend: Lazy<CanaryFlashBackend>,
     private val currentLocale: () -> Locale,
+    /** A language the user chose in the intro's offer (ISO 639-1, empty = none).
+     *  It wins over the OS locale so the chosen language's models are the ones
+     *  selected and downloaded. */
+    @au.com.shiftyjelly.pocketcasts.voicecontrol.download.LanguageOverrideFn
+    private val languageOverride: () -> String,
 ) {
 
     /**
@@ -45,7 +50,7 @@ class AsrBackendSelector @Inject constructor(
         // 2. de/es/fr      -> CanaryFlashBackend (native translate to English)
         // 3. en            -> SenseVoiceBackend (fast non-autoregressive path; no translation)
         // 4. otherwise     -> unsupported (null)
-        val osLang = currentLocale().language
+        val osLang = languageOverride().takeIf { it.isNotBlank() } ?: currentLocale().language
         return when {
             osLang in VoiceLanguages.SUPPORTED_LANGUAGES -> {
                 when (osLang) {

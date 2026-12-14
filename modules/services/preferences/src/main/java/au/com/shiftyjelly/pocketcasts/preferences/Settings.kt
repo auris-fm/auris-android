@@ -469,6 +469,12 @@ interface Settings : RemoteConfigFetchSettings {
      *  with the intro's step 3. Never set by a Back dismissal (rationale stays false). */
     val voiceControlMicDeclinedOnce: UserSetting<Boolean>
 
+    /** A voice language the user chose in the intro's offer on a phone whose own
+     *  language has no voice support (an ISO 639-1 base language, empty = none).
+     *  Persisted so the chosen language's models are the ones selected and
+     *  downloaded from then on. */
+    val voiceLanguageOverride: UserSetting<String>
+
     /** The intro flow's last reached step (an [IntroStep] name), or null when the
      *  flow has not started or is done. Persisted so leaving the app mid-flow
      *  resumes at the same step on the next launch. */

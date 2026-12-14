@@ -36,6 +36,7 @@ import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStep
 import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
 import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLaunchPage
+import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLanguageOfferPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingMicPrivacyPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingWhatIsAurisPage
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
@@ -60,6 +61,9 @@ object OnboardingFlowRoutes {
 
     /** Intro flow step 3: microphone & privacy. */
     const val ROUTE_MIC_PRIVACY = "mic_privacy"
+
+    /** The language offer, shown instead of step 3 on an unsupported-language phone. */
+    const val ROUTE_LANGUAGE_OFFER = "language_offer"
     const val ROUTE_LOG_IN = "new_log_in"
     const val ROUTE_SIGN_UP = "new_sign_up"
 
@@ -188,9 +192,25 @@ object OnboardingFlowRoutes {
                     introStepTracker?.save(
                         if (voiceSupported) IntroStep.MicrophonePrivacy else IntroStep.PickSomething,
                     )
-                    // The phone's language decides whether step 3 exists here:
-                    // no voice support, no microphone step (VoiceLanguages decides).
-                    if (voiceSupported) navController.navigate(ROUTE_MIC_PRIVACY) else navController.navigate(OnboardingRecommendationsFlow.ROUTE)
+                    // The phone's language decides what follows step 2 (VoiceLanguages
+                    // decides): supported → step 3; unsupported → the language offer.
+                    if (voiceSupported) navController.navigate(ROUTE_MIC_PRIVACY) else navController.navigate(ROUTE_LANGUAGE_OFFER)
+                },
+                onUpdateSystemBars = onUpdateSystemBars,
+            )
+        }
+
+        composable(ROUTE_LANGUAGE_OFFER) {
+            OnboardingLanguageOfferPage(
+                // Choosing a language shows step 3 and starts that download, once.
+                onChosen = {
+                    introStepTracker?.save(IntroStep.MicrophonePrivacy)
+                    navController.navigate(ROUTE_MIC_PRIVACY)
+                },
+                // Skipping continues without voice: nothing downloads.
+                onSkipped = {
+                    introStepTracker?.save(IntroStep.PickSomething)
+                    navController.navigate(OnboardingRecommendationsFlow.ROUTE)
                 },
                 onUpdateSystemBars = onUpdateSystemBars,
             )

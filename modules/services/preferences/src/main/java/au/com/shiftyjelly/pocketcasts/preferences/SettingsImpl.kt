@@ -1250,6 +1250,12 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
+    override val voiceLanguageOverride = UserSetting.StringPref(
+        sharedPrefKey = "voiceLanguageOverride",
+        defaultValue = "",
+        sharedPrefs = sharedPreferences,
+    )
+
     override val onboardingIntroStep = UserSetting.StringPref(
         sharedPrefKey = "onboardingIntroStep",
         defaultValue = "",

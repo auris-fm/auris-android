@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 @Retention(AnnotationRetention.BINARY)
 @Qualifier annotation class MissingBytes
 
+@Qualifier annotation class LanguageOverrideFn
+
 @Retention(AnnotationRetention.BINARY)
 @Qualifier annotation class FreeSpaceBytes
 
@@ -68,6 +70,13 @@ object ModelDownloadModule {
         sourceLanguage = { java.util.Locale.getDefault().language },
         translationAvailability = translationAvailability,
     )
+
+    @Provides
+    @Singleton
+    @LanguageOverrideFn
+    fun provideLanguageOverride(settings: au.com.shiftyjelly.pocketcasts.preferences.Settings): () -> String = {
+        settings.voiceLanguageOverride.value
+    }
 
     @Provides
     @Singleton

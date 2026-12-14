@@ -54,7 +54,7 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
   # sdk into a red step. The scan covers the top-level automotive/, tv/ and wear/ modules and
   # app's sharedTest set alongside src/test. The lookbehind keeps taskSdk/minSdk from matching;
   # each element prints on its own line.
-  COUNT="$(find "$ROOT" -path '*/src/test/*' -o -path '*/src/sharedTest/*' -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  COUNT="$(find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$COUNT" -gt 0 ]; then
     find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '

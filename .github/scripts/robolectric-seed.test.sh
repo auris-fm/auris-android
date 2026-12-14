@@ -353,21 +353,22 @@ FIXT="$WORK/fixture"
 mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
        "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java"
 printf 'ext {\n  set("targetSdkVersion", 36)\n}\n' > "$FIXT/dependencies.gradle.kts"
-printf 'sdk=35\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
+printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 # A bracket group split across lines (seen in real suites) must still be covered...
 printf '@Config(\n  sdk = [\n    Build.VERSION_CODES.UPSIDE_DOWN_CAKE,\n  ],\n)\n' > "$FIXT/app/src/sharedTest/kotlin/C.kt"
 # ...and a pin under a top-level module outside modules/ too...
 printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/src/test/java/W.kt"
-# ...while a production variable named sdk must NOT count: scanning src/main would turn any
-# such line in the tree into a red step, and 34 is already supplied by the sharedTest pin.
-printf 'val sdk = Build.VERSION_CODES.P\nval sdk2 = 34\n' > "$FIXT/app/src/main/java/M.kt"
-# UPSIDE_DOWN_CAKE (34) and VANILLA_ICE_CREAM (35) come ONLY from the new fixture files: this
-# proves multi-line brackets, top-level modules and sharedTest sets are scanned, and the src/main
-# scalars ignored. P and sdk2=34 would both fail the set if src/main were read.
+# ...while a pin in src/main must NOT count: scanning src/main would fail the step on the
+# unmapped name P, and the exact-set check below catches it either way.
+printf '@Config(sdk = [Build.VERSION_CODES.P])\n' > "$FIXT/app/src/main/java/M.kt"
+# 30 comes ONLY from the properties pin, 34 ONLY from the sharedTest multi-line bracket, 35 ONLY
+# from the wear pin: delete any fixture file and its level drops out of the set. This proves
+# multi-line brackets, top-level modules and sharedTest sets are scanned, and src/main is not.
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
-if [ "$DERIVED" = "31
+if [ "$DERIVED" = "30
+31
 32
 33
 34

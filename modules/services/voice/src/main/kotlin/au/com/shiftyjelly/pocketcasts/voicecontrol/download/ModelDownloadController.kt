@@ -44,30 +44,62 @@ class ModelDownloadController @Inject constructor(
     private val _state = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val state: StateFlow<ModelDownloadState> = _state.asStateFlow()
 
-    /** Per-file progress from the downloader flows into the public state: the "· N%" line
-     *  and the notification move with real bytes. */
+    /** Completed by the first disk check, so a listening start seconds after process start
+     *  can WAIT for it instead of reading NotStarted and stopping (review: the startup race
+     *  in the gate). */
+    private val diskChecked = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** Running high-water mark of the byte-weighted overall percentage: the "· N%" line
+     *  only ever goes up, even when a new file resets the per-file counter. */
+    private var overallHighWaterPercent = 0
+
     init {
         scope.launch {
-            managerState().collect { newState ->
-                if (newState is ModelDownloadState.Downloading) {
-                    _state.value = newState
+            managerState().collect { progress ->
+                val pct = weightedPercent(progress)
+                if (pct > overallHighWaterPercent) overallHighWaterPercent = pct
+                if (_state.value is ModelDownloadState.Downloading) {
+                    _state.value = ModelDownloadState.Downloading(progressPercent = overallHighWaterPercent)
                 }
             }
         }
         scope.launch { refreshFromDisk() }
     }
 
+    /** Overall percent, weighted by bytes (Onboarding, review: per-file percentages would
+     *  restart the line at 0 for each file). With no known totals it stays at 0 — the file
+     *  that starts first is usually the small one, and the next tick carries its bytes. */
+    private fun weightedPercent(progress: ModelDownloadController.DownloadProgress?): Int =
+        if (progress != null && progress.bytesTotal > 0) {
+            (progress.bytesDone * 100 / progress.bytesTotal).toInt()
+        } else {
+            0
+        }
+
+    /** The disk-derived state, ready to be read by the listening gate: waits for the first
+     *  verification instead of racing it. */
+    suspend fun awaitDiskState(): ModelDownloadState {
+        diskChecked.await()
+        return state.value
+    }
+
     /** Derive the state from disk. Verified files mean Ready — the only Ready the app ever
      *  shows. Anything else leaves the state to the download job. */
     private suspend fun refreshFromDisk() {
-        if (_state.value is ModelDownloadState.Ready) return
-        if (verifyReadyOnDisk()) {
-            _state.value = ModelDownloadState.Ready
+        try {
+            if (_state.value is ModelDownloadState.Ready) return
+            if (verifyReadyOnDisk()) {
+                _state.value = ModelDownloadState.Ready
+            }
+        } finally {
+            diskChecked.complete(Unit)
         }
     }
 
-    /** Launch path. First launch schedules; a LATER launch reschedules when the files are
-     *  still missing, so an interrupted download restarts without a process-restart rule. */
+    /** Launch path. Verifies from disk but does NOT schedule: a user-initiated job can only
+     *  be scheduled while the app is visible, and a process started in the background would
+     *  crash the scheduler. The first schedule happens on the first foreground (see
+     *  [onAppForegrounded]), which is the launch the user sees. */
     fun startIfFirstLaunch(firstLaunch: Boolean) {
         scope.launch {
             if (!languageSupport.isSupported()) {
@@ -76,17 +108,36 @@ class ModelDownloadController @Inject constructor(
                 return@launch
             }
             refreshFromDisk()
-            if (_state.value !is ModelDownloadState.Ready) {
+        }
+    }
+
+    /** The app came to the foreground: schedule when the files are still missing. A schedule
+     *  the platform refuses (app not visible, job replaced) is caught — never a crash — and
+     *  the next foreground tries again. */
+    fun onAppForegrounded() {
+        scope.launch {
+            refreshFromDisk()
+            if (_state.value is ModelDownloadState.Ready) return@launch
+            try {
                 scheduleIfSpaceAllows()
+            } catch (e: Exception) {
+                timber.log.Timber.w(e, "model download schedule refused; the next foreground retries")
             }
         }
     }
 
-    /** Retry path for the NeedsFreeSpace and Failed states (Settings → Voice Control buttons). */
+    /** Retry path for the NeedsFreeSpace and Failed states (Settings → Voice Control buttons;
+     *  a Settings tap happens with the app visible, so the schedule is allowed). */
     fun retryFrom(previous: ModelDownloadState) {
         when (previous) {
             is ModelDownloadState.NeedsFreeSpace, is ModelDownloadState.Failed -> {
-                scope.launch { scheduleIfSpaceAllows() }
+                scope.launch {
+                    try {
+                        scheduleIfSpaceAllows()
+                    } catch (e: Exception) {
+                        timber.log.Timber.w(e, "model download schedule refused; the next foreground retries")
+                    }
+                }
             }
             else -> Unit
         }
@@ -129,6 +180,8 @@ class ModelDownloadController @Inject constructor(
     }
 
     private fun scheduleJob(required: Long) {
+        // Callers already guard visibility (foreground / Settings retry); a still-refused
+        // schedule must surface as a caught exception, not a process crash.
         val bundle = PersistableBundle().apply {
             putLong(KEY_REQUIRED_BYTES, required)
         }
@@ -150,9 +203,14 @@ class ModelDownloadController @Inject constructor(
                 _state.value = ModelDownloadState.Downloading(progressPercent = 0)
             }
         } else {
-            _state.value = ModelDownloadState.Failed(reason = "scheduler refused the job")
+            // A refused schedule (e.g. app not visible) is silent: the user did nothing
+            // wrong and Settings must not show an error — the next foreground retries.
+            timber.log.Timber.w("model download schedule refused; the next foreground retries")
         }
     }
+
+    /** Byte-weighted download progress across the whole model set. */
+    data class DownloadProgress(val bytesDone: Long, val bytesTotal: Long)
 
     companion object {
         const val JOB_ID = 4_242

@@ -204,6 +204,15 @@ class PocketCastsApplication :
         // First-launch model download (Onboarding): starts before any UI, independent of
         // the microphone permission and of the voice service.
         modelDownloadLauncher.onAppStarted()
+        processLifecycleOwner.lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    // A user-initiated download job can only be scheduled while visible; the
+                    // first visible moment schedules (or retries a refused schedule).
+                    modelDownloadLauncher.onAppForegrounded()
+                }
+            },
+        )
         cleanupDatabaseExportFileIfExists()
     }
 

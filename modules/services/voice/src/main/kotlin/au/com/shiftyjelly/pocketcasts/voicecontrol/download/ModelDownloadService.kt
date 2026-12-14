@@ -45,10 +45,12 @@ class ModelDownloadService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // A user-initiated job must show its notification while it runs.
-        notifications.notificationFor(controller.state.value)
+        // A user-initiated job must register its notification on the JOB within seconds of
+        // starting, or the system stops it; progress updates then go to the same ID.
+        val startNotification = notifications.notificationFor(controller.state.value)
             ?: notifications.notificationFor(ModelDownloadState.Downloading(progressPercent = 0))!!
-            .let { notificationManager.notify(NOTIFICATION_ID, it) }
+        setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_REMOVE)
+        notificationManager.notify(NOTIFICATION_ID, startNotification)
         scope.launch {
             // Keep the notification moving with the per-file progress.
             modelManager.downloadState.collect { state ->

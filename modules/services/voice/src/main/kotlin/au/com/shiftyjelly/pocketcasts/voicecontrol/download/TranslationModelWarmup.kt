@@ -12,10 +12,10 @@ object TranslationModelWarmup {
 
     /** Languages the first-launch warmup covers (the product translation set). */
     // de/es/fr translate natively inside the Canary backend; only zh/ja/ko/yue use ML Kit.
-    private val WARM_LANGUAGES = setOf("zh", "yue", "ja", "ko")
+    val warmLanguages = setOf("zh", "yue", "ja", "ko")
 
     suspend fun warm(stage: TranslationStage, sourceLanguage: String): Result<Unit> {
-        if (sourceLanguage.lowercase() !in WARM_LANGUAGES) {
+        if (sourceLanguage.lowercase() !in warmLanguages) {
             return Result.success(Unit) // no translation model for this language
         }
         return stage.ensureReady(sourceLanguage)

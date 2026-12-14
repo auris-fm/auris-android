@@ -8,9 +8,23 @@ interface VoiceLanguageSupport {
     fun isSupported(): Boolean
 }
 
-/** Disk verification for the controller's state: the same checks the listening service used to run. */
-fun interface DiskVerifier {
-    suspend operator fun invoke(): Boolean
+/** Disk verification for the controller's state: ASR + router verified AND, when the
+ *  language uses a platform translation model, that model downloaded too — the gate may not
+ *  admit while the spec says voice stays blocked (review: "Ready" ignores the translation
+ *  model). */
+class DiskVerifier(
+    private val modelsVerified: suspend () -> Boolean,
+    private val sourceLanguage: () -> String,
+    private val translationAvailability: TranslationModelAvailability,
+) {
+    suspend operator fun invoke(): Boolean {
+        if (!modelsVerified()) return false
+        val language = sourceLanguage().lowercase()
+        if (language in TranslationModelWarmup.warmLanguages) {
+            if (!translationAvailability.isDownloaded(language)) return false
+        }
+        return true
+    }
 }
 
 /** Bytes still to be written (Onboarding: the free-space check covers the files still to write). */
@@ -22,9 +36,15 @@ fun interface FreeSpaceFn {
     operator fun invoke(): Long
 }
 
-/** The downloader's per-file progress flow. */
+/** Whether the platform's translation model is present (Onboarding: Ready must not be
+ *  reported before it is, on the languages that use one). */
+interface TranslationModelAvailability {
+    suspend fun isDownloaded(sourceLanguage: String): Boolean
+}
+
+/** The downloader's byte-weighted progress flow across the whole model set. */
 fun interface ManagerStateFn {
-    operator fun invoke(): StateFlow<ModelDownloadState>
+    operator fun invoke(): StateFlow<ModelDownloadController.DownloadProgress?>
 }
 
 /**

@@ -57,12 +57,17 @@ object ModelDownloadModule {
     fun provideVerifyReadyOnDisk(
         manager: ModelManager,
         selector: AsrBackendSelector,
-    ): DiskVerifier = DiskVerifier {
-        val backend = selector.select()
-        backend != null &&
-            manager.isModelReadyVerified(backend.requiredModel) &&
-            manager.isLfmModelReady()
-    }
+        translationAvailability: TranslationModelAvailability,
+    ): DiskVerifier = DiskVerifier(
+        modelsVerified = {
+            val backend = selector.select()
+            backend != null &&
+                manager.isModelReadyVerified(backend.requiredModel) &&
+                manager.isLfmModelReady()
+        },
+        sourceLanguage = { java.util.Locale.getDefault().language },
+        translationAvailability = translationAvailability,
+    )
 
     @Provides
     @Singleton
@@ -90,6 +95,12 @@ object ModelDownloadModule {
 
     @Provides
     @Singleton
+    fun provideTranslationModelAvailability(
+        translator: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.GoogleMlKitTranslator,
+    ): TranslationModelAvailability = translator
+
+    @Provides
+    @Singleton
     fun provideVoiceLanguageSupport(selector: AsrBackendSelector): VoiceLanguageSupport =
         object : VoiceLanguageSupport {
             override fun isSupported(): Boolean = selector.select() != null
@@ -112,5 +123,5 @@ object ModelDownloadModule {
     @Provides
     @DownloadManagerState
     fun provideDownloadManagerState(manager: ModelManager): ManagerStateFn =
-        ManagerStateFn { manager.downloadState }
+        ManagerStateFn { manager.downloadProgressBytes }
 }

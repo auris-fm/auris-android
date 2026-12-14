@@ -45,7 +45,11 @@ class ModelDownloadControllerTest {
         on { isSupported() } doReturn true
     }
 
-    private val managerState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
+    private val translation = object : TranslationModelAvailability {
+        override suspend fun isDownloaded(sourceLanguage: String): Boolean = true
+    }
+
+    private val managerState = MutableStateFlow(ModelDownloadController.DownloadProgress(bytesDone = 0, bytesTotal = 0))
 
     private lateinit var scope: CoroutineScope
 
@@ -63,7 +67,11 @@ class ModelDownloadControllerTest {
         missingBytes: Long,
         freeBytes: Long,
     ): ModelDownloadController = ModelDownloadController(
-        verifyReadyOnDisk = { verifiedOnDisk },
+        verifyReadyOnDisk = DiskVerifier(
+            modelsVerified = { verifiedOnDisk },
+            sourceLanguage = { "en" },
+            translationAvailability = translation,
+        ),
         missingBytes = { missingBytes },
         freeSpaceBytes = { freeBytes },
         languageSupport = languageSupport,
@@ -92,10 +100,10 @@ class ModelDownloadControllerTest {
     }
 
     @Test
-    fun `a second launch with the download unfinished schedules the job again`() = runTest {
+    fun `a later launch with the download unfinished schedules on the next foreground`() = runTest {
         // The process died mid-download; "first launch" is long past.
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
-        c.startIfFirstLaunch(firstLaunch = false)
+        c.onAppForegrounded()
         advanceUntilIdle()
         assertTrue("expected the job rescheduled", scheduledJob() != null)
     }
@@ -103,7 +111,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `the scheduled job is user-initiated with backoff and network estimate`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
         val job = scheduledJob()!!
         assertTrue(job.isUserInitiated())
@@ -116,7 +124,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `not enough free space for the MISSING files refuses to start`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = 100L * 1000 * 1000)
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
         assertEquals(null, scheduledJob())
         val s = c.state.value
@@ -127,7 +135,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `nothing missing schedules regardless of free space`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = 0, freeBytes = 0)
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
         assertTrue(scheduledJob() != null)
     }
@@ -135,7 +143,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `retry after freeing space schedules the job`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = 100L * 1000 * 1000)
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
         assertEquals(null, scheduledJob())
         val retrying = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = gb(1))
@@ -159,11 +167,11 @@ class ModelDownloadControllerTest {
     // -- progress ------------------------------------------------------------
 
     @Test
-    fun `per-file progress from the downloader moves the state`() = runTest {
+    fun `downloader byte progress moves the state once downloading`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
-        managerState.value = ModelDownloadState.Downloading(progressPercent = 62)
+        managerState.value = ModelDownloadController.DownloadProgress(bytesDone = 62, bytesTotal = 100)
         advanceUntilIdle()
         assertEquals(62, (c.state.value as ModelDownloadState.Downloading).progressPercent)
     }
@@ -181,7 +189,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `settings never shows ready before verification reports it`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.onAppForegrounded()
         advanceUntilIdle()
         c.onProgress(percent = 99)
         assertTrue(c.state.value !is ModelDownloadState.Ready)

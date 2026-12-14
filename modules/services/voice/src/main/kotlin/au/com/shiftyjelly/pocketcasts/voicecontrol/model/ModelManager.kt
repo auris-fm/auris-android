@@ -94,6 +94,29 @@ class ModelManager @Inject constructor(
     private val _downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val downloadState: StateFlow<ModelDownloadState> = _downloadState.asStateFlow()
 
+    /** Byte-weighted progress across every file the job downloads: (bytesDone, bytesTotal)
+     *  summed over the files seen so far. Drives the single overall "· N%" that never
+     *  restarts at 0 between files. */
+    private val progressByLabel = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    private val _downloadProgressBytes = MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?>(
+        null,
+    )
+    val downloadProgressBytes: StateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?> =
+        _downloadProgressBytes.asStateFlow()
+
+    private fun recordProgress(label: String, downloaded: Long, total: Long) {
+        if (total <= 0) return
+        progressByLabel[label] = downloaded to total
+        var done = 0L
+        var totalAll = 0L
+        for ((_, pair) in progressByLabel) {
+            done += pair.first
+            totalAll += pair.second
+        }
+        _downloadProgressBytes.value =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress(done, totalAll)
+    }
+
     // -- LFM router model --------------------------------------------------
 
     val lfmDir get() = File(filesDir, "function-call")
@@ -270,6 +293,7 @@ class ModelManager @Inject constructor(
             val sizeMatches = expectedBytes < 0 || dest.length() == expectedBytes
             if (sizeMatches && (expectedSha256.isEmpty() || sha256Matches(dest, expectedSha256))) {
                 Timber.i("$label model already downloaded (SHA256 verified)")
+                recordProgress(label, dest.length(), dest.length())
                 return
             }
             Timber.w("$label model file exists but SHA256 mismatch, re-downloading")
@@ -304,6 +328,7 @@ class ModelManager @Inject constructor(
                             output.write(buffer, 0, read)
                             downloaded += read
                             val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else 0
+                            recordProgress(label, downloaded, totalBytes)
                             val lastPct = lastProgressLog[0]
                             if (pct - lastPct >= 10) {
                                 Timber.i("$label download: %d%% (%d/%d MB)", pct, downloaded / 1_000_000, totalBytes / 1_000_000)

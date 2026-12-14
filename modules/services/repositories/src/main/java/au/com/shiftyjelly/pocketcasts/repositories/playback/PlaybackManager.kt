@@ -1132,6 +1132,14 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+    /** Loads [episode] as the current episode, PAUSED, at the top of the queue;
+     *  the rest of the queue is left alone. Used by the intro's step 7: the
+     *  chosen episode is ready to play whatever the synced queue holds. */
+    suspend fun loadEpisodePausedAtTop(episode: BaseEpisode, source: SourceView) {
+        upNextQueue.playNextBlocking(episode, isUserInitiated = true, onAdd = {})
+        loadCurrentEpisode(play = false)
+    }
+
     fun changeUpNext(episodes: List<BaseEpisode>) {
         launch {
             upNextQueue.changeList(episodes)

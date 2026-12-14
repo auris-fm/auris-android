@@ -1551,9 +1551,9 @@ class MainActivity :
             queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
             forSubscribedPodcastsOnly = true,
         ).firstOrNull() ?: return
-        // Adds to Up Next; with an empty queue this loads the episode as current
-        // without starting playback.
-        playbackManager.playEpisodesLast(listOf(episode), source = SourceView.ONBOARDING_RECOMMENDATIONS)
+        // The chosen episode becomes the current one, paused, at the top of the
+        // queue — whatever a synced queue from another device holds.
+        playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)
     }
 
     private suspend fun openLandingTabAfterOnboarding() {

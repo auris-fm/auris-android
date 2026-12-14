@@ -15,7 +15,6 @@ set -euo pipefail
 ROOT="${1:-.}"
 
 # Build.VERSION_CODES names seen in test pins. Extend on a compileSdk/targetSdk bump.
-# Build.VERSION_CODES names seen in test pins. Extend on a compileSdk/targetSdk bump.
 # A case statement, not an associative array: macOS ships bash 3.2 (no declare -A) and this
 # script runs there — under /bin/bash an associative array dies with "unbound variable".
 sdk_for_name() { # sdk_for_name <name> -> echo sdk level, or fail

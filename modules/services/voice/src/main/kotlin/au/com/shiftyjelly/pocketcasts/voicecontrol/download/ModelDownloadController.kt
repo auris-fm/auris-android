@@ -56,7 +56,7 @@ class ModelDownloadController @Inject constructor(
     init {
         scope.launch {
             managerState().collect { progress ->
-                val pct = weightedPercent(progress)
+                val pct = overallPercent(progress)
                 if (pct > overallHighWaterPercent) overallHighWaterPercent = pct
                 if (_state.value is ModelDownloadState.Downloading) {
                     _state.value = ModelDownloadState.Downloading(progressPercent = overallHighWaterPercent)
@@ -66,11 +66,20 @@ class ModelDownloadController @Inject constructor(
         scope.launch { refreshFromDisk() }
     }
 
-    /** Overall percent, weighted by bytes (Onboarding, review: per-file percentages would
-     *  restart the line at 0 for each file). With no known totals it stays at 0 — the file
-     *  that starts first is usually the small one, and the next tick carries its bytes. */
-    private fun weightedPercent(progress: ModelDownloadController.DownloadProgress?): Int =
-        if (progress != null && progress.bytesTotal > 0) {
+    /** Bytes still to write when the job was scheduled (the set total); percent is measured
+     *  against it, not against per-seen-file sums that hit 100% when the FIRST file finishes
+     *  and then stick there via the high-water mark (review round 3). */
+    private var downloadTotalBytes = 0L
+
+    /** Overall percent: bytes still to write against the set total captured at schedule
+     *  time; falls back to byte-weighted seen-file sums when the job was restarted by the
+     *  platform in a fresh process before any schedule recorded the total. */
+    private fun overallPercent(progress: ModelDownloadController.DownloadProgress?): Int =
+        if (downloadTotalBytes > 0) {
+            ((downloadTotalBytes - missingBytes()) * 100 / downloadTotalBytes).toInt().coerceIn(0, 100)
+        } else if (progress != null && progress.bytesTotal > 0) {
+            // Fallback for a platform-restarted job in a fresh process: no set total was
+            // recorded yet, so seen-file bytes are the only signal available.
             (progress.bytesDone * 100 / progress.bytesTotal).toInt()
         } else {
             0
@@ -100,7 +109,7 @@ class ModelDownloadController @Inject constructor(
      *  be scheduled while the app is visible, and a process started in the background would
      *  crash the scheduler. The first schedule happens on the first foreground (see
      *  [onAppForegrounded]), which is the launch the user sees. */
-    fun startIfFirstLaunch(firstLaunch: Boolean) {
+    fun refreshOnStart() {
         scope.launch {
             if (!languageSupport.isSupported()) {
                 // Nothing downloads; the language offer lives in the onboarding flow (part C).
@@ -118,6 +127,9 @@ class ModelDownloadController @Inject constructor(
         scope.launch {
             refreshFromDisk()
             if (_state.value is ModelDownloadState.Ready) return@launch
+            // Scheduling an already-running JOB_ID STOPS and replaces it (review round 3):
+            // a user who switches away mid-download must not kill it by coming back.
+            if (jobScheduler.getPendingJob(JOB_ID) != null) return@launch
             try {
                 scheduleIfSpaceAllows()
             } catch (e: Exception) {
@@ -180,6 +192,8 @@ class ModelDownloadController @Inject constructor(
     }
 
     private fun scheduleJob(required: Long) {
+        // The set total for the overall percent: everything still to write now.
+        if (required > downloadTotalBytes) downloadTotalBytes = required
         // Callers already guard visibility (foreground / Settings retry); a still-refused
         // schedule must surface as a caught exception, not a process crash.
         val bundle = PersistableBundle().apply {

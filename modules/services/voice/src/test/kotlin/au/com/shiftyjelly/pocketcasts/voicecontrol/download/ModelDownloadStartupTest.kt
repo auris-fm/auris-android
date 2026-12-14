@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +90,110 @@ class ModelDownloadStartupTest {
     }
 
     @Test
+    fun `foregrounding while the job is pending does not schedule again`() = runTest {
+        // Review round 3: scheduling an already-running JOB_ID STOPS the running job. A user
+        // who switches apps during the download must not kill it by coming back.
+        var scheduleCalls = 0
+        val pending = java.util.concurrent.atomic.AtomicReference<android.app.job.JobInfo?>(null)
+        val counting = mock<JobScheduler>()
+        org.mockito.kotlin.whenever(counting.schedule(org.mockito.kotlin.any())).thenAnswer {
+            scheduleCalls += 1
+            pending.set(it.getArgument(0))
+            JobScheduler.RESULT_SUCCESS
+        }
+        org.mockito.kotlin.whenever(counting.getPendingJob(org.mockito.kotlin.any())).thenAnswer {
+            pending.get()
+        }
+        val c = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { false },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { 100L },
+            freeSpaceBytes = { Long.MAX_VALUE },
+            languageSupport = object : VoiceLanguageSupport {
+                override fun isSupported(): Boolean = true
+            },
+            jobScheduler = counting,
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { MutableStateFlow(null) },
+            scope = scope,
+        )
+        c.onAppForegrounded()
+        assertEquals(1, scheduleCalls)
+        assertTrue(pending.get() != null)
+        c.onAppForegrounded() // job still pending: no new schedule
+        assertEquals(1, scheduleCalls)
+    }
+
+    @Test
+    fun `overall percent never shows 100 before the end of the whole set`() = runTest {
+        // Review round 3: per-seen-file sums hit 100% when the FIRST file finishes and then
+        // stick there via the high-water mark. The percent must come from the bytes still to
+        // write against the set total captured when the job was scheduled.
+        val progress = MutableStateFlow<ModelDownloadController.DownloadProgress?>(null)
+        var missingNow = 300L
+        val c = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { false },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { missingNow },
+            freeSpaceBytes = { Long.MAX_VALUE },
+            languageSupport = object : VoiceLanguageSupport {
+                override fun isSupported(): Boolean = true
+            },
+            jobScheduler = realScheduler(),
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { progress },
+            scope = scope,
+        )
+        c.onAppForegrounded() // schedules with the set total = 300
+        missingNow = 100L // file 1 done (200 B); file 2 (100 B) remains
+        progress.value = ModelDownloadController.DownloadProgress(bytesDone = 200, bytesTotal = 200)
+        val duringFile1 = downloadingPercent(c)
+        assertTrue("percent during first file must be < 100, was $duringFile1", duringFile1 in 1..99)
+        missingNow = 100L // file 1 done; file 2 (100 B) remains
+        progress.value = ModelDownloadController.DownloadProgress(bytesDone = 50, bytesTotal = 100)
+        val mid = downloadingPercent(c)
+        assertTrue("percent must climb, was $mid", mid >= duringFile1)
+        missingNow = 0L
+        progress.value = ModelDownloadController.DownloadProgress(bytesDone = 100, bytesTotal = 100)
+        assertEquals(100, downloadingPercent(c))
+    }
+
+    @Test
+    fun `a gate decision during the first disk check waits for it`() = runTest {
+        // Review round 3: the real call site must await, not read state.value once.
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val c = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { gate.await() },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { 0L },
+            freeSpaceBytes = { Long.MAX_VALUE },
+            languageSupport = object : VoiceLanguageSupport {
+                override fun isSupported(): Boolean = true
+            },
+            jobScheduler = realScheduler(),
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { MutableStateFlow(null) },
+            scope = scope,
+        )
+        val decision = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).async {
+            ModelReadinessGate.decideFor(c)
+        }
+        kotlinx.coroutines.delay(50)
+        assertTrue("decision must not complete before the first disk check", !decision.isCompleted)
+        gate.complete(true)
+        assertTrue(decision.await() is ModelReadinessGate.Decision.Admit)
+    }
+
+    @Test
     fun `a refused schedule does not crash and does not fail the state`() = runTest {
         // The platform refuses (e.g. app not visible): the controller must neither crash nor
         // surface Failed — the next foreground retries (pinned by the scheduling tests).
@@ -105,16 +210,37 @@ class ModelDownloadStartupTest {
     @Test
     fun `overall progress is byte-weighted and never goes backwards`() = runTest {
         val flow = MutableStateFlow(ModelDownloadController.DownloadProgress(bytesDone = 0, bytesTotal = 0))
-        val c = controller(verifiedOnDisk = false, progressFlow = flow)
-        c.startIfFirstLaunch(firstLaunch = true)
+        var missingNow = 300L
+        val c = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { false },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { missingNow },
+            freeSpaceBytes = { Long.MAX_VALUE },
+            languageSupport = object : VoiceLanguageSupport {
+                override fun isSupported(): Boolean = true
+            },
+            jobScheduler = realScheduler(),
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { flow },
+            scope = scope,
+        )
+        c.refreshOnStart()
         c.onAppForegrounded()
-        flow.value = ModelDownloadController.DownloadProgress(bytesDone = 100, bytesTotal = 200)
+        missingNow = 150L
+        flow.value = ModelDownloadController.DownloadProgress(bytesDone = 150, bytesTotal = 150)
         assertEquals(50, (c.state.value as ModelDownloadState.Downloading).progressPercent)
         // The second file starts: raw per-file percentage restarts, the OVERALL one must not.
-        flow.value = ModelDownloadController.DownloadProgress(bytesDone = 110, bytesTotal = 300)
+        missingNow = 110L
+        flow.value = ModelDownloadController.DownloadProgress(bytesDone = 40, bytesTotal = 110)
         val s = (c.state.value as ModelDownloadState.Downloading).progressPercent
         assertTrue("overall percent must not drop from 50, got $s", s >= 50)
     }
+
+    private fun downloadingPercent(c: ModelDownloadController): Int =
+        (c.state.value as? ModelDownloadState.Downloading)?.progressPercent ?: -1
 
     private fun realScheduler(): JobScheduler =
         context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
@@ -122,4 +248,3 @@ class ModelDownloadStartupTest {
     private fun pendingJob() =
         org.robolectric.Shadows.shadowOf(realScheduler()).getPendingJob(ModelDownloadController.JOB_ID)
 }
-

@@ -15,7 +15,7 @@ class ModelDownloadLauncher @Inject constructor(
     /** Process start: derive the state from disk; the schedule waits for the foreground
      *  (a user-initiated job can only be scheduled while the app is visible). */
     fun onAppStarted() {
-        controller.startIfFirstLaunch(firstLaunch = true)
+        controller.refreshOnStart()
     }
 
     /** Called on ProcessLifecycleOwner ON_START: the first visible moment schedules the

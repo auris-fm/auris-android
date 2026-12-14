@@ -646,6 +646,10 @@ class VoiceControlModeObserverAvailabilityTest {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
             ),
         )
+        // The gate awaits the first disk check instead of reading state once.
+        whenever(downloadController.awaitDiskState()).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
+        )
         setField(service, "modelDownloadController", downloadController)
         setField(service, "modelsReadyCondition", modelsReady)
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))

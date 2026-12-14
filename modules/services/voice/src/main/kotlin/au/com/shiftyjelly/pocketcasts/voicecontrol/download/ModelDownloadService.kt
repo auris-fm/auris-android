@@ -52,8 +52,10 @@ class ModelDownloadService : JobService() {
         setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         notificationManager.notify(NOTIFICATION_ID, startNotification)
         scope.launch {
-            // Keep the notification moving with the per-file progress.
-            modelManager.downloadState.collect { state ->
+            // Keep the notification moving with the OVERALL percent (review round 3): the
+            // per-file state restarts at 0 for each file; the controller's state is the
+            // byte-weighted whole-set line the user should see.
+            controller.state.collect { state ->
                 notifications.notificationFor(state)?.let {
                     notificationManager.notify(NOTIFICATION_ID, it)
                 }

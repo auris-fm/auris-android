@@ -64,7 +64,8 @@ class ModelDownloadControllerTest {
 
     private fun controller(
         verifiedOnDisk: Boolean,
-        missingBytes: Long,
+        missingBytes: Long = 0L,
+        missingBytesNow: () -> Long = { missingBytes },
         freeBytes: Long,
     ): ModelDownloadController = ModelDownloadController(
         verifyReadyOnDisk = DiskVerifier(
@@ -72,7 +73,7 @@ class ModelDownloadControllerTest {
             sourceLanguage = { "en" },
             translationAvailability = translation,
         ),
-        missingBytes = { missingBytes },
+        missingBytes = missingBytesNow,
         freeSpaceBytes = { freeBytes },
         languageSupport = languageSupport,
         jobScheduler = scheduler(),
@@ -158,7 +159,7 @@ class ModelDownloadControllerTest {
     fun `an unsupported language schedules nothing at launch`() = runTest {
         languageSupport.stub { on { isSupported() } doReturn false }
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.refreshOnStart()
         advanceUntilIdle()
         assertEquals(null, scheduledJob())
         assertTrue(c.state.value is ModelDownloadState.NotStarted)
@@ -168,9 +169,15 @@ class ModelDownloadControllerTest {
 
     @Test
     fun `downloader byte progress moves the state once downloading`() = runTest {
-        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
+        var missingNow = 100L
+        val c = controller(
+            verifiedOnDisk = false,
+            missingBytesNow = { missingNow },
+            freeBytes = gb(1),
+        )
         c.onAppForegrounded()
         advanceUntilIdle()
+        missingNow = 38L
         managerState.value = ModelDownloadController.DownloadProgress(bytesDone = 62, bytesTotal = 100)
         advanceUntilIdle()
         assertEquals(62, (c.state.value as ModelDownloadState.Downloading).progressPercent)
@@ -179,7 +186,7 @@ class ModelDownloadControllerTest {
     @Test
     fun `a failure after repeated retries is reported with a retry path`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
-        c.startIfFirstLaunch(firstLaunch = true)
+        c.refreshOnStart()
         c.onFailed(reason = "HTTP 500")
         val s = c.state.value
         assertTrue("expected Failed, got $s", s is ModelDownloadState.Failed)

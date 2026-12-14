@@ -31,6 +31,7 @@ class ModelDownloadService : JobService() {
     @Inject lateinit var asrBackendSelector: AsrBackendSelector
     @Inject lateinit var controller: ModelDownloadController
     @Inject lateinit var notifications: ModelDownloadNotifications
+    @Inject lateinit var translationStage: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -69,6 +70,17 @@ class ModelDownloadService : JobService() {
                 val lfm = modelManager.ensureLfmModel()
                 if (lfm.isFailure) {
                     controller.onFailed(lfm.exceptionOrNull()?.message ?: "LFM download failed")
+                    finish(params, true)
+                    return@launch
+                }
+                // The translation model downloads quietly with the others (Onboarding); a
+                // failure here leaves Ready unreported and reschedules.
+                val warm = TranslationModelWarmup.warm(
+                    translationStage,
+                    sourceLanguage = java.util.Locale.getDefault().language,
+                )
+                if (warm.isFailure) {
+                    controller.onFailed(warm.exceptionOrNull()?.message ?: "translation model failed")
                     finish(params, true)
                     return@launch
                 }

@@ -58,13 +58,8 @@ steps:
     # both android-all jars are seeded before the run (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
     artifact_paths:
-      - "*/build/reports/tests/testDebugUnitTest/**"
-      - "*/*/build/reports/tests/testDebugUnitTest/**"
-      - "*/build/test-results/testDebugUnitTest/**"
-      - "*/*/build/test-results/testDebugUnitTest/**"
-      - "modules/*/build/test-results/testDebugUnitTest/**"
-      - "modules/*/*/build/test-results/testDebugUnitTest/**"
-      - "modules/*/*/*/build/test-results/testDebugUnitTest/**"
+      - "**/build/reports/tests/testDebugUnitTest/**"
+      - "**/build/test-results/testDebugUnitTest/**"
       - "all-module-test-output.log"
 
   - label: "lint errors (app + dependencies)"

@@ -92,3 +92,8 @@ evidence/
 
 # Python bytecode from the repo control scripts
 __pycache__/
+
+# Step output logs the Buildkite steps tee to; artifacts, never commits
+all-module-test-output.log
+app-test-output.log
+voice-test-output.log

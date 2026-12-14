@@ -85,10 +85,23 @@ fetch() {
 # targetSdk), so "exactly one version dir" can no longer identify a hit.
 RV="$(sed -n 's/^robolectric = "org\.robolectric:robolectric:\([0-9.]*\)".*/\1/p' "$DIR/gradle/libs.versions.toml")"
 [ -n "$RV" ] || fail "no org.robolectric:robolectric pin in gradle/libs.versions.toml"
-# The SDK comes from the ROBOLECTRIC_SDK pin when the caller sets it (a suite that pins a different
-# SDK than the voice one, or relies on the targetSdk default), else from the voice suite's pin.
-SDK="${ROBOLECTRIC_SDK:-$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/modules/services/voice/src/test/resources/robolectric.properties")}"
-[ -n "$SDK" ] || fail "no sdk pin in modules/services/voice/src/test/resources/robolectric.properties"
+# The SDK comes from an explicit ROBOLECTRIC_SDK pin when the caller sets one (a suite that pins a
+# different SDK than the voice one, or relies on the targetSdk default); otherwise from the voice
+# suite's pin. A set-but-empty pin is an error, not a silent fall-back, and the failure names the
+# source the SDK was read from.
+VOICE_PIN="modules/services/voice/src/test/resources/robolectric.properties"
+if [ "${ROBOLECTRIC_SDK+x}" = x ]; then
+  if [ -z "$ROBOLECTRIC_SDK" ]; then
+    fail "ROBOLECTRIC_SDK is set but empty: an explicit pin must be a numeric SDK level"
+  fi
+  SDK="$ROBOLECTRIC_SDK"
+  SDK_SOURCE="the ROBOLECTRIC_SDK pin"
+else
+  SDK="$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/$VOICE_PIN")"
+  SDK_SOURCE="$VOICE_PIN"
+fi
+[ -n "$SDK" ] || fail "no sdk pin found (read from $SDK_SOURCE)"
+echo "--- sdk $SDK (from $SDK_SOURCE)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

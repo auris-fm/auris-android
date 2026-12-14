@@ -240,6 +240,80 @@ cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" \
   && ok "the unverifiable cached jar was replaced" \
   || bad "an unverifiable cached jar was trusted"
 
+# 6e. TWO SDKS SIDE BY SIDE: the all-modules step seeds the targetSdk default and the voice pin
+#     into the same ~/.m2. A warm cache for EACH must fetch nothing (the old exactly-one-version-dir
+#     check would have refetched or misread this state), and a corrupt jar in ONE version must
+#     refetch only that one.
+ALT_SDK2=34
+ALT_AV2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==1){print $NF; exit}}' "$T/prov.txt")"
+ALT_BID2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==2){print $NF; exit}}' "$T/prov.txt")"
+ALT_VER2="$ALT_AV2-robolectric-$ALT_BID2-i7"
+if [ -z "$ALT_AV2" ] || [ "$ALT_VER2" = "$VERSION" ]; then
+  bad "cannot exercise the side-by-side cases: SDK $ALT_SDK2 yields no distinct coordinate"
+else
+  ALT_REL2="org/robolectric/$ART/$ALT_VER2/$ART-$ALT_VER2"
+  mkdir -p "$REPO/$(dirname "$ALT_REL2")"
+  printf 'stand-in payload for the second sdk\n' > "$REPO/$ALT_REL2.jar"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.jar" | awk '{print $1}' > "$ART-$ALT_VER2.jar.sha512" )
+  printf '<project/>\n' > "$REPO/$ALT_REL2.pom"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.pom" | awk '{print $1}' > "$ART-$ALT_VER2.pom.sha512" )
+
+  SHARED="$WORK/m2-sidebyside"
+  seed "$SHARED" > "$WORK/sbs1.out" 2>&1
+  check_zero "the default-pin seed runs into the shared cache" $?
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs2.out" 2>&1
+  check_zero "the ROBOLECTRIC_SDK-pinned seed runs into the same shared cache" $?
+  [ -s "$SHARED/$REL.jar" ] && [ -s "$SHARED/$ALT_REL2.jar" ] \
+    && ok "both version directories exist side by side" \
+    || bad "side-by-side seeding incomplete"
+
+  # Warm for BOTH, against a repository that does not exist: neither version may fetch.
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    bash "$SEED" > "$WORK/sbs-warm1.out" 2>&1
+  check_zero "a warm shared cache needs no repository (default pin)" $?
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-warm2.out" 2>&1
+  check_zero "a warm shared cache needs no repository (pinned sdk)" $?
+  grep -c "already present" "$WORK/sbs-warm1.out" "$WORK/sbs-warm2.out" >/dev/null \
+    && ok "both warm seeds short-circuit without a fetch" \
+    || bad "a warm side-by-side seed still fetched"
+
+  # Corrupt ONE version; the other stays warm. The pinned seed refetches only its own version and
+  # must not touch the healthy one.
+  printf 'truncated side-by-side payload\n' > "$SHARED/$ALT_REL2.jar"
+  cp "$SHARED/$REL.jar" "$WORK/keep-default.jar"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-refetch.out" 2>&1
+  check_zero "a corrupt jar in one version refetches that version" $?
+  grep -q "fails its checksum; refetching" "$WORK/sbs-refetch.out" \
+    && ok "the corrupt pinned version is refetched" \
+    || bad "the corrupt pinned version was treated as warm"
+  cmp -s "$REPO/$ALT_REL2.jar" "$SHARED/$ALT_REL2.jar" && ok "the pinned version is repaired" || bad "the corrupt pinned jar was left in place"
+  cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the refetch disturbed the other version"
+fi
+
+# 6f. ROBOLECTRIC_SDK SET BUT EMPTY is an error naming the pin, not a silent fall-back to the voice
+#     file (which would seed the wrong sdk and read as success).
+ROBOLECTRIC_M2_DIR="$WORK/m2-emptypin" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK= \
+  bash "$SEED" > "$WORK/emptypin.out" 2>&1
+check_nonzero "a set-but-empty ROBOLECTRIC_SDK fails" $?
+grep -q "ROBOLECTRIC_SDK is set but empty" "$WORK/emptypin.out" \
+  && ok "the empty-pin failure names the variable" \
+  || bad "the empty-pin failure is misleading: $(tail -1 "$WORK/emptypin.out")"
+
+# 7. THE SDK SOURCE IS NAMED: a caller reading the log must see where sdk came from, so a wrong
+#    seed is diagnosable without opening the script.
+seed "$WORK/m2-source" > "$WORK/source.out" 2>&1
+grep -q "from modules/services/voice/src/test/resources/robolectric.properties" "$WORK/source.out" \
+  && ok "the unpinned seed names the voice pin as its sdk source" \
+  || bad "the unpinned seed does not name its sdk source"
+ROBOLECTRIC_M2_DIR="$WORK/m2-source2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK="$SDK" \
+  bash "$SEED" > "$WORK/source2.out" 2>&1
+grep -q "from the ROBOLECTRIC_SDK pin" "$WORK/source2.out" \
+  && ok "the pinned seed names ROBOLECTRIC_SDK as its sdk source" \
+  || bad "the pinned seed does not name its sdk source"
+
 # 6d. THE STEP OUTPUT A GATE WOULD READ (the Actions save job is gone; the seed still
 #     reports jar-present, and that contract is what remains). hashFiles only sees files under GITHUB_WORKSPACE, so a
 #     gate written against ~/.m2 is always empty and the save silently never runs. The script must

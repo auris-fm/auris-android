@@ -54,8 +54,9 @@ steps:
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
     # file in any module sat on main with the pipeline green as long as no dedicated step
-    # compiled it. The Robolectric suites outside voice resolve the targetSdk (36) default;
-    # both android-all jars are seeded before the run (see the step script).
+    # compiled it. The android-all SDK set is derived from the tree (robolectric.properties pins,
+    # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
+    # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
     artifact_paths:
       - "**/build/reports/tests/testDebugUnitTest/**"

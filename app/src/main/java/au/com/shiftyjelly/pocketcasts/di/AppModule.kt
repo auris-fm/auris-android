@@ -32,4 +32,7 @@ abstract class AppModule {
 
     @Binds
     abstract fun defaultPlaylistsInitializer(initializer: DefaultPlaylistsInitializerImpl): DefaultPlaylistsInitializer
+
+    @Binds
+    abstract fun voiceSignInPrompt(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.VoiceSignInPromptImpl): au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt
 }

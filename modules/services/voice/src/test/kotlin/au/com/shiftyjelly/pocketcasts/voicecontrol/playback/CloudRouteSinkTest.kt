@@ -4809,6 +4809,8 @@ class CloudRouteSinkTest {
         var privacyClosures: Long = 0,
         var playbackStopClosures: Long = 0,
         private val episodeDurationSeconds: Int = 0,
+        /** The sign-in prompt seam; a case counts calls to it. */
+        val signInPrompt: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt? = null,
         /**
          * The player's live position. Defaults to wherever the fake player stands after its last
          * accepted seek -- the seek point, for cases that do not care about elapsed playback; a
@@ -4908,6 +4910,7 @@ class CloudRouteSinkTest {
             userSeeks = userSeeksFlow.filterNotNull(),
             seekCorrectionScope = seekCorrectionScope,
             audioPlayer = audioPlayer,
+            signInPrompt = signInPrompt,
             transportFactory = if (explicitTransportFactory != null && explicitInvoker == null) {
                 // Transport tests need the real openRoute path; don't shadow it.
                 explicitTransportFactory
@@ -7490,7 +7493,7 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `local missing-token produces localized unauthorized feedback without transport exchange`() = runTest {
+    fun `local missing-token speaks the sign-in line instead of the generic apology`() = runTest {
         var exchangeCalled = false
         val deps = TestDeps(
             userId = "", // No token.
@@ -7498,6 +7501,7 @@ class CloudRouteSinkTest {
                 mapOf(
                     "general.cloud_coming_soon" to "Cloud processing is coming soon",
                     "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                    "general.sign_in_to_ask" to "Sign in to ask about episodes.",
                     "cloud_error_generic" to "Sorry, I couldn't complete that request.",
                 ),
             ),
@@ -7515,11 +7519,90 @@ class CloudRouteSinkTest {
         // Transport exchange never reached — missing token stops before socket.
         assertFalse("exchange should not be called when token is missing", exchangeCalled)
 
-        // Localized feedback, not silence. unauthorized is Generic, so the generic line is what
-        // this listener hears. The expected sentence is written out rather than read back from the
-        // resolver: comparing the resolver to itself would pass whatever it returned.
+        // Localized feedback, not silence. Missing token is the account gate now (onboarding
+        // spec): the sign-in line replaces the generic apology. The expected sentence is written
+        // out rather than read back from the resolver: comparing the resolver to itself would
+        // pass whatever it returned.
         val feedback = result.feedback
         assertTrue("expected localized Spoken refusal, got $feedback", feedback is VoiceResponse.Spoken)
+        assertEquals("Sign in to ask about episodes.", (feedback as VoiceResponse.Spoken).text)
+    }
+
+    @Test
+    fun `a signed-out question hears the sign-in line and the sign-in prompt opens`() = runTest {
+        var exchangeCalled = false
+        var promptCalls = 0
+        val prompt = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt {
+            override fun promptSignIn() {
+                promptCalls++
+            }
+        }
+        val deps = TestDeps(
+            userId = "", // Signed out.
+            signInPrompt = prompt,
+            templateResolver = SpokenTemplateResolver(
+                mapOf(
+                    "general.cloud_coming_soon" to "Cloud processing is coming soon",
+                    "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                    "general.sign_in_to_ask" to "Sign in to ask about episodes.",
+                    "cloud_error_generic" to "Sorry, I couldn't complete that request.",
+                ),
+            ),
+            transportFactory = { _, _, _ ->
+                object : CloudTurnTransport {
+                    override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                        exchangeCalled = true
+                    }
+                }
+            },
+        )
+        val sink = deps.sink()
+        val result = sink.routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertFalse("exchange should not be called when token is missing", exchangeCalled)
+        assertEquals("the sign-in prompt must open exactly once for a signed-out question", 1, promptCalls)
+
+        // The listener hears the sign-in line, NOT the generic apology. Written out rather than
+        // read back from the resolver: comparing the resolver to itself would pass whatever it
+        // returned.
+        val feedback = result.feedback
+        assertTrue("expected the sign-in line spoken, got $feedback", feedback is VoiceResponse.Spoken)
+        assertEquals("Sign in to ask about episodes.", (feedback as VoiceResponse.Spoken).text)
+    }
+
+    @Test
+    fun `a server unauthorized with a token present stays the generic failure`() = runTest {
+        var promptCalls = 0
+        val prompt = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt {
+            override fun promptSignIn() {
+                promptCalls++
+            }
+        }
+        val deps = TestDeps(
+            userId = "user_test", // Signed in; the server still refused the token.
+            signInPrompt = prompt,
+            templateResolver = SpokenTemplateResolver(
+                mapOf(
+                    "general.cloud_coming_soon" to "Cloud processing is coming soon",
+                    "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                    "general.sign_in_to_ask" to "Sign in to ask about episodes.",
+                    "cloud_error_generic" to "Sorry, I couldn't complete that request.",
+                ),
+            ),
+            transportFactory = { _, _, _ ->
+                object : CloudTurnTransport {
+                    override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                        emit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.UNAUTHORIZED, message = ""))
+                    }
+                }
+            },
+        )
+        val sink = deps.sink()
+        val result = sink.routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals("no sign-in prompt when the user HAS a token", 0, promptCalls)
+        val feedback = result.feedback
+        assertTrue("expected the generic failure spoken, got $feedback", feedback is VoiceResponse.Spoken)
         assertEquals("Sorry, I couldn't complete that request.", (feedback as VoiceResponse.Spoken).text)
     }
 

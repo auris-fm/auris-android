@@ -38,6 +38,10 @@
     <string name="voice_cloud_error_answer_unavailable" translatable="true">Sorry, I couldn\'t answer that just now. Please try again.</string>
     <!-- The catch-all for a code with no line of its own. Same reason as above. -->
     <string name="voice_cloud_error_generic" translatable="true">Sorry, I couldn\'t complete that request.</string>
+    <!-- The signed-out gate line (onboarding spec): a question with no account ends in this line
+         and the sign-in sheet, never in the generic apology. Dedicated string so each voice locale
+         overrides this one key without redefining the template array. -->
+    <string name="voice_sign_in_to_ask" translatable="true">Sign in to ask about episodes.</string>
     <!-- Every cloud error line lives OUTSIDE the array, for one reason: an array entry cannot be
          overridden per locale without redefining the whole array, and no values-* does that. Left in
          the array these codes resolved to ENGLISH for every non-English speaker while the daily-limit

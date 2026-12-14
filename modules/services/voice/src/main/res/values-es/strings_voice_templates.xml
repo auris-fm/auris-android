@@ -7,6 +7,7 @@
     <string name="voice_cloud_error_conversation_expired">Esa conversación ha terminado.</string>
     <string name="voice_cloud_error_answer_unavailable">Lo siento, no he podido responder a eso ahora mismo. Inténtalo de nuevo.</string>
     <string name="voice_cloud_error_generic">Lo siento, no he podido completar esa solicitud.</string>
+    <string name="voice_sign_in_to_ask" translatable="true">Inicia sesión para preguntar sobre episodios.</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">Lo siento, no he encontrado una respuesta a eso. Prueba a preguntarlo de otra manera.</string>

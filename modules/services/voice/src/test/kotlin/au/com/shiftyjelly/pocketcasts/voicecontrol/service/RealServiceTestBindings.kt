@@ -249,3 +249,18 @@ private class InertNetworkConnectionWatcher : NetworkConnectionWatcher {
 private class InertAppLifecycleProvider : AppLifecycleProvider {
     override val isInForeground: StateFlow<Boolean> = MutableStateFlow(false)
 }
+
+/**
+ * The sign-in prompt seam (onboarding spec: a signed-out question ends in the sign-in sheet).
+ * The PRODUCTION binding lives in the app module, which can see the account UI; this component
+ * cannot, so the unit tests bind the no-op. The sink's own behavior is covered in
+ * CloudRouteSinkTest with a counting prompt.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object TestVoiceSignInPromptModule {
+    @Provides
+    @Singleton
+    fun voiceSignInPrompt(): au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt =
+        au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt.NONE
+}

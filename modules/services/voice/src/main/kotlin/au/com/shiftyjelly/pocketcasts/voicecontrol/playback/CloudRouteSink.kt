@@ -140,6 +140,12 @@ class CloudRouteSink internal constructor(
      */
     @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
     private val seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * Opens the sign-in surface when a question fails for lack of a credential (onboarding spec:
+     * a signed-out question ends in the sign-in sheet, not a generic failure). Null in tests that
+     * don't care; production binds the app-level implementation.
+     */
+    private val signInPrompt: VoiceSignInPrompt? = null,
 ) : VoiceCloudRouteSink, CloudAnswerBargeIn {
 
     init {
@@ -178,6 +184,10 @@ class CloudRouteSink internal constructor(
         playbackContextMonitor: PlaybackContextMonitor,
         audioPlayer: CloudAudioPlayer?,
         gracePeriodSignal: GracePeriodSignal,
+        // Non-null from DI: the app always binds a prompt. The default no-op covers direct
+        // constructions in tests that don't exercise the sign-in path; Dagger supplies the bound
+        // implementation and ignores defaults.
+        signInPrompt: VoiceSignInPrompt = VoiceSignInPrompt.NONE,
         @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
@@ -208,6 +218,7 @@ class CloudRouteSink internal constructor(
         userSeeks = playbackContextMonitor.userSeeks,
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
+        signInPrompt = signInPrompt,
     )
 
     /**
@@ -1276,9 +1287,23 @@ class CloudRouteSink internal constructor(
                         // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
                         // in the language the user spoke (spec 54287f13). Falls back to the default
                         // line when the language is missing or unsupported.
-                        val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
-                            .takeIf { it.text.isNotBlank() }
-                            ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
+                        // SIGNED OUT (onboarding spec): an unauthorized failure with no credential
+                        // on the device is not a malfunction, it is the account gate. The listener
+                        // hears the sign-in line instead of the generic apology, and the sign-in
+                        // surface opens. A server 401 WITH a token present (revoked mid-session)
+                        // is still a failure, not a sign-in ask, so the token is re-read at the
+                        // failure, not cached from turn start.
+                        val resolvedError = if (
+                            event.code == CloudRouteErrorCodes.UNAUTHORIZED &&
+                            runCatching { tokenProvider.currentToken() }.getOrNull().isNullOrBlank()
+                        ) {
+                            signInPrompt?.promptSignIn()
+                            resolveLocalizedLine(KEY_SIGN_IN_TO_ASK, turn.sourceLanguage)
+                        } else {
+                            resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
+                                .takeIf { it.text.isNotBlank() }
+                                ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
+                        }
                         spokenLanguage = resolvedError.languageTag
                         val spoken = resolvedError.text
                         // Rendered already means the user was told; adding a sound would say it again.
@@ -2507,6 +2532,7 @@ class CloudRouteSink internal constructor(
         private const val KEY_CLOUD_ERROR_PREFIX = "cloud_error_"
         private const val KEY_CLOUD_ERROR_GENERIC = "cloud_error_generic"
         private const val KEY_CLOUD_INCOMPLETE_TURN = "general.cloud_incomplete_turn"
+        private const val KEY_SIGN_IN_TO_ASK = "general.sign_in_to_ask"
 
         /**
          * Reference-time difference under which a converged mapping counts as ON the target, so no

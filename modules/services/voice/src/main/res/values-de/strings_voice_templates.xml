@@ -7,6 +7,7 @@
     <string name="voice_cloud_error_conversation_expired">Dieses Gespräch ist beendet.</string>
     <string name="voice_cloud_error_answer_unavailable">Entschuldigung, ich konnte das gerade nicht beantworten. Bitte versuche es noch einmal.</string>
     <string name="voice_cloud_error_generic">Entschuldigung, ich konnte diese Anfrage nicht abschließen.</string>
+    <string name="voice_sign_in_to_ask" translatable="true">Melde dich an, um zu Episoden zu fragen.</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">Entschuldigung, ich konnte darauf keine Antwort finden. Bitte versuche es anders zu fragen.</string>

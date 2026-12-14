@@ -7,6 +7,7 @@
     <string name="voice_cloud_error_conversation_expired">그 대화는 종료되었습니다.</string>
     <string name="voice_cloud_error_answer_unavailable">죄송합니다. 지금은 답변드리지 못했습니다. 다시 시도해 주세요.</string>
     <string name="voice_cloud_error_generic">죄송합니다. 그 요청을 완료하지 못했습니다.</string>
+    <string name="voice_sign_in_to_ask" translatable="true">에피소드에 대해 물어보려면 로그인하세요.</string>
     <!-- Cloud error lines, taken verbatim from the iOS copy so both apps say the same thing.
          Dedicated strings, not array entries: an array entry cannot be overridden per locale. -->
     <string name="voice_cloud_error_no_answer">죄송합니다. 그에 대한 답을 찾지 못했습니다. 다른 방식으로 물어봐 주세요.</string>

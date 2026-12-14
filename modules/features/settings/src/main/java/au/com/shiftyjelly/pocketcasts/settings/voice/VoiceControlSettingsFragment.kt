@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -179,6 +181,13 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 .collectAsStateWithLifecycle(0)
 
             var permissionGranted by remember { mutableStateOf(context.isRecordAudioGranted()) }
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                permissionGranted = granted
+                // The grant path: voice stays enabled and the next start captures; the user's
+                // deny leaves voice enabled-but-idle, re-asking on the next enable.
+            }
             DisposableEffect(this) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
@@ -233,6 +242,11 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     capturing = capturing,
                 ),
                 onEnabledChange = { checked ->
+                    // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)
+                    // and in the intro's step 3 — never in a listening start (part B).
+                    if (checked && !context.isRecordAudioGranted()) {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)
                 },
                 sharing = sharing,

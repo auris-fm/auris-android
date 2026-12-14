@@ -469,6 +469,11 @@ interface Settings : RemoteConfigFetchSettings {
      *  with the intro's step 3. Never set by a Back dismissal (rationale stays false). */
     val voiceControlMicDeclinedOnce: UserSetting<Boolean>
 
+    /** The intro flow's last reached step (an [IntroStep] name), or null when the
+     *  flow has not started or is done. Persisted so leaving the app mid-flow
+     *  resumes at the same step on the next launch. */
+    val onboardingIntroStep: UserSetting<String>
+
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long
     fun getPlayerReleaseTimeOutMs(): Long

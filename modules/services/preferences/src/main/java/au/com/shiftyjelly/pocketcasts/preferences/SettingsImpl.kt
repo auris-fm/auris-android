@@ -1250,6 +1250,12 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
+    override val onboardingIntroStep = UserSetting.StringPref(
+        sharedPrefKey = "onboardingIntroStep",
+        defaultValue = "",
+        sharedPrefs = sharedPreferences,
+    )
+
     override val showArchivedDefault = UserSetting.BoolPref(
         sharedPrefKey = "default_show_archived",
         defaultValue = false,

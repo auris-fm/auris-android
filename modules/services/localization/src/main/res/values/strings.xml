@@ -3138,4 +3138,15 @@
     <string name="onboarding_voice_getting_ready_progress">Getting voice ready · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Needs %1$s free space</string>
     <string name="onboarding_voice_download_failed">Voice model download failed</string>
+    <string name="onboarding_what_is_title">What Auris is</string>
+    <string name="onboarding_what_is_tab_ask">Ask</string>
+    <string name="onboarding_what_is_tab_jump">Jump</string>
+    <string name="onboarding_what_is_tab_find">Find</string>
+    <string name="onboarding_what_is_ask_request">How long does a habit take to stick?</string>
+    <string name="onboarding_what_is_ask_reply">About two months, she says. Not 21 days.</string>
+    <string name="onboarding_what_is_jump_request">Go back to the part about mornings.</string>
+    <string name="onboarding_what_is_jump_reply">Here\'s where she gets to mornings.</string>
+    <string name="onboarding_what_is_find_request">Play something on ancient Rome.</string>
+    <string name="onboarding_what_is_find_reply">Here\'s one on Roman roads.</string>
+    <string name="onboarding_next">Next</string>
 </resources>

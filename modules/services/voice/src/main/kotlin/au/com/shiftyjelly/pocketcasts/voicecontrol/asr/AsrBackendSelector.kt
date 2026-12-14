@@ -45,15 +45,20 @@ class AsrBackendSelector @Inject constructor(
         // 3. en            -> SenseVoiceBackend (fast non-autoregressive path; no translation)
         // 4. otherwise     -> unsupported (null)
         val osLang = currentLocale().language
-        return when (osLang) {
-            in SENSEVOICE_LANGS -> senseVoiceBackend.get()
-            in CANARY_LANGS -> canaryFlashBackend.get()
-            "en" -> senseVoiceBackend.get()
+        return when {
+            osLang in VoiceLanguages.SUPPORTED_LANGUAGES -> {
+                when (osLang) {
+                    "de", "es", "fr" -> canaryFlashBackend.get()
+                    else -> senseVoiceBackend.get()
+                }
+            }
             else -> null
         }
     }
 
     companion object {
+        /** The languages the selector's matrix answers for; kept in sync with [VoiceLanguages]. */
+        val MATRIX_LANGUAGES: Set<String> = VoiceLanguages.SUPPORTED_LANGUAGES
         private val SENSEVOICE_LANGS = setOf("zh", "ja", "ko", "yue")
         private val CANARY_LANGS = setOf("de", "es", "fr")
     }

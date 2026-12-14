@@ -49,6 +49,11 @@ class ModelDownloadController @Inject constructor(
      *  in the gate. */
     private val diskChecked = kotlinx.coroutines.CompletableDeferred<Unit>()
 
+    /** Resolved when the first foreground schedule attempt has finished (scheduled,
+     *  refused, or not needed). The intro's launch screen waits on this before
+     *  advancing: step 1 ends once the download has been scheduled. */
+    private val scheduleAttempted = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     /** Running high-water mark of the byte-weighted overall percentage: the "· N%" line
      *  only ever goes up, even when a new file resets the per-file counter. */
     private var overallHighWaterPercent = 0
@@ -97,6 +102,13 @@ class ModelDownloadController @Inject constructor(
         return state.value
     }
 
+    /** Resolves once the first foreground schedule attempt has finished — scheduled,
+     *  refused (the next foreground retries), or not needed (files already verified,
+     *  or a language with no voice support). */
+    suspend fun awaitScheduleAttempted() {
+        scheduleAttempted.await()
+    }
+
     /** Derive the state from disk. Verified files mean Ready — the only Ready the app ever
      *  shows. Anything else leaves the state to the download job. */
     private suspend fun refreshFromDisk() {
@@ -130,15 +142,19 @@ class ModelDownloadController @Inject constructor(
      *  the next foreground tries again. */
     fun onAppForegrounded() {
         scope.launch {
-            refreshFromDisk()
-            if (_state.value is ModelDownloadState.Ready) return@launch
-            // Scheduling an already-running JOB_ID STOPS and replaces it (review round 3):
-            // a user who switches away mid-download must not kill it by coming back.
-            if (jobScheduler.getPendingJob(JOB_ID) != null) return@launch
             try {
-                scheduleIfSpaceAllows()
-            } catch (e: Exception) {
-                timber.log.Timber.w(e, "model download schedule refused; the next foreground retries")
+                refreshFromDisk()
+                if (_state.value is ModelDownloadState.Ready) return@launch
+                // Scheduling an already-running JOB_ID STOPS and replaces it (review round 3):
+                // a user who switches away mid-download must not kill it by coming back.
+                if (jobScheduler.getPendingJob(JOB_ID) != null) return@launch
+                try {
+                    scheduleIfSpaceAllows()
+                } catch (e: Exception) {
+                    timber.log.Timber.w(e, "model download schedule refused; the next foreground retries")
+                }
+            } finally {
+                scheduleAttempted.complete(Unit)
             }
         }
     }

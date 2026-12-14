@@ -34,6 +34,7 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStep
 import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
+import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLaunchPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingMicPrivacyPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingWhatIsAurisPage
@@ -123,6 +124,8 @@ object OnboardingFlowRoutes {
         introStepTracker: IntroStepTracker? = null,
         /** True when the phone's language has voice support (the ONE check in VoiceLanguages). */
         voiceSupported: Boolean = true,
+        /** Step 1's advance signal; null outside the intro flow. */
+        launchGate: OnboardingLaunchGate? = null,
     ) {
         composable(LOG_IN_OR_SIGN_UP) {
             OnboardingLoginOrSignUpPage(
@@ -230,6 +233,7 @@ object OnboardingFlowRoutes {
                 }
             }
             OnboardingLaunchPage(
+                awaitScheduleAttempted = { launchGate?.awaitScheduleAttempted() ?: Unit },
                 onNext = {
                     if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
                         introStepTracker.save(IntroStep.WhatIsAuris)

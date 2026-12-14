@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingActivityViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesViewModel
+import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
@@ -33,6 +34,9 @@ class OnboardingActivity : AppCompatActivity() {
 
     @Inject
     lateinit var userManager: UserManager
+
+    @Inject
+    lateinit var onboardingLaunchGate: OnboardingLaunchGate
 
     private val viewModel by viewModels<OnboardingActivityViewModel>()
 
@@ -78,6 +82,7 @@ class OnboardingActivity : AppCompatActivity() {
                     voiceSupported = VoiceLanguages.supported(
                         resources.configuration.locales[0].language,
                     ),
+                    launchGate = onboardingLaunchGate,
                     state = onboardingState,
                     theme = theme.activeTheme,
                     flow = onboardingFlow,

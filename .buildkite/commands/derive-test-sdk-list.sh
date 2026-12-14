@@ -47,18 +47,20 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
   # The module default for suites with no robolectric.properties of their own.
   sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" | head -1
   # Per-suite pins.
-  grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true
-  # Literal test pins, one bracket group per line; numbers and VERSION_CODES names both allowed.
-  grep -rhoE 'sdk *= *\[[^]]*\]' --include='*.kt' "$ROOT/app" "$ROOT/modules" 2>/dev/null || true
-} | {
-  while IFS= read -r line; do
-    line="${line//[[:space:]]/}" # the emit-side trims cannot help before the brackets go
-    line="${line#*sdk*=}"        # drop the 'sdk=' prefix from the @Config lines
-    line="${line#\[}"             # drop a leading bracket (glob [ is a class, so escape it)
-    line="${line%]}"             # drop a trailing bracket
-    IFS=',' read -ra parts <<< "$line"
-    for p in "${parts[@]}"; do
-      emit "$p"
-    done
-  done
+  { grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true; } | cut -d= -f2
+  # Literal test pins, numbers and VERSION_CODES names, bracketed (possibly multi-line) or
+  # scalar. perl slurps each file whole, so bracket groups that span lines are covered; the
+  # whole tree is scanned, including the top-level automotive/, tv/ and wear/ modules. The
+  # lookbehind keeps taskSdk/minSdk from matching; each token prints on its own line.
+  COUNT="$(find "$ROOT" -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "$COUNT" -gt 0 ]; then
+    find "$ROOT" -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+      xargs -0 perl -0777 -ne '
+        while (/(?<![A-Za-z_])sdk\s*=\s*(\[[^\]]*\]|Build\.VERSION_CODES\.[A-Z_0-9]+|\d+)/g) {
+          my $t = $1;
+          if ($t =~ /^\[/) { $t =~ s/^\[|\]$//g; print "$_\n" for split /\s*,\s*/, $t; }
+          else { print "$t\n"; }
+        }' |
+      while IFS= read -r t; do emit "$t"; done
+  fi
 } | sort -un

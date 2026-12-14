@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotifi
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme.ThemeType
 import com.automattic.eventhorizon.EventHorizon
@@ -55,9 +54,6 @@ class SettingsAppearanceViewModelTest {
     private lateinit var theme: Theme
 
     @Mock
-    private lateinit var appIcon: AppIcon
-
-    @Mock
     private lateinit var notificationManager: NotificationManager
 
     private lateinit var viewModel: SettingsAppearanceViewModel
@@ -87,7 +83,6 @@ class SettingsAppearanceViewModelTest {
             settings = settings,
             userEpisodeManager = userEpisodeManager,
             theme = theme,
-            appIcon = appIcon,
             eventHorizon = EventHorizon(TestEventSink()),
             notificationManager = notificationManager,
         )
@@ -100,11 +95,4 @@ class SettingsAppearanceViewModelTest {
         verify(notificationManager).updateUserFeatureInteraction(OnboardingNotificationType.Themes)
     }
 
-    @Test
-    fun `when an app icon is selected, should store it without switching the alias`() {
-        viewModel.updateGlobalIcon(AppIcon.AppIconType.DARK)
-
-        verify(appIcon).activeAppIcon = AppIcon.AppIconType.DARK
-        verify(appIcon, never()).enableSelectedAlias(any())
-    }
 }

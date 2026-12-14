@@ -69,7 +69,6 @@ internal fun AppearanceSettingsPage(
     bottomInset: Dp,
     listener: AppearanceListener,
     themePicker: @Composable () -> Unit,
-    appIconPicker: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     toolbarModifier: Modifier = Modifier,
 ) {
@@ -99,9 +98,6 @@ internal fun AppearanceSettingsPage(
                     checked = switches.useSystemTheme,
                     onCheckedChange = listener::onUseSystemThemeChange,
                 )
-            }
-            SettingSection(heading = stringResource(LR.string.settings_app_icon)) {
-                appIconPicker()
             }
             SettingSection(heading = stringResource(LR.string.settings_podcast_artwork)) {
                 SwitchRow(

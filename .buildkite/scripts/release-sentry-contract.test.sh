@@ -83,17 +83,24 @@ check "the app module no longer reads SENTRY_ORG from the env" no \
 # first configuration run. Warm with retries until one succeeds; the contract
 # runs then go --offline and cannot touch the network at all.
 warm_gradle_caches() {
-    local attempt=1
+    local attempt=1 start now out
     while [ "$attempt" -le 5 ]; do
-        if env CI=true ./gradlew help --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1 |
-             grep -q 'BUILD SUCCESSFUL'; then
-            return 0
+        start="$(date +%s)"
+        out="$(env CI=true ./gradlew help --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1)"
+        now="$(date +%s)"
+        case "$out" in *"BUILD SUCCESSFUL"*)
+            echo "--- warm-up attempt $attempt succeeded in $((now - start))s" >&2
+            return 0 ;;
+        esac
+        echo "--- warm-up attempt $attempt failed after $((now - start))s (transient egress while resolving plugins)" >&2
+        if [ "$attempt" = 5 ]; then
+            echo "--- FAIL: the cache warm-up never succeeded; last attempt's failure transcript:" >&2
+            printf '%s\n' "$out" | awk '/\* What went wrong:/{w=1} w' | sed 's/^/    /' >&2
+            printf '%s\n' "$out" | grep -q '^\* What went wrong:' || printf '%s\n' "$out" | tail -60 | sed 's/^/    /' >&2
         fi
-        echo "--- warm-up attempt $attempt failed (transient egress while resolving plugins); retrying" >&2
         attempt=$((attempt + 1))
         sleep 10
     done
-    echo "--- FAIL: the cache warm-up never succeeded; the runner's egress is broken" >&2
     return 1
 }
 

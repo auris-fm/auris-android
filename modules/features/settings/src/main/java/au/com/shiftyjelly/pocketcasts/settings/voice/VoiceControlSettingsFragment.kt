@@ -187,6 +187,19 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 permissionGranted = granted
                 // The grant path: voice stays enabled and the next start captures; the user's
                 // deny leaves voice enabled-but-idle, re-asking on the next enable.
+                // Permanently denied (the request itself came back denied and the system will
+                // never show the dialog again): open the app's system settings page instead of
+                // doing nothing. Judging from the request's own result — rationale is ALSO
+                // false before the first-ever ask, where the dialog must still show.
+                if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                    startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .apply {
+                                data = android.net.Uri.fromParts("package", context.packageName, null)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            },
+                    )
+                }
             }
             DisposableEffect(this) {
                 val observer = LifecycleEventObserver { _, event ->

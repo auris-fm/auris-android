@@ -1544,13 +1544,16 @@ class MainActivity :
     }
 
     /** Step 7: the chosen episode (step 5's pick — the newest episode across the
-     *  podcasts chosen in onboarding) ready to play when the app opens. */
+     *  podcasts chosen in onboarding) loaded into the player, PAUSED — pressing
+     *  play is the user's choice. */
     private suspend fun playChosenEpisodeFromStepFive() {
         val episode = episodeManager.findEpisodesWhereBlocking(
             queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
             forSubscribedPodcastsOnly = true,
         ).firstOrNull() ?: return
-        playbackManager.playEpisodes(listOf(episode), sourceView = SourceView.ONBOARDING_RECOMMENDATIONS)
+        // Adds to Up Next; with an empty queue this loads the episode as current
+        // without starting playback.
+        playbackManager.playEpisodesLast(listOf(episode), source = SourceView.ONBOARDING_RECOMMENDATIONS)
     }
 
     private suspend fun openLandingTabAfterOnboarding() {

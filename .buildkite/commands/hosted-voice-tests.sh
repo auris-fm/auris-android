@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The hosted voice-suite step (see pipeline.hosted.yml). The docker plugin runs step
-# commands with /bin/sh -e -c, which is dash on Debian/Ubuntu — no pipefail, so the
-# seed-and-suite sequence lives here, under bash, instead of inline in the YAML.
+# The voice-suite step (see pipeline.hosted.yml). The seed-and-suite sequence lives here,
+# under bash, instead of inline in the YAML: inline step commands must survive whatever
+# shell the runner hands them (the hosted docker plugin used /bin/sh dash — no pipefail).
 set -euo pipefail
 
 # The seed fetches its jars from Maven Central directly; on the shared hosted

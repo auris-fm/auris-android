@@ -346,6 +346,32 @@ check_nonzero "a failed seed fails" $?
   && ok "a failed seed reports jar-present=no, so nothing empty is cached" \
   || bad "failed seed reported '$(output_of "$GHO")' instead of no"
 
+# 10. THE SDK DERIVATION (derive-test-sdk-list.sh): the set the all-modules step seeds must come
+#     from the tree. A bracketed VERSION_CODES name, a numeric list, and an unknown name that must
+#     fail rather than be skipped — a skipped SDK ships a step that waits on rate-limited egress.
+FIXT="$WORK/fixture"
+mkdir -p "$FIXT/app/src/test/java" "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources"
+printf 'ext {\n  set("targetSdkVersion", 36)\n}\n' > "$FIXT/dependencies.gradle.kts"
+printf 'sdk=35\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
+printf '@Config(sdk = [Build.VERSION_CODES.S])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 33])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "31
+33
+35
+36" ]; then
+  ok "the derivation covers properties pins, bracketed names and numeric lists"
+else
+  bad "derivation wrong: $DERIVED"
+fi
+printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if echo "$DERIVED" | grep -q "not in the mapping table"; then
+  ok "an unmapped VERSION_CODES name fails instead of being skipped"
+else
+  bad "an unknown sdk name was not reported: $DERIVED"
+fi
+
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded
 #    exactly when it matters. Both the PR path filter and the in-job queue scope must cover them.

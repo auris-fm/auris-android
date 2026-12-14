@@ -19,12 +19,7 @@ set -euo pipefail
 # Same mirror as the voice step: Maven Central direct egress is the rate-limited endpoint.
 export ROBOLECTRIC_MAVEN_REPO="https://maven-central.storage-download.googleapis.com/maven2"
 
-SDKS="$( {
-  sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' dependencies.gradle.kts | head -1
-  grep -rh '^sdk=[0-9]' --include='robolectric.properties' . 2>/dev/null | sed 's/^sdk=//' || true
-  grep -rhoE 'sdk *= *(\[[0-9, ]+\]|Build\.VERSION_CODES\.S\b)' --include='*.kt' app modules 2>/dev/null \
-    | { grep -oE '[0-9]+' || true; grep -oE 'VERSION_CODES\.S\b' | sed 's/.*/31/' || true; }
-} | sort -un )"
+SDKS="$(bash .buildkite/commands/derive-test-sdk-list.sh .)"
 [ -n "$SDKS" ] || { echo "FAIL: derived an empty SDK set" >&2; exit 1; }
 echo "--- seeding android-all for SDKs: $(echo "$SDKS" | tr '\n' ' ')"
 for sdk in $SDKS; do

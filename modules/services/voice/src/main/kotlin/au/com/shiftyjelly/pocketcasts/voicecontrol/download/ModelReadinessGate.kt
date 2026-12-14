@@ -10,8 +10,8 @@ interface VoiceLanguageSupport {
 
 /** Disk verification for the controller's state: ASR + router verified AND, when the
  *  language uses a platform translation model, that model downloaded too — the gate may not
- *  admit while the spec says voice stays blocked (review: "Ready" ignores the translation
- *  model). */
+ *  admit while voice should stay blocked: a "Ready" that ignores the translation
+ *  model would let a listening start hit a missing model. */
 class DiskVerifier(
     private val modelsVerified: suspend () -> Boolean,
     private val sourceLanguage: () -> String,

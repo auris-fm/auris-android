@@ -45,8 +45,8 @@ class ModelDownloadController @Inject constructor(
     val state: StateFlow<ModelDownloadState> = _state.asStateFlow()
 
     /** Completed by the first disk check, so a listening start seconds after process start
-     *  can WAIT for it instead of reading NotStarted and stopping (review: the startup race
-     *  in the gate). */
+     *  can WAIT for it instead of reading NotStarted and stopping — the startup race
+     *  in the gate. */
     private val diskChecked = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     /** Running high-water mark of the byte-weighted overall percentage: the "· N%" line

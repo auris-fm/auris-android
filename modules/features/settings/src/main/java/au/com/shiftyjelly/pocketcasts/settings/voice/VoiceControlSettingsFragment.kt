@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.settings.voice
 
 import android.Manifest
+import timber.log.Timber
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -181,29 +182,19 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 .collectAsStateWithLifecycle(0)
 
             var permissionGranted by remember { mutableStateOf(context.isRecordAudioGranted()) }
+            // Records that the app has launched the mic request at least once:
+            // rationale is ALSO false before the first-ever ask, so this flag is
+            // what separates "never asked" from "the system will never ask again".
+            var askedMicOnce by remember { mutableStateOf(false) }
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 permissionGranted = granted
-                // The grant path: voice stays enabled and the next start captures; the user's
-                // deny leaves voice enabled-but-idle, re-asking on the next enable.
-                // Permanently denied is decided from the request's OWN result
-                // (MicRequestDecision; rationale alone is also false before the
-                // first-ever ask): the app's system settings page opens instead
-                // of re-launching a dialog the system will never show.
-                when (MicRequestDecision.afterRequest(
-                    granted = granted,
-                    rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
-                )) {
-                    MicRequestDecision.SystemDialog, MicRequestDecision.None -> Unit
-                    MicRequestDecision.AppSettingsPage -> startActivity(
-                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                            .apply {
-                                data = android.net.Uri.fromParts("package", context.packageName, null)
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            },
-                    )
-                }
+                askedMicOnce = true
+                // A decline here does nothing (MicRequestDecision.onPermissionResult):
+                // no settings page on the second "Don't allow", none on a Back
+                // dismissal; the next enable re-reads the rationale via onToggle.
+                MicRequestDecision.onPermissionResult(granted = granted)
             }
             DisposableEffect(this) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -261,10 +252,25 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 onEnabledChange = { checked ->
                     // Onboarding: the system microphone prompt lives HERE (Settings-on-enable)
                     // and in the intro's step 3 — never in a listening start (part B).
-                    if (MicRequestDecision.beforeFirstRequest(granted = context.isRecordAudioGranted()) ==
-                        MicRequestDecision.SystemDialog
-                    ) {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    val contextForSettings = context
+                    when (MicRequestDecision.onToggle(
+                        checked = checked,
+                        granted = context.isRecordAudioGranted(),
+                        rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                        askedBefore = askedMicOnce,
+                    )) {
+                        MicRequestDecision.SystemDialog -> {
+                            askedMicOnce = true
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                        MicRequestDecision.AppSettingsPage -> startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .apply {
+                                    data = android.net.Uri.fromParts("package", contextForSettings.packageName, null)
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                        )
+                        MicRequestDecision.None -> Unit
                     }
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)
                 },

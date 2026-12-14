@@ -54,7 +54,7 @@ steps:
     # Runs every :app unit test on every PR build. Before this step existed the :app
     # unit-test sourceset was compiled by no pipeline step, so a broken test file
     # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
-    # green (see hosted-app-unit-tests.sh).
+    # green.
     command: ".buildkite/commands/hosted-app-unit-tests.sh"
     artifact_paths:
       - "app/build/reports/tests/testDebugUnitTest/**"

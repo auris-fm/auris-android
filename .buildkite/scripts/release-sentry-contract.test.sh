@@ -68,6 +68,33 @@ check "the app module no longer reads SENTRY_ORG from the env" no \
 #    secret.properties the release variant must NOT warn, and with an empty file
 #    it MUST warn (naming the missing keys). Gradle is driven through
 #    `help` + --dry-run on the app project, so no compile happens.
+# One gradle configuration run, through the controls' test seam (see below).
+run_gradle_config() {
+    # Test seam, controls only: feed synthetic transcripts so the controls can
+    # prove the failure modes without driving Gradle into them. `failed` always
+    # fails; `fail-once` fails on the first call and succeeds after, which is
+    # the transient the retry targets. Not production paths.
+    case "${SENTRY_CONTRACT_SIMULATE:-}" in
+      failed)
+        printf 'FAILURE: Build failed with an exception.\nBUILD FAILED in 4s\n'
+        return 0 ;;
+      fail-once)
+        if [ -f "$SENTRY_CONTRACT_ATTEMPT_FILE" ]; then
+            printf 'BUILD SUCCESSFUL in 4s\n'
+        else
+            : > "$SENTRY_CONTRACT_ATTEMPT_FILE"
+            printf 'FAILURE: Build failed with an exception.\nBUILD FAILED in 4s\n'
+        fi
+        return 0 ;;
+    esac
+    if [ "${SKIP_SENTRY:-}" = true ]; then
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan \
+            -PskipSentryProguardMappingUpload=true 2>&1
+    else
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1
+    fi
+}
+
 run_release_config() {
     # $1 = secret.properties content. Configuration only (no compile): the
     # warning is printed while the release variant is configured.
@@ -79,19 +106,30 @@ run_release_config() {
     # stdout, so a variable written here would be lost) and echoed once, so the
     # caller sees exactly what the assertions see.
     local out
-    if [ "${SKIP_SENTRY:-}" = true ]; then
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan \
-            -PskipSentryProguardMappingUpload=true 2>&1)"
-    else
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1)"
-    fi
-    # A gradle run that DIED (transient download failure, daemon lock, missing
-    # SDK) produces output that carries none of the assertions' strings, so the
-    # negative checks would pass vacuously while the positive ones fail with
-    # nothing to diagnose. Fail loudly (RETURN 1, so the caller can exit the
-    # whole script -- an exit here would only end the $(...) subshell) if the
-    # run produced no BUILD banner at all.
-    case "$out" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
+    out="$(run_gradle_config)"
+
+    # The control drives CONFIGURATION only, so a healthy run is always BUILD
+    # SUCCESSFUL. BUILD FAILED is not an assertion input: its output carries
+    # none of the assertion strings, so the positive checks would fail with
+    # 'no' and no diagnosis -- exactly how this control used to flake (the
+    # second/third runs failed fast, most plausibly on a lock the previous
+    # single-use daemon still held, and the failed transcript slipped through
+    # the banner gate). Retry once after a pause for that transient; a second
+    # failure is dumped and fails the control. RETURN 1, not exit: the caller
+    # captures this function's stdout in $(...), where exit would only end
+    # the subshell.
+    case "$out" in *"BUILD SUCCESSFUL"*) : ;;
+      *"BUILD FAILED"*)
+        echo "--- the gradle run failed; retrying once in case the previous run's daemon still held a lock" >&2
+        sleep 5
+        out="$(run_gradle_config)"
+        case "$out" in *"BUILD SUCCESSFUL"*) : ;;
+          *)
+            echo "--- FAIL: the gradle run did not succeed on the retry; last lines:" >&2
+            printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
+            return 1 ;;
+        esac ;;
+      *)
         echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring); last lines:" >&2
         printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
         return 1 ;;
@@ -133,6 +171,19 @@ check "the wired build never prints the org value" no "$(has "$WIRED_OUT" "dummy
 check "the value check can fail (prints value => caught)" yes \
   "$(printf 'org=not a real org value %s' "dummy-not-a-token" > "$WORK/leaky.txt"; \
      [ "$(has "$(cat "$WORK/leaky.txt")" "dummy-not-a-token")" = yes ] && echo yes || echo no)"
+
+# RED for the build-outcome gate: a gradle run that DIED and printed BUILD
+# FAILED carries none of the assertion strings, so the positive checks below
+# would fail with 'no' and no diagnosis. The control must refuse such a run.
+check "a BUILD FAILED gradle run fails the control" yes \
+  "$(SENTRY_CONTRACT_SIMULATE=failed run_release_config '' >/dev/null 2>&1 && echo no || echo yes)"
+# RED for the retry: a first run that fails with a successful retry must come
+# back as a usable output, not a control failure -- that is the transient this
+# fix targets.
+check "a failed first run is retried into a usable output" yes \
+  "$(rm -f "$WORK/attempt"; SENTRY_CONTRACT_SIMULATE=fail-once \
+      SENTRY_CONTRACT_ATTEMPT_FILE="$WORK/attempt" run_release_config '' >/dev/null 2>&1 \
+      && echo yes || echo no)"
 
 EMPTY_OUT="$(run_release_config '')" || exit 1
 check "an unwired release build DOES warn" yes "$(has "$EMPTY_OUT" "Sentry configuration not found")"

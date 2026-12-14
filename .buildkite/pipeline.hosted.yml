@@ -13,19 +13,26 @@
 # on the pipeline (Buildkite, not here), is pipeline-level so the queue change cannot
 # touch it, and MUST exclude queue branches, per spec.
 #
-# Native toolchain (agent environment hook sets these for every job; the steps below
-# inherit them): ANDROID_HOME=/Users/dev/Library/Android/sdk (platforms android-36 and
-# android-37.0 — compileSdk 37 covered; build-tools 36/37), JAVA_HOME -> Temurin
-# OpenJDK 21, GRADLE_USER_HOME=/opt/homebrew/var/buildkite-agent/gradle-home (persistent
-# 11 GB, caches 9.7.0 + 9.9.1, build-cache warm) and ~/.m2 persistent on the host — so
-# unlike the hosted pipeline there is NO cache volume and NO docker plugin: no per-job
-# image, no mounts, nothing to re-download. Proxy env and SSL_CERT_FILE come from the
-# same hook; the mirror init script (hosted-gradle.sh) stays as defence in depth for
-# Maven Central rate limits.
+# Native toolchain: the agent environment hook provides it, and THIS FILE DEPENDS ON THE
+# HOOK providing exactly these — the memory control reads the queue, the seed writes
+# under HOME, and a hook that misses any of them fails the suite in ways nothing else
+# explains (54 Robolectric failures came from user.home pointing at an NFS volume):
+#   HOME=/opt/homebrew/var/buildkite-agent          (local disk, NOT the account's NFS home)
+#   JAVA_TOOL_OPTIONS=-Duser.home=$HOME             (test JVMs read user.home from the account
+#                                                    record, not $HOME)
+#   ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+#                (complete SDK: platforms android-36 + android-37.0 — compileSdk 37 covered;
+#                 build-tools 36/37; cmdline-tools; accepted licenses)
+#   JAVA_HOME -> Temurin OpenJDK 21; GRADLE_USER_HOME=/opt/homebrew/var/buildkite-agent/gradle-home
+#                (persistent 11 GB, warm caches) and persistent ~/.m2 — so unlike the hosted
+#                pipeline there is NO cache volume and NO docker plugin: no per-job image, no
+#                mounts, nothing to re-download. Proxy env and SSL_CERT_FILE come from the same
+#                hook; the mirror init script (hosted-gradle.sh) stays as defence in depth for
+#                Maven Central rate limits.
 #
-# Memory: the hosted sizing in hosted-gradle.sh (Gradle 4g + 1g metaspace, Kotlin 1.5g
-# + 512m, 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB container and
-# the mini is 8 GB with the same one-job-at-a-time profile that ran builds up to 145.
+# Memory: the sizing in hosted-gradle.sh (Gradle 4g + 1g metaspace, Kotlin 1.5g + 512m,
+# 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and the mini is
+# 8 GB running one job at a time (agent spawn=1).
 agents:
   queue: auris-android
 

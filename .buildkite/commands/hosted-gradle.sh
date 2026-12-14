@@ -15,12 +15,12 @@
 # voice step), matching what the Actions job this pipeline replaced did.
 set -euo pipefail
 
-[ -n "${ANDROID_HOME:-}" ] || { echo "FAIL: ANDROID_HOME is not set (the agent environment hook must set it; on the mini it is /Users/dev/Library/Android/sdk)" >&2; exit 1; }
+[ -n "${ANDROID_HOME:-}" ] || { echo "FAIL: ANDROID_HOME is not set (the agent environment hook must set it; on the mini it is /opt/homebrew/share/android-commandlinetools)" >&2; exit 1; }
 [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ] || { echo "FAIL: no sdkmanager under ANDROID_HOME=$ANDROID_HOME — the SDK install is incomplete or was replaced" >&2; exit 1; }
 
 # MEMORY BUDGET FOR THE QUEUE (see robolectric-cache.test.sh §6): gradle.properties is tuned
-# for laptops — 10 GB Gradle heap, 4 GB Kotlin heap, 8 workers — which is 14 GB of asks on an
-# 8 GB linux-medium container. The daemon then dies mid-build (build #12's lint step, 7m51s).
+# for laptops — 10 GB Gradle heap, 4 GB Kotlin heap, 8 workers — which is 14 GB of asks on
+# the 8 GB CI queues (the mini's auris-android, or the hosted linux-medium container). The daemon then dies mid-build (build #12's lint step, 7m51s).
 # Sized here so laptops keep gradle.properties. Direct Gradle arguments (not GRADLE_OPTS, whose
 # nested-quote splitting by the wrapper is unproven): Gradle 4g + 1g metaspace, Kotlin daemon
 # 1.5g + 512m metaspace, 2 workers. Test-JVM forks: no maxHeapSize/maxParallelForks in any

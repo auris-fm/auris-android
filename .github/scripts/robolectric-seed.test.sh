@@ -353,10 +353,13 @@ FIXT="$WORK/fixture"
 mkdir -p "$FIXT/app/src/test/java" "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources"
 printf 'ext {\n  set("targetSdkVersion", 36)\n}\n' > "$FIXT/dependencies.gradle.kts"
 printf 'sdk=35\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
-printf '@Config(sdk = [Build.VERSION_CODES.S])\n' > "$FIXT/app/src/test/java/A.kt"
-printf '@Config(sdk = [31, 33])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+# TIRAMISU (33) is the ONLY source of 33 here: if the name mapping were skipped, the set would
+# come out without it and this would fail -- numbers alone cannot mask a broken mapping.
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 if [ "$DERIVED" = "31
+32
 33
 35
 36" ]; then
@@ -366,8 +369,14 @@ else
 fi
 printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ]; then
+  ok "an unmapped VERSION_CODES name fails the step (exit $DERIVED_RC)"
+else
+  bad "an unknown sdk name exited 0"
+fi
 if echo "$DERIVED" | grep -q "not in the mapping table"; then
-  ok "an unmapped VERSION_CODES name fails instead of being skipped"
+  ok "an unmapped VERSION_CODES name says which name was unmapped"
 else
   bad "an unknown sdk name was not reported: $DERIVED"
 fi

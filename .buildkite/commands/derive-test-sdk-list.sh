@@ -15,9 +15,22 @@ set -euo pipefail
 ROOT="${1:-.}"
 
 # Build.VERSION_CODES names seen in test pins. Extend on a compileSdk/targetSdk bump.
-declare -A CODE=(
-  [S]=31 [S_V2]=32 [TIRAMISU]=33 [UPSIDE_DOWN_CAKE]=34 [VANILLA_ICE_CREAM]=35 [BAKLAVA]=36
-)
+# Build.VERSION_CODES names seen in test pins. Extend on a compileSdk/targetSdk bump.
+# A case statement, not an associative array: macOS ships bash 3.2 (no declare -A) and this
+# script runs there — under /bin/bash an associative array dies with "unbound variable".
+sdk_for_name() { # sdk_for_name <name> -> echo sdk level, or fail
+  case "$1" in
+    S) echo 31;;
+    S_V2) echo 32;;
+    TIRAMISU) echo 33;;
+    UPSIDE_DOWN_CAKE) echo 34;;
+    VANILLA_ICE_CREAM) echo 35;;
+    BAKLAVA) echo 36;;
+    *)
+      echo "FAIL: @Config sdk name not in the mapping table: $1 — extend derive-test-sdk-list.sh" >&2
+      exit 1;;
+  esac
+}
 
 emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failure
   local t="$1" n
@@ -28,12 +41,7 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
     return
   fi
   t="${t##*.}" # strip any Build.VERSION_CODES. qualifier
-  n="${CODE[$t]:-}"
-  if [ -z "$n" ]; then
-    echo "FAIL: @Config sdk name not in the mapping table: $t — extend derive-test-sdk-list.sh" >&2
-    exit 1
-  fi
-  echo "$n"
+  sdk_for_name "$t"
 }
 
 {

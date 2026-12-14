@@ -228,8 +228,10 @@ class ModelDownloadStartupTest {
         }
         pending.set(mock<android.app.job.JobInfo> { on { this.extras } doReturn extras })
         c.onAppForegrounded()
-        // The job is running: its own progress callback marks the state Downloading.
-        c.onProgress(percent = 0)
+        // The OS-rescheduled job starts: onStartJob hands the job's extras over. This (not
+        // a fresh schedule) must move the state to Downloading, or the notification would
+        // freeze at 0% for the whole resumed download (device round 4: exactly that).
+        c.onJobStarted(totalBytes = 300L)
         missingNow = 100L // file 1 (200 B) done, file 2 (100 B) remains
         progress.value = ModelDownloadController.DownloadProgress(bytesDone = 200, bytesTotal = 200)
         val duringFile1 = downloadingPercent(c)

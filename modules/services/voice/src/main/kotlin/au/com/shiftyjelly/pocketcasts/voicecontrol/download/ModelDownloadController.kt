@@ -160,6 +160,17 @@ class ModelDownloadController @Inject constructor(
         }
     }
 
+    /** The platform job started (onStartJob): records the set total from the job's extras
+     *  and marks the state Downloading. Needed because on the resume path the pending job
+     *  means no schedule ran in this process, and without this the state would sit at
+     *  NotStarted — the notification would freeze at 0% for the whole resumed download. */
+    fun onJobStarted(totalBytes: Long) {
+        if (totalBytes > downloadTotalBytes) downloadTotalBytes = totalBytes
+        if (_state.value !is ModelDownloadState.Downloading && _state.value !is ModelDownloadState.Ready) {
+            _state.value = ModelDownloadState.Downloading(progressPercent = 0)
+        }
+    }
+
     /** Progress callback from the platform job (its notification carries the same numbers). */
     fun onProgress(percent: Int, modelLabel: String = "") {
         _state.value = ModelDownloadState.Downloading(progressPercent = percent, modelLabel = modelLabel)

@@ -49,6 +49,9 @@ class ModelDownloadService : JobService() {
         // starting, or the system stops it; progress updates then go to the same ID.
         val startNotification = notifications.notificationFor(controller.state.value)
             ?: notifications.notificationFor(ModelDownloadState.Downloading(progressPercent = 0))!!
+        // Hand the job's set total to the controller and mark the state Downloading: on the
+        // resume path no schedule ran in this process (round 4, device evidence).
+        controller.onJobStarted(params?.extras?.getLong(ModelDownloadController.KEY_REQUIRED_BYTES) ?: 0L)
         setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         notificationManager.notify(NOTIFICATION_ID, startNotification)
         scope.launch {

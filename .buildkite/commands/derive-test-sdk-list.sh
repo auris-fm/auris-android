@@ -61,12 +61,12 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
     # A @Config pin in a form this derivation does not parse (Java-style scalar `sdk = 28`,
     # intArrayOf(...), a different spelling) would silently miss its jar, so it must fail the
     # step: every @Config group whose arguments set sdk must assign it a bracket group.
-    find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+    find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
         while (/@Config\s*(\((?:[^()]|(?1))*\))/g) {
           my $g = $1;
           if ($g =~ /(?<![A-Za-z_])sdk\s*=/ && $g !~ /(?<![A-Za-z_])sdk\s*=\s*\[/) {
-            print "FAIL: unparsed \@Config sdk form (need sdk = [..]) in $ARGV: $g\n";
+            print STDERR "FAIL: unparsed \@Config sdk form (need sdk = [..]) in $ARGV: $g\n";
             $bad = 1;
           }
         }

@@ -395,19 +395,35 @@ fi
 # A @Config pin in a form the derivation does not parse (Java-style scalar, intArrayOf) would
 # silently miss its jar, so it must fail the step and name the file.
 printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/A.kt"
-DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)" || DERIVED_RC=1
-if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "unparsed @Config sdk form"; then
-  ok "a Java-style scalar @Config(sdk = 28) fails the step"
+# stderr only: the FAIL line must reach the step log even when the caller captures stdout.
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a Java-style scalar @Config(sdk = 28) fails the step, naming the file on stderr"
 else
-  bad "a Java-style scalar sdk pin did not fail: rc=$DERIVED_RC out=$DERIVED"
+  bad "a Java-style scalar sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
 fi
 printf '@Config(sdk = intArrayOf(28, 29))\n' > "$FIXT/app/src/test/java/A.kt"
-DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)" || DERIVED_RC=1
-if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "unparsed @Config sdk form"; then
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
   ok "an intArrayOf @Config sdk pin fails the step"
 else
-  bad "an intArrayOf sdk pin did not fail: rc=$DERIVED_RC out=$DERIVED"
+  bad "an intArrayOf sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
 fi
+# The exact case the ruling names: a JAVA test source with a scalar pin, which the parser's
+# *.kt find would skip entirely.
+rm "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/T.java"
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a scalar pin in a .java test source fails the step"
+else
+  bad "a .java scalar sdk pin did not fail: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+rm "$FIXT/app/src/test/java/T.java"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"

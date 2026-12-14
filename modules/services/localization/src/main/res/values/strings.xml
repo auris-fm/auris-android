@@ -3155,4 +3155,5 @@
     <string name="onboarding_mic_privacy_earbuds">Voice works with earbuds or a headset in.</string>
     <string name="onboarding_mic_privacy_continue">Continue</string>
     <string name="onboarding_not_now">Not now</string>
+    <string name="onboarding_sign_in_to_ask">Sign in to ask</string>
 </resources>

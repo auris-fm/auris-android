@@ -230,23 +230,34 @@ private fun Content(
 
             Spacer(Modifier.weight(1f))
 
-            TextH10(
-                text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
+            if (flow is OnboardingFlow.InitialOnboarding) {
+                // Intro flow step 6: titled "Sign in to ask".
+                TextH10(
+                    text = stringResource(LR.string.onboarding_sign_in_to_ask),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                TextH10(
+                    text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
 
-            TextH40(
-                text = stringResource(LR.string.onboarding_create_an_account_to),
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
+                TextH40(
+                    text = stringResource(LR.string.onboarding_create_an_account_to),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
 
             Spacer(Modifier.weight(1f))
 

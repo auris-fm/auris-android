@@ -34,6 +34,7 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStep
 import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
+import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLaunchPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingMicPrivacyPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingWhatIsAurisPage
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
@@ -49,6 +50,9 @@ object OnboardingFlowRoutes {
     const val LOG_IN = "log_in"
     const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
     const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
+
+    /** Intro flow step 1: launch — logo only, advances on its own. */
+    const val ROUTE_LAUNCH = "intro_launch"
 
     /** Intro flow step 2: "What Auris is" (the conversation card). */
     const val ROUTE_WHAT_IS_AURIS = "what_is_auris"
@@ -80,7 +84,8 @@ object OnboardingFlowRoutes {
     fun startDestination(flow: OnboardingFlow) = when (flow) {
         is OnboardingFlow.Welcome,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-        is OnboardingFlow.InitialOnboarding,
+        is OnboardingFlow.InitialOnboarding -> ROUTE_LAUNCH
+
         is OnboardingFlow.EngageSdk,
         is OnboardingFlow.ReferralLoginOrSignUp,
         -> ROUTE_INTRO_CAROUSEL
@@ -210,8 +215,8 @@ object OnboardingFlowRoutes {
             )
         }
 
-        composable(ROUTE_INTRO_CAROUSEL) {
-            val viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
+        composable(ROUTE_LAUNCH) {
+            val launchViewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
             // Leaving the app mid-flow resumes at the same step on the next launch.
             if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
                 LaunchedEffect(Unit) {
@@ -224,6 +229,21 @@ object OnboardingFlowRoutes {
                     }
                 }
             }
+            OnboardingLaunchPage(
+                onNext = {
+                    if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
+                        introStepTracker.save(IntroStep.WhatIsAuris)
+                        navController.navigate(ROUTE_WHAT_IS_AURIS)
+                    } else {
+                        navController.navigate(ROUTE_INTRO_CAROUSEL)
+                    }
+                },
+                onUpdateSystemBars = onUpdateSystemBars,
+            )
+        }
+
+        composable(ROUTE_INTRO_CAROUSEL) {
+            val viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel()
             OnboardingGetStartedPage(
                 viewModel = viewModel,
                 displayTheme = theme,

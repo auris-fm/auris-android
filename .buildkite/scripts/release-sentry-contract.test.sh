@@ -108,8 +108,12 @@ run_release_config() {
     # where exit would only end the subshell.
     case "$out" in *"BUILD SUCCESSFUL"*) : ;;
       *)
-        echo "--- FAIL: the gradle run did not BUILD SUCCESSFUL; last lines:" >&2
-        printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
+        echo "--- FAIL: the gradle run did not BUILD SUCCESSFUL; failure transcript:" >&2
+        # A Gradle lock timeout prints several lines (lock file, owner PID, our
+        # PID, operation) below "* What went wrong:", and "* Try:" can follow;
+        # dump from that header to the end so the real reason is never cut.
+        printf '%s\n' "$out" | awk '/\* What went wrong:/{w=1} w' | sed 's/^/    /' >&2
+        printf '%s\n' "$out" | grep -q '^\* What went wrong:' || printf '%s\n' "$out" | tail -60 | sed 's/^/    /' >&2
         return 1 ;;
     esac
     # BEHAVIOUR: the run must not have published -- or tried to publish -- a

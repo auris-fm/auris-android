@@ -282,7 +282,6 @@ class PocketCastsApplication :
         }
 
         runBlocking {
-            
             refreshWhatsNewWhenForegrounded()
 
             notificationHelper.setupNotificationChannels()

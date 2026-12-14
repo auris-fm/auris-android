@@ -123,7 +123,6 @@ Language: zh_TW
     <string name="bookmark_edit_transcript_selection">所選片段： %1$s</string>
     <string name="removed_from_playlist_feedback">已從播放清單移除</string>
     <string name="bookmark_adding_transcript">正在新增文字稿…</string>
-    <string name="settings_app_icon_updated_message_v2">這個新圖示可能需要幾分鐘才會出現。 如果主畫面捷徑不見了，請再次從所有應用程式畫面新增 Pocket Casts。</string>
     <string name="go_to_episode">前往單集</string>
     <string name="smart_bookmarks_upsell_message">只需輕輕一點。 有了名字，相應文字也會隨之而來。</string>
     <string name="smart_bookmarks_upsell_title">去蕪存菁</string>
@@ -816,7 +815,6 @@ Language: zh_TW
     <string name="winback_offer_differnt_plan_title">正在尋找其他方案？</string>
     <string name="winback_offer_free_offer_button_label">領取優惠</string>
     <string name="winback_offer_help_title">需要 Pocket Casts 的說明嗎？</string>
-    <string name="settings_app_icon_pride">驕傲</string>
     <string name="manage_download_dismiss_content_description">關閉管理下載橫幅</string>
     <string name="dismiss_manage_download_banner">關閉</string>
     <string name="number_ten">10</string>
@@ -1178,10 +1176,6 @@ Language: zh_TW
     <string name="settings_take_me_there">帶我前往</string>
     <string name="settings_forums_description">請前往 Pocket Casts 的論壇 (%1$s)，我們的支援團隊可為你提供協助。</string>
     <string name="settings_forums">Pocket Casts 論壇</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">升級至 Patron</string>
     <string name="onboarding_plus_subscribe">訂購 Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">訂購 Pocket Casts Patron</string>
@@ -1404,7 +1398,6 @@ Language: zh_TW
     <string name="filter_x_not_found">找不到播放清單「%1$s」</string>
     <string name="must_provide_filter_name">請提供播放清單名稱</string>
     <string name="no_episodes_in_filter_x">播放清單「%1$s」中沒有單集</string>
-    <string name="settings_app_icon_halloween">萬聖節</string>
     <string name="end_of_year_launch_modal_summary">查看你最熱門的 Podcast、分類、收聽統計等資料。和朋友分享這些資訊，並向你最喜愛的創作者表達敬意！</string>
     <string name="end_of_year_launch_modal_primary_button_title">檢視我的 2025 年度播放回顧</string>
     <string name="settings_show_played_summary">你已播放完畢的節目仍會顯示</string>
@@ -1649,16 +1642,9 @@ Language: zh_TW
     <string name="plus_renews_automatically_monthly">每月自動續訂</string>
     <string name="plus_renews_automatically_yearly">每年自動續訂</string>
     <string name="settings_theme_classic">經典</string>
-    <string name="settings_app_icon_default">預設</string>
-    <string name="settings_app_icon_electric_blue">電光藍</string>
-    <string name="settings_app_icon_electric_pink">電光粉</string>
     <string name="settings_theme_indigo">靛藍色</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">放射線</string>
-    <string name="settings_app_icon_red_velvet">紅絲絨</string>
     <string name="settings_theme_rose">玫瑰</string>
-    <string name="settings_app_icon_round_dark">圓形深色</string>
-    <string name="settings_app_icon_round_light">圓形淺色</string>
     <string name="settings_app_icon">應用程式圖示</string>
     <string name="settings_podcast_artwork">Podcast 封面作品</string>
     <string name="settings_theme">佈景主題</string>
@@ -1861,9 +1847,6 @@ Language: zh_TW
     <string name="settings_apply_group_by">要將所有現有 Podcast 改成依 %s 分組嗎？</string>
     <string name="settings_apply_archived_show">要將所有現有 Podcast 改成顯示已封存項目嗎？</string>
     <string name="settings_apply_archived_hide">要將所有現有 Podcast 改成隱藏已封存項目嗎？</string>
-    <string name="settings_app_icon_updated">已更新圖示</string>
-    <string name="settings_app_icon_title">標題</string>
-    <string name="settings_app_icon_image">圖示圖片</string>
     <string name="plus_best_value">最划算的價格</string>
     <string name="plus_upgrade_to_pocket_casts_plus">升級到 Pocket Casts Plus</string>
     <string name="plus_trial_finished_locked">Pocket Casts Plus 功能使用權限將會鎖定</string>

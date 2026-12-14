@@ -123,7 +123,6 @@ Language: ko_KR
     <string name="bookmark_edit_transcript_selection">선택한 구절: %1$s</string>
     <string name="removed_from_playlist_feedback">재생목록에서 제거됨</string>
     <string name="bookmark_adding_transcript">대본 추가 중…</string>
-    <string name="settings_app_icon_updated_message_v2">이 새 아이콘이 표시되려면 몇 분 정도 걸릴 수 있습니다. 홈 화면 단축키가 사라지면 모든 앱 화면에서 Pocket Casts를 다시 추가하세요.</string>
     <string name="go_to_episode">에피소드로 이동</string>
     <string name="smart_bookmarks_upsell_message">한 번 누르세요. 이름이 지정되고, 단어가 함께 나옵니다.</string>
     <string name="smart_bookmarks_upsell_title">유지할 가치가 있는 부분 저장</string>
@@ -816,7 +815,6 @@ Language: ko_KR
     <string name="winback_offer_differnt_plan_description">나에게 맞는 요금제를 찾아보세요.</string>
     <string name="winback_offer_differnt_plan_title">다른 요금제를 찾고 있나요?</string>
     <string name="winback_offer_free_offer_button_label">혜택 받기</string>
-    <string name="settings_app_icon_pride">프라이드</string>
     <string name="manage_download_dismiss_content_description">다운로드 배너 닫기 관리</string>
     <string name="dismiss_manage_download_banner">해제</string>
     <string name="up_next_shuffle_enable_confirmation_message">순서 섞기가 켜졌습니다. 에피소드가 랜덤 순서로 재생됩니다.</string>
@@ -1178,10 +1176,6 @@ Language: ko_KR
     <string name="settings_take_me_there">안내</string>
     <string name="settings_forums_description">지원팀에서 도와드릴 수 있는 Pocket Casts 포럼(%1$s)으로 이동하세요.</string>
     <string name="settings_forums">Pocket Casts 포럼</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">Patron으로 업그레이드</string>
     <string name="onboarding_plus_subscribe">Pocket Casts Plus 구독</string>
     <string name="onboarding_patron_subscribe">Pocket Casts Patron 구독</string>
@@ -1405,7 +1399,6 @@ Language: ko_KR
     <string name="filter_x_not_found">재생목록 %1$s을(를) 찾을 수 없음</string>
     <string name="must_provide_filter_name">재생목록 이름을 입력해야 함</string>
     <string name="end_of_year_launch_modal_summary">상위 팟캐스트, 카테고리, 청취 통계 등이 표시됩니다. 친구와 공유하고 즐겨 찾는 팟캐스트 창작자에게 감사 인사를 보냅니다!</string>
-    <string name="settings_app_icon_halloween">핼러윈</string>
     <string name="end_of_year_launch_modal_primary_button_title">2025년에 청취한 목록 보기</string>
     <string name="settings_show_played_summary">재생을 마친 에피소드가 계속 표시됩니다.</string>
     <string name="settings_show_played">재생한 에피소드 표시</string>
@@ -1691,13 +1684,6 @@ Language: ko_KR
     <string name="settings_no_email_app">이메일 앱을 설치했는지 확인하세요.</string>
     <string name="settings_no_email_app_title">이메일을 보낼 수 없음</string>
     <string name="settings_support_please_wait">지원팀에 도움이 되는 상세 정보를 수집하는 동안 잠시 기다려 주세요.</string>
-    <string name="settings_app_icon_electric_pink">일렉트릭 핑크</string>
-    <string name="settings_app_icon_electric_blue">강청색</string>
-    <string name="settings_app_icon_plus">Plus</string>
-    <string name="settings_app_icon_red_velvet">레드 벨벳</string>
-    <string name="settings_app_icon_round_dark">라운드 다크</string>
-    <string name="settings_app_icon_round_light">라운드 라이트</string>
-    <string name="settings_app_icon_default">기본</string>
     <string name="settings_theme_radioactivity">방사능</string>
     <string name="settings_theme_classic">클래식</string>
     <string name="settings_theme_electricity">전기</string>
@@ -1892,9 +1878,6 @@ Language: ko_KR
     <string name="settings_apply_group_by">모든 기존 팟캐스트를 %s별로 그룹화하도록 변경하시겠나요?</string>
     <string name="settings_apply_archived_show">모든 기존 팟캐스트를 아카이빙됨 표시로 변경하시겠나요?</string>
     <string name="settings_apply_archived_hide">모든 기존 팟캐스트를 아카이빙됨 숨기기로 변경하시겠나요?</string>
-    <string name="settings_app_icon_updated">아이콘 업데이트됨</string>
-    <string name="settings_app_icon_title">제목</string>
-    <string name="settings_app_icon_image">아이콘 이미지</string>
     <string name="settings_app_icon">앱 아이콘</string>
     <string name="settings">설정</string>
     <string name="plus_monthly">매월</string>

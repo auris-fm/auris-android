@@ -49,6 +49,17 @@ steps:
     key: androidtest-compile
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
+  - label: "app:testDebugUnitTest"
+    key: app-unit-tests
+    # Runs every :app unit test. Before this step existed the :app unit-test
+    # sourceset was compiled nowhere in CI, so a broken test file sat on main
+    # with the pipeline green (see hosted-app-unit-tests.sh).
+    command: ".buildkite/commands/hosted-app-unit-tests.sh"
+    artifact_paths:
+      - "app/build/reports/tests/testDebugUnitTest/**"
+      - "app/build/test-results/testDebugUnitTest/**"
+      - "app-test-output.log"
+
   - label: "lint errors (app + dependencies)"
     key: lint
     # --info prints the JVM arguments the build actually started with (the proof that

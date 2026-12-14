@@ -56,7 +56,7 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
   # sdk into a red step. The scan covers the top-level automotive/, tv/ and wear/ modules and
   # app's sharedTest set alongside src/test. The lookbehind keeps taskSdk/minSdk from matching;
   # each element prints on its own line.
-  COUNT="$(find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  COUNT="$(find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
   if [ "$COUNT" -gt 0 ]; then
     # A @Config pin in a form this derivation does not parse (Java-style scalar `sdk = 28`,
     # intArrayOf(...), a different spelling) would silently miss its jar, so it must fail the

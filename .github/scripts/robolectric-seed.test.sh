@@ -392,6 +392,31 @@ if echo "$DERIVED" | grep -q "not in the mapping table"; then
 else
   bad "an unknown sdk name was not reported: $DERIVED"
 fi
+# A @Config pin in a form the derivation does not parse (Java-style scalar, intArrayOf) would
+# silently miss its jar, so it must fail the step and name the file.
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/A.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)" || DERIVED_RC=1
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "unparsed @Config sdk form"; then
+  ok "a Java-style scalar @Config(sdk = 28) fails the step"
+else
+  bad "a Java-style scalar sdk pin did not fail: rc=$DERIVED_RC out=$DERIVED"
+fi
+printf '@Config(sdk = intArrayOf(28, 29))\n' > "$FIXT/app/src/test/java/A.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)" || DERIVED_RC=1
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "unparsed @Config sdk form"; then
+  ok "an intArrayOf @Config sdk pin fails the step"
+else
+  bad "an intArrayOf sdk pin did not fail: rc=$DERIVED_RC out=$DERIVED"
+fi
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" = 0 ]; then
+  ok "a bracketed @Config sdk pin still passes"
+else
+  bad "bracketed sdk pin broke the step: $DERIVED"
+fi
 
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded

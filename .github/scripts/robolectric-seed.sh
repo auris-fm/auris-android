@@ -80,37 +80,14 @@ fetch() {
   return 1
 }
 
-M2_REPO="$M2/org/robolectric/android-all-instrumented"
-if [ -d "$M2_REPO" ]; then
-  # Exactly one version directory, holding a complete artifact, means the cache already has what the
-  # pins select: the workflow keys this cache on those same two pins, so a restored entry cannot
-  # belong to different ones. Verify the digest rather than trusting the file's presence -- a
-  # truncated jar is exactly what this change exists to prevent.
-  found="$(find "$M2_REPO" -mindepth 1 -maxdepth 1 -type d | sort)"
-  if [ "$(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ')" = 1 ] && [ -n "$found" ]; then
-    vdir="$found"
-    stem="$vdir/$(basename "$vdir")"
-    # The directory is named by VERSION; the files are android-all-instrumented-<VERSION>.
-    base="android-all-instrumented-$(basename "$vdir")"
-    # A cached jar is reused only if its published digest is there AND matches. Missing digest means
-    # refetch-and-verify, which is safe, so requiring the file here is an optimisation, not a guard;
-    # the comparison below is the guard. The POM is Maven metadata and is not needed to load classes.
-    if [ -s "$vdir/$base.jar" ] && [ -s "$vdir/$base.jar.sha512" ]; then
-      want="$(tr -d ' \t\r\n' < "$vdir/$base.jar.sha512")"
-      got="$(sha512_line "$vdir/$base.jar" | awk '{print $1}')"
-      if [ "$want" = "$got" ]; then
-        echo "--- already present, nothing to fetch"
-        report_present yes
-        exit 0
-      fi
-      echo "--- cached jar fails its checksum; refetching" >&2
-    fi
-  fi
-fi
-
+# The android-all cache check is per-derived-version below: several SDKs may be seeded side by
+# side (the voice suite pins 35; suites without a robolectric.properties fall back to the module
+# targetSdk), so "exactly one version dir" can no longer identify a hit.
 RV="$(sed -n 's/^robolectric = "org\.robolectric:robolectric:\([0-9.]*\)".*/\1/p' "$DIR/gradle/libs.versions.toml")"
 [ -n "$RV" ] || fail "no org.robolectric:robolectric pin in gradle/libs.versions.toml"
-SDK="$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/modules/services/voice/src/test/resources/robolectric.properties")"
+# The SDK comes from the ROBOLECTRIC_SDK pin when the caller sets it (a suite that pins a different
+# SDK than the voice one, or relies on the targetSdk default), else from the voice suite's pin.
+SDK="${ROBOLECTRIC_SDK:-$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/modules/services/voice/src/test/resources/robolectric.properties")}"
 [ -n "$SDK" ] || fail "no sdk pin in modules/services/voice/src/test/resources/robolectric.properties"
 
 TMP="$(mktemp -d)"
@@ -153,6 +130,21 @@ VERSION="$ANDROID_VERSION-robolectric-$BUILD_ID-i7"
 ARTIFACT="android-all-instrumented"
 REL="org/robolectric/$ARTIFACT/$VERSION/$ARTIFACT-$VERSION"
 DEST="$M2/$(dirname "$REL")"
+# A cached jar for exactly this VERSION is reused only if its published digest is there AND matches.
+# Missing digest means refetch-and-verify, which is safe, so requiring the file here is an
+# optimisation, not a guard; the comparison below is the guard. The POM is Maven metadata and is not
+# needed to load classes.
+base="android-all-instrumented-$VERSION"
+if [ -s "$DEST/$base.jar" ] && [ -s "$DEST/$base.jar.sha512" ]; then
+  want="$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")"
+  got="$(sha512_line "$DEST/$base.jar" | awk '{print $1}')"
+  if [ "$want" = "$got" ]; then
+    echo "--- already present, nothing to fetch"
+    report_present yes
+    exit 0
+  fi
+  echo "--- cached jar fails its checksum; refetching" >&2
+fi
 echo "--- seeding $ARTIFACT $VERSION into $DEST"
 
 mkdir -p "$DEST" || fail "cannot create $DEST"

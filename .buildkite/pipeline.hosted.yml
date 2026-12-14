@@ -49,17 +49,23 @@ steps:
     key: androidtest-compile
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
-  - label: "app:testDebugUnitTest"
-    key: app-unit-tests
-    # Runs every :app unit test on every PR build. Before this step existed the :app
-    # unit-test sourceset was compiled by no pipeline step, so a broken test file
-    # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
-    # green.
-    command: ".buildkite/commands/hosted-app-unit-tests.sh"
+  - label: "all modules:testDebugUnitTest"
+    key: all-module-tests
+    # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
+    # so one red module still reports the rest. Replaces the :app-only step: a broken test
+    # file in any module sat on main with the pipeline green as long as no dedicated step
+    # compiled it. The Robolectric suites outside voice resolve the targetSdk (36) default;
+    # both android-all jars are seeded before the run (see the step script).
+    command: ".buildkite/commands/hosted-all-module-tests.sh"
     artifact_paths:
-      - "app/build/reports/tests/testDebugUnitTest/**"
-      - "app/build/test-results/testDebugUnitTest/**"
-      - "app-test-output.log"
+      - "*/build/reports/tests/testDebugUnitTest/**"
+      - "*/*/build/reports/tests/testDebugUnitTest/**"
+      - "*/build/test-results/testDebugUnitTest/**"
+      - "*/*/build/test-results/testDebugUnitTest/**"
+      - "modules/*/build/test-results/testDebugUnitTest/**"
+      - "modules/*/*/build/test-results/testDebugUnitTest/**"
+      - "modules/*/*/*/build/test-results/testDebugUnitTest/**"
+      - "all-module-test-output.log"
 
   - label: "lint errors (app + dependencies)"
     key: lint

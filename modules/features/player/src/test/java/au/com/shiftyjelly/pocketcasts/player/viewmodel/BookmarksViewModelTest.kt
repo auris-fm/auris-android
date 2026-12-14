@@ -257,7 +257,7 @@ class BookmarksViewModelTest {
 
         bookmarksViewModel.play(bookmark)
 
-        verifyBlocking(playbackManager) { pauseSuspend(any(), any()) }
+        verifyBlocking(playbackManager) { pauseSuspend(any(), any(), any()) }
         verify(playbackManager).seekToTimeMs(eq(42_000), anyOrNull())
     }
 
@@ -273,7 +273,7 @@ class BookmarksViewModelTest {
 
         bookmarksViewModel.play(bookmark)
 
-        verifyBlocking(playbackManager) { pauseSuspend(any(), any()) }
+        verifyBlocking(playbackManager) { pauseSuspend(any(), any(), any()) }
         verify(playbackManager, never()).seekToTimeMs(any(), anyOrNull())
     }
 
@@ -287,7 +287,7 @@ class BookmarksViewModelTest {
 
         bookmarksViewModel.play(bookmark)
 
-        verifyBlocking(playbackManager, never()) { pauseSuspend(any(), any()) }
+        verifyBlocking(playbackManager, never()) { pauseSuspend(any(), any(), any()) }
         verify(playbackManager).seekToTimeMs(eq(10_000), anyOrNull())
     }
 

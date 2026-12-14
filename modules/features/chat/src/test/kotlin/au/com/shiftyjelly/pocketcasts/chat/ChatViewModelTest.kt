@@ -1915,7 +1915,7 @@ class ChatViewModelTest {
         verify(playbackManager).playQueueSuspend(any(), any())
         verify(playbackManager, never()).playNowSuspend(any<BaseEpisode>(), any(), any(), any())
         verify(playbackManager, never()).pause(any(), any(), any())
-        verify(playbackManager, never()).pauseSuspend(any(), any())
+        verify(playbackManager, never()).pauseSuspend(any(), any(), any())
         verify(playbackManager, never()).seekToTimeMsSuspend(org.mockito.kotlin.eq(10_000), anyOrNull())
     }
 

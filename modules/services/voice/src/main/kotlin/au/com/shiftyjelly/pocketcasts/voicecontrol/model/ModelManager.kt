@@ -84,6 +84,10 @@ class ModelManager @Inject constructor(
         internal const val LFM_CLASSIFIER_FILENAME = "classifier.bin"
         internal const val LFM_LABEL_MAP_FILENAME = "label_map.json"
         private const val LFM_MANIFEST_FILENAME = "manifest.json"
+
+        /** The router model set's byte estimate, charged only while its cached manifest is
+         *  absent; the manifest's real asset sizes take over once downloaded. */
+        internal const val LFM_SET_ESTIMATE_BYTES: Long = 300L * 1000 * 1000
         private const val LFM_LATEST_URL =
             "https://download.auris.fm/function-call/latest.json"
     }
@@ -163,6 +167,12 @@ class ModelManager @Inject constructor(
     /** Bytes of the router model still to be written, from the cached manifest's real
      *  per-asset sizes; 0 when everything is present or no cached manifest exists yet. */
     fun missingLfmBytes(): Long {
+        // Fresh install, no cached manifest yet: charge the set estimate, or the overall
+        // percent would hit 100% the moment the ASR set finishes and stick there through
+        // the whole router download (review round 3, device evidence (b)).
+        if (lfmRelease() == null) {
+            return if (isLfmModelReady()) 0L else LFM_SET_ESTIMATE_BYTES
+        }
         val release = lfmRelease() ?: return 0L
         return release.requiredAssets.sumOf { asset ->
             val file = File(lfmDir, asset.name)

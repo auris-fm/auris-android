@@ -2675,4 +2675,10 @@ Language: ca
         <item quantity="one">%1$d any</item>
         <item quantity="other">%1$d anys</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparant la veu</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparant la veu · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Cal %1$s d\'espai lliure</string>
+    <string name="onboarding_voice_download_failed">Ha fallat la baixada del model de veu</string>
 </resources>

@@ -2674,4 +2674,10 @@ Language: it
         <item quantity="one">%1$d anno</item>
         <item quantity="other">%1$d anni</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
+    <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
 </resources>

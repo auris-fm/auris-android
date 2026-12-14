@@ -2675,4 +2675,10 @@ Language: sv_SE
         <item quantity="one">%1$d år</item>
         <item quantity="other">%1$d år</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Förbereder rösten</string>
+    <string name="onboarding_voice_getting_ready_progress">Förbereder rösten · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Behöver %1$s ledigt utrymme</string>
+    <string name="onboarding_voice_download_failed">Hämtningen av röstmodellen misslyckades</string>
 </resources>

@@ -2675,4 +2675,10 @@ Language: de
         <item quantity="one">%1$d Jahr</item>
         <item quantity="other">%1$d Jahre</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Sprache wird bereitgemacht</string>
+    <string name="onboarding_voice_getting_ready_progress">Sprache wird bereitgemacht · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Braucht %1$s freien Speicher</string>
+    <string name="onboarding_voice_download_failed">Download des Sprachmodells fehlgeschlagen</string>
 </resources>

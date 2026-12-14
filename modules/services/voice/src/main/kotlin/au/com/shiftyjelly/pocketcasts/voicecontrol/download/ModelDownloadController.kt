@@ -124,6 +124,9 @@ class ModelDownloadController @Inject constructor(
         val job = JobInfo.Builder(JOB_ID, serviceComponent)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY) // no mobile-data prompt: one-time, any network
             .setRequiresStorageNotLow(true)
+            // A failed run reruns itself with exponential backoff (Onboarding: "resumes on
+            // its own with backoff, without a process restart"), at least 10 minutes apart.
+            .setBackoffCriteria(10 * 60 * 1000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
             .setExtras(bundle)
             .build()
         val result = jobScheduler.schedule(job)

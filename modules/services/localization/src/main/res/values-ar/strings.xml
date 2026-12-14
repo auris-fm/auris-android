@@ -2811,4 +2811,10 @@ Language: ar
         <item quantity="many">⁦%1$d⁩ من الأعوام</item>
         <item quantity="other">⁦%1$d⁩ من الأعوام</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">جارٍ تجهيز الصوت</string>
+    <string name="onboarding_voice_getting_ready_progress">جارٍ تجهيز الصوت · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">يحتاج إلى %1$s من المساحة الحرة</string>
+    <string name="onboarding_voice_download_failed">فشل تنزيل نموذج الصوت</string>
 </resources>

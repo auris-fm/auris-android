@@ -2647,4 +2647,10 @@ Language: el_GR
         <item quantity="one">%1$d έτος</item>
         <item quantity="other">%1$d έτη</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Προετοιμασία φωνής</string>
+    <string name="onboarding_voice_getting_ready_progress">Προετοιμασία φωνής · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Χρειάζονται %1$s ελεύθερου χώρου</string>
+    <string name="onboarding_voice_download_failed">Η λήψη του φωνητικού μοντέλου απέτυχε</string>
 </resources>

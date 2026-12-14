@@ -1382,4 +1382,10 @@ Language: nb_NO
     <string name="archive">Arkiver</string>
     <string name="add_to_up_next">Legg til i Neste</string>
     <string name="in_progress">Pågår</string>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Gjør talen klar</string>
+    <string name="onboarding_voice_getting_ready_progress">Gjør talen klar · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Trenger %1$s ledig plass</string>
+    <string name="onboarding_voice_download_failed">Nedlasting av talemodellen mislyktes</string>
 </resources>

@@ -2717,4 +2717,10 @@ Language: ru
         <item quantity="few">%1$d года</item>
         <item quantity="many">%1$d лет</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Подготовка голоса</string>
+    <string name="onboarding_voice_getting_ready_progress">Подготовка голоса · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Требуется %1$s свободного места</string>
+    <string name="onboarding_voice_download_failed">Не удалось скачать голосовую модель</string>
 </resources>

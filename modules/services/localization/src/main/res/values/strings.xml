@@ -3131,4 +3131,11 @@
     <string name="device_approve_expired_message">Please go back to your device to generate a new one.</string>
     <string name="device_approve_error_title">Device approval failed</string>
     <string name="device_approve_error_message">Please try again later.</string>
+
+    <!-- Onboarding model download (spec onboarding.md): notification / in-app progress line and
+         the Settings free-space refusal. The size is preformatted by the caller. -->
+    <string name="onboarding_voice_getting_ready">Getting voice ready</string>
+    <string name="onboarding_voice_getting_ready_progress">Getting voice ready · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Needs %1$s free space</string>
+    <string name="onboarding_voice_download_failed">Voice model download failed</string>
 </resources>

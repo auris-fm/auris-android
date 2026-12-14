@@ -51,9 +51,10 @@ steps:
 
   - label: "app:testDebugUnitTest"
     key: app-unit-tests
-    # Runs every :app unit test. Before this step existed the :app unit-test
-    # sourceset was compiled nowhere in CI, so a broken test file sat on main
-    # with the pipeline green (see hosted-app-unit-tests.sh).
+    # Runs every :app unit test on every PR build. Before this step existed the :app
+    # unit-test sourceset was compiled by no pipeline step, so a broken test file
+    # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
+    # green (see hosted-app-unit-tests.sh).
     command: ".buildkite/commands/hosted-app-unit-tests.sh"
     artifact_paths:
       - "app/build/reports/tests/testDebugUnitTest/**"

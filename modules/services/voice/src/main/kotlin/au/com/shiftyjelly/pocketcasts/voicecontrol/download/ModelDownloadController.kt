@@ -74,16 +74,21 @@ class ModelDownloadController @Inject constructor(
     /** Overall percent: bytes still to write against the set total captured at schedule
      *  time; falls back to byte-weighted seen-file sums when the job was restarted by the
      *  platform in a fresh process before any schedule recorded the total. */
-    private fun overallPercent(progress: ModelDownloadController.DownloadProgress?): Int =
-        if (downloadTotalBytes > 0) {
-            ((downloadTotalBytes - missingBytes()) * 100 / downloadTotalBytes).toInt().coerceIn(0, 100)
-        } else if (progress != null && progress.bytesTotal > 0) {
-            // Fallback for a platform-restarted job in a fresh process: no set total was
-            // recorded yet, so seen-file bytes are the only signal available.
-            (progress.bytesDone * 100 / progress.bytesTotal).toInt()
-        } else {
-            0
+    private fun overallPercent(progress: ModelDownloadController.DownloadProgress?): Int {
+        if (downloadTotalBytes <= 0) {
+            // Resume path (review round 4): the process died mid-download and the job is
+            // still pending, so nothing scheduled in this process. The set total is in the
+            // job's extras; recompute from the missing bytes once as a last resort.
+            downloadTotalBytes = jobScheduler.getPendingJob(JOB_ID)
+                ?.extras
+                ?.getLong(KEY_REQUIRED_BYTES, 0L)
+                ?.takeIf { it > 0 }
+                ?: missingBytes()
         }
+        if (downloadTotalBytes <= 0) return 0
+        // Never the seen-file sums: those hit 100% when the FIRST file finishes.
+        return ((downloadTotalBytes - missingBytes()) * 100 / downloadTotalBytes).toInt().coerceIn(0, 100)
+    }
 
     /** The disk-derived state, ready to be read by the listening gate: waits for the first
      *  verification instead of racing it. */

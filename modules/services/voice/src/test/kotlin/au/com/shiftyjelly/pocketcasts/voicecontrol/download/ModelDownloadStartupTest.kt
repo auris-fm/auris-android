@@ -194,6 +194,49 @@ class ModelDownloadStartupTest {
     }
 
     @Test
+    fun `resume path with a pending job from before process death never shows 100 early`() = runTest {
+        // Review round 4: after process death the job is still pending, so no schedule runs
+        // in this process and no set total was captured. The total must come from the
+        // job's extras (or one recompute), NOT the seen-file sums that hit 100% when the
+        // first file finishes.
+        val progress = MutableStateFlow<ModelDownloadController.DownloadProgress?>(null)
+        var missingNow = 300L
+        val pending = java.util.concurrent.atomic.AtomicReference<android.app.job.JobInfo?>(
+            realScheduler().getPendingJob(ModelDownloadController.JOB_ID),
+        )
+        val scheduler = mock<JobScheduler>()
+        org.mockito.kotlin.whenever(scheduler.getPendingJob(org.mockito.kotlin.any())).thenAnswer { pending.get() }
+        val c = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { false },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { missingNow },
+            freeSpaceBytes = { Long.MAX_VALUE },
+            languageSupport = object : VoiceLanguageSupport {
+                override fun isSupported(): Boolean = true
+            },
+            jobScheduler = scheduler,
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { progress },
+            scope = scope,
+        )
+        // Pending job from a previous process: foreground skips scheduling.
+        val extras = android.os.PersistableBundle().apply {
+            putLong(ModelDownloadController.KEY_REQUIRED_BYTES, 300L)
+        }
+        pending.set(mock<android.app.job.JobInfo> { on { this.extras } doReturn extras })
+        c.onAppForegrounded()
+        // The job is running: its own progress callback marks the state Downloading.
+        c.onProgress(percent = 0)
+        missingNow = 100L // file 1 (200 B) done, file 2 (100 B) remains
+        progress.value = ModelDownloadController.DownloadProgress(bytesDone = 200, bytesTotal = 200)
+        val duringFile1 = downloadingPercent(c)
+        assertTrue("percent during first file must be < 100, was $duringFile1", duringFile1 in 1..99)
+    }
+
+    @Test
     fun `a refused schedule does not crash and does not fail the state`() = runTest {
         // The platform refuses (e.g. app not visible): the controller must neither crash nor
         // surface Failed — the next foreground retries (pinned by the scheduling tests).

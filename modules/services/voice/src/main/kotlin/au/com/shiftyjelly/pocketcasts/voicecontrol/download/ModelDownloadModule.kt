@@ -80,8 +80,13 @@ object ModelDownloadModule {
         if (backend == null) {
             0L // unsupported language downloads nothing
         } else {
-            val asr = if (manager.isModelReady(backend.requiredModel)) 0L else {
-                ModelDownloadController.ASR_SET_ESTIMATE_BYTES
+            // While the ASR set is incomplete its missing share is the set estimate minus
+            // what has actually landed, so the overall percent moves as bytes arrive
+            // (review round 3: the notification sat at 0% for the whole ASR download).
+            val asr = if (manager.isModelReady(backend.requiredModel)) {
+                0L
+            } else {
+                maxOf(0L, ModelDownloadController.ASR_SET_ESTIMATE_BYTES - manager.downloadedNonLfmBytes())
             }
             asr + manager.missingLfmBytes()
         }

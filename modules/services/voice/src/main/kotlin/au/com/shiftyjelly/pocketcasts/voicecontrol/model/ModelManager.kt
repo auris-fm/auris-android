@@ -104,6 +104,15 @@ class ModelManager @Inject constructor(
     val downloadProgressBytes: StateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?> =
         _downloadProgressBytes.asStateFlow()
 
+    /** Live bytes already written for the ASR set (every label that is not the LFM router
+     *  set): the ASR manifests carry no byte counts, so the module's [missing-bytes]
+     *  estimate is charged minus what has actually landed — this is what makes the overall
+     *  "· N%" move during the ASR download instead of sitting at 0 for the whole set. */
+    fun downloadedNonLfmBytes(): Long =
+        progressByLabel.entries
+            .filter { !it.key.startsWith("LFM/") }
+            .sumOf { it.value.first }
+
     private fun recordProgress(label: String, downloaded: Long, total: Long) {
         if (total <= 0) return
         progressByLabel[label] = downloaded to total

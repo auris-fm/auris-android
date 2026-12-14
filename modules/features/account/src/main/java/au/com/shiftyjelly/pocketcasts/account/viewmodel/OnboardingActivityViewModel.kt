@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -19,6 +20,7 @@ import kotlinx.coroutines.reactive.asFlow
 @HiltViewModel
 class OnboardingActivityViewModel @Inject constructor(
     private val userManager: UserManager,
+    private val settings: Settings,
 ) : ViewModel() {
 
     private var showPlusPromotionForFreeUserFlow = MutableStateFlow(false)
@@ -55,6 +57,14 @@ class OnboardingActivityViewModel @Inject constructor(
             is OnboardingExitInfo.Simple -> {
                 viewModelScope.launch {
                     _finishState.emit(OnboardingFinish.Done)
+                }
+            }
+
+            is OnboardingExitInfo.IntoApp -> {
+                // Step 7: reaching it marks the flow done; the persisted step is cleared.
+                settings.onboardingIntroStep.set("", updateModifiedAt = false)
+                viewModelScope.launch {
+                    _finishState.emit(OnboardingFinish.DoneIntoApp)
                 }
             }
 

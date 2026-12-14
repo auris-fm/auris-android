@@ -110,6 +110,9 @@ private fun Content(
 
             is OnboardingFlow.DeviceApproval, is OnboardingFlow.EpisodeChatSignIn -> exitOnboarding(OnboardingExitInfo.Simple)
 
+            // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+            is OnboardingFlow.InitialOnboarding -> exitOnboarding(OnboardingExitInfo.IntoApp)
+
             else -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
         }
     }

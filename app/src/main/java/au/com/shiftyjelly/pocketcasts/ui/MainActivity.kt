@@ -384,6 +384,15 @@ class MainActivity :
 
     private val onboardingLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(OnboardingActivityContract()) { result ->
         when (result) {
+            is OnboardingFinish.DoneIntoApp -> {
+                // Step 7: into the app with the chosen episode ready to play.
+                lifecycleScope.launch {
+                    openLandingTabAfterOnboarding()
+                    settings.setHasDoneInitialOnboarding()
+                    playChosenEpisodeFromStepFive()
+                }
+            }
+
             is OnboardingFinish.Done -> {
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
@@ -1532,6 +1541,16 @@ class MainActivity :
 
     override fun openTab(tabId: Int) {
         navigator.switchTab(tabId)
+    }
+
+    /** Step 7: the chosen episode (step 5's pick — the newest episode across the
+     *  podcasts chosen in onboarding) ready to play when the app opens. */
+    private suspend fun playChosenEpisodeFromStepFive() {
+        val episode = episodeManager.findEpisodesWhereBlocking(
+            queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
+            forSubscribedPodcastsOnly = true,
+        ).firstOrNull() ?: return
+        playbackManager.playEpisodes(listOf(episode), sourceView = SourceView.ONBOARDING_RECOMMENDATIONS)
     }
 
     private suspend fun openLandingTabAfterOnboarding() {

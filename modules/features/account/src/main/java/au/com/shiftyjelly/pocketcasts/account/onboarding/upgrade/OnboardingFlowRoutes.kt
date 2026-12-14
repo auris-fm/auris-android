@@ -139,7 +139,8 @@ object OnboardingFlowRoutes {
                 onNotNow = if (flow is OnboardingFlow.InitialOnboarding && introStepTracker != null) {
                     {
                         introStepTracker.clear()
-                        exitOnboarding(OnboardingExitInfo.Simple)
+                        // Step 7: into the app, chosen episode ready to play.
+                        exitOnboarding(OnboardingExitInfo.IntoApp)
                     }
                 } else {
                     null

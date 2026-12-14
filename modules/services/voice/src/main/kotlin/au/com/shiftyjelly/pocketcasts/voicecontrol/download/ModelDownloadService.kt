@@ -1,9 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
+import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.content.Context
-import android.os.Build
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -16,13 +16,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * The platform job behind [ModelDownloadController]: a user-initiated data-transfer job on
- * Android 14+ and a dataSync foreground service below (declared in the manifest per API
- * level). It runs OUTSIDE VoiceControlService — the download never waits for the microphone
- * permission and never starts or stops with listening. The OS owns backgrounding and process
- * restarts ([JobInfo] exponential backoff reschedules a failed run); per-file resume with
- * backoff lives in [ModelManager]. The progress notification is required below Android 14
- * and kept uniform above: "Getting voice ready · N%", gone when verification says ready.
+ * The USER-INITIATED data-transfer job behind [ModelDownloadController] (minSdk 35, so no
+ * pre-14 branch exists). It runs OUTSIDE VoiceControlService — the download never waits for
+ * the microphone permission and never starts or stops with listening. The OS owns
+ * backgrounding and process restarts (exponential backoff reschedules a failed run);
+ * per-file resume lives in [ModelManager].
+ *
+ * While the job runs, its progress notification is shown and kept current from the
+ * downloader's per-file progress; it is removed when verification reports ready, and reworded
+ * to the free-space refusal or the failure line in those states.
  */
 @AndroidEntryPoint
 class ModelDownloadService : JobService() {
@@ -41,56 +43,59 @@ class ModelDownloadService : JobService() {
     }
 
     override fun onStartJob(params: JobParameters?): Boolean {
-        // Below Android 14 the job runs as a dataSync foreground service and MUST show a
-        // notification within the platform's start window.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val initial = notifications.notificationFor(controller.state.value)
-                ?: notifications.notificationFor(
-                    ModelDownloadState.Downloading(progressPercent = 0),
-                )!!
-            startForeground(NOTIFICATION_ID, initial)
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // A user-initiated job must show its notification while it runs.
+        notifications.notificationFor(controller.state.value)
+            ?: notifications.notificationFor(ModelDownloadState.Downloading(progressPercent = 0))!!
+            .let { notificationManager.notify(NOTIFICATION_ID, it) }
+        scope.launch {
+            // Keep the notification moving with the per-file progress.
+            modelManager.downloadState.collect { state ->
+                notifications.notificationFor(state)?.let {
+                    notificationManager.notify(NOTIFICATION_ID, it)
+                }
+            }
         }
         scope.launch {
             try {
                 val backend = asrBackendSelector.select()
                 if (backend == null) {
                     // Unsupported language: nothing to download (the spec's launch rule).
-                    finish(params, reschedule = false)
+                    finish(notificationManager, params, reschedule = false)
                     return@launch
                 }
-                // The ASR model set first, then the LFM router model; each file resumes
-                // where it stopped. ModelManager publishes per-file progress through the
-                // shared download state.
+                // The ASR model set first, then the LFM router model, then the translation
+                // model (where the language uses one); each file resumes where it stopped and
+                // its progress flows through [modelManager.downloadState].
                 val asrResult = modelManager.ensureModel(backend.requiredModel)
                 if (asrResult.isFailure) {
                     controller.onFailed(asrResult.exceptionOrNull()?.message ?: "download failed")
-                    finish(params, reschedule = true) // exponential backoff reruns the job
+                    finish(notificationManager, params, reschedule = true) // exponential backoff reruns the job
                     return@launch
                 }
                 val lfm = modelManager.ensureLfmModel()
                 if (lfm.isFailure) {
                     controller.onFailed(lfm.exceptionOrNull()?.message ?: "LFM download failed")
-                    finish(params, true)
+                    finish(notificationManager, params, true)
                     return@launch
                 }
-                // The translation model downloads quietly with the others (Onboarding); a
-                // failure here leaves Ready unreported and reschedules.
                 val warm = TranslationModelWarmup.warm(
                     translationStage,
                     sourceLanguage = java.util.Locale.getDefault().language,
                 )
                 if (warm.isFailure) {
                     controller.onFailed(warm.exceptionOrNull()?.message ?: "translation model failed")
-                    finish(params, true)
+                    finish(notificationManager, params, true)
                     return@launch
                 }
-                // Ready only after every file is verified — the state the app may show,
-                // and the one that cancels the progress notification.
+                // Ready only after every file is verified — the state the app may show, and
+                // the one that removes the progress notification.
                 controller.onVerifiedReady()
-                finish(params, false)
+                finish(notificationManager, params, false)
             } catch (t: Throwable) {
                 controller.onFailed(t.message ?: t.javaClass.simpleName)
-                finish(params, true)
+                finish(notificationManager, params, true)
             }
         }
         return true // work continues off the main thread
@@ -102,9 +107,13 @@ class ModelDownloadService : JobService() {
         return true
     }
 
-    private fun finish(params: JobParameters?, reschedule: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !reschedule) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+    private fun finish(
+        notificationManager: NotificationManager,
+        params: JobParameters?,
+        reschedule: Boolean,
+    ) {
+        if (!reschedule) {
+            notificationManager.cancel(NOTIFICATION_ID)
         }
         jobFinished(params, reschedule)
     }

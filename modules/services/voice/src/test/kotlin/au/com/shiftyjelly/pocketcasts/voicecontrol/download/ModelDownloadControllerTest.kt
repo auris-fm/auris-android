@@ -2,20 +2,26 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
-import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -23,136 +29,148 @@ import org.robolectric.Shadows.shadowOf
 /**
  * Controls for the first-launch model download (spec: Onboarding, Model download).
  *
- * The download is a BACKGROUND JOB OUTSIDE VoiceControlService: it starts at first
- * launch on a voice-supported phone, never waits for the microphone permission,
- * survives the app going to the background, refuses to start without the free
- * space, resumes a failed file with backoff, and is not cancelled by turning voice
- * off in Settings.
+ * The state survives process death: derived from disk at creation and on every launch, with
+ * a later launch rescheduling a still-missing download. The job is a user-initiated
+ * data-transfer job with backoff. The download never waits for the microphone permission
+ * (the request belongs to onboarding step 3 / Settings) and is never cancelled by a voice
+ * toggle — the controller does not even see one.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ModelDownloadControllerTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private lateinit var filesDir: File
 
-    private val micPermission: MicPermissionProbe = mock {
-        on { isGranted } doReturn false // the download never waits for it
-    }
-    private val voiceEnabled: VoiceEnabledProbe = mock {
-        on { isEnabled } doReturn false // downloads even when voice is off
-    }
     private val languageSupport: VoiceLanguageSupport = mock {
         on { isSupported() } doReturn true
     }
 
-    private val totalBytes = 500L * 1000 * 1000
+    private val managerState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
+
+    private lateinit var scope: CoroutineScope
 
     @Before
     fun setUp() {
-        filesDir = context.getDir("test-files", Context.MODE_PRIVATE)
-        filesDir.deleteRecursively()
+        scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancelAll()
     }
 
     private fun scheduler(): JobScheduler =
         context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 
-    private fun controller(freeBytes: Long): ModelDownloadController =
-        ModelDownloadController(
-            context = context,
-            totalDownloadBytes = { totalBytes },
-            freeSpaceBytes = { freeBytes },
-            micPermission = micPermission,
-            voiceEnabled = voiceEnabled,
-            languageSupport = languageSupport,
-            jobScheduler = scheduler(),
-            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+    private fun controller(
+        verifiedOnDisk: Boolean,
+        missingBytes: Long,
+        freeBytes: Long,
+    ): ModelDownloadController = ModelDownloadController(
+        verifyReadyOnDisk = { verifiedOnDisk },
+        missingBytes = { missingBytes },
+        freeSpaceBytes = { freeBytes },
+        languageSupport = languageSupport,
+        jobScheduler = scheduler(),
+        serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+        managerState = { managerState },
+        scope = scope,
+    )
+
+    private fun scheduledJob(): JobInfo? =
+        shadowOf(scheduler()).getPendingJob(ModelDownloadController.JOB_ID)
+
+    private fun gb(g: Long) = g * 1000L * 1000L * 1000L
+
+    // -- state from disk (survives process death) ----------------------------
+
+    @Test
+    fun `a new controller with verified files on disk reads ready and the gate admits`() = runTest {
+        val c = controller(verifiedOnDisk = true, missingBytes = 0, freeBytes = gb(1))
+        advanceUntilIdle()
+        assertTrue("expected Ready, got ${c.state.value}", c.state.value is ModelDownloadState.Ready)
+        assertEquals(
+            ModelReadinessGate.Decision.Admit,
+            ModelReadinessGate.decide(c.state.value),
         )
-
-    private fun scheduledCount(): Int {
-        return shadowOf(scheduler()).getPendingJob(ModelDownloadController.JOB_ID)?.let { 1 } ?: 0
-    }
-
-    // -- start rules ---------------------------------------------------------
-
-    @Test
-    fun `first launch schedules the download job`() {
-        controller(freeBytes = gb(1)).startIfFirstLaunch(firstLaunch = true)
-        assertEquals(1, scheduledCount())
     }
 
     @Test
-    fun `a later launch does not schedule again`() {
-        controller(freeBytes = gb(1)).startIfFirstLaunch(firstLaunch = false)
-        assertEquals(0, scheduledCount())
+    fun `a second launch with the download unfinished schedules the job again`() = runTest {
+        // The process died mid-download; "first launch" is long past.
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
+        c.startIfFirstLaunch(firstLaunch = false)
+        advanceUntilIdle()
+        assertTrue("expected the job rescheduled", scheduledJob() != null)
     }
 
     @Test
-    fun `the download starts with the microphone never granted`() {
-        controller(freeBytes = gb(1)).startIfFirstLaunch(firstLaunch = true)
-        org.mockito.kotlin.verify(micPermission, never()).request()
-        assertEquals(1, scheduledCount())
-    }
-
-    @Test
-    fun `the download starts while voice is switched off`() {
-        controller(freeBytes = gb(1)).startIfFirstLaunch(firstLaunch = true)
-        assertEquals(1, scheduledCount())
-    }
-
-    @Test
-    fun `an unsupported language schedules nothing at launch`() {
-        languageSupport.stub { on { isSupported() } doReturn false }
-        controller(freeBytes = gb(1)).startIfFirstLaunch(firstLaunch = true)
-        assertEquals(0, scheduledCount())
-        assertTrue(controller(freeBytes = gb(1)).state.value is ModelDownloadState.NotStarted)
+    fun `the scheduled job is user-initiated with backoff and network estimate`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
+        c.startIfFirstLaunch(firstLaunch = true)
+        advanceUntilIdle()
+        val job = scheduledJob()!!
+        assertTrue(job.isUserInitiated())
+        assertEquals(JobInfo.BACKOFF_POLICY_EXPONENTIAL, job.getBackoffPolicy())
+        assertEquals(10 * 60 * 1000L, job.getInitialBackoffMillis())
     }
 
     // -- free space ----------------------------------------------------------
 
     @Test
-    fun `not enough free space refuses to start and reports the need`() {
-        val c = controller(freeBytes = mb(100)) // 100 MB free, 500 MB needed
+    fun `not enough free space for the MISSING files refuses to start`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = 100L * 1000 * 1000)
         c.startIfFirstLaunch(firstLaunch = true)
-        assertEquals(0, scheduledCount())
+        advanceUntilIdle()
+        assertEquals(null, scheduledJob())
         val s = c.state.value
         assertTrue("expected NeedsFreeSpace, got $s", s is ModelDownloadState.NeedsFreeSpace)
-        assertEquals(totalBytes, (s as ModelDownloadState.NeedsFreeSpace).requiredBytes)
+        assertEquals(500L * 1000 * 1000, (s as ModelDownloadState.NeedsFreeSpace).requiredBytes)
     }
 
     @Test
-    fun `retry after freeing space schedules the job`() {
-        val c = controller(freeBytes = mb(100))
+    fun `nothing missing schedules regardless of free space`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = 0, freeBytes = 0)
         c.startIfFirstLaunch(firstLaunch = true)
-        assertEquals(0, scheduledCount())
-        controller(freeBytes = gb(1)).retryFrom(c.state.value)
-        assertEquals(1, scheduledCount())
+        advanceUntilIdle()
+        assertTrue(scheduledJob() != null)
     }
 
-    // -- voice off does not cancel ------------------------------------------
-
     @Test
-    fun `turning voice off does not cancel a running download`() {
-        val c = controller(freeBytes = gb(1))
+    fun `retry after freeing space schedules the job`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = 100L * 1000 * 1000)
         c.startIfFirstLaunch(firstLaunch = true)
-        c.onVoiceEnabledChanged(enabled = false)
-        // the job stays scheduled; only listening stops
-        assertEquals(1, scheduledCount())
-        assertFalse(c.isCancelledByVoiceToggle)
+        advanceUntilIdle()
+        assertEquals(null, scheduledJob())
+        val retrying = controller(verifiedOnDisk = false, missingBytes = 500L * 1000 * 1000, freeBytes = gb(1))
+        retrying.retryFrom(c.state.value)
+        advanceUntilIdle()
+        assertTrue(scheduledJob() != null)
     }
 
-    // -- state surface for the in-app line -----------------------------------
+    // -- unsupported language ------------------------------------------------
 
     @Test
-    fun `the in-app line reads progress from the download state`() {
-        val c = controller(freeBytes = gb(1))
+    fun `an unsupported language schedules nothing at launch`() = runTest {
+        languageSupport.stub { on { isSupported() } doReturn false }
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
         c.startIfFirstLaunch(firstLaunch = true)
-        c.onProgress(percent = 62)
+        advanceUntilIdle()
+        assertEquals(null, scheduledJob())
+        assertTrue(c.state.value is ModelDownloadState.NotStarted)
+    }
+
+    // -- progress ------------------------------------------------------------
+
+    @Test
+    fun `per-file progress from the downloader moves the state`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
+        c.startIfFirstLaunch(firstLaunch = true)
+        advanceUntilIdle()
+        managerState.value = ModelDownloadState.Downloading(progressPercent = 62)
+        advanceUntilIdle()
         assertEquals(62, (c.state.value as ModelDownloadState.Downloading).progressPercent)
     }
 
     @Test
-    fun `a failure after repeated retries is reported with a retry path`() {
-        val c = controller(freeBytes = gb(1))
+    fun `a failure after repeated retries is reported with a retry path`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
         c.startIfFirstLaunch(firstLaunch = true)
         c.onFailed(reason = "HTTP 500")
         val s = c.state.value
@@ -161,17 +179,13 @@ class ModelDownloadControllerTest {
     }
 
     @Test
-    fun `settings never shows ready before verification reports it`() {
-        val c = controller(freeBytes = gb(1))
+    fun `settings never shows ready before verification reports it`() = runTest {
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))
         c.startIfFirstLaunch(firstLaunch = true)
+        advanceUntilIdle()
         c.onProgress(percent = 99)
-        assertFalse(c.state.value is ModelDownloadState.Ready)
+        assertTrue(c.state.value !is ModelDownloadState.Ready)
         c.onVerifiedReady()
         assertTrue(c.state.value is ModelDownloadState.Ready)
     }
-
-    private fun gb(g: Long) = g * 1000L * 1000L * 1000L
-    private fun mb(m: Long) = m * 1000L * 1000L
 }
-
-private typealias ComponentName = android.content.ComponentName

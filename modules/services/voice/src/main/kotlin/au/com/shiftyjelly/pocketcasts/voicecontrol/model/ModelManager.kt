@@ -128,6 +128,16 @@ class ModelManager @Inject constructor(
 
     fun lfmRouterInputFormat(): RouterInputFormat? = lfmRelease()?.routerInputFormat
 
+    /** Bytes of the router model still to be written, from the cached manifest's real
+     *  per-asset sizes; 0 when everything is present or no cached manifest exists yet. */
+    fun missingLfmBytes(): Long {
+        val release = lfmRelease() ?: return 0L
+        return release.requiredAssets.sumOf { asset ->
+            val file = File(lfmDir, asset.name)
+            if (file.isFile && file.length() == asset.bytes) 0L else asset.bytes
+        }
+    }
+
     suspend fun ensureLfmModel(): Result<Unit> = withContext(Dispatchers.IO) {
         if (isLfmModelReady()) {
             // A fully cached set IS ready, even with nothing downloaded this run: the

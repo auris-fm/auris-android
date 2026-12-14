@@ -16,32 +16,41 @@ object MicRequestDecision {
     /** Do nothing. */
     data object None : Outcome
 
+    sealed interface ResultOutcome
+
+    /** The decline just made the rationale true: persist "declined once". */
+    data object RecordDecline : ResultOutcome
+
+    /** Nothing to record from this result. */
+    data object NothingToRecord : ResultOutcome
+
     /**
-     * The user toggled voice. Rationale must NOT be consulted only after the
-     * request: it is also false before the app has ever asked, so the launch
-     * decision reads it BEFORE launching and pairs it with the record that
-     * the app has asked once. Rationale false + already asked means the
-     * system will never show the dialog again (the permanently-denied case):
-     * the app's settings page is the only useful path, on THIS enable.
+     * The user toggled voice. Both the rationale and the persisted
+     * "declined once" record are read BEFORE the launch: rationale is also
+     * false before the app has ever asked, so the record is what separates
+     * "never asked / still asking" from "the system will never ask again"
+     * (permanently denied — the app's settings page is the only useful path,
+     * opened on THIS enable). A Back dismissal never sets the record, so the
+     * dialog shows again on the next enable.
      */
     fun onToggle(
         checked: Boolean,
         granted: Boolean,
         rationale: Boolean,
-        askedBefore: Boolean,
+        declinedOnce: Boolean,
     ): Outcome = when {
         !checked -> None
         granted -> None
-        !rationale && askedBefore -> AppSettingsPage
+        !rationale && declinedOnce -> AppSettingsPage
         else -> SystemDialog
     }
 
     /**
-     * The launched request came back. A denial here is just the user
-     * declining (including a Back dismissal of the first dialog): nothing
-     * happens at the result — the NEXT enable re-reads the rationale and
-     * routes through onToggle. Only a grant changes anything (none needed
-     * here; the caller refreshes its granted state).
+     * The launched request came back. A denial that flipped the rationale to
+     * true is a real decline: record it (persisted; survives a rebuilt
+     * screen). A denial with the rationale still false is a Back dismissal or
+     * a silent system deny — record nothing, so the dialog shows again.
      */
-    fun onPermissionResult(granted: Boolean): Outcome = None
+    fun onPermissionResult(granted: Boolean, rationaleNow: Boolean): ResultOutcome =
+        if (!granted && rationaleNow) RecordDecline else NothingToRecord
 }

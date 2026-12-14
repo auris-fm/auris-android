@@ -1,16 +1,22 @@
 package au.com.shiftyjelly.pocketcasts.settings.voice
 
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.AppSettingsPage
+import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.NothingToRecord
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.None
+import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.RecordDecline
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.SystemDialog
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
  * The Settings enable-toggle's microphone request policy (onboarding, part B).
- * The launch decision reads the rationale BEFORE launching and pairs it with
- * the "the app has asked once" record, because rationale is also false before
- * the first-ever ask, where the dialog must still show.
+ * The persisted `declinedOnce` record is read BEFORE the launch: rationale is
+ * also false before the first-ever ask, so the record — not the rationale —
+ * is what separates "still asking" from "the system will never ask again".
+ * The record is set only by a decline whose result flipped the rationale to
+ * true; a Back dismissal (denied, rationale still false) records nothing.
+ * `declinedOnce` is a stored value, so every call below also stands for the
+ * same call on a freshly rebuilt screen.
  */
 class MicRequestDecisionTest {
 
@@ -18,48 +24,57 @@ class MicRequestDecisionTest {
 
     @Test
     fun `toggle off never asks - whatever the permission state`() {
-        // Turning voice OFF is not a request trigger, even with no mic.
-        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = false, rationale = false, askedBefore = false))
-        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = false, rationale = false, askedBefore = true))
-        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = true, rationale = false, askedBefore = true))
+        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = false, rationale = false, declinedOnce = false))
+        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = false, rationale = false, declinedOnce = true))
+        assertEquals(None, MicRequestDecision.onToggle(checked = false, granted = true, rationale = false, declinedOnce = true))
     }
 
     @Test
     fun `toggle on with the mic granted does nothing`() {
-        assertEquals(None, MicRequestDecision.onToggle(checked = true, granted = true, rationale = false, askedBefore = false))
-        assertEquals(None, MicRequestDecision.onToggle(checked = true, granted = true, rationale = true, askedBefore = true))
+        assertEquals(None, MicRequestDecision.onToggle(checked = true, granted = true, rationale = false, declinedOnce = false))
+        assertEquals(None, MicRequestDecision.onToggle(checked = true, granted = true, rationale = true, declinedOnce = true))
     }
 
     @Test
     fun `toggle on, never asked - first enable launches the system dialog`() {
-        // Rationale is false here too (never asked): the dialog must still show.
-        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = false, askedBefore = false))
-        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = true, askedBefore = false))
+        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = false, declinedOnce = false))
+        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = true, declinedOnce = false))
     }
 
     @Test
-    fun `toggle on after a plain deny - re-asks`() {
-        // A denial that did NOT flip the rationale to false is a plain decline:
-        // the next enable launches the dialog again.
-        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = true, askedBefore = true))
+    fun `toggle on after one recorded decline but rationale true - re-asks`() {
+        // The system still shows the dialog (the decline was not yet permanent).
+        assertEquals(SystemDialog, MicRequestDecision.onToggle(checked = true, granted = false, rationale = true, declinedOnce = true))
     }
 
     @Test
-    fun `toggle on, permanently denied - opens the app's system settings page`() {
-        // Rationale already false before the launch AND the app has asked once:
-        // the system will never show the dialog again, so the settings page is
-        // the only useful path — on THIS enable.
-        assertEquals(AppSettingsPage, MicRequestDecision.onToggle(checked = true, granted = false, rationale = false, askedBefore = true))
+    fun `toggle on, permanently denied - record set and rationale false opens the app's settings page`() {
+        assertEquals(AppSettingsPage, MicRequestDecision.onToggle(checked = true, granted = false, rationale = false, declinedOnce = true))
     }
 
-    // ---- onPermissionResult: the request's own result ----
+    // ---- onPermissionResult: what the result records ----
 
     @Test
-    fun `a decline at the result does nothing - including a Back dismissal`() {
-        // Nothing happens AT the result: no settings page on the second
-        // "Don't allow", none on a Back dismissal of the first dialog. The
-        // next enable re-reads the rationale and routes through onToggle.
-        assertEquals(None, MicRequestDecision.onPermissionResult(granted = false))
-        assertEquals(None, MicRequestDecision.onPermissionResult(granted = true))
+    fun `first deny - rationale flips true, record the decline`() {
+        assertEquals(RecordDecline, MicRequestDecision.onPermissionResult(granted = false, rationaleNow = true))
+    }
+
+    @Test
+    fun `second deny - system went permanent (rationale false), nothing to record`() {
+        // The record from the first deny is what routes the NEXT enable to the
+        // app's settings page; the second deny's result records nothing.
+        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = false, rationaleNow = false))
+    }
+
+    @Test
+    fun `back on the first dialog - denied but rationale still false, nothing recorded`() {
+        // So the dialog shows again on the next enable.
+        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = false, rationaleNow = false))
+    }
+
+    @Test
+    fun `grant - nothing to record`() {
+        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = false))
+        assertEquals(NothingToRecord, MicRequestDecision.onPermissionResult(granted = true, rationaleNow = true))
     }
 }

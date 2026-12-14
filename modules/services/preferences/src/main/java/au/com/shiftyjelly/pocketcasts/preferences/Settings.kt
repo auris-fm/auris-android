@@ -464,6 +464,11 @@ interface Settings : RemoteConfigFetchSettings {
     val headphoneControlsPlayBookmarkConfirmationSound: UserSetting<Boolean>
     val voiceControlUserDisabled: UserSetting<Boolean>
 
+    /** The user declined the microphone request at least once (a decline that set
+     *  the rationale true). Persisted so it survives screen rebuilds and is shared
+     *  with the intro's step 3. Never set by a Back dismissal (rationale stays false). */
+    val voiceControlMicDeclinedOnce: UserSetting<Boolean>
+
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long
     fun getPlayerReleaseTimeOutMs(): Long

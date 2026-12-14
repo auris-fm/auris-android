@@ -146,6 +146,11 @@ class CloudRouteSink internal constructor(
      * don't care; production binds the app-level implementation.
      */
     private val signInPrompt: VoiceSignInPrompt? = null,
+    /**
+     * The app's REAL sign-in state (E-review fix): the signed-out gate reads this, not token
+     * presence — a signed-in user whose token has not loaded yet must never be told to sign in.
+     */
+    private val isSignedOut: () -> Boolean = { false },
 ) : VoiceCloudRouteSink, CloudAnswerBargeIn {
 
     init {
@@ -188,6 +193,7 @@ class CloudRouteSink internal constructor(
         // constructions in tests that don't exercise the sign-in path; Dagger supplies the bound
         // implementation and ignores defaults.
         signInPrompt: VoiceSignInPrompt = VoiceSignInPrompt.NONE,
+        syncManager: au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager,
         @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
@@ -219,6 +225,7 @@ class CloudRouteSink internal constructor(
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
         signInPrompt = signInPrompt,
+        isSignedOut = { !syncManager.isLoggedIn() },
     )
 
     /**
@@ -1287,15 +1294,16 @@ class CloudRouteSink internal constructor(
                         // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
                         // in the language the user spoke (spec 54287f13). Falls back to the default
                         // line when the language is missing or unsupported.
-                        // SIGNED OUT (onboarding spec): an unauthorized failure with no credential
-                        // on the device is not a malfunction, it is the account gate. The listener
-                        // hears the sign-in line instead of the generic apology, and the sign-in
-                        // surface opens. A server 401 WITH a token present (revoked mid-session)
-                        // is still a failure, not a sign-in ask, so the token is re-read at the
-                        // failure, not cached from turn start.
+                        // SIGNED OUT (onboarding spec, E-review fix 1): an unauthorized failure is
+                        // the account gate only when the app is ACTUALLY signed out — SyncManager's
+                        // state, not token presence. A signed-in user whose token has not loaded yet
+                        // (first acquire, or a failed fetch) hears the generic failure like any
+                        // other malfunction; only a signed-out user hears the sign-in line and gets
+                        // the sheet. A server 401 WITH a token present (revoked mid-session) is
+                        // also a failure, not a sign-in ask.
                         val resolvedError = if (
                             event.code == CloudRouteErrorCodes.UNAUTHORIZED &&
-                            runCatching { tokenProvider.currentToken() }.getOrNull().isNullOrBlank()
+                            isSignedOut()
                         ) {
                             signInPrompt?.promptSignIn()
                             resolveLocalizedLine(KEY_SIGN_IN_TO_ASK, turn.sourceLanguage)

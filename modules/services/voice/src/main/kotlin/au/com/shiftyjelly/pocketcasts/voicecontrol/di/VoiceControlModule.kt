@@ -140,6 +140,17 @@ abstract class VoiceControlModule {
         fun provideElapsedClockMs(): () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
         /**
+         * The app's REAL sign-in state, as a synchronous read (onboarding spec, E review): the
+         * signed-out gate in the sink and the engine's early-connection suppression read this,
+         * never token presence — a signed-in user whose token has not loaded yet must never be
+         * told to sign in, and their utterances may still open the early connection.
+         */
+        @Provides @Singleton
+        fun provideSignedOutCheck(
+            syncManager: au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager,
+        ): () -> Boolean = { !syncManager.isLoggedIn() }
+
+        /**
          * The production early-connection opener: one that actually dials the route socket.
          *
          * A default value on an `@Inject` constructor parameter does NOT satisfy Dagger, so

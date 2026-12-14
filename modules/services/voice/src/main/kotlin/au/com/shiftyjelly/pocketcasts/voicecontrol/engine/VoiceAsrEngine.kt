@@ -116,6 +116,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val earlyConnectionOpener: EarlyConnectionOpener? = null,
     /**
+     * The app's REAL sign-in state (E-review fix 2): trailing silence must not dial the route
+     * socket for a signed-out utterance. Production reads SyncManager.isLoggedIn(); Kotlin call
+     * sites that omit it get signed-in, the no-dial-suppression case.
+     */
+    private val isSignedOut: () -> Boolean = { false },
+    /**
      * Reads the utterance the native VAD is still accumulating. Null disables early wake scoring:
      * the verdict then only exists at the endpoint, as before.
      */
@@ -824,6 +830,12 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun openEarlyConnectionIfAddressed() {
         val opener = earlyConnectionOpener ?: return
+        // Signed out, the turn the connection would serve can never be answered: the auth gate
+        // refuses it before any socket is used. Opening would tell the route server that someone
+        // spoke near the phone while buying nothing -- the same principle as the addressed check
+        // below, applied to the credential (onboarding spec: a signed-out question opens no
+        // socket; it ends in the sign-in sheet instead).
+        if (isSignedOut()) return
         val addressed = currentMode == ListeningMode.Continuous || wakePositiveForCurrentUtterance
         if (!addressed) return
         val tag = inFlightUtteranceId ?: java.util.UUID.randomUUID().toString().also { inFlightUtteranceId = it }

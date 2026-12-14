@@ -21,7 +21,14 @@ class VoiceSignInPromptImpl @Inject constructor(
     override fun promptSignIn() {
         context.startActivity(
             Intent(context, AccountActivity::class.java)
-                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+                // NEW_TASK: raised from the voice service. CLEAR_TOP | SINGLE_TOP: asking twice
+                // while the sheet is open reuses the open flow instead of stacking a second
+                // sign-in screen over it (onboarding spec, E-review fix 3).
+                .apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                },
         )
     }
 }

@@ -163,6 +163,7 @@ class CloudRouteGraceLifecycleTest {
             playbackContextMonitor = monitor,
             audioPlayer = null,
             gracePeriodSignal = signal,
+syncManager = mock<au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager>().also { org.mockito.kotlin.whenever(it.isLoggedIn()).thenReturn(true) },
         )
         val owner = async { sink.routeToCloud("question", PlaybackContext(), false, origin, true, admitted = testWireId) }
         try {

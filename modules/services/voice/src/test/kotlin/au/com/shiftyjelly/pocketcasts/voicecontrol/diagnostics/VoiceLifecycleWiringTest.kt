@@ -94,6 +94,11 @@ class VoiceLifecycleWiringTest {
                     templateResolver = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver(emptyMap()),
                     currentLocale = { java.util.Locale.ENGLISH }, playbackContextMonitor = monitor,
                     audioPlayer = null, gracePeriodSignal = signal,
+                    syncManager = mock<au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager>().also {
+                        // The wiring test cares about hold/cancellation correlation, not the
+                        // sign-in gate: a signed-in identity keeps every path exercised.
+                        org.mockito.kotlin.whenever(it.isLoggedIn()).thenReturn(true)
+                    },
                 )
                 val prepared = sink.prepareTurn(
                     request = "PRIVATE UTTERANCE", context = PlaybackContext(),
@@ -697,6 +702,7 @@ class VoiceLifecycleWiringTest {
                     templateResolver = au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolver(emptyMap()),
                     currentLocale = { java.util.Locale.ENGLISH }, playbackContextMonitor = playbackMonitor,
                     audioPlayer = null, gracePeriodSignal = signal,
+                    syncManager = mock<au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager>().also { org.mockito.kotlin.whenever(it.isLoggedIn()).thenReturn(true) },
                 )
                 val executor = au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor(
                     playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),

@@ -3928,7 +3928,8 @@ class CloudRouteSinkTest {
     @Test
     fun `a token that expires between turns fails the next turn closed`() = runTest {
         var token: String? = "user_test"
-        val deps = TestDeps(
+        val deps = TestDeps(signedOut = false, // a signed-in session: an unauthorized answer is a failure, not the account gate
+        
             routeInvoker = { _ ->
                 if (token == null) {
                     // Client-minted code, no prose: the sink localises it. unauthorized is a
@@ -4811,6 +4812,8 @@ class CloudRouteSinkTest {
         private val episodeDurationSeconds: Int = 0,
         /** The sign-in prompt seam; a case counts calls to it. */
         val signInPrompt: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt? = null,
+        /** The REAL sign-in state the gate must read (onboarding spec fix): blank token + signed in → generic failure. */
+        var signedOut: Boolean = true,
         /**
          * The player's live position. Defaults to wherever the fake player stands after its last
          * accepted seek -- the seek point, for cases that do not care about elapsed playback; a
@@ -4911,6 +4914,7 @@ class CloudRouteSinkTest {
             seekCorrectionScope = seekCorrectionScope,
             audioPlayer = audioPlayer,
             signInPrompt = signInPrompt,
+            isSignedOut = { signedOut },
             transportFactory = if (explicitTransportFactory != null && explicitInvoker == null) {
                 // Transport tests need the real openRoute path; don't shadow it.
                 explicitTransportFactory
@@ -5672,6 +5676,7 @@ class CloudRouteSinkTest {
      */
     private suspend fun assertSpokenInLanguage(code: String, language: String, expected: String) {
         val deps = TestDeps(
+            signedOut = false, // a signed-in session: an unauthorized answer is a failure, not the account gate
             templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
             locale = java.util.Locale.ENGLISH,
             routeInvoker = { _ -> flowOf(CloudRouteEvent.Error(code = code, message = "")) },
@@ -5772,7 +5777,8 @@ class CloudRouteSinkTest {
             // Real resource control: the resolver is
             // built from the module's actual locale resources — no custom language maps — so the
             // zh line below must come from values-zh through the real lookup.
-            val deps = TestDeps(
+            val deps = TestDeps(signedOut = false, // a signed-in session: an unauthorized answer is a failure, not the account gate
+        
                 templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
                 gracePeriodSignal = graceSignal,
                 transportFactory = { _, _, observer ->
@@ -7579,7 +7585,8 @@ class CloudRouteSinkTest {
             }
         }
         val deps = TestDeps(
-            userId = "user_test", // Signed in; the server still refused the token.
+            signedOut = false, // Signed in; the server still refused the token.
+            userId = "user_test",
             signInPrompt = prompt,
             templateResolver = SpokenTemplateResolver(
                 mapOf(
@@ -7601,6 +7608,43 @@ class CloudRouteSinkTest {
         val result = sink.routeToCloud("question", playbackContext, admitted = testWireId)
 
         assertEquals("no sign-in prompt when the user HAS a token", 0, promptCalls)
+        val feedback = result.feedback
+        assertTrue("expected the generic failure spoken, got $feedback", feedback is VoiceResponse.Spoken)
+        assertEquals("Sorry, I couldn't complete that request.", (feedback as VoiceResponse.Spoken).text)
+    }
+
+    @Test
+    fun `a signed-in user whose token has not loaded hears the generic failure, not the sign-in ask`() = runTest {
+        var promptCalls = 0
+        val prompt = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceSignInPrompt {
+            override fun promptSignIn() {
+                promptCalls++
+            }
+        }
+        val deps = TestDeps(
+            userId = "", // Token blank AT the failure: not loaded yet, fetch failed.
+            signedOut = false, // The REAL state: signed in. The gate must read it, not the token.
+            signInPrompt = prompt,
+            templateResolver = SpokenTemplateResolver(
+                mapOf(
+                    "general.cloud_coming_soon" to "Cloud processing is coming soon",
+                    "general.cloud_incomplete_turn" to "Sorry, I couldn't complete that request.",
+                    "general.sign_in_to_ask" to "Sign in to ask about episodes.",
+                    "cloud_error_generic" to "Sorry, I couldn't complete that request.",
+                ),
+            ),
+            transportFactory = { _, _, _ ->
+                object : CloudTurnTransport {
+                    override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow {
+                        // Never reached: blank token stops before the socket.
+                    }
+                }
+            },
+        )
+        val sink = deps.sink()
+        val result = sink.routeToCloud("question", playbackContext, admitted = testWireId)
+
+        assertEquals("a signed-in user must never be told to sign in", 0, promptCalls)
         val feedback = result.feedback
         assertTrue("expected the generic failure spoken, got $feedback", feedback is VoiceResponse.Spoken)
         assertEquals("Sorry, I couldn't complete that request.", (feedback as VoiceResponse.Spoken).text)

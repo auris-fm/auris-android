@@ -46,6 +46,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.TestModelDownloadFixtures
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.never
@@ -256,7 +257,8 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
-            service.modelManager = mock {
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
+        service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
                 on { isLfmModelReady() }.thenReturn(true)
@@ -396,7 +398,8 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
-            service.modelManager = mock {
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
+        service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
                 on { isLfmModelReady() }.thenReturn(true)
@@ -550,7 +553,8 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
-            service.modelManager = mock {
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
+        service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
                 on { isLfmModelReady() }.thenReturn(true)
@@ -753,7 +757,8 @@ class VoiceLifecycleWiringTest {
                 // EnsureModelsReady reads digest-VERIFIED readiness; an unstubbed verified
                 // Check returns a null Boolean and the unboxing npe kills the io start job, so
                 // The observer never installs and capture never starts.
-                service.modelManager = mock {
+                service.modelDownloadController = TestModelDownloadFixtures.readyController()
+        service.modelManager = mock {
                     on { isModelReady(any()) }.thenReturn(true)
                     on { isModelReadyVerified(any()) }.thenReturn(true)
                     on { isLfmModelReady() }.thenReturn(true)
@@ -944,7 +949,8 @@ class VoiceLifecycleWiringTest {
                 service.voiceAsrEngine = dagger.Lazy { engine }
                 service.asrBackendSelector = selector
                 service.playbackBufferRecorder = mock()
-                service.modelManager = mock {
+                service.modelDownloadController = TestModelDownloadFixtures.readyController()
+        service.modelManager = mock {
                     on { isModelReady(any()) }.thenReturn(true)
                     on { isModelReadyVerified(any()) }.thenReturn(true)
                     on { isLfmModelReady() }.thenReturn(true)

@@ -449,8 +449,8 @@ class LfmIntentRouterTest {
         // carry the immutable source transcript when one exists, never the translation and
         // never a model-authored parameter.
         val inference = FakeLfmInference().apply {
-            classifyLabel = "stats_query:queue_total"
-            generateResult = "<|tool_call_start|>[stats_query(action='queue_total', request='MODEL AUTHORED')]<|tool_call_end|>"
+            classifyLabel = "stats_query:not_a_real_action"
+            generateResult = "<|tool_call_start|>[stats_query(action='not_a_real_action', request='MODEL AUTHORED')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
         val input = IntentRoutingInput(

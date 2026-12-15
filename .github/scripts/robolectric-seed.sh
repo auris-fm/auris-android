@@ -23,15 +23,15 @@ ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
 # in minutes, not in max-time.
 #
 # The two bounds answer different failures, and BOTH are needed. A healthy but slow transfer is
-# what the mini's proxy gives (~150 KB/s measured in BK 454): the 220 MB jar needs about 25 minutes,
-# so --max-time 900 cut every attempt off at ~130 MB. That is why --max-time is sized for the
-# largest jar at the measured speed (30 min, ~2x the ~15.5 min a 220 MB jar takes at 150 KB/s fits
-# with margin) AND why attempts resume: a slow proxy that drops a connection mid-transfer would
-# otherwise restart at zero each time. All three are overridable so the controls can exercise the
-# bounding and the resumption with small values.
+# what the mini's proxy gives (~150 KB/s measured in BK 454): the largest jar (220 MB) needs
+# 220*1024/150 = 1502 s = 25 min, so --max-time 900 cut every attempt off at ~130 MB. That is why
+# --max-time is 3000 s (50 min, 2x the 25 min) AND why attempts resume: a slow proxy that drops a
+# connection mid-transfer would otherwise restart at zero each time. A stalled transfer is still
+# aborted by the speed floor in ~60 s, so the longer limit does not reintroduce the hang. All three
+# are overridable so the controls can exercise the bounding and the resumption with small values.
 SPEED_LIMIT="${ROBOLECTRIC_SEED_SPEED_LIMIT:-1024}"
 SPEED_TIME="${ROBOLECTRIC_SEED_SPEED_TIME:-60}"
-MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-1800}"
+MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-3000}"
 
 fail() {
   echo "FAIL: $*" >&2

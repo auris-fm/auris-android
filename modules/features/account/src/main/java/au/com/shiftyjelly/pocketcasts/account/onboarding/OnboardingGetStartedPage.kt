@@ -5,6 +5,7 @@ import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -199,11 +201,12 @@ private fun Content(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val width = maxWidth
         val height = maxHeight
-        Column(
-            Modifier
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+            ) {
             Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
 
             Row(
@@ -268,16 +271,10 @@ private fun Content(
                 // Guided first try (spec onboarding.md): when the models are
                 // already verified-ready at step 7's page, the try is offered
                 // here — once, and only with the microphone granted.
-                if (showGuidedTry) {
-                    Box(Modifier.weight(1f)) {
-                        GuidedTryPage(onDone = { showGuidedTry = false })
-                    }
-                } else {
-                    GuidedTrySection(
-                        viewModel = guidedTryViewModel,
-                        onStartTry = { showGuidedTry = true },
-                    )
-                }
+                GuidedTrySection(
+                    viewModel = guidedTryViewModel,
+                    onStartTry = { showGuidedTry = true },
+                )
             } else {
                 TextH10(
                     text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
@@ -321,6 +318,18 @@ private fun Content(
                 )
             }
             Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
+        }
+            if (showGuidedTry) {
+                // Full-screen overlay (review proof 2): weights collapse inside a
+                // scrollable column, so the expanded try must not live in it.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.theme.colors.primaryUi01),
+                ) {
+                    GuidedTryPage(onDone = { showGuidedTry = false })
+                }
+            }
         }
     }
 }

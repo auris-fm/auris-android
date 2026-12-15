@@ -2,8 +2,6 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding
 
 import androidx.compose.runtime.Composable
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import au.com.shiftyjelly.pocketcasts.account.onboarding.IntroStepTracker
-import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
@@ -17,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
+import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
@@ -139,8 +138,10 @@ private fun Content(
             },
             onComplete = {
                 // Intro flow: recommendations are step 5, so completion lands on
-                // step 6 (the sign-in page). Other flows keep their sign-up path.
+                // step 6 (the sign-in page), persisted so a resume can reach it.
+                // Other flows keep their sign-up path.
                 if (flow is OnboardingFlow.InitialOnboarding) {
+                    introStepTracker.save(IntroStep.Account)
                     navController.navigate(OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP)
                 } else {
                     navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)

@@ -29,6 +29,9 @@ done
 # Preserve the suite's failure status, but keep the full output as an artifact first:
 # the report upload only has meaning alongside the log that explains it.
 set +e
+# Marks the start of this step's Gradle run: only test reports newer than this count as
+# evidence (a persistent checkout keeps the last run's XML).
+TESTS_RAN_SENTINEL="$(mktemp)"
 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
   -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
 suite_rc=$?
@@ -38,5 +41,11 @@ echo "--- android-all files present under the local Maven repository ---"
 find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true
 echo "--- resolver lines from the test log ---"
 grep -iE "android-all|robolectric.*\.m2" all-module-test-output.log | head -20 || true
+
+# Green is not evidence: a task can execute and run nothing. The JUnit XML is. Voice is excluded
+# from this step, so it is excluded from the count too; the voice step asserts its own.
+bash .buildkite/commands/assert-tests-ran.sh . "the all-module unit tests" --exclude /modules/services/voice \
+  --not-before "$TESTS_RAN_SENTINEL" \
+  || suite_rc=1
 
 exit "$suite_rc"

@@ -53,7 +53,7 @@ class ModelDownloadService : JobService() {
         // Hand the job's set total to the controller and mark the state Downloading: on the
         // resume path no schedule ran in this process (round 4, device evidence).
         controller.onJobStarted(params?.extras?.getLong(ModelDownloadController.KEY_REQUIRED_BYTES) ?: 0L)
-        setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_REMOVE)
+        setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_DETACH)
         notificationManager.notify(NOTIFICATION_ID, startNotification)
         // Keep the notification moving with the OVERALL percent: the
         // per-file state restarts at 0 for each file; the controller's state is the
@@ -121,13 +121,16 @@ class ModelDownloadService : JobService() {
         params: JobParameters?,
         reschedule: Boolean,
     ) {
-        // The job is over: stop the progress relay so the finished run stops
-        // reposting the notification.
-        progressRelay?.stop()
-        if (!reschedule) {
-            notificationManager.cancel(NOTIFICATION_ID)
-        }
-        jobFinished(params, reschedule)
+        JobEndShade.finish(
+            manager = notificationManager,
+            relay = progressRelay,
+            state = controller.state.value,
+            notificationFor = notifications::notificationFor,
+            reschedule = reschedule,
+            postId = NOTIFICATION_ID,
+            onCancel = { },
+            jobFinished = { jobFinished(params, it) },
+        )
     }
 
     companion object {

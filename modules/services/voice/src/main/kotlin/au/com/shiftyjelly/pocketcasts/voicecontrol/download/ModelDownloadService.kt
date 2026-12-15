@@ -36,6 +36,7 @@ class ModelDownloadService : JobService() {
     @Inject lateinit var translationStage: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var progressRelay: DownloadProgressNotificationRelay? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -54,16 +55,16 @@ class ModelDownloadService : JobService() {
         controller.onJobStarted(params?.extras?.getLong(ModelDownloadController.KEY_REQUIRED_BYTES) ?: 0L)
         setNotification(requireNotNull(params), NOTIFICATION_ID, startNotification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         notificationManager.notify(NOTIFICATION_ID, startNotification)
-        scope.launch {
-            // Keep the notification moving with the OVERALL percent: the
-            // per-file state restarts at 0 for each file; the controller's state is the
-            // byte-weighted whole-set line the user should see.
-            controller.state.collect { state ->
-                notifications.notificationFor(state)?.let {
-                    notificationManager.notify(NOTIFICATION_ID, it)
-                }
-            }
-        }
+        // Keep the notification moving with the OVERALL percent: the
+        // per-file state restarts at 0 for each file; the controller's state is the
+        // byte-weighted whole-set line the user should see. The relay is stopped
+        // when the job finishes, so a finished run cannot keep reposting.
+        progressRelay = DownloadProgressNotificationRelay(
+            scope = scope,
+            state = controller.state,
+            notificationFor = notifications::notificationFor,
+            post = { notificationManager.notify(NOTIFICATION_ID, it) },
+        ).also { it.start() }
         scope.launch {
             try {
                 val backend = asrBackendSelector.select()
@@ -110,6 +111,7 @@ class ModelDownloadService : JobService() {
 
     override fun onStopJob(params: JobParameters?): Boolean {
         // Stop requested (e.g. constraints changed): reschedule, the download must survive.
+        progressRelay?.stop()
         scope.cancel()
         return true
     }
@@ -119,6 +121,9 @@ class ModelDownloadService : JobService() {
         params: JobParameters?,
         reschedule: Boolean,
     ) {
+        // The job is over: stop the progress relay so the finished run stops
+        // reposting the notification.
+        progressRelay?.stop()
         if (!reschedule) {
             notificationManager.cancel(NOTIFICATION_ID)
         }

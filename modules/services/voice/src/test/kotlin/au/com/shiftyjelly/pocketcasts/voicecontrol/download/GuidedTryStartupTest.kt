@@ -12,6 +12,7 @@ import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -61,7 +62,10 @@ class GuidedTryStartupTest {
 
     @Before
     fun setUp() {
-        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.RECORD_AUDIO,
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
         notifications.cancelAll()
     }
 
@@ -100,6 +104,64 @@ class GuidedTryStartupTest {
         startup.start()
         awaitNotification(0)
         assertEquals(0, offered.written.size)
+    }
+
+    @Test
+    fun `api 33+ with notification permission denied takes the in-app path`() {
+        shadowOf(context as android.app.Application).denyPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        controllerState.value = ModelDownloadState.Ready
+        val startup = startup()
+        startup.start()
+        awaitNotification(0)
+        assertEquals("a denied permission must not spend the offer", 0, offered.written.size)
+    }
+
+    @Test
+    fun `api 33+ with notification permission granted posts the notification`() {
+        shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        controllerState.value = ModelDownloadState.Ready
+        val startup = startup()
+        startup.start()
+        awaitNotification(1)
+        assertEquals(1, offered.written.size)
+    }
+
+    @Test
+    fun `below api 33 the notification posts without the runtime permission`() {
+        // Below 33, POST_NOTIFICATIONS does not exist; the gate decides from
+        // areNotificationsEnabled() only (tested directly below).
+        assertTrue(canPostNotifications(context, apiLevel = 28))
+        controllerState.value = ModelDownloadState.Ready
+        val startup = startup()
+        startup.start()
+        awaitNotification(1)
+        assertEquals(1, offered.written.size)
+    }
+
+    @Test
+    fun `the gate below api 33 reads only notifications-enabled`() {
+        // Below 33, POST_NOTIFICATIONS does not exist and the runtime check
+        // would wrongly report denied.
+        shadowOf(context as android.app.Application).denyPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        assertTrue(canPostNotifications(context, apiLevel = 28))
+    }
+
+    @Test
+    fun `the gate at api 33+ reads the runtime permission`() {
+        shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        assertTrue(canPostNotifications(context, apiLevel = 33))
+        shadowOf(context).denyPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS,
+        )
+        assertFalse(canPostNotifications(context, apiLevel = 33))
     }
 
     @Test

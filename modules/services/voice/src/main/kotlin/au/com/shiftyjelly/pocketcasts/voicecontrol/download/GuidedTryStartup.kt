@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,13 @@ class GuidedTryStartup @Inject constructor(
                     languageSupported = voiceLanguageSupport.isSupported(),
                 )
                 if (notify) {
+                    if (!canPostNotifications()) {
+                        // Denied permission is visible, not swallowed: the
+                        // offer stays unspent, so the next open offers in the
+                        // app (the spec's no-permission path).
+                        Timber.w("Guided-try notification skipped: notification permission not granted")
+                        return@collect
+                    }
                     // Spend the offer BEFORE posting, so a re-emitted Ready (a
                     // re-verification, a second collector) cannot notify twice.
                     settings.onboardingGuidedTryOffered.set(true, updateModifiedAt = false)
@@ -99,8 +107,17 @@ class GuidedTryStartup @Inject constructor(
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            // The gate above makes this rare (a revocation between check and
+            // post); it must not crash the watcher.
+            Timber.w(e, "Guided-try notification revoked mid-post")
+        }
     }
+
+    private fun canPostNotifications(): Boolean =
+        canPostNotifications(context, android.os.Build.VERSION.SDK_INT)
 
     companion object {
         private const val CHANNEL_ID = "auris_guided_try"
@@ -110,3 +127,16 @@ class GuidedTryStartup @Inject constructor(
         const val ACTION_OPEN_GUIDED_TRY = "fm.auris.action.OPEN_GUIDED_TRY"
     }
 }
+
+/** Whether a notification may be posted right now. API 33+ gates on the
+ *  runtime permission; below 33 that permission does not exist and
+ *  checkSelfPermission wrongly reports denied, so the notifications-enabled
+ *  setting decides. [apiLevel] is a parameter so tests can exercise the
+ *  below-33 branch on a single Robolectric SDK. */
+internal fun canPostNotifications(context: Context, apiLevel: Int): Boolean =
+    if (apiLevel >= 33) {
+        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    } else {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }

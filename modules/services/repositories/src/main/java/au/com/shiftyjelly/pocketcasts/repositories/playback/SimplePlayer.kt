@@ -47,7 +47,10 @@ class SimplePlayer(
     private val context: Context,
     private val dataSourceFactory: ExoPlayerDataSourceFactory,
     private val fingerprintPcmTap: FingerprintPcmTap? = null,
+<<<<<<< HEAD
     private val episodeReferenceEligibility: EpisodeReferenceEligibility? = null,
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     private val fingerprintDecodePolicy: FingerprintDecodePolicy,
     override val onPlayerEvent: (au.com.shiftyjelly.pocketcasts.repositories.playback.Player, PlayerEvent) -> Unit,
     startVolume: () -> Float = { au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer.VOLUME_NORMAL },
@@ -420,6 +423,7 @@ class SimplePlayer(
             fingerprintPcmTap = fingerprintPcmTap,
             episodeReferenceEligibility = episodeReferenceEligibility,
             fingerprintTapEnabled = {
+<<<<<<< HEAD
                 // REFERENCE ELIGIBILITY IS INDEPENDENT OF THE TRANSCRIPT TOGGLE (4235652501): while
                 // a voice-capture session is active the episode reference is required for bleed
                 // rejection, so an active capture session qualifies on its own; the transcript path
@@ -430,6 +434,11 @@ class SimplePlayer(
                         Util.getAppPlatform(context) == AppPlatform.Phone &&
                         fingerprintDecodePolicy.current() != FingerprintPolicy.DISABLED,
                 )
+=======
+                FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS) &&
+                    Util.getAppPlatform(context) == AppPlatform.Phone &&
+                    fingerprintDecodePolicy.current() != FingerprintPolicy.DISABLED
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             },
             audioLevelMeterEnabled = { isTv },
         )

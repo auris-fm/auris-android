@@ -403,6 +403,7 @@ class CastPlayer(
         registeredClient?.registerCallback(playPauseCallback)
     }
 
+<<<<<<< HEAD
     // Waits for a cast request's RESULT, reporting whether the receiver ACCEPTED it.
     //
     // ISSUED IS NOT COMPLETED. `load`/`seek` returning a pending result means the request was SENT; only
@@ -449,6 +450,9 @@ class CastPlayer(
         autoPlay: Boolean,
         signedUrl: SignedUrlFetch?,
     ): com.google.android.gms.common.api.PendingResult<com.google.android.gms.cast.framework.media.RemoteMediaClient.MediaChannelResult>? {
+=======
+    private suspend fun loadEpisode(episodeUuid: String, currentPositionMs: Int, autoPlay: Boolean) {
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         if (episodeUuid == remoteEpisodeUuid && autoPlay) {
             val client = remoteMediaClient ?: return null
             // `play()` here is a resume on the receiver, issued -- the caller awaits nothing because this
@@ -470,6 +474,7 @@ class CastPlayer(
             return null
         }
         // A cast device fetches the file itself and cannot send our auth header, so it needs a signed URL.
+<<<<<<< HEAD
         // The fetch itself happened in prefetchCastUrl, outside the caller's critical section.
         val castUrl = if (episode is UserEpisode) {
             when (val fetch = signedUrl) {
@@ -488,6 +493,16 @@ class CastPlayer(
                     onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
                     return null
                 }
+=======
+        val castUrl = if (episode is UserEpisode) {
+            try {
+                withContext(Dispatchers.IO) { userEpisodeManager.getSignedPlaybackUrl(episode) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file ${e.message}"))
+                return
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             }
         } else {
             url

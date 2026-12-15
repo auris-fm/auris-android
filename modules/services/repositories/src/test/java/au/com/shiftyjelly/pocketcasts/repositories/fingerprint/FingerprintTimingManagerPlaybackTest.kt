@@ -284,9 +284,12 @@ class FingerprintTimingManagerPlaybackTest {
             settings = settings,
             dataSourceFactory = Lazy { mock() },
             pcmTap = mock(),
+<<<<<<< HEAD
             cloudConfig = org.mockito.kotlin.mock<SharedPreferencesCloudConfig> { on { baseUrl() } doReturn "" },
             cloudFetcher = mock(),
             cloudReferenceStore = mock(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             decodePolicy = mock<FingerprintDecodePolicy> { on { current() } doReturn FingerprintPolicy.PLATFORM },
             generatedChaptersAvailability = fixture.availability,
         )

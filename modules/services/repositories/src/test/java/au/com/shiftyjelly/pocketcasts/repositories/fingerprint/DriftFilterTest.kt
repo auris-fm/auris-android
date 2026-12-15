@@ -53,11 +53,16 @@ class DriftFilterTest {
             settings = mock(Settings::class.java),
             dataSourceFactory = Lazy { mock(ExoPlayerDataSourceFactory::class.java) },
             pcmTap = FingerprintPcmTap(),
+<<<<<<< HEAD
             cloudConfig = mock(SharedPreferencesCloudConfig::class.java),
             cloudFetcher = mock(CloudFingerprintReferenceFetcher::class.java),
             cloudReferenceStore = mock(CloudReferenceStore::class.java),
             decodePolicy = decodePolicy,
             generatedChaptersAvailability = org.mockito.kotlin.mock<GeneratedChaptersAvailability> { on { isAllowed() } doReturn true },
+=======
+            decodePolicy = decodePolicy,
+            generatedChaptersAvailability = mock(GeneratedChaptersAvailability::class.java),
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 

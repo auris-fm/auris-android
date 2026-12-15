@@ -79,7 +79,10 @@ open class SyncServiceManager @Inject constructor(
     private val service: SyncService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
+<<<<<<< HEAD
     private val gatewayUrlProvider: GatewayUrlProvider,
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     appPlatform: AppPlatform,
 ) {
 
@@ -287,9 +290,13 @@ open class SyncServiceManager @Inject constructor(
 
     suspend fun deleteFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteFile(addBearer(token), episode.uuid)
 
+<<<<<<< HEAD
     // Upstream 8.26 moved to path-token playback URLs; our gateway override
     // still decides the host (gatewayUrlProvider wraps Settings.SERVER_API_URL).
     fun getPlaybackUrl(episode: UserEpisode): String = "${gatewayUrlProvider.serverApiUrl()}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
+=======
+    fun getPlaybackUrl(episode: UserEpisode): String = "${Settings.SERVER_API_URL}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 
     suspend fun getSignedPlaybackUrl(episode: UserEpisode, token: AccessToken): String = service.getFilePlaybackUrl(addBearer(token), episode.uuid).url
 

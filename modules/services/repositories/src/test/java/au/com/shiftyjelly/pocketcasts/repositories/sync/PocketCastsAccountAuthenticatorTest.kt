@@ -73,9 +73,13 @@ class PocketCastsAccountAuthenticatorTest {
         }
         val tokenErrorNotification = mock<TokenErrorNotification>()
         val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager)
+<<<<<<< HEAD
         // The fork's gateway cutover added a provider; a mock leaves it inactive, so
         // this test still exercises the direct-upstream path it was written for.
         val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, mock(), AppPlatform.Phone)
+=======
+        val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 
         val syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),

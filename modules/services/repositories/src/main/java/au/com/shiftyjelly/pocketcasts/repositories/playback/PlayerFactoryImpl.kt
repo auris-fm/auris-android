@@ -18,7 +18,10 @@ class PlayerFactoryImpl @Inject constructor(
     private val dataSourceFactory: ExoPlayerDataSourceFactory,
     private val fingerprintPcmTap: FingerprintPcmTap,
     private val userEpisodeManager: UserEpisodeManager,
+<<<<<<< HEAD
     private val episodeReferenceEligibility: EpisodeReferenceEligibility,
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     private val fingerprintDecodePolicy: FingerprintDecodePolicy,
     @ApplicationContext private val context: Context,
 ) : PlayerFactory {
@@ -42,7 +45,10 @@ class PlayerFactoryImpl @Inject constructor(
             context = context,
             dataSourceFactory = dataSourceFactory,
             fingerprintPcmTap = fingerprintPcmTap,
+<<<<<<< HEAD
             episodeReferenceEligibility = episodeReferenceEligibility,
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             fingerprintDecodePolicy = fingerprintDecodePolicy,
             onPlayerEvent = onPlayerEvent,
             startVolume = startVolume,

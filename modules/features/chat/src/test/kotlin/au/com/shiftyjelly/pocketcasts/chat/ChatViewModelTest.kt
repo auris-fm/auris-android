@@ -1914,7 +1914,11 @@ class ChatViewModelTest {
         verify(playbackManager).seekToTimeMsSuspend(org.mockito.kotlin.eq(1_000), anyOrNull())
         verify(playbackManager).playQueueSuspend(any(), any())
         verify(playbackManager, never()).playNowSuspend(any<BaseEpisode>(), any(), any(), any())
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         verify(playbackManager, never()).pauseSuspend(any(), any())
         verify(playbackManager, never()).seekToTimeMsSuspend(org.mockito.kotlin.eq(10_000), anyOrNull())
     }
@@ -2182,7 +2186,11 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         verify(playbackManager).seekToTimeMsSuspend(org.mockito.kotlin.eq(10_000), anyOrNull())
+<<<<<<< HEAD
         verify(playbackManager).pause(any(), any(), any())
+=======
+        verify(playbackManager).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         assertEquals(
             EpisodeChatQuotePlayUndoneEvent(
                 source = SourceView.PLAYER.analyticsValue,
@@ -2207,7 +2215,11 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         verify(playbackManager).seekToTimeMsSuspend(org.mockito.kotlin.eq(10_000), anyOrNull())
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Test
@@ -2367,7 +2379,11 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         verify(playbackManager).playNowSuspend(org.mockito.kotlin.eq(other), any(), any(), any())
+<<<<<<< HEAD
         verify(playbackManager).pause(any(), any(), any())
+=======
+        verify(playbackManager).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         verify(playbackManager, never()).seekToTimeMsSuspend(org.mockito.kotlin.eq(10_000), anyOrNull())
     }
 
@@ -3131,7 +3147,11 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         verify(playbackManager).playNowSuspend(EPISODE_UUID, false, false, SourceView.PLAYER)
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Test

@@ -162,12 +162,18 @@ object InterceptorModule {
     @UserFileInterceptor
     fun provideUserFileAuthInterceptor(
         tokenHandler: TokenHandler,
+<<<<<<< HEAD
         gatewayUrlProvider: GatewayUrlProvider,
     ): Interceptor {
         // The gateway cutover can flip at runtime, so the URL must be read from
         // the provider PER REQUEST, not captured when the interceptor is built.
         return UserFileAuthInterceptor(
             apiUrlProvider = { gatewayUrlProvider.serverApiUrl().toHttpUrl() },
+=======
+    ): Interceptor {
+        return UserFileAuthInterceptor(
+            apiUrl = Settings.SERVER_API_URL.toHttpUrl(),
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             tokenHandler = tokenHandler,
         )
     }

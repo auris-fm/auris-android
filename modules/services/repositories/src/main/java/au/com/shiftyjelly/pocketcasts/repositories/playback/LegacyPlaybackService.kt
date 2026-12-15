@@ -179,7 +179,11 @@ open class LegacyPlaybackService :
         }
 
         val isAutomotive = Util.isAutomotive(this)
+<<<<<<< HEAD
         if (!clientPackageName.contains("fm.auris")) {
+=======
+        if (!clientPackageName.contains("au.com.shiftyjelly.pocketcasts")) {
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Client: $clientPackageName connected to legacy media session")
             if (isAutomotive && !settings.automotiveConnectedToMediaSession()) {
                 launch {

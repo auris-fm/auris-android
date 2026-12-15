@@ -9,9 +9,13 @@ plugins {
 }
 
 sentry {
+<<<<<<< HEAD
     // Project slug from secret.properties via the root extras (never hard-coded: the
     // release lane picks the per-flavor project from the same file as the auth token).
     projectName = project.findProperty("sentryAndroidProject")?.toString()
+=======
+    projectName = "pocket-casts-android"
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 }
 
 android {
@@ -72,6 +76,7 @@ android {
 
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+<<<<<<< HEAD
 
             // ONE decision, made once in root build.gradle.kts: the plugin's credentials come
             // from secret.properties (copied into the root extras by dependencies.gradle.kts),
@@ -94,6 +99,8 @@ android {
                     "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         }
     }
 
@@ -197,11 +204,15 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.junit.ext)
+<<<<<<< HEAD
     // Auris device tests use GrantPermissionRule (mic permission gates).
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.lifecycle.process)
     androidTestImplementation(libs.androidx.uiautomator)
+=======
+    androidTestImplementation(libs.androidx.test.runner)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     androidTestImplementation(libs.compose.activity)
     androidTestImplementation(libs.compose.ui.test.junit)
     androidTestImplementation(libs.coroutines.test)

@@ -3,7 +3,10 @@ package au.com.shiftyjelly.pocketcasts
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+<<<<<<< HEAD
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.crashlogging.InitializeRemoteLogging
 import au.com.shiftyjelly.pocketcasts.preferences.Settings

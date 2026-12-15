@@ -17,7 +17,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+<<<<<<< HEAD
 import org.junit.Assert.assertTrue
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.junit.Before
 import org.junit.Test
 
@@ -38,7 +41,11 @@ class PocketCastsCrashLoggingDataProviderTest {
         fakeObserveUser,
         FakeCrashReportPermissionCheck(),
         fakeBuildDataProvider,
+<<<<<<< HEAD
         FakeEncryptedLogging().asLogQueueing(),
+=======
+        FakeEncryptedLogging(),
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         File.createTempFile("test", "test"),
         localeProvider = { null },
         connectionStatusProvider = { true },

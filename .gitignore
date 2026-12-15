@@ -85,6 +85,7 @@ scratch/
 
 # Local secrets for device testing
 .env
+<<<<<<< HEAD
 
 # Review and evidence notes are working process material, kept outside the repo.
 reviews/
@@ -92,3 +93,5 @@ evidence/
 
 # Python bytecode from the repo control scripts
 __pycache__/
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993

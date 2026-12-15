@@ -67,7 +67,11 @@ class PlayerBroadcastReceiverTest {
 
         playbackManager.onPlaybackNotificationDismissed(SourceView.PLAYER_BROADCAST_ACTION)
 
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Test

@@ -28,6 +28,7 @@ android {
             isIncludeAndroidResources = true
         }
     }
+<<<<<<< HEAD
 }
 
 /**
@@ -70,6 +71,8 @@ androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(generateBuildDate, GenerateBuildDateTask::outputDirectory)
     }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 }
 
 dependencies {

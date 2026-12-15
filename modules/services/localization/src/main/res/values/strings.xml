@@ -3154,7 +3154,7 @@
     <string name="onboarding_mic_privacy_cloud">A question that needs the cloud sends its text and what is playing — never audio.</string>
     <string name="onboarding_mic_privacy_earbuds">Voice works with earbuds or a headset in.</string>
     <string name="onboarding_mic_privacy_continue">Continue</string>
-    <string name="onboarding_not_now">Not now</string>
     <string name="onboarding_sign_in_to_ask">Sign in to ask</string>
+    <string name="onboarding_language_offer_title">Choose a voice language</string>
     <string name="onboarding_language_offer_line">Voice isn\u2019t available in your phone\u2019s language. Use voice in one of these languages?</string>
 </resources>

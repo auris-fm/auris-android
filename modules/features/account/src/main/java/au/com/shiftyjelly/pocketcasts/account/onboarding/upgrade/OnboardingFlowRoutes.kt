@@ -267,7 +267,11 @@ object OnboardingFlowRoutes {
                             // WhatIsAuris or nothing persisted: normal step 1 → step 2.
                             else -> {
                                 introStepTracker.save(IntroStep.WhatIsAuris)
-                                navController.navigate(ROUTE_WHAT_IS_AURIS)
+                                // Replacing the launch page keeps back-from-step-2
+                                // exiting instead of relanding here and looping.
+                                navController.navigate(ROUTE_WHAT_IS_AURIS) {
+                                    popUpTo(ROUTE_LAUNCH) { inclusive = true }
+                                }
                             }
                         }
                     } else {

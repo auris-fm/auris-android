@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.account.viewmodel
 
+import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -216,14 +217,14 @@ class OnboardingRecommendationsStartPageViewModel @Inject constructor(
     fun updateSubscribed(podcast: Podcast) {
         val event = if (podcast.isSubscribed) {
             podcastManager.unsubscribeAsync(podcastUuid = podcast.uuid, SourceView.ONBOARDING_RECOMMENDATIONS)
-            removeStepFivePick(podcast.uuid)
+            StepFivePicks.remove(settings, podcast.uuid)
             PodcastUnsubscribedEvent(
                 uuid = podcast.uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS.analyticsValue,
             )
         } else {
             podcastManager.subscribeToPodcast(podcastUuid = podcast.uuid, sync = true)
-            addStepFivePick(podcast.uuid)
+            StepFivePicks.add(settings, podcast.uuid)
             PodcastSubscribedEvent(
                 uuid = podcast.uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS.analyticsValue,
@@ -346,18 +347,6 @@ class OnboardingRecommendationsStartPageViewModel @Inject constructor(
                         )
                     }
             }
-    }
-
-    /** Records a step-5 pick so step 7 chooses only among the podcasts the user
-     *  picked (or imported) in this flow. */
-    private fun addStepFivePick(uuid: String) {
-        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
-        settings.onboardingStepFivePodcastUuids.set((picks + uuid).distinct().joinToString(","), updateModifiedAt = false, commit = false)
-    }
-
-    private fun removeStepFivePick(uuid: String) {
-        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() && it != uuid }
-        settings.onboardingStepFivePodcastUuids.set(picks.joinToString(","), updateModifiedAt = false, commit = false)
     }
 
     companion object {

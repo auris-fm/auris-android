@@ -23,14 +23,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ButtonDefaults
-import androidx.compose.material.Text
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -291,7 +291,7 @@ private fun Content(
             if (onNotNow != null) {
                 Spacer(Modifier.height(8.dp))
                 RowTextButton(
-                    text = stringResource(LR.string.onboarding_not_now),
+                    text = stringResource(LR.string.not_now),
                     onClick = onNotNow,
                     modifier = Modifier.fillMaxWidth(),
                 )

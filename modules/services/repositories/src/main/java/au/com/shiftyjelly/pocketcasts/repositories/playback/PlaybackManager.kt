@@ -1140,10 +1140,6 @@ open class PlaybackManager @Inject constructor(
         // episode becomes the current one even when a synced queue already has a loaded
         // current episode; PlayNext would insert at position 1, behind it
         // (UpNextQueueImpl.saveChangesBlocking).
-        // The PlayNow action (not PlayNext): PlayNow inserts at POSITION 0 so the chosen
-        // episode becomes the current one even when a synced queue already has a loaded
-        // current episode; PlayNext would insert at position 1, behind it
-        // (UpNextQueueImpl.saveChangesBlocking).
         upNextQueue.playNow(episode, automaticUpNextSource = null, isUserInitiated = true, onAdd = {})
         loadCurrentEpisode(play = false)
     }

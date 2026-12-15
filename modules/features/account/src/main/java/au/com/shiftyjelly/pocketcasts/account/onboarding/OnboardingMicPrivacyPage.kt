@@ -105,7 +105,9 @@ fun OnboardingMicPrivacyPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        Spacer(Modifier.height(64.dp))
+        // Weighted spacers above and below balance the content vertically
+        // like the other onboarding screens (review round 2).
+        Spacer(Modifier.weight(1f))
         // Styled like the other intro steps: H10 title in the normal text
         // colour, body paragraphs in the normal text colour, content balanced
         // vertically (review of the first device run).
@@ -153,7 +155,7 @@ fun OnboardingMicPrivacyPage(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         ) {
             RowTextButton(
-                text = stringResource(L10nR.string.onboarding_not_now),
+                text = stringResource(L10nR.string.not_now),
                 onClick = {
                     viewModel.notNow()
                     onNext()

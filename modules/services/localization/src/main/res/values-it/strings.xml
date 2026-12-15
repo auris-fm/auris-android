@@ -2687,4 +2687,17 @@ Language: it
     <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
     <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>
     <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
+    <string name="onboarding_what_is_title">Cos\'è Auris</string>
+    <string name="onboarding_what_is_tab_ask">Chiedi</string>
+    <string name="onboarding_what_is_tab_jump">Vai a</string>
+    <string name="onboarding_what_is_tab_find">Trova</string>
+    <string name="onboarding_what_is_ask_request">Quanto tempo serve perché un\'abitudine resti?</string>
+    <string name="onboarding_what_is_ask_reply">Circa due mesi, dice lei. Non 21 giorni.</string>
+    <string name="onboarding_what_is_jump_request">Torna alla parte sulle mattine.</string>
+    <string name="onboarding_what_is_jump_reply">Ecco dove arriva alle mattine.</string>
+    <string name="onboarding_what_is_find_request">Riproduci qualcosa sulla Roma antica.</string>
+    <string name="onboarding_what_is_find_reply">Eccone uno sulle strade romane.</string>
+    <string name="onboarding_next">Avanti</string>
+    <string name="onboarding_language_offer_title">Scegli una lingua vocale</string>
+
 </resources>

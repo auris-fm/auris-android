@@ -139,13 +139,11 @@ private fun Content(
             onComplete = {
                 // Intro flow: recommendations are step 5, so completion lands on
                 // step 6 (the sign-in page), persisted so a resume can reach it.
-                // Other flows keep their sign-up path.
-                if (flow is OnboardingFlow.InitialOnboarding) {
-                    introStepTracker.save(IntroStep.Account)
-                    navController.navigate(OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP)
-                } else {
-                    navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)
-                }
+                // Other flows keep their sign-up path. The decision lives in
+                // [recommendationsCompletionInfo] and is unit-tested there.
+                val (stepToSave, destination) = recommendationsCompletionInfo(flow)
+                stepToSave?.let(introStepTracker::save)
+                navController.navigate(destination)
             },
             navController = navController,
             onUpdateSystemBars = onUpdateSystemBars,
@@ -169,6 +167,16 @@ private fun Content(
         )
     }
 }
+
+/** Where the intro's step-5 (recommendations) completion goes, and which step
+ *  to persist: the intro flow lands on step 6 (the sign-in page, saved so a
+ *  resume reaches it); every other flow keeps its sign-up path. */
+internal fun recommendationsCompletionInfo(flow: OnboardingFlow): Pair<IntroStep?, String> =
+    if (flow is OnboardingFlow.InitialOnboarding) {
+        IntroStep.Account to OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP
+    } else {
+        null to OnboardingFlowRoutes.ROUTE_SIGN_UP
+    }
 
 private fun onLoginToExistingAccount(
     flow: OnboardingFlow,

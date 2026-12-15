@@ -63,20 +63,30 @@ class OpmlImportTask @AssistedInject constructor(
     private val notificationHelper: NotificationHelper,
     private val eventHorizon: EventHorizon,
     private val onboardingNotificationManager: OnboardingNotificationManager,
+    private val settings: Settings,
 ) : CoroutineWorker(context, parameters) {
 
     companion object {
         private const val INPUT_URI = "INPUT_URI"
         private const val INPUT_URL = "INPUT_URL"
+        private const val INPUT_ONBOARDING_PICKS = "INPUT_ONBOARDING_PICKS"
+
+        /** Merges the podcasts an OPML import subscribed with the picks already
+         *  recorded at step 5, distinct and order-stable. */
+        internal fun mergedStepFivePicks(current: String, imported: List<String>): String =
+            (current.split(',').filter { it.isNotBlank() } + imported).distinct().joinToString(",")
         private const val WORKER_TAG = "OpmlImportTask.Tag"
 
-        fun run(uri: Uri, context: Context) {
-            val data = workDataOf(INPUT_URI to uri.toString())
+        /** [recordOnboardingPicks] marks an import started from the intro flow's
+         *  step 5: every podcast it subscribes counts as a step-5 pick, so the
+         *  step-7 chosen episode comes from the import (spec's item-6 ruling). */
+        fun run(uri: Uri, context: Context, recordOnboardingPicks: Boolean = false) {
+            val data = workDataOf(INPUT_URI to uri.toString(), INPUT_ONBOARDING_PICKS to recordOnboardingPicks)
             run(data, context)
         }
 
-        fun run(url: HttpUrl, context: Context) {
-            val data = workDataOf(INPUT_URL to url.toString())
+        fun run(url: HttpUrl, context: Context, recordOnboardingPicks: Boolean = false) {
+            val data = workDataOf(INPUT_URL to url.toString(), INPUT_ONBOARDING_PICKS to recordOnboardingPicks)
             run(data, context)
         }
 
@@ -124,6 +134,17 @@ class OpmlImportTask @AssistedInject constructor(
             val urls = OpmlUrlReader().readUrls(source)
             processUrls(urls)
             trackProcessed(urls.size)
+            if (inputData.getBoolean(INPUT_ONBOARDING_PICKS, false)) {
+                // Fresh-install onboarding: everything now subscribed came from
+                // this import, so it is all step-5 picks (merged with any made
+                // earlier in the flow).
+                val imported = podcastManager.findSubscribedBlocking().map { it.uuid }
+                settings.onboardingStepFivePodcastUuids.set(
+                    mergedStepFivePicks(settings.onboardingStepFivePodcastUuids.value, imported),
+                    updateModifiedAt = false,
+                    commit = false,
+                )
+            }
 
             CoroutineScope(Dispatchers.Main).launch {
                 Toast.makeText(applicationContext, applicationContext.getString(LR.string.settings_import_opml_succeeded_message), Toast.LENGTH_LONG).show()

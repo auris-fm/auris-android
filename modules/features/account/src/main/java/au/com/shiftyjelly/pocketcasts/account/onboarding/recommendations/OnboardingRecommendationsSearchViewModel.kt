@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations
 
+import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
@@ -7,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.FolderItem
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.search.SearchHandler
 import au.com.shiftyjelly.pocketcasts.search.SearchUiState
@@ -31,7 +33,7 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
     private val podcastManager: PodcastManager,
     private val searchHandler: SearchHandler,
     private val eventHorizon: EventHorizon,
-    private val settings: au.com.shiftyjelly.pocketcasts.preferences.Settings,
+    private val settings: Settings,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -119,14 +121,14 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
         val uuid = podcastResult.podcast.uuid
         val event = if (podcastResult.isSubscribed) {
             podcastManager.unsubscribeAsync(podcastUuid = uuid, SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH)
-            removeStepFivePick(uuid)
+            StepFivePicks.remove(settings, uuid)
             PodcastUnsubscribedEvent(
                 uuid = uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH.analyticsValue,
             )
         } else {
             podcastManager.subscribeToPodcast(podcastUuid = uuid, sync = true)
-            addStepFivePick(uuid)
+            StepFivePicks.add(settings, uuid)
             PodcastSubscribedEvent(
                 uuid = uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH.analyticsValue,
@@ -147,18 +149,6 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
         }
     }
 
-
-    /** Records a step-5 pick so step 7 chooses only among the podcasts the user
-     *  picked (or imported) in this flow. */
-    private fun addStepFivePick(uuid: String) {
-        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
-        settings.onboardingStepFivePodcastUuids.set((picks + uuid).distinct().joinToString(","), updateModifiedAt = false, commit = false)
-    }
-
-    private fun removeStepFivePick(uuid: String) {
-        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() && it != uuid }
-        settings.onboardingStepFivePodcastUuids.set(picks.joinToString(","), updateModifiedAt = false, commit = false)
-    }
 
     fun onBackPressed() {
         eventHorizon.track(

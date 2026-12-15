@@ -19,7 +19,15 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
-import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.MaterialTheme
+import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.compose.components.TextH10
+import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
+import androidx.compose.material.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguageChooser
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -65,24 +73,49 @@ fun OnboardingLanguageOfferPage(
             .padding(horizontal = 24.dp),
     ) {
         Spacer(Modifier.height(48.dp))
-        Text(stringResource(L10nR.string.onboarding_language_offer_line), textAlign = TextAlign.Center)
+        // Styled like the other onboarding screens: a TextH10 title, the
+        // question in the normal text colour, and the languages as tappable
+        // rows (review: "the offer screen still has the old styling").
+        TextH10(
+            text = stringResource(L10nR.string.onboarding_language_offer_title),
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        TextP40(
+            text = stringResource(L10nR.string.onboarding_language_offer_line),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(24.dp))
         viewModel.languages.forEach { language ->
-            RowTextButton(
-                text = viewModel.displayName(language),
-                onClick = {
-                    viewModel.choose(language)
-                    onChosen()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.theme.colors.secondaryField01,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clickable {
+                        viewModel.choose(language)
+                        onChosen()
+                    },
+            ) {
+                Text(
+                    viewModel.displayName(language),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.theme.colors.primaryText01,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                )
+            }
         }
 
         Spacer(Modifier.weight(1f))
 
         Row(modifier = Modifier.fillMaxWidth()) {
             RowButton(
-                text = stringResource(L10nR.string.onboarding_not_now),
+                text = stringResource(L10nR.string.not_now),
                 onClick = onSkipped,
                 modifier = Modifier.fillMaxWidth(),
             )

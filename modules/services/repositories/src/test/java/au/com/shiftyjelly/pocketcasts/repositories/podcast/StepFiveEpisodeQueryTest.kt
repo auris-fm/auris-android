@@ -2,7 +2,13 @@ package au.com.shiftyjelly.pocketcasts.repositories.podcast
 
 import android.content.Context
 import androidx.room.Room
-import androidx.sqlite.db.SimpleSQLiteQuery
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadQueue
+import au.com.shiftyjelly.pocketcasts.servers.podcast.PodcastCacheServiceManager
+import com.automattic.eventhorizon.EventHorizon
+import org.mockito.kotlin.mock
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
+import kotlinx.coroutines.Dispatchers
 import au.com.shiftyjelly.pocketcasts.models.db.AppDatabase
 import au.com.shiftyjelly.pocketcasts.models.di.addTypeConverters
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
@@ -62,8 +68,27 @@ class StepFiveEpisodeQueryTest {
         )
     }
 
-    private fun query(queryAfterWhere: String?) =
-        db.episodeDao().findEpisodesBlocking(SimpleSQLiteQuery("SELECT podcast_episodes.* FROM podcast_episodes JOIN podcasts ON podcast_episodes.podcast_id = podcasts.uuid WHERE podcasts.subscribed = 1 AND " + queryAfterWhere))
+    /** Runs the query the way production does — through
+     *  EpisodeManagerImpl.findEpisodesWhereBlocking, so the test cannot drift
+     *  from the production SQL prefix (review round 2). */
+    private fun query(queryAfterWhere: String?): List<PodcastEpisode> {
+        val manager = EpisodeManagerImpl(
+            settings = mock<Settings> {},
+            downloadQueue = mock<DownloadQueue> {},
+            context = RuntimeEnvironment.getApplication(),
+            appDatabase = db,
+            podcastCacheServiceManager = mock<PodcastCacheServiceManager> {},
+            userEpisodeManager = mock<UserEpisodeManager> {},
+            ioDispatcher = Dispatchers.Main,
+            eventHorizon = mock<EventHorizon> {},
+        )
+        return runBlocking {
+            manager.findEpisodesWhereBlocking(
+                queryAfterWhere = queryAfterWhere ?: "",
+                forSubscribedPodcastsOnly = true,
+            )
+        }
+    }
 
     @Test
     fun `the newest episode of the picked podcasts wins`() {

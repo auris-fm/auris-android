@@ -123,7 +123,6 @@ Language: ru
     <string name="bookmark_edit_transcript_selection">Выбранный отрывок: %1$s</string>
     <string name="removed_from_playlist_feedback">Удалено из плейлиста</string>
     <string name="bookmark_adding_transcript">Добавление расшифровки…</string>
-    <string name="settings_app_icon_updated_message_v2">Новая иконка появится в течение нескольких минут. Если ярлык на главном экране исчезнет, добавьте Pocket Casts заново со страницы всех приложений.</string>
     <string name="go_to_episode">Перейти к выпуску</string>
     <string name="smart_bookmarks_upsell_message">В одно касание. Дайте ему название, и слова польются сами.</string>
     <string name="smart_bookmarks_upsell_title">Сохраняйте самое важное</string>
@@ -816,7 +815,6 @@ Language: ru
     <string name="winback_offer_differnt_plan_title">Хотите перейти на другой тарифный план?</string>
     <string name="winback_offer_free_offer_button_label">Воспользоваться предложением</string>
     <string name="winback_offer_help_title">Вам требуется помощь в работе с Pocket Casts?</string>
-    <string name="settings_app_icon_pride">Гордость</string>
     <string name="manage_download_dismiss_content_description">Закрыть баннер «Управление загрузкой»</string>
     <string name="dismiss_manage_download_banner">Закрыть</string>
     <string name="up_next_shuffle_enable_confirmation_message">Режим «В случайном порядке» включён. Выпуски будут воспроизводиться в случайном порядке.</string>
@@ -1178,10 +1176,6 @@ Language: ru
     <string name="settings_take_me_there">Перейти</string>
     <string name="settings_forums_description">Посетите форумы Pocket Casts (%1$s), где можно обратиться в службу поддержки.</string>
     <string name="settings_forums">Форумы Pocket Casts</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">Перейти на Patron</string>
     <string name="onboarding_plus_subscribe">Подписаться на Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">Подписаться на Pocket Casts Patron</string>
@@ -1405,7 +1399,6 @@ Language: ru
     <string name="filter_x_not_found">Список воспроизведения %1$s не найден</string>
     <string name="must_provide_filter_name">Необходимо указать название списка воспроизведения</string>
     <string name="end_of_year_launch_modal_summary">Просмотрите свой топ подкастов и рубрик, статистику прослушивания и другие показатели. Поделитесь ими с друзьями и поблагодарите любимых подкастеров.</string>
-    <string name="settings_app_icon_halloween">Хэллоуин</string>
     <string name="end_of_year_launch_modal_primary_button_title">Просмотреть мою историю прослушиваний за 2025 год</string>
     <string name="settings_show_played_summary">Выпуски, которые вы уже прослушали, будут по-прежнему отображаться</string>
     <string name="settings_show_played">Показывать прослушанные выпуски</string>
@@ -1648,16 +1641,9 @@ Language: ru
     <string name="plus_renews_automatically_monthly">Ежемесячное автоматическое продление</string>
     <string name="plus_renews_automatically_yearly">Ежегодное автоматическое продление</string>
     <string name="settings_theme_classic">Классический</string>
-    <string name="settings_app_icon_default">По умолчанию</string>
-    <string name="settings_app_icon_electric_blue">Electric Blue</string>
-    <string name="settings_app_icon_electric_pink">Electric Pink</string>
     <string name="settings_theme_indigo">Indigo</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
-    <string name="settings_app_icon_red_velvet">Red Velvet</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
     <string name="settings_app_icon">Значок приложения</string>
     <string name="settings_podcast_artwork">Тема подкаста</string>
     <string name="settings_theme">Тема</string>
@@ -1896,9 +1882,6 @@ Language: ru
     <string name="settings_apply_group_by">Хотите сгруппировать все существующие подкасты по %s?</string>
     <string name="settings_apply_archived_show">Хотите показывать во всех существующих подкастах архивированные выпуски?</string>
     <string name="settings_apply_archived_hide">Хотите скрывать во всех существующих подкастах архивированные выпуски?</string>
-    <string name="settings_app_icon_updated">Значок обновлён</string>
-    <string name="settings_app_icon_title">Заголовок</string>
-    <string name="settings_app_icon_image">изображение значка</string>
     <string name="plus_best_value">ЛУЧШАЯ ЦЕНА</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Обновить до Pocket Casts Plus</string>
     <string name="plus_trial_finished_locked">Доступ к функциям Pocket Casts Plus будет заблокирован</string>

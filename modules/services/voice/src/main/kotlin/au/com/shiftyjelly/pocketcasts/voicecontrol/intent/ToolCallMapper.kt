@@ -262,7 +262,6 @@ class ToolCallMapper @Inject constructor() {
         "subscription_count" -> VoiceIntent.StatsQuery.SubscriptionCount
         "unplayed_total" -> VoiceIntent.StatsQuery.UnplayedTotal
         "download_stats" -> VoiceIntent.StatsQuery.DownloadStats
-        "queue_total" -> VoiceIntent.StatsQuery.QueueTotal
         "new_episodes" -> VoiceIntent.StatsQuery.NewEpisodes(call.stringParam("timeframe"))
         "time_since_last_listen" -> VoiceIntent.StatsQuery.TimeSinceLastListen
         else -> null

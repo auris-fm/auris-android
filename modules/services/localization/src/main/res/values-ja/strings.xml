@@ -123,7 +123,6 @@ Language: ja_JP
     <string name="bookmark_edit_transcript_selection">選択した文章: %1$s</string>
     <string name="removed_from_playlist_feedback">プレイリストから削除しました</string>
     <string name="bookmark_adding_transcript">トランスクリプトを追加しています…</string>
-    <string name="settings_app_icon_updated_message_v2">この新しいアイコンが表示されるまで数分かかる場合があります。 ホーム画面のショートカットが消えた場合は、すべてのアプリ画面から Pocket Casts をもう一度追加してください。</string>
     <string name="go_to_episode">エピソードに移動</string>
     <string name="smart_bookmarks_upsell_message">ワンタップで タイトルと文字起こしも一緒に保存。</string>
     <string name="smart_bookmarks_upsell_title">残しておきたい箇所を保存</string>
@@ -816,7 +815,6 @@ Language: ja_JP
     <string name="winback_offer_differnt_plan_description">自分にぴったりのプランを見つけましょう。</string>
     <string name="winback_offer_differnt_plan_title">別のプランをお探しですか ?</string>
     <string name="winback_offer_free_offer_button_label">オファーを獲得</string>
-    <string name="settings_app_icon_pride">プライド</string>
     <string name="manage_download_dismiss_content_description">「ダウンロードを管理」バナーを非表示</string>
     <string name="dismiss_manage_download_banner">閉じる</string>
     <string name="up_next_shuffle_enable_confirmation_message">シャッフルはオンです。 エピソードはランダムな順序で再生されます。</string>
@@ -1178,10 +1176,6 @@ Language: ja_JP
     <string name="settings_take_me_there">フォーラムに移動</string>
     <string name="settings_forums_description">Pocket Casts のフォーラム (%1$s) にアクセスしてください。サポートチームがサポートします。</string>
     <string name="settings_forums">Pocket Casts フォーラム</string>
-    <string name="settings_app_icon_patron_dark">Patron ダーク</string>
-    <string name="settings_app_icon_patron_glow">Patron グロー</string>
-    <string name="settings_app_icon_patron_round">Patron ラウンド</string>
-    <string name="settings_app_icon_patron_chrome">Patron クロム</string>
     <string name="profile_upgrade_to_patron">Patron へのアップグレード</string>
     <string name="onboarding_plus_subscribe">Pocket Casts Plus を購読</string>
     <string name="onboarding_patron_subscribe">Pocket Casts Patron を購読</string>
@@ -1405,7 +1399,6 @@ Language: ja_JP
     <string name="filter_x_not_found">プレイリスト %1$s が見つかりません</string>
     <string name="must_provide_filter_name">プレイリスト名を入力する必要があります</string>
     <string name="end_of_year_launch_modal_summary">人気のポッドキャスト、カテゴリー、視聴統計などを確認します。 友達と共有したり、お気に入りのクリエイターにエールを送ったりしましょう。</string>
-    <string name="settings_app_icon_halloween">ハロウィーン</string>
     <string name="end_of_year_launch_modal_primary_button_title">マイプレイバック2025を表示</string>
     <string name="settings_show_played_summary">プレイを終了したエピソードは、引き続き表示されます。</string>
     <string name="settings_show_played">「再生されたエピソードを表示」</string>
@@ -1650,16 +1643,9 @@ Language: ja_JP
     <string name="plus_renews_automatically_yearly">毎年自動更新</string>
     <string name="settings_theme_classic">クラシック</string>
     <string name="settings_theme_dark">ダーク</string>
-    <string name="settings_app_icon_default">デフォルト</string>
-    <string name="settings_app_icon_electric_blue">鮮やかなブルー</string>
-    <string name="settings_app_icon_electric_pink">鮮やかなピンク</string>
     <string name="settings_theme_indigo">インディゴ</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">放射能</string>
-    <string name="settings_app_icon_red_velvet">レッドベルベット</string>
     <string name="settings_theme_rose">ロゼ</string>
-    <string name="settings_app_icon_round_dark">ラウンドダーク</string>
-    <string name="settings_app_icon_round_light">ラウンドライト</string>
     <string name="settings_app_icon">アプリアイコン</string>
     <string name="settings_podcast_artwork">ポッドキャストのアートワーク</string>
     <string name="settings_theme">テーマ</string>
@@ -1901,9 +1887,6 @@ Language: ja_JP
     <string name="settings_apply_group_by">既存ポッドキャストがすべて%s別にグループ化されるように変更しますか ?</string>
     <string name="settings_apply_archived_show">すべての既存ポッドキャストでアーカイブ済みを表示するように変更しますか ?</string>
     <string name="settings_apply_archived_hide">すべての既存ポッドキャストでアーカイブ済みを非表示にするように変更しますか ?</string>
-    <string name="settings_app_icon_updated">更新されたアイコン</string>
-    <string name="settings_app_icon_title">タイトル</string>
-    <string name="settings_app_icon_image">アイコン画像</string>
     <string name="plus_best_value">最高の価値</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Pocket Casts Plus にアップグレード</string>
     <string name="plus_trial_finished_locked">Pocket Casts Plus の機能が利用できなくなります</string>

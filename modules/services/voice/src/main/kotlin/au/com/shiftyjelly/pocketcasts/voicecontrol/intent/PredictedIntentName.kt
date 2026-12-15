@@ -144,12 +144,7 @@ object PredictedIntentName {
 
         is VoiceIntent.PlaybackQuery.TimeRemaining -> "playback_query.time_remaining"
 
-        // The canonical schema has no action for this intent, so there is no name to publish.
-        // It is reachable (the forward mapper builds it and the executor answers it), so it is not
-        // dead code -- it is an intent the schema never defined an action for. Referred for a
-        // ruling rather than given an invented name: the field stays absent, and the server files
-        // that recording under `none`.
-        is VoiceIntent.PlaybackQuery.CurrentPodcast -> null
+        is VoiceIntent.PlaybackQuery.CurrentPodcast -> "playback_query.current_podcast"
 
         is VoiceIntent.PlaybackQuery.EpisodeDuration -> "playback_query.episode_duration"
 
@@ -175,11 +170,6 @@ object PredictedIntentName {
         is VoiceIntent.StatsQuery.UnplayedTotal -> "stats_query.unplayed_total"
 
         is VoiceIntent.StatsQuery.DownloadStats -> "stats_query.download_stats"
-
-        // Same as CurrentPodcast: reachable, but no schema action exists. `queue.query_length` is the
-        // schema's queue-length query, a different tool -- mapping to it would change what the user
-        // asked rather than name it. Left absent pending the ruling.
-        is VoiceIntent.StatsQuery.QueueTotal -> null
 
         is VoiceIntent.StatsQuery.NewEpisodes -> "stats_query.new_episodes"
 

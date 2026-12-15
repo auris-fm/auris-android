@@ -49,6 +49,15 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$DIR"
 
+# STATIC: every contract run must be offline, so an egress flap mid-control can
+# never kill one; the warm-up (defined further down) carries the retries.
+# At least one :app:tasks invocation must exist, or the check would pass
+# vacuously if the task were renamed away.
+check "the :app:tasks contract runs carry --offline" yes \
+  "$(if [ -n "$(printf '%s\n' "$invocations" | grep ':app:tasks')" ] && [ -z "$(printf '%s\n' "$invocations" | grep ':app:tasks' | grep -v -- '--offline')" ]; then echo yes; else echo no; fi)"
+
+
+
 # 1. STATIC: dependencies.gradle.kts must copy the sentry keys from
 #    secret.properties into the root extras -- that copy IS the delivery path to
 #    findProperty, whatever the lane writes.
@@ -68,6 +77,52 @@ check "the app module no longer reads SENTRY_ORG from the env" no \
 #    secret.properties the release variant must NOT warn, and with an empty file
 #    it MUST warn (naming the missing keys). Gradle is driven through
 #    `help` + --dry-run on the app project, so no compile happens.
+# Warm the plugin/dependency caches once, with retries: the flake's real cause
+# (read from a failed run's own transcript) was a transient egress failure
+# resolving the com.gradle.develocity plugin on a cold runner, which killed the
+# first configuration run. Warm with retries until one succeeds; the contract
+# runs then go --offline and cannot touch the network at all.
+warm_gradle_caches() {
+    local attempt=1 start now out
+    while [ "$attempt" -le 5 ]; do
+        start="$(date +%s)"
+        out="$(env CI=true ./gradlew help --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1)"
+        now="$(date +%s)"
+        case "$out" in *"BUILD SUCCESSFUL"*)
+            echo "--- warm-up attempt $attempt succeeded in $((now - start))s" >&2
+            return 0 ;;
+        esac
+        echo "--- warm-up attempt $attempt failed after $((now - start))s (transient egress while resolving plugins)" >&2
+        if [ "$attempt" = 5 ]; then
+            echo "--- FAIL: the cache warm-up never succeeded; last attempt's failure transcript:" >&2
+            printf '%s\n' "$out" | awk '/\* What went wrong:/{w=1} w' | sed 's/^/    /' >&2
+            printf '%s\n' "$out" | grep -q '^\* What went wrong:' || printf '%s\n' "$out" | tail -60 | sed 's/^/    /' >&2
+        fi
+        attempt=$((attempt + 1))
+        sleep 10
+    done
+    return 1
+}
+
+# One gradle configuration run, through the controls' test seam (see below).
+run_gradle_config() {
+    # Test seam, controls only: feed the controls a synthetic failed transcript
+    # so they can prove the failure mode without driving Gradle into it. Not a
+    # production path.
+    if [ "${SENTRY_CONTRACT_SIMULATE:-}" = failed ]; then
+        printf 'FAILURE: Build failed with an exception.\nBUILD FAILED in 4s\n'
+        return 0
+    fi
+    # --offline: the caches were warmed above, so configuration resolves from
+    # disk only -- an egress flap mid-control can no longer kill a run.
+    if [ "${SKIP_SENTRY:-}" = true ]; then
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan --offline \
+            -PskipSentryProguardMappingUpload=true 2>&1
+    else
+        env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan --offline 2>&1
+    fi
+}
+
 run_release_config() {
     # $1 = secret.properties content. Configuration only (no compile): the
     # warning is printed while the release variant is configured.
@@ -79,21 +134,24 @@ run_release_config() {
     # stdout, so a variable written here would be lost) and echoed once, so the
     # caller sees exactly what the assertions see.
     local out
-    if [ "${SKIP_SENTRY:-}" = true ]; then
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan \
-            -PskipSentryProguardMappingUpload=true 2>&1)"
-    else
-        out="$(env CI=true ./gradlew :app:tasks --no-daemon --no-configuration-cache --console=plain --no-scan 2>&1)"
-    fi
-    # A gradle run that DIED (transient download failure, daemon lock, missing
-    # SDK) produces output that carries none of the assertions' strings, so the
-    # negative checks would pass vacuously while the positive ones fail with
-    # nothing to diagnose. Fail loudly (RETURN 1, so the caller can exit the
-    # whole script -- an exit here would only end the $(...) subshell) if the
-    # run produced no BUILD banner at all.
-    case "$out" in *"BUILD SUCCESSFUL"*|*"BUILD FAILED"*) : ;; *)
-        echo "--- FAIL: the gradle run produced no BUILD banner (it died before configuring); last lines:" >&2
-        printf '%s\n' "$out" | tail -25 | sed 's/^/    /' >&2
+    out="$(run_gradle_config)"
+
+    # The control drives CONFIGURATION only, so a healthy run is always BUILD
+    # SUCCESSFUL. BUILD FAILED is not an assertion input: its output carries
+    # none of the assertion strings, so the positive checks would fail with
+    # 'no' and no diagnosis -- exactly how this control used to flake. Any run
+    # that is not BUILD SUCCESSFUL is dumped (tail of the transcript to stderr)
+    # and fails the control, so the real failure reason lands in the step log.
+    # RETURN 1, not exit: the caller captures this function's stdout in $(...),
+    # where exit would only end the subshell.
+    case "$out" in *"BUILD SUCCESSFUL"*) : ;;
+      *)
+        echo "--- FAIL: the gradle run did not BUILD SUCCESSFUL; failure transcript:" >&2
+        # Gradle failure reasons print several lines below "* What went wrong:"
+        # and "* Try:" can follow; dump from that header to the end so the real
+        # reason is never cut.
+        printf '%s\n' "$out" | awk '/\* What went wrong:/{w=1} w' | sed 's/^/    /' >&2
+        printf '%s\n' "$out" | grep -q '^\* What went wrong:' || printf '%s\n' "$out" | tail -60 | sed 's/^/    /' >&2
         return 1 ;;
     esac
     # BEHAVIOUR: the run must not have published -- or tried to publish -- a
@@ -111,6 +169,8 @@ if [ -f secret.properties ]; then
 else
     trap 'rm -rf "$WORK"; rm -f secret.properties' EXIT
 fi
+
+warm_gradle_caches || exit 1
 
 WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
@@ -131,6 +191,12 @@ check "the wired build never prints the org value" no "$(has "$WIRED_OUT" "dummy
 check "the value check can fail (prints value => caught)" yes \
   "$(printf 'org=not a real org value %s' "dummy-not-a-token" > "$WORK/leaky.txt"; \
      [ "$(has "$(cat "$WORK/leaky.txt")" "dummy-not-a-token")" = yes ] && echo yes || echo no)"
+
+# RED for the build-outcome gate: a gradle run that DIED and printed BUILD
+# FAILED carries none of the assertion strings, so the positive checks below
+# would fail with 'no' and no diagnosis. The control must refuse such a run.
+check "a BUILD FAILED gradle run fails the control" yes \
+  "$(SENTRY_CONTRACT_SIMULATE=failed run_release_config '' >/dev/null 2>&1 && echo no || echo yes)"
 
 EMPTY_OUT="$(run_release_config '')" || exit 1
 check "an unwired release build DOES warn" yes "$(has "$EMPTY_OUT" "Sentry configuration not found")"

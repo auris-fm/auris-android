@@ -13,10 +13,8 @@ import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationMana
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import com.automattic.eventhorizon.EventHorizon
-import com.automattic.eventhorizon.SettingsAppearanceAppIconChangedEvent
 import com.automattic.eventhorizon.SettingsAppearanceFollowSystemThemeToggledEvent
 import com.automattic.eventhorizon.SettingsAppearanceRefreshAllArtworkTappedEvent
 import com.automattic.eventhorizon.SettingsAppearanceShowArtworkOnLockScreenToggledEvent
@@ -36,7 +34,6 @@ class SettingsAppearanceViewModel @Inject constructor(
     private val settings: Settings,
     val userEpisodeManager: UserEpisodeManager,
     val theme: Theme,
-    private val appIcon: AppIcon,
     private val eventHorizon: EventHorizon,
     private val notificationManager: NotificationManager,
 ) : ViewModel() {
@@ -47,7 +44,6 @@ class SettingsAppearanceViewModel @Inject constructor(
     val artworkConfiguration = settings.artworkConfiguration.flow
 
     var changeThemeType: Pair<Theme.ThemeType?, Theme.ThemeType?> = Pair(null, null)
-    var changeAppIconType: Pair<AppIcon.AppIconType?, AppIcon.AppIconType?> = Pair(null, null)
 
     fun onShown() {
         eventHorizon.track(SettingsAppearanceShownEvent)
@@ -75,17 +71,6 @@ class SettingsAppearanceViewModel @Inject constructor(
             SettingsAppearanceState.ThemesAndIconsLoaded(
                 theme.activeTheme,
                 theme.allThemes.toList(),
-                appIcon.activeAppIcon,
-                appIcon.allAppIconTypes,
-            ),
-        )
-    }
-
-    fun updateGlobalIcon(appIconType: AppIcon.AppIconType) {
-        appIcon.activeAppIcon = appIconType
-        eventHorizon.track(
-            SettingsAppearanceAppIconChangedEvent(
-                value = appIconType.analyticsValue,
             ),
         )
     }
@@ -131,10 +116,6 @@ class SettingsAppearanceViewModel @Inject constructor(
         changeThemeType = value
     }
 
-    fun updateChangeAppIconType(value: Pair<AppIcon.AppIconType?, AppIcon.AppIconType?>) {
-        changeAppIconType = value
-    }
-
     fun useAndroidLightDarkMode(use: Boolean, activity: AppCompatActivity?) {
         theme.setUseSystemTheme(use, activity)
         eventHorizon.track(
@@ -159,7 +140,5 @@ sealed class SettingsAppearanceState {
     data class ThemesAndIconsLoaded(
         val currentThemeType: Theme.ThemeType,
         val themeList: List<Theme.ThemeType>,
-        val currentAppIcon: AppIcon.AppIconType,
-        val iconList: List<AppIcon.AppIconType>,
     ) : SettingsAppearanceState()
 }

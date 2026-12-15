@@ -399,6 +399,17 @@ else
   bad "wear include did not restore 35/45: $DERIVED"
 fi
 printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+# A MULTI-ARGUMENT include line is a form the parser does not handle: every parsed module would
+# silently drop out, so the step must fail and say so, not seed a short set.
+printf 'include(":app", ":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "include parsing mismatch"; then
+  ok "a multi-argument include line fails the step, naming the mismatch"
+else
+  bad "a multi-argument include line did not fail: rc=$DERIVED_RC out=$DERIVED"
+fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
 printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 DERIVED_RC=$?

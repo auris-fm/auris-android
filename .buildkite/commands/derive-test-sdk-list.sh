@@ -52,6 +52,30 @@ included_module_paths() {
     sed 's/:/\//g' | sed "s|^|$ROOT/|" | sort -u
 }
 
+# A parse miss must not silently shrink the set: if the include list parses to nothing, or
+# parses to fewer entries than the file declares (an include form this parser does not
+# understand, e.g. include(":a", ":b")), the step fails instead of seeding a short list.
+declared="$(grep -c 'include(' "$ROOT/settings.gradle.kts" 2>/dev/null || echo 0)"
+parsed="$(included_module_paths | wc -l | tr -d ' ')"
+if [ "$parsed" -eq 0 ] || [ "$parsed" -ne "$declared" ]; then
+  echo "FAIL: settings.gradle.kts include parsing mismatch: declared $declared include line(s), parsed $parsed module(s) — extend derive-test-sdk-list.sh" >&2
+  exit 1
+fi
+
+# The find predicate for INCLUDED modules' sources (bash 3.2: no associative arrays). Built once,
+# used by the properties scan and the @Config scan below.
+PRED_ARGS=()
+first=1
+while IFS= read -r mdir; do
+  [ -n "$mdir" ] || continue
+  if [ "$first" = 1 ]; then
+    PRED_ARGS=( -path "$mdir/*" )
+    first=0
+  else
+    PRED_ARGS+=( -o -path "$mdir/*" )
+  fi
+done < <(included_module_paths)
+
 # The module defaults for suites with no robolectric.properties of their own: the phone
 # targetSdkVersion, plus a variant pin (targetSdkVersionWear, ...) only when a module of that
 # name is actually part of the build.
@@ -67,25 +91,16 @@ included_module_paths() {
         echo "$vnum"
       fi
     done
-  # Per-suite pins.
-  { grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true; } | cut -d= -f2
+  # Per-suite pins, from INCLUDED modules only (same predicate as the @Config scan).
+  if [ "$first" = 0 ]; then
+    { find "$ROOT" \( "${PRED_ARGS[@]}" \) -name 'robolectric.properties' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+        xargs -0 grep -h '^sdk=[0-9]' 2>/dev/null || true; } | cut -d= -f2
+  fi
   # Literal @Config pins: bracketed groups, numbers or VERSION_CODES names, possibly split
   # across lines (perl slurps each file whole). Only TEST source sets of INCLUDED modules are
   # scanned -- Robolectric pins cannot exist elsewhere, src/main would turn any production
   # variable named sdk into a red step, and an excluded module's suites never run. The
   # lookbehind keeps taskSdk/minSdk from matching; each element prints on its own line.
-  # The find predicate is built from the include list (bash 3.2: no associative arrays).
-  PRED_ARGS=()
-  first=1
-  while IFS= read -r mdir; do
-    [ -n "$mdir" ] || continue
-    if [ "$first" = 1 ]; then
-      PRED_ARGS=( -path "$mdir/*" )
-      first=0
-    else
-      PRED_ARGS+=( -o -path "$mdir/*" )
-    fi
-  done < <(included_module_paths)
   COUNT=0
   if [ "$first" = 0 ]; then
     COUNT="$(find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"

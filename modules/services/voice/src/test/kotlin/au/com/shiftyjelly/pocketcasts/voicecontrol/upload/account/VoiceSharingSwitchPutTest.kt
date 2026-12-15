@@ -220,6 +220,7 @@ class VoiceSharingSwitchPutTest {
                     return owner.token?.value
                 }
                 override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(owner.token?.value)
+                override suspend fun currentTokenForFence(): String? = owner.token?.value
             },
             onCredentialInvalid = { },
             onAurisCredentialRefused = { },

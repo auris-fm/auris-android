@@ -368,7 +368,11 @@ class VoiceSharingAccountOperations(
         // The 401 staleness fence: a bearer from a superseded mint, a switched account, a different
         // origin, or a cleared cache is NOT current, and a rejection answering it must commit
         // nothing.
-        val committed = aurisToken.withCurrentCachedToken { currentBearer -> "Bearer " + (currentBearer ?: "") == frozenBearer }
+        // Read the session NOW, not from a copy taken when the request was issued: a token that has
+        // been refreshed in the meantime means this 401 is about a credential the user no longer
+        // holds, so it decides nothing.
+        val currentBearer = aurisToken.currentTokenForFence()
+        val committed = "Bearer " + (currentBearer ?: "") == frozenBearer
         if (!committed) return // effects fire ONLY for a rejection that actually committed
         onAurisCredentialRefused() // force a re-mint from the SAME account
         onCredentialInvalid()

@@ -69,6 +69,7 @@ internal fun ownerToken(owner: TestOwner): au.com.shiftyjelly.pocketcasts.reposi
     override suspend fun currentToken(): String? = owner.token?.value
 
     override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(owner.token?.value)
+    override suspend fun currentTokenForFence(): String? = owner.token?.value
 }
 
 /**
@@ -288,6 +289,7 @@ class VoiceSharingAccountOperationsTest {
             }
 
             override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(ownerA.token?.value)
+            override suspend fun currentTokenForFence(): String? = ownerA.token?.value
         }
         val switched = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),

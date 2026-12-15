@@ -37,6 +37,7 @@ class VoiceSharingAurisCredentialInvalidationTest {
         override suspend fun currentToken(): String? = token
 
         override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(token)
+        override suspend fun currentTokenForFence(): String? = token
 
         override suspend fun refreshToken() {
             token = null // the real provider drops the refused token and re-mints on demand

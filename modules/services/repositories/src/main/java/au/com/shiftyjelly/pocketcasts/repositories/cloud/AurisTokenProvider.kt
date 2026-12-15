@@ -81,8 +81,14 @@ class AurisTokenProvider(
      * switched or logged-out account, an unmet origin, or an expired entry). Never fetches.
      */
     override fun <T> withCurrentCachedToken(block: (String?) -> T): T = synchronized(cacheLock) {
+        block(currentTokenForFenceUnlocked())
+    }
+
+    override suspend fun currentTokenForFence(): String? = synchronized(cacheLock) { currentTokenForFenceUnlocked() }
+
+    private fun currentTokenForFenceUnlocked(): String? {
         val identity = currentIdentity()
-        block(if (identity == null) null else snapshot()?.takeIf { it.matches(identity) && it.isFresh() }?.tokens?.accessToken)
+        return if (identity == null) null else snapshot()?.takeIf { it.matches(identity) && it.isFresh() }?.tokens?.accessToken
     }
 
     /**
@@ -254,7 +260,22 @@ class AurisTokenProvider(
  * the current identity's -- these operations are what make that checkable.
  */
 interface AurisScopedTokenProviding : CloudTokenProviding {
-    /** Runs [block] under the cache-publication monitor with the current-identity access token. */
+    /**
+     * The token a `401` is judged against: read at the moment the rejection is handled, not
+     * remembered from when the request was sent.
+     *
+     * Suspending, because the account session's token has no in-process copy to peek at, and a
+     * cached copy would be the exact staleness this fence exists to detect. A caller comparing
+     * this with the bearer its request carried learns whether the rejection still speaks about the
+     * session the user holds now.
+     */
+    suspend fun currentTokenForFence(): String?
+
+    /**
+     * The non-suspending form, for the one site that needs a credential mid-transport (the upload
+     * per-attempt authorization). Implementations whose credential is local device state can answer
+     * it synchronously; the account session cannot, and its callers use [currentTokenForFence].
+     */
     fun <T> withCurrentCachedToken(block: (String?) -> T): T
 }
 

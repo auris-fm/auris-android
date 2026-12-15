@@ -48,7 +48,6 @@ class VoiceSharingAurisBearerTest {
             return token
         }
 
-        override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(token)
         override suspend fun currentTokenForFence(): String? = token
 
         override suspend fun refreshToken() {

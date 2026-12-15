@@ -36,7 +36,6 @@ class VoiceSharingAurisCredentialInvalidationTest {
     private class RecordingAurisToken(var token: String?) : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
         override suspend fun currentToken(): String? = token
 
-        override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(token)
         override suspend fun currentTokenForFence(): String? = token
 
         override suspend fun refreshToken() {

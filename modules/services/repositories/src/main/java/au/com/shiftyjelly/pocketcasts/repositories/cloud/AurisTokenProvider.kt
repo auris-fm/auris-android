@@ -73,17 +73,15 @@ class AurisTokenProvider(
      * CURRENT identity — never fetches, never serves a stale or cross-account token.
      * Null means "acquire first" and callers must refuse, not fall back.
      */
-    fun peekCurrentToken(): String? = withCurrentCachedToken { token -> token?.takeIf { it.isNotBlank() } }
-
-    /**
-     * Runs [block] on the SAME monitor that owns cache publication, with the access token the
-     * cache currently holds for the CURRENT identity (null when unconfigured, no credential, a
-     * switched or logged-out account, an unmet origin, or an expired entry). Never fetches.
-     */
-    override fun <T> withCurrentCachedToken(block: (String?) -> T): T = synchronized(cacheLock) {
-        block(currentTokenForFenceUnlocked())
+    fun peekCurrentToken(): String? = synchronized(cacheLock) {
+        currentTokenForFenceUnlocked()?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * The token a `401` is judged against, read on the SAME monitor that owns cache publication:
+     * the cache's value for the CURRENT identity (null when unconfigured, no credential, a switched
+     * or logged-out account, an unmet origin, or an expired entry). Never fetches.
+     */
     override suspend fun currentTokenForFence(): String? = synchronized(cacheLock) { currentTokenForFenceUnlocked() }
 
     private fun currentTokenForFenceUnlocked(): String? {
@@ -271,12 +269,6 @@ interface AurisScopedTokenProviding : CloudTokenProviding {
      */
     suspend fun currentTokenForFence(): String?
 
-    /**
-     * The non-suspending form, for the one site that needs a credential mid-transport (the upload
-     * per-attempt authorization). Implementations whose credential is local device state can answer
-     * it synchronously; the account session cannot, and its callers use [currentTokenForFence].
-     */
-    fun <T> withCurrentCachedToken(block: (String?) -> T): T
 }
 
 /** The account session credential the app already holds at login. */

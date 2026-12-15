@@ -89,7 +89,6 @@ class Bot5f2dd8e55bFoldControlTest {
             },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
                 override suspend fun currentTokenForFence(): String? = "auris-token"
             },
             savedSharingChoice = store,
@@ -130,7 +129,6 @@ class Bot5f2dd8e55bFoldControlTest {
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
                 override suspend fun currentTokenForFence(): String? = "auris-token"
             },
             savedSharingChoice = store,

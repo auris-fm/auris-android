@@ -76,15 +76,9 @@ class AurisAccountSessionTokenProvider @Inject constructor(
      * The token a `401` is judged against: the session's token as it is now.
      *
      * Suspending because the session has no in-process copy to peek at, and a copy would be the
-     * very staleness this fence detects. `withCurrentCachedToken` is the non-suspending form the
-     * old exchanged-token provider could offer; callers that can suspend must not use it.
+     * very staleness this fence detects.
      */
     override suspend fun currentTokenForFence(): String? = tokens.accessToken()
-
-    override fun <T> withCurrentCachedToken(block: (String?) -> T): T =
-        throw UnsupportedOperationException(
-            "the account session's token cannot be read without suspending; use currentTokenForFence()",
-        )
 
     override suspend fun refreshToken() {
         if (tokens.refreshToken() == null) return

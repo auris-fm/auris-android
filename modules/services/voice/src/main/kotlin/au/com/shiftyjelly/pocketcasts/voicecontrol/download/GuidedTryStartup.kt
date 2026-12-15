@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Intent
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 @Singleton
 class GuidedTryStartup @Inject constructor(
     private val modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
+    private val modelDownloadController: ModelDownloadController,
     private val foregroundStateMonitor: ForegroundStateMonitor,
     private val voiceLanguageSupport: VoiceLanguageSupport,
     private val settings: Settings,
@@ -38,13 +40,20 @@ class GuidedTryStartup @Inject constructor(
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {
         scope.launch {
-            modelManager.downloadState.combine(foregroundStateMonitor.isInForeground) { state, foreground ->
+            // The CONTROLLER's state: verified Ready, which includes the
+            // translation model the service warms after the per-file manager
+            // state already reads Ready (review round). Watching the manager
+            // state notified and spent the offer while voice was still blocked.
+            modelDownloadController.state.combine(foregroundStateMonitor.isInForeground) { state, foreground ->
                 state to foreground
             }.collect { (state, foreground) ->
                 if (state !is ModelDownloadState.Ready) return@collect
                 val notify = GuidedTryFinishNotification.shouldNotify(
                     inForeground = foreground,
-                    introFinished = settings.hasCompletedOnboarding() || settings.onboardingIntroStep.value.isBlank(),
+                    // hasCompletedOnboarding() alone: the intro step is also
+                    // blank on a fresh install before the intro saves its first
+                    // step, which would count a fresh install as finished.
+                    introFinished = settings.hasCompletedOnboarding(),
                     micGranted = micGranted(),
                     notificationPermission = NotificationManagerCompat.from(context).areNotificationsEnabled(),
                     offeredBefore = settings.onboardingGuidedTryOffered.value,
@@ -67,16 +76,23 @@ class GuidedTryStartup @Inject constructor(
     private fun postNotification() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_guided_try_title), NotificationManager.IMPORTANCE_DEFAULT),
+            // The channel reads in system settings; it names the feature, not
+            // the try (review nit).
+            NotificationChannel(CHANNEL_ID, context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_channel), NotificationManager.IMPORTANCE_DEFAULT),
         )
+        // The tap opens the guided try itself (review round): the launch
+        // intent lands in the app without the try, and the offer is spent.
+        val openIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
+            .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open = PendingIntent.getActivity(
             context,
             0,
-            context.packageManager.getLaunchIntentForPackage(context.packageName),
+            openIntent,
             PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(au.com.shiftyjelly.pocketcasts.images.R.drawable.notification)
             .setContentTitle(context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_guided_try_title))
             .setContentText(context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_guided_try_instruction))
             .setContentIntent(open)
@@ -88,5 +104,8 @@ class GuidedTryStartup @Inject constructor(
     companion object {
         private const val CHANNEL_ID = "auris_guided_try"
         private const val NOTIFICATION_ID = 4210
+
+        /** The action the guided-try activity is launched with. */
+        const val ACTION_OPEN_GUIDED_TRY = "fm.auris.action.OPEN_GUIDED_TRY"
     }
 }

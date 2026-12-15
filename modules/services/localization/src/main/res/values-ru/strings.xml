@@ -2744,6 +2744,7 @@ Language: ru
     <string name="onboarding_language_offer_title">Выберите язык голоса</string>
 
     <string name="onboarding_guided_try_title">Попробуйте голос</string>
+    <string name="onboarding_voice_channel">Голос</string>
     <string name="onboarding_guided_try_instruction">Наденьте наушники и скажите: «Auris, пауза.»</string>
     <string name="onboarding_guided_try_waiting">Ожидаем ваши наушники…</string>
     <string name="onboarding_guided_try_listening">Слушаем…</string>

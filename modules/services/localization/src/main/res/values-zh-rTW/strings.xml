@@ -2658,6 +2658,7 @@ Language: zh_TW
     <string name="onboarding_language_offer_title">選擇語音語言</string>
 
     <string name="onboarding_guided_try_title">試試語音</string>
+    <string name="onboarding_voice_channel">語音</string>
     <string name="onboarding_guided_try_instruction">戴上耳機，說：“Auris，暫停。”</string>
     <string name="onboarding_guided_try_waiting">正在等待你的耳機或耳麥…</string>
     <string name="onboarding_guided_try_listening">正在聆聽…</string>

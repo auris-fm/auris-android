@@ -3157,6 +3157,7 @@
     <string name="onboarding_sign_in_to_ask">Sign in to ask</string>
     <string name="onboarding_language_offer_title">Choose a voice language</string>
     <string name="onboarding_guided_try_title">Try your voice</string>
+    <string name="onboarding_voice_channel">Voice</string>
     <string name="onboarding_guided_try_instruction">Put your earbuds in and say: \u201cAuris, pause.\u201d</string>
     <string name="onboarding_guided_try_waiting">Waiting for your earbuds or headset…</string>
     <string name="onboarding_guided_try_listening">Listening…</string>

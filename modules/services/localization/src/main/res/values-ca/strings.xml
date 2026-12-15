@@ -2702,6 +2702,7 @@ Language: ca
     <string name="onboarding_language_offer_title">Tria una llengua de veu</string>
 
     <string name="onboarding_guided_try_title">Prova la veu</string>
+    <string name="onboarding_voice_channel">Veu</string>
     <string name="onboarding_guided_try_instruction">Posa\'t els auriculars i digues: “Auris, pausa.”</string>
     <string name="onboarding_guided_try_waiting">Esperant els teus auriculars o el headset…</string>
     <string name="onboarding_guided_try_listening">Escoltant…</string>

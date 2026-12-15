@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -94,10 +93,3 @@ fun GuidedTryPage(
         Spacer(Modifier.height(24.dp))
     }
 }
-
-/**
- * Step 7's offer of the guided try: shown only while the models are
- * verified-ready, the microphone is granted, and the offer has not been spent
- * (spec onboarding.md: offered at step 7 when the models finish during the
- * intro; offered only once). Calls [onStartTry] to expand into the guided try.
- */

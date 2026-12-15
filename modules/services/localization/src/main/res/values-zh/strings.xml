@@ -2660,6 +2660,7 @@ Language: zh_CN
     <string name="onboarding_language_offer_title">选择语音语言</string>
 
     <string name="onboarding_guided_try_title">试试语音</string>
+    <string name="onboarding_voice_channel">语音</string>
     <string name="onboarding_guided_try_instruction">戴上耳机，说：“Auris，暂停。”</string>
     <string name="onboarding_guided_try_waiting">正在等待你的耳机或耳麦…</string>
     <string name="onboarding_guided_try_listening">正在聆听…</string>

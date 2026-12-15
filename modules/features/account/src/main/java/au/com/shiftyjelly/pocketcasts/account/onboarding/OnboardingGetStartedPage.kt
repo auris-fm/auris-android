@@ -5,7 +5,6 @@ import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -70,10 +68,6 @@ import au.com.shiftyjelly.pocketcasts.compose.preview.ThemePreviewParameterProvi
 import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.ui.extensions.inLandscape
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -194,12 +188,11 @@ private fun Content(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val width = maxWidth
         val height = maxHeight
-        Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-            ) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars))
 
             Row(
@@ -261,9 +254,6 @@ private fun Content(
                         .fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
-                // Guided first try (spec onboarding.md): when the models are
-                // already verified-ready at step 7's page, the try is offered
-                // here — once, and only with the microphone granted.
             } else {
                 TextH10(
                     text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
@@ -307,7 +297,6 @@ private fun Content(
                 )
             }
             Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-        }
         }
     }
 }

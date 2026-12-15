@@ -1409,6 +1409,7 @@ Language: nb_NO
     <string name="onboarding_language_offer_title">Velg stemmespråk</string>
 
     <string name="onboarding_guided_try_title">Prøv stemmen din</string>
+    <string name="onboarding_voice_channel">Tale</string>
     <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
     <string name="onboarding_guided_try_waiting">Venter på ørepluggene eller headsettet ditt…</string>
     <string name="onboarding_guided_try_listening">Lytter…</string>

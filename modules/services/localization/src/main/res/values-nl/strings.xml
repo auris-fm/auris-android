@@ -2701,6 +2701,7 @@ Language: nl
     <string name="onboarding_language_offer_title">Kies een stemtaal</string>
 
     <string name="onboarding_guided_try_title">Probeer je stem</string>
+    <string name="onboarding_voice_channel">Spraak</string>
     <string name="onboarding_guided_try_instruction">Doe je oortjes in en zeg: “Auris, pauze.”</string>
     <string name="onboarding_guided_try_waiting">Wachten op je oortjes of headset…</string>
     <string name="onboarding_guided_try_listening">Aan het luisteren…</string>

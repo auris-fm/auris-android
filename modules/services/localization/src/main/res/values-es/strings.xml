@@ -2702,6 +2702,7 @@ Language: es
     <string name="onboarding_language_offer_title">Elige un idioma de voz</string>
 
     <string name="onboarding_guided_try_title">Prueba tu voz</string>
+    <string name="onboarding_voice_channel">Voz</string>
     <string name="onboarding_guided_try_instruction">Ponte los auriculares y di: “Auris, pausa.”</string>
     <string name="onboarding_guided_try_waiting">Esperando tus auriculares o audífonos…</string>
     <string name="onboarding_guided_try_listening">Escuchando…</string>

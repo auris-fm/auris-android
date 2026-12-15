@@ -66,10 +66,11 @@ class ModelDownloadController @Inject constructor(
                 if (_state.value is ModelDownloadState.Downloading) {
                     val shown = (_state.value as ModelDownloadState.Downloading).progressPercent
                     if (overallHighWaterPercent != shown) {
-                        // The number the in-app line displays (review of proof 2:
-                        // logged so a file boundary shows the set total holding
-                        // or rising while a per-file counter resets).
-                        timber.log.Timber.i("voice download progress: %d%% (set total)", overallHighWaterPercent)
+                        // The number the in-app line displays: debug-level,
+                        // change-only (review round), so a file boundary shows
+                        // the set total holding or rising while a per-file
+                        // counter resets.
+                        timber.log.Timber.d("voice download progress: %d%% (set total)", overallHighWaterPercent)
                     }
                     _state.value = ModelDownloadState.Downloading(progressPercent = overallHighWaterPercent)
                 }
@@ -210,12 +211,18 @@ class ModelDownloadController @Inject constructor(
         }
     }
 
+    /** The last percentage logged by [onProgress]; the log is change-only. */
+    private var lastLoggedPercent = -1
+
     /** Progress callback from the platform job (its notification carries the same numbers). */
     fun onProgress(percent: Int, modelLabel: String = "") {
-        // Logged so the on-device proof can show the set-total number the
-        // in-app line displays holding or rising across a file boundary,
-        // next to the per-file log lines (review of proof 2).
-        timber.log.Timber.i("voice download progress: %d%% (set total, %s)", percent, modelLabel)
+        // Debug-level, change-only (review round): the on-device proof reads
+        // the set-total number the in-app line displays next to the per-file
+        // logs; a repeating percent logs nothing.
+        if (percent != lastLoggedPercent) {
+            timber.log.Timber.d("voice download progress: %d%% (set total, %s)", percent, modelLabel)
+            lastLoggedPercent = percent
+        }
         _state.value = ModelDownloadState.Downloading(progressPercent = percent, modelLabel = modelLabel)
     }
 

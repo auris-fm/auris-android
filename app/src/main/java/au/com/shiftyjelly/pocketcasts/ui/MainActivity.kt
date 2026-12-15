@@ -313,6 +313,9 @@ class MainActivity :
     lateinit var settings: Settings
 
     @Inject
+    lateinit var guidedTryInAppOffer: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
+
+    @Inject
     lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
 
     @Inject
@@ -401,22 +404,6 @@ class MainActivity :
                     openLandingTabAfterOnboarding()
                     settings.setHasDoneInitialOnboarding()
                     playChosenEpisodeFromStepFive()
-                    // Step 7's guided first try (onboarding.md): when the models
-                    // finished during the intro, the try is offered here, as the
-                    // app lands — not on the step-6 sign-in page (review of
-                    // proof 2). The offer is spent when it is shown.
-                    val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                    if (GuidedTryOffer.decide(
-                            modelsReady = modelDownloadController.state.value is ModelDownloadState.Ready,
-                            introFinished = true,
-                            micGranted = micGranted,
-                            offeredBefore = settings.onboardingGuidedTryOffered.value,
-                        ) == GuidedTryOffer.Decision.Offer
-                    ) {
-                        settings.onboardingGuidedTryOffered.set(true, updateModifiedAt = false)
-                        startActivity(android.content.Intent(this@MainActivity, GuidedTryActivity::class.java))
-                    }
                 }
             }
 
@@ -555,6 +542,23 @@ class MainActivity :
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // The guided first try's in-app surface (spec onboarding.md, guided first
+        // try; review round): whenever the app is open — landing at step 7, the
+        // models finishing while the app is open, or the next open after a
+        // background finish without notification permission — and
+        // GuidedTryOffer.decide says offer, the try is shown over the app. The
+        // offer is spent inside shouldOfferNow when it returns true, so a
+        // re-emitted Ready cannot re-offer.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                guidedTryInAppOffer.shouldOfferNowFlow().collect { shouldOffer ->
+                    if (shouldOffer) {
+                        startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                    }
+                }
+            }
+        }
 
         // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
         // after the intro it sits in the app until the models are verified-ready.

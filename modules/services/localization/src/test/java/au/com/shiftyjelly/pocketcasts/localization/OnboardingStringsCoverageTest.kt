@@ -44,6 +44,7 @@ class OnboardingStringsCoverageTest {
         "onboarding_guided_try_waiting",
         "onboarding_guided_try_listening",
         "onboarding_guided_try_confirmed",
+        "onboarding_voice_channel",
     )
 
     /** Locale folders that carry real translations (English falls back to

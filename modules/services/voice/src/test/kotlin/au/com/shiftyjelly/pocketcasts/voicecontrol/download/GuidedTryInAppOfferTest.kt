@@ -1,0 +1,128 @@
+package au.com.shiftyjelly.pocketcasts.voicecontrol.download
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
+import java.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowApplication
+
+/**
+ * The in-app offer (review round: the "later in the app" cases had no offer at
+ * all). Whenever the app is open (including on the next open after a
+ * background finish without notification permission), and
+ * [GuidedTryOffer.decide] says offer, the app shows the guided try in place.
+ * Answering the offer spends it, so a re-emitted Ready cannot re-offer.
+ */
+@RunWith(RobolectricTestRunner::class)
+class GuidedTryInAppOfferTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private val controllerState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
+    private val controller: ModelDownloadController = mock {
+        on { state }.doReturn(controllerState as StateFlow<ModelDownloadState>)
+    }
+
+    private val offered = FakeBoolSetting(false)
+    private val settings: Settings = mock {
+        on { hasCompletedOnboarding() }.doReturn(true)
+        on { onboardingGuidedTryOffered }.doReturn(offered)
+    }
+
+    private val languageSupport: VoiceLanguageSupport = mock {
+        on { isSupported() }.doReturn(true)
+    }
+
+    @Before
+    fun setUp() {
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun offer() = GuidedTryInAppOffer(
+        modelDownloadController = controller,
+        voiceLanguageSupport = languageSupport,
+        settings = settings,
+        context = context,
+    )
+
+    @Test
+    fun `ready, intro finished, microphone granted offers in place and spends`() {
+        controllerState.value = ModelDownloadState.Ready
+        val inApp = offer()
+        assertTrue(inApp.shouldOfferNow())
+        assertEquals(listOf(true), offered.written)
+    }
+
+    @Test
+    fun `a download still running does not offer and does not spend`() {
+        controllerState.value = ModelDownloadState.Downloading(progressPercent = 10)
+        val inApp = offer()
+        assertFalse(inApp.shouldOfferNow())
+        assertEquals(0, offered.written.size)
+    }
+
+    @Test
+    fun `a spent offer does not offer again`() {
+        controllerState.value = ModelDownloadState.Ready
+        whenever(settings.onboardingGuidedTryOffered).thenReturn(FakeBoolSetting(true))
+        val inApp = offer()
+        assertFalse(inApp.shouldOfferNow())
+    }
+
+    @Test
+    fun `a re-emitted Ready cannot re-offer`() {
+        controllerState.value = ModelDownloadState.Ready
+        val inApp = offer()
+        assertTrue(inApp.shouldOfferNow())
+        // A second evaluation (the flow re-emits Ready on re-verification) sees
+        // the offer already spent.
+        assertFalse(inApp.shouldOfferNow())
+    }
+
+    @Test
+    fun `a still-running intro is not offered in place`() {
+        controllerState.value = ModelDownloadState.Ready
+        whenever(settings.hasCompletedOnboarding()).thenReturn(false)
+        val inApp = offer()
+        assertFalse(inApp.shouldOfferNow())
+        assertEquals(0, offered.written.size)
+    }
+
+    @Test
+    fun `without the microphone it is not offered`() {
+        controllerState.value = ModelDownloadState.Ready
+        shadowOf(context as android.app.Application).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val inApp = offer()
+        assertFalse(inApp.shouldOfferNow())
+        assertEquals(0, offered.written.size)
+    }
+
+    private class FakeBoolSetting(private val initial: Boolean) : UserSetting<Boolean>(
+        sharedPrefKey = "guided",
+        sharedPrefs = mock(),
+    ) {
+        val written = mutableListOf<Boolean>()
+        override fun get(): Boolean = written.lastOrNull() ?: initial
+        override fun persist(value: Boolean, commit: Boolean) { written += value }
+        override fun set(value: Boolean, updateModifiedAt: Boolean, commit: Boolean, clock: Clock) {
+            written += value
+            // Mirror the base set: callers read the cached flow via value.
+            _flow.value = get()
+        }
+    }
+}

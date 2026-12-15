@@ -2702,6 +2702,7 @@ Language: sv_SE
     <string name="onboarding_language_offer_title">Välj röstspråk</string>
 
     <string name="onboarding_guided_try_title">Prova din röst</string>
+    <string name="onboarding_voice_channel">Röst</string>
     <string name="onboarding_guided_try_instruction">Sätt på dig hörlurarna och säg: ”Auris, pausa.”</string>
     <string name="onboarding_guided_try_waiting">Väntar på dina hörlurar eller headset…</string>
     <string name="onboarding_guided_try_listening">Lyssnar…</string>

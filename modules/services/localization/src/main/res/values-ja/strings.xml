@@ -2660,6 +2660,7 @@ Language: ja_JP
     <string name="onboarding_language_offer_title">音声の言語を選択</string>
 
     <string name="onboarding_guided_try_title">音声を試してみましょう</string>
+    <string name="onboarding_voice_channel">ボイス</string>
     <string name="onboarding_guided_try_instruction">イヤホンをつけて「Auris、一時停止」と話してみてください。</string>
     <string name="onboarding_guided_try_waiting">イヤホンやヘッドセットの接続を待っています…</string>
     <string name="onboarding_guided_try_listening">聞いています…</string>

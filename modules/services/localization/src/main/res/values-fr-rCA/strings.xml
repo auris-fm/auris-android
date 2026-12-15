@@ -2700,6 +2700,7 @@ Language: fr
     <string name="onboarding_language_offer_title">Choisir une langue de voix</string>
 
     <string name="onboarding_guided_try_title">Essaie ta voix</string>
+    <string name="onboarding_voice_channel">Voix</string>
     <string name="onboarding_guided_try_instruction">Mets tes écouteurs et dis : « Auris, pause. »</string>
     <string name="onboarding_guided_try_waiting">En attente de tes écouteurs ou de ton casque…</string>
     <string name="onboarding_guided_try_listening">Écoute en cours…</string>

@@ -42,10 +42,34 @@ class VoicePlaybackIntentExecutorTest {
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver()
         val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val events = mutableListOf<GuidedTryObserver.Event>()
+        backgroundScope.launch { guidedTry.events.collect { events += it } }
+        testScheduler.runCurrent() // let the subscription land before the emission
 
         executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.runCurrent()
 
-        assertEquals(listOf(GuidedTryObserver.Event.CommandMatched), guidedTry.snapshot())
+        assertEquals(listOf(GuidedTryObserver.Event.CommandMatched), events)
+    }
+
+    @Test
+    fun `a failed pause does not tell the guided try it matched`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver()
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val events = mutableListOf<GuidedTryObserver.Event>()
+        backgroundScope.launch { guidedTry.events.collect { events += it } }
+        testScheduler.runCurrent() // let the subscription land before the emission
+        // The pause itself fails: the recognition matched, but nothing was
+        // paused, so the try must not confirm.
+        var threw: Throwable? = null
+        sinks.fakePlayback.onCall = { if (it == "pause") threw = IllegalStateException("pause failed") }
+        launch { executor.execute(VoiceIntent.Playback.Pause) }
+        // let the dispatch start and hit the throwing pause
+        Thread.sleep(100)
+        threw?.let { throw it }
+
+        assertEquals(emptyList<GuidedTryObserver.Event>(), events)
     }
 
     @Test
@@ -53,10 +77,13 @@ class VoicePlaybackIntentExecutorTest {
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver()
         val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val events = mutableListOf<GuidedTryObserver.Event>()
+        backgroundScope.launch { guidedTry.events.collect { events += it } }
+        testScheduler.runCurrent() // let the subscription land before the emission
 
         executor.execute(VoiceIntent.Playback.Resume)
 
-        assertEquals(emptyList<GuidedTryObserver.Event>(), guidedTry.snapshot())
+        assertEquals(emptyList<GuidedTryObserver.Event>(), events)
     }
 
     @Test

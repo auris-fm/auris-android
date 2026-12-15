@@ -2660,6 +2660,7 @@ Language: ko_KR
     <string name="onboarding_language_offer_title">음성 언어 선택</string>
 
     <string name="onboarding_guided_try_title">음성을 사용해 보세요</string>
+    <string name="onboarding_voice_channel">음성</string>
     <string name="onboarding_guided_try_instruction">이어폰을 착용하고 “Auris, 일시정지”라고 말해 보세요.</string>
     <string name="onboarding_guided_try_waiting">이어폰이나 헤드셋을 기다리는 중…</string>
     <string name="onboarding_guided_try_listening">듣고 있어요…</string>

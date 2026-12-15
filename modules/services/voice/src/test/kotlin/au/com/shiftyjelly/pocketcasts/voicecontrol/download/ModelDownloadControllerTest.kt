@@ -204,3 +204,54 @@ class ModelDownloadControllerTest {
         assertTrue(c.state.value is ModelDownloadState.Ready)
     }
 }
+
+/** The progress log (review round: it must be debug-level and only log when
+ *  the shown percentage actually changes, not on every job callback). */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class ModelDownloadControllerLoggingTest {
+
+    private class RecordingTree : timber.log.Timber.Tree() {
+        val lines = mutableListOf<Pair<Int, String>>()
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            lines += priority to message
+        }
+    }
+
+    @Test
+    fun `progress logs at debug level and only when the percentage changes`() = runTest {
+        val tree = RecordingTree()
+        timber.log.Timber.plant(tree)
+        try {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancelAll()
+            val controller = ModelDownloadController(
+                verifyReadyOnDisk = DiskVerifier(
+                    modelsVerified = { false },
+                    sourceLanguage = { "en" },
+                    translationAvailability = object : TranslationModelAvailability {
+                        override suspend fun isDownloaded(sourceLanguage: String) = true
+                    },
+                ),
+                missingBytes = { 1000L },
+                freeSpaceBytes = { 10_000L },
+                languageSupport = mock { on { isSupported() } doReturn true },
+                jobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler,
+                serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+                managerState = ManagerStateFn { MutableStateFlow(ModelDownloadController.DownloadProgress(0, 0)) },
+                scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher()),
+            )
+            controller.onJobStarted(totalBytes = 10_000L)
+
+            controller.onProgress(percent = 10)
+            controller.onProgress(percent = 10) // same percent again: no log
+            controller.onProgress(percent = 11)
+
+            val progressLogs = tree.lines.filter { it.second.contains("voice download progress") }
+            assertEquals(2, progressLogs.size)
+            assertTrue(progressLogs.all { it.first == android.util.Log.DEBUG })
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+}

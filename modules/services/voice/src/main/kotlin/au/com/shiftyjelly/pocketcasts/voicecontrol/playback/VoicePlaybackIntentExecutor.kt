@@ -566,7 +566,6 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         VoiceIntent.StatsQuery.SubscriptionCount -> statsQuerySink.subscriptionCount()
         VoiceIntent.StatsQuery.UnplayedTotal -> statsQuerySink.unplayedTotal()
         VoiceIntent.StatsQuery.DownloadStats -> statsQuerySink.downloadStats()
-        VoiceIntent.StatsQuery.QueueTotal -> statsQuerySink.queueTotal()
         is VoiceIntent.StatsQuery.NewEpisodes -> statsQuerySink.newEpisodes(intent.timeframe)
         VoiceIntent.StatsQuery.TimeSinceLastListen -> statsQuerySink.timeSinceLastListen()
     }
@@ -901,7 +900,6 @@ interface VoiceStatsQuerySink {
     fun subscriptionCount(): VoiceResponse.Spoken
     fun unplayedTotal(): VoiceResponse.Spoken
     fun downloadStats(): VoiceResponse.Spoken
-    fun queueTotal(): VoiceResponse.Spoken
     fun newEpisodes(timeframe: String?): VoiceResponse.Spoken
     fun timeSinceLastListen(): VoiceResponse.Spoken
 }

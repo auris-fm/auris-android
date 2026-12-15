@@ -100,26 +100,6 @@ dependencyAnalysis {
             }
         }
 
-        project(":wear") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
-
-        project(":automotive") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
-
-        project(":tv") {
-            onIncorrectConfiguration {
-                severity("warn")
-                exclude("org.jetbrains.kotlin:kotlin-stdlib")
-            }
-        }
     }
 }
 
@@ -578,5 +558,5 @@ tasks.register("aggregatedLintRelease") {
     group = "verification"
     description = "Run Lint tasks for application modules"
 
-    dependsOn(":app:lintRelease", ":automotive:lintRelease", ":tv:lintRelease", ":wear:lintRelease")
+    dependsOn(":app:lintRelease")
 }

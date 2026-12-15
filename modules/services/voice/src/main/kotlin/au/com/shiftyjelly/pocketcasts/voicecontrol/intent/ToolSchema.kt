@@ -233,7 +233,7 @@ object ToolSchema {
             "name": "stats_query",
             "description": "Query listening statistics.",
             "parameters": {
-              "action": {"type": "string", "enum": ["listening_time", "top_podcasts", "episodes_finished", "listening_streak", "subscription_count", "unplayed_total", "download_stats", "queue_total", "new_episodes", "time_since_last_listen"]},
+              "action": {"type": "string", "enum": ["listening_time", "top_podcasts", "episodes_finished", "listening_streak", "subscription_count", "unplayed_total", "download_stats", "new_episodes", "time_since_last_listen"]},
               "period": {"type": "string", "description": "Time period."},
               "timeframe": {"type": "string", "description": "Time window."}
             }

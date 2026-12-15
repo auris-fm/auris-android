@@ -84,7 +84,7 @@ steps:
     ##########
     # Optional Prototype Builds
     #
-    # Builds all modules, uploads app to FAD and Wear, Automotive and TV to S3
+    # Builds the app only and uploads it to Firebase App Distribution
     ##########
   - group: Prototype Builds
     if: "build.pull_request.id != null || build.branch == 'main'"

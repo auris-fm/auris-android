@@ -285,7 +285,7 @@ class SyncManagerImpl @Inject constructor(
             val result = handleTokenResponse(loginIdentity = loginIdentity, response = response)
             LoginResult.Success(result)
         } catch (ex: Exception) {
-            Timber.e(ex, "Failed to sign in with Pocket Casts")
+            Timber.e(ex, "Failed to sign in with Auris")
             exceptionToAuthResult(exception = ex, fallbackMessage = LR.string.error_login_failed)
         }
 
@@ -305,7 +305,7 @@ class SyncManagerImpl @Inject constructor(
             val result = handleTokenResponse(loginIdentity = LoginIdentity.PocketCasts, response = response)
             LoginResult.Success(result)
         } catch (ex: Exception) {
-            Timber.e(ex, "Failed to create a Pocket Casts account")
+            Timber.e(ex, "Failed to create an Auris account")
             exceptionToAuthResult(exception = ex, fallbackMessage = LR.string.server_login_unable_to_create_account)
         }
         trackRegister(loginResult, signInSource, flow)

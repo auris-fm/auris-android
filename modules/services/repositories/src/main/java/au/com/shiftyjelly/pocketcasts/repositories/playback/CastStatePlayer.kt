@@ -10,7 +10,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
 /**
- * A [SimpleBasePlayer] that mirrors the playback state of a [CastPlayer] (Pocket Casts'
+ * A [SimpleBasePlayer] that mirrors the playback state of a [CastPlayer] (Auris'
  * own cast implementation) into Media3's player model.
  *
  * This player is installed into the Media3 session during cast playback so that

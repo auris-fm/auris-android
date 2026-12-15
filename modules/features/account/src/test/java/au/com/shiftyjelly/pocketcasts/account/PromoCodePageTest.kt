@@ -20,11 +20,11 @@ class PromoCodePageTest {
 
     @Test
     fun `failed code offers account creation`() {
-        setContent(state(title = "Promotion Expired or Invalid", doneText = "Done", createText = "Create a Pocket Casts Account", isSignInVisible = false))
+        setContent(state(title = "Promotion Expired or Invalid", doneText = "Done", createText = "Create an Auris Account", isSignInVisible = false))
 
         composeTestRule.onNodeWithText("Promotion Expired or Invalid").assertExists()
         composeTestRule.onNodeWithText("Sign in").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Create a Pocket Casts Account").performClick()
+        composeTestRule.onNodeWithText("Create an Auris Account").performClick()
         composeTestRule.onNodeWithText("Done").performClick()
 
         assertEquals(listOf("create", "done"), clicks)

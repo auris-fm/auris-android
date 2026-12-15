@@ -109,7 +109,7 @@ enum class Feature(
     ),
     ENGAGE_SDK(
         key = "engage_sdk",
-        title = "Integrate Pocket Casts with Engage SDK",
+        title = "Integrate Auris with Engage SDK",
         defaultValue = true,
         tier = FeatureTier.Free,
         hasFirebaseRemoteFlag = true,

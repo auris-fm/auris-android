@@ -172,7 +172,9 @@ class GoogleSignInButtonViewModel @Inject constructor(
         onSuccess: (GoogleSignInState, Subscription?) -> Unit,
         onError: suspend () -> Unit,
     ) {
-        val authResult = syncManager.loginWithGoogle(
+        // The account service, not the Pocket Casts endpoint: this ID token was minted for the
+        // Auris client ID, which is the audience the service checks.
+        val authResult = syncManager.aurisSignInWithGoogle(
             idToken = idToken,
             signInSource = SignInSource.UserInitiated.Onboarding,
             flow = flow?.analyticsValue ?: OnboardingFlowType.Unknown,

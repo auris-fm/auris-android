@@ -73,6 +73,11 @@ class SignInFragment : BaseFragment() {
                     code = ""
                     viewModel.backToEmail()
                 },
+                onResendClick = {
+                    // A resend mints a new code and invalidates the one already typed.
+                    code = ""
+                    requestCode()
+                },
             )
         }
     }

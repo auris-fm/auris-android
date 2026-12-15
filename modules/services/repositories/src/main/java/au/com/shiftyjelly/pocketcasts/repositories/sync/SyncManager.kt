@@ -85,6 +85,17 @@ interface SyncManager : NamedSettingsCaller {
      * "delivered"; there is no failure result for an address, only for a request that did not reach
      * the service.
      */
+    /**
+     * Exchange a Google ID token from Credential Manager for a session.
+     *
+     * The token must have been minted for the Auris web client ID; the server checks the audience.
+     */
+    suspend fun aurisSignInWithGoogle(
+        idToken: String,
+        signInSource: SignInSource,
+        flow: OnboardingFlowType = OnboardingFlowType.Unknown,
+    ): LoginResult
+
     suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
 
     /**

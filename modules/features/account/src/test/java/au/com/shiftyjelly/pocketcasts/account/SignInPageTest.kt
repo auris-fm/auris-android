@@ -61,7 +61,8 @@ class SignInPageTest {
         )
 
         // The code step names the address it was sent to.
-        composeTestRule.onNodeWithText("test@example.com", substring = true).assertExists()
+        // The wording is spec's, and it names the code length and its lifetime.
+        composeTestRule.onNodeWithText("We sent a 6-digit code to test@example.com. It's valid for 10 minutes.").assertExists()
         composeTestRule.onNode(hasImeAction(ImeAction.Done)).assertIsFocused().performTextInput("123456")
         composeTestRule.onNode(hasImeAction(ImeAction.Done)).performImeAction()
 
@@ -87,6 +88,27 @@ class SignInPageTest {
         composeTestRule.onNodeWithText("Use a different email").performClick()
 
         assertEquals(listOf("changeEmail"), clicks)
+    }
+
+    @Test
+    fun `the code step can resend the code`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Resend code").performClick()
+
+        assertEquals(listOf("resend"), clicks)
     }
 
     @Test
@@ -117,6 +139,7 @@ class SignInPageTest {
                     // The page's one primary action: requesting a code on the email step, signing in
                     // on the code step. The test records which it was so a mix-up is visible.
                     onSignInClick = { clicks += if (pageState.isCodeStep) "signIn" else "requestCode" },
+                    onResendClick = { clicks += "resend" },
                     onChangeEmailClick = { clicks += "changeEmail" },
                 )
             }

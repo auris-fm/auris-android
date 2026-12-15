@@ -67,6 +67,7 @@ internal fun SignInPage(
     onCodeChange: (String) -> Unit,
     onSignInClick: () -> Unit,
     onChangeEmailClick: () -> Unit,
+    onResendClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fields = @Composable {
@@ -97,10 +98,11 @@ internal fun SignInPage(
     val errorText = @Composable {
         TextH40(text = state.errorText.orEmpty(), color = MaterialTheme.theme.colors.support05, modifier = Modifier.padding(top = 8.dp))
     }
-    // The code step offers the way back to the email field; the email step has no second link,
-    // because there is no separate sign-up and no password to reset.
+    // The code step offers a resend (which invalidates the previous code) and the way back to the
+    // email field. The email step has no second link: there is no separate sign-up and no password.
     val secondaryAction = @Composable {
         if (state.isCodeStep) {
+            RowTextButton(text = stringResource(LR.string.sign_in_email_code_resend), onClick = onResendClick, includePadding = false, fullWidth = false)
             RowTextButton(text = stringResource(LR.string.sign_in_email_code_change_email), onClick = onChangeEmailClick, includePadding = false, fullWidth = false)
         }
     }

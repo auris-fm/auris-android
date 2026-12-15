@@ -26,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginPocketCastsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
@@ -166,6 +167,15 @@ open class SyncServiceManager @Inject constructor(
      * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
      * reliably separate from a network failure at the call site.
      */
+    /**
+     * Exchange a Google ID token for a session (`POST /api/v1/account/google`).
+     *
+     * The token is one Credential Manager obtained for the Auris client ID, which the server checks
+     * as the audience; a token minted for another app is rejected there, not here.
+     */
+    suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
+        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+
     suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
         val response = service.aurisEmailSignInBlocking(
             AurisEmailSignInRequest(email = email, code = code),

@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.servers.sync
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
@@ -79,6 +80,24 @@ class AurisAccountRoutesTest {
         val body = recorded.body.readUtf8()
         assertTrue("the refresh token travels in the body: $body", body.contains("\"refresh_token\":\"refresh-2\""))
         assertTrue("no legacy grant_type field: $body", !body.contains("grant_type"))
+    }
+
+    @Test
+    fun `google sign-in goes to the account google route with the id token`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = "google-id-token"))
+
+        val recorded = server.takeRequest()
+        assertEquals("POST", recorded.method)
+        assertEquals("/api/v1/account/google", recorded.path)
+        val body = recorded.body.readUtf8()
+        assertTrue("the id token travels in the body: $body", body.contains("\"id_token\":\"google-id-token\""))
     }
 
     @Test

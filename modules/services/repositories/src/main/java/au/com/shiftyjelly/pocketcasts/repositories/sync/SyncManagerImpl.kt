@@ -285,6 +285,47 @@ class SyncManagerImpl @Inject constructor(
         return loginResult
     }
 
+    /**
+     * Google sign-in through the account service.
+     *
+     * Same commit as the emailed code: the session is the account, with no `/user/…` record on top.
+     */
+    override suspend fun aurisSignInWithGoogle(
+        idToken: String,
+        signInSource: SignInSource,
+        flow: OnboardingFlowType,
+    ): LoginResult {
+        val loginResult = try {
+            val session = syncServiceManager.aurisGoogleSignIn(idToken)
+            syncAccountManager.addAccount(
+                email = session.account.email.orEmpty(),
+                uuid = session.account.id,
+                refreshToken = session.refreshToken,
+                accessToken = session.accessToken,
+                loginIdentity = LoginIdentity.Google,
+            )
+            isLoggedInObservable.accept(true)
+            settings.setFullySignedOut(false)
+            settings.setLastModified(null)
+            LoginResult.Success(
+                AuthResultModel(
+                    token = session.accessToken,
+                    uuid = session.account.id,
+                    // The service does not say whether this created the account; a Google sign-in
+                    // that created one is still a first sign-in, which is what this flag drives.
+                    isNewAccount = false,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to sign in to the Auris account with Google")
+            LoginResult.Failed(message = "Could not sign in with Google. Check your connection and try again.", messageId = null)
+        }
+        trackSignIn(loginResult, signInSource, LoginIdentity.Google, flow = flow)
+        return loginResult
+    }
+
     override suspend fun loginWithEmailAndPassword(
         email: String,
         password: String,

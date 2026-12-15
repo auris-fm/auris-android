@@ -148,6 +148,42 @@ class AurisEmailCodeSignInTest {
     }
 
     @Test
+    fun `a Google id token is exchanged for a stored session`() = runBlocking {
+        val h = Harness()
+        whenever(h.service.aurisGoogleSignIn(any())).thenReturn(session())
+
+        val result = h.manager.aurisSignInWithGoogle(
+            idToken = "google-id-token",
+            signInSource = SignInSource.UserInitiated.Onboarding,
+        )
+
+        assertTrue("the sign-in succeeded", result is LoginResult.Success)
+        verify(h.service).aurisGoogleSignIn("google-id-token")
+        // The session is the account: no second call to fetch a user record, and the tokens are stored.
+        verify(h.accounts).addAccount(
+            email = org.mockito.kotlin.eq("person@example.com"),
+            uuid = org.mockito.kotlin.eq("account-1"),
+            refreshToken = org.mockito.kotlin.any(),
+            accessToken = org.mockito.kotlin.any(),
+            loginIdentity = org.mockito.kotlin.eq(LoginIdentity.Google),
+        )
+    }
+
+    @Test
+    fun `a rejected Google token stores nothing`() = runBlocking {
+        val h = Harness()
+        whenever(h.service.aurisGoogleSignIn(any())).thenAnswer {
+            // A token minted for another app fails the audience check with a 401.
+            throw HttpException(Response.error<Any>(401, """{"error":"invalid_token"}""".toResponseBody()))
+        }
+
+        val result = h.manager.aurisSignInWithGoogle("wrong-audience", SignInSource.UserInitiated.Onboarding)
+
+        assertTrue(result is LoginResult.Failed)
+        verify(h.accounts, never()).addAccount(any(), any(), any(), any(), any())
+    }
+
+    @Test
     fun `a code request reports accepted without claiming the address exists`() = runBlocking {
         val h = Harness()
 

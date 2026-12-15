@@ -31,6 +31,31 @@ for key in $KEYS; do
   [ "$(grep -c "key: $key\$" $PR_OUT)" = 1 ]; check "PR branch: $key appears exactly once" $?
 done
 
+# every step carries a timeout: an unbounded step holds an agent slot forever and queues
+# everything behind it (BK 413's lint ran 5h, BK 448's voice tests 10h, both slots gone)
+python3 - "$DIR/../pipeline.hosted.yml" <<'PY'
+import sys, re
+path = sys.argv[1]
+lines = open(path).read().splitlines()
+missing = []
+in_step, label, has_timeout = False, None, False
+def close():
+    if in_step and label and not has_timeout:
+        missing.append(label)
+for line in lines:
+    if re.match(r"^  - label: ", line):
+        close()
+        in_step, label, has_timeout = True, line.split("label:", 1)[1].strip().strip('"'), False
+    elif in_step and re.match(r"^    timeout_in_minutes: [0-9]+$", line):
+        has_timeout = True
+close()
+if missing:
+    print("steps without timeout_in_minutes: " + ", ".join(missing))
+    sys.exit(1)
+sys.exit(0)
+PY
+check "every hosted step has a timeout_in_minutes" $?
+
 # override on a queue branch: every step on the merge queue
 [ "$(grep "queue: auris-android-merge" $Q_OUT | grep -vc "^[[:space:]]*#")" = 5 ]
 check "queue branch: all five steps on auris-android-merge" $?

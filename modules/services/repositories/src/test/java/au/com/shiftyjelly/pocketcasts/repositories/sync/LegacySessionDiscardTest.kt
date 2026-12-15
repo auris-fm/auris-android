@@ -41,6 +41,16 @@ class LegacySessionDiscardTest {
     }
 
     @Test
+    fun `the discard works before any activity exists`() {
+        // It runs from Application.onCreate, which is the only place that is reached when a sync
+        // worker, the media service or a notification starts the process with no activity running.
+        // The manager therefore cannot depend on activity- or UI-scoped state to do its work.
+        val (manager, _) = managerWith(listOf(account))
+
+        assertEquals(1, manager.discardLegacySession())
+    }
+
+    @Test
     fun `a stored Pocket Casts session is discarded on start`() {
         val (manager, accountManager) = managerWith(listOf(account))
 
@@ -68,6 +78,57 @@ class LegacySessionDiscardTest {
             .thenReturn(emptyArray<Account>())
 
         assertFalse("nothing is signed in after the discard", manager.isLoggedIn())
+    }
+
+    @Test
+    fun `an Auris session survives a restart`() {
+        val (manager, accountManager) = managerWith(listOf(account))
+        // The account service wrote this session; its mark is what the discard must respect.
+        whenever(accountManager.getUserData(account, AccountConstants.AURIS_SESSION_KEY)).thenReturn("1")
+
+        assertEquals("an Auris session is never discarded", 0, manager.discardLegacySession())
+        // A restart is the same call again, on the same store: still nothing to remove.
+        assertEquals("nor on the next launch", 0, manager.discardLegacySession())
+
+        verify(accountManager, never()).removeAccountExplicitly(org.mockito.kotlin.any())
+    }
+
+    @Test
+    fun `a legacy and an Auris account side by side removes only the legacy one`() {
+        val auris = Account("new@example.com", AccountConstants.ACCOUNT_TYPE)
+        val (manager, accountManager) = managerWith(listOf(account, auris))
+        whenever(accountManager.getUserData(auris, AccountConstants.AURIS_SESSION_KEY)).thenReturn("1")
+
+        assertEquals(1, manager.discardLegacySession())
+
+        verify(accountManager).removeAccountExplicitly(account)
+        verify(accountManager, never()).removeAccountExplicitly(auris)
+    }
+
+    @Test
+    fun `the account service marks the sessions it creates`() {
+        val (manager, accountManager) = managerWith(emptyList())
+        whenever(
+            accountManager.addAccountExplicitly(org.mockito.kotlin.any(), org.mockito.kotlin.anyOrNull(), org.mockito.kotlin.anyOrNull()),
+        ).thenReturn(true)
+
+        manager.addAccount(
+            email = "new@example.com",
+            uuid = "uuid-1",
+            refreshToken = au.com.shiftyjelly.pocketcasts.preferences.RefreshToken("r"),
+            accessToken = au.com.shiftyjelly.pocketcasts.preferences.AccessToken("a"),
+            loginIdentity = au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity.Google,
+        )
+
+        // The mark rides on the account at creation, so an Auris session is identifiable from the
+        // moment it exists -- not by a later migration step that could be missed.
+        val bundle = org.mockito.kotlin.argumentCaptor<android.os.Bundle>()
+        verify(accountManager).addAccountExplicitly(
+            org.mockito.kotlin.any(),
+            org.mockito.kotlin.anyOrNull(),
+            bundle.capture(),
+        )
+        assertEquals("1", bundle.firstValue.getString(AccountConstants.AURIS_SESSION_KEY))
     }
 
     @Test

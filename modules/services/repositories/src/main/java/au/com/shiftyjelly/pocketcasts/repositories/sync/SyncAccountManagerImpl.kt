@@ -134,6 +134,8 @@ open class SyncAccountManagerImpl @Inject constructor(
                 AccountConstants.SignInType.Tokens.value,
             )
             putString(AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
+            // The account service issues this session, so it survives the legacy discard forever.
+            putString(AccountConstants.AURIS_SESSION_KEY, "1")
         }
         val accountAdded = accountManager.addAccountExplicitly(account, refreshToken.value, userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
@@ -147,20 +149,25 @@ open class SyncAccountManagerImpl @Inject constructor(
     }
 
     /**
-     * Removes a Pocket Casts session found on start, and reports how many it removed.
+     * Removes Pocket Casts sessions left on the device by a previous install, returning how many.
      *
-     * Every account on a device that has not yet signed in under this build is a legacy one: its
-     * tokens came from the Server's token route, which the account service replaced, so it cannot
-     * be renewed and every call it authorizes fails. Keeping it would leave the app "signed in" to
-     * nothing, and signing it out silently on first use would look like a crash to the user.
+     * Every such session predates the account service: its tokens came from the Server's token
+     * route, so its refresh token cannot be renewed and every call it authorizes fails. Keeping it
+     * would leave the app "signed in" to nothing.
+     *
+     * Only accounts WITHOUT [AccountConstants.AURIS_SESSION_KEY] are removed, and the mark is
+     * written when an account-service session is created. A coarser test — every account, or "the
+     * first launch after upgrade" — would sign every user out on the next launch, which is a worse
+     * bug than the one this fixes.
      *
      * Only the account entry is removed. Podcasts, progress and downloads live on the device and
      * are not this session's to delete.
      */
     override fun discardLegacySession(): Int {
-        val accounts = accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE)
+        val legacy = accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE)
+            .filter { accountManager.getUserData(it, AccountConstants.AURIS_SESSION_KEY) == null }
         var removed = 0
-        accounts.forEach { account ->
+        legacy.forEach { account ->
             if (accountManager.removeAccountExplicitly(account)) removed++
         }
         if (removed > 0) {

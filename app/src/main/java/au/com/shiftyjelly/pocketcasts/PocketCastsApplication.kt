@@ -17,6 +17,7 @@ import au.com.shiftyjelly.pocketcasts.engage.EngageSdkBridge
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextDao
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewExceptionHandler
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
@@ -168,6 +169,8 @@ class PocketCastsApplication :
 
     @Inject lateinit var whatsNewManager: Lazy<WhatsNewManager>
 
+    @Inject lateinit var syncManager: SyncManager
+
     override fun onCreate() {
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
@@ -187,6 +190,12 @@ class PocketCastsApplication :
         }
 
         super.onCreate()
+
+        // Before anything can read the account: a Pocket Casts session left by a previous install
+        // cannot be renewed under the account service, so it is removed here rather than in the
+        // activity. Sync workers, the media service and notifications can start this process
+        // without any activity running, and they would serve the dead session first.
+        syncManager.discardLegacySession()
 
         PlaybackServiceToggle.ensureCorrectServiceEnabled(this)
 

@@ -15,24 +15,27 @@ import org.junit.Assert.assertFalse
  * The sweep runs over EVERY res/values* XML of every module the settings file
  * includes, so a future upstream merge that reintroduces the old name under a
  * renamed key goes red. The match is NBSP/narrow-no-break-space aware and
- * case-insensitive, and covers strings, plurals items and string-array items.
- *
- * Until the tv/automotive/wear sources leave the tree entirely, those modules
- * are exempt: they are not built and their sources are kept only so upstream
- * merges stay clean.
+ * case-insensitive, and covers <string> values plus the <item> children of
+ * <plurals> and <string-array> (reported under the parent's name — the items
+ * themselves carry no name attribute).
  */
 class AppNameRenameTest {
 
     companion object {
         private val OLD_NAME = Regex("Pocket[\\s\u00A0\u202F]Casts", RegexOption.IGNORE_CASE)
 
-        /** Modules kept in the tree but not built; exempt until their sources go. */
-        private val exemptModules = setOf("wear", "automotive", "tv")
-
-        private val ENTRY = Regex(
-            """<(string|item)[^>]*name="([^"]+)"[^>]*>(.*?)</\1>""",
+        private val STRING_ENTRY = Regex(
+            """<string\s[^>]*name="([^"]+)"[^>]*>(.*?)</string>""",
             RegexOption.DOT_MATCHES_ALL,
         )
+
+        /** <plurals> and <string-array> groups; their <item> children have no name. */
+        private val GROUP_ENTRY = Regex(
+            """<(plurals|string-array)\s[^>]*name="([^"]+)"[^>]*>(.*?)</\1>""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+
+        private val ITEM = Regex("""<item[^>]*>(.*?)</item>""", RegexOption.DOT_MATCHES_ALL)
 
         /** Parses `include(":path")` entries from a settings.gradle.kts body. */
         fun includedModules(settingsText: String): List<String> =
@@ -48,7 +51,6 @@ class AppNameRenameTest {
         fun sweep(repoRoot: File, modules: List<String>): List<String> {
             val offenders = mutableListOf<String>()
             for (module in modules) {
-                if (module.substringAfterLast(':') in exemptModules) continue
                 val moduleDir = File(repoRoot, module.replace(':', '/'))
                 val resDirs = moduleDir.walkTopDown()
                     .filter { it.isDirectory && it.name.startsWith("values") && it.parentFile?.name == "res" }
@@ -56,13 +58,16 @@ class AppNameRenameTest {
                 for (dir in resDirs) {
                     dir.listFiles { f -> f.isFile && f.extension == "xml" }.orEmpty().forEach { file ->
                         val text = file.readText()
-                        for (match in ENTRY.findAll(text)) {
-                            val key = match.groupValues[2]
-                            val value = match.groupValues[3]
-                            if (key in heldKeys) continue
+                        fun flag(key: String, value: String) {
+                            if (key in heldKeys) return
                             if (OLD_NAME.containsMatchIn(value)) {
                                 offenders += "${module}/${file.relativeTo(repoRoot)}: $key"
                             }
+                        }
+                        for (match in STRING_ENTRY.findAll(text)) flag(match.groupValues[1], match.groupValues[2])
+                        for (match in GROUP_ENTRY.findAll(text)) {
+                            val parentName = match.groupValues[2]
+                            for (item in ITEM.findAll(match.groupValues[3])) flag(parentName, item.groupValues[1])
                         }
                     }
                 }
@@ -134,8 +139,8 @@ class AppNameRenameTest {
     @Test
     fun heldKeys_stillSayPocketCasts() {
         val default = File(root, "modules/services/localization/src/main/res/values/strings.xml")
-        val entries = ENTRY.findAll(default.readText())
-            .map { it.groupValues[2] to it.groupValues[3] }
+        val entries = STRING_ENTRY.findAll(default.readText())
+            .map { it.groupValues[1] to it.groupValues[2] }
             .toMap()
         val missing = heldKeys.filter { it !in entries }
         val notSaying = heldKeys.filter { key -> entries[key]?.let { !OLD_NAME.containsMatchIn(it) } == true }
@@ -152,19 +157,36 @@ class AppNameRenameTest {
             """
             <resources>
                 <string name="app_name">Pocket Casts</string>
+                <plurals name="dirty_items">
+                    <item quantity="one">One Pocket Casts item</item>
+                    <item quantity="other">%d clean items</item>
+                </plurals>
                 <plurals name="clean_items">
                     <item quantity="one">One Auris item</item>
                 </plurals>
+                <string-array name="dirty_array">
+                    <item>Pocket Casts</item>
+                    <item>Auris</item>
+                </string-array>
             </resources>
             """.trimIndent(),
         )
         val modules = listOf(":fixturemod")
         val offenders = sweep(fixtureRoot, modules)
         assertTrue(
-            "the fixture carrying the old name must fail: $offenders",
+            "the fixture string carrying the old name must fail: $offenders",
             offenders.any { it.endsWith(": app_name") },
         )
-        // The plurals item with the new name must not be flagged.
+        // A plurals item has no name of its own: the PARENT must be flagged.
+        assertTrue(
+            "the dirty plurals parent must be flagged: $offenders",
+            offenders.any { it.endsWith(": dirty_items") },
+        )
+        assertTrue(
+            "the dirty string-array parent must be flagged: $offenders",
+            offenders.any { it.endsWith(": dirty_array") },
+        )
+        // The plurals whose items are clean must not be flagged.
         assertTrue(offenders.none { it.contains("clean_items") })
     }
 

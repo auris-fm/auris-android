@@ -24,6 +24,8 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.login.ExchangeSonosResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginGoogleRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginPocketCastsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.register.RegisterRequest
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
@@ -131,6 +133,17 @@ open class SyncServiceManager @Inject constructor(
         val request = LoginTokenRequest(refreshToken = refreshToken)
         return service.loginToken(request)
     }
+
+    /**
+     * Refresh the Auris account session (`POST /api/v1/account/refresh`,
+     * docs/specs/accounts.md#tokens). The answer carries a rotated refresh token: store it, because
+     * replaying the old one revokes the whole chain.
+     *
+     * This replaces [loginToken]'s `/user/token` for every issuer-side refresh; `/user/token` is a
+     * Pocket Casts account call and goes away with the rest of Task 1.
+     */
+    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
+        service.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
 
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse {
         val request = DeviceAuthorizeRequest(scope = scope)

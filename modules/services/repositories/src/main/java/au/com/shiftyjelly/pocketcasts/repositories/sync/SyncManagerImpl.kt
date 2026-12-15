@@ -166,19 +166,16 @@ class SyncManagerImpl @Inject constructor(
     private suspend fun fetchAccessToken(account: Account): AccessToken {
         val refreshToken = syncAccountManager.getRefreshToken(account) ?: throw RefreshTokenExpiredException()
         return try {
-            val signInType = syncAccountManager.getSignInType(account)
-            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Fetching the access token, SignInType: $signInType")
-            val tokenResponse = downloadTokens(
-                email = account.name,
-                refreshToken = refreshToken,
-                signInType = signInType,
-            )
+            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refreshing the account session")
+            // The Auris account service issues the session (docs/specs/accounts.md#tokens). This is a
+            // rotation: the new refresh token replaces the one just used, or the next refresh replays
+            // a spent token and the server revokes the chain.
+            val session = syncServiceManager.aurisRefresh(refreshToken)
 
-            // update the refresh token as the expiry may have been increased
-            syncAccountManager.setRefreshToken(tokenResponse.refreshToken)
+            syncAccountManager.setRefreshToken(session.refreshToken)
 
-            syncAccountManager.setAccessToken(tokenResponse.accessToken)
-            tokenResponse.accessToken
+            syncAccountManager.setAccessToken(session.accessToken)
+            session.accessToken
         } catch (ex: Exception) {
             LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, ex, "Unable to fetch access token.")
             if (isHttpClientError(ex)) {

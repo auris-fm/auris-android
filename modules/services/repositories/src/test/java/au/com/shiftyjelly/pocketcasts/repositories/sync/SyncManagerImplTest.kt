@@ -202,24 +202,24 @@ class SyncManagerImplTest {
 
     @Test
     fun `deleting the account fires account deleted event when the server reports success`() = runTest {
-        val response = UserChangeResponse(success = true, message = null)
+        val response = retrofit2.Response.success<Unit>(null)
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.deleteAccount(AccessToken("access-token"))).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(AccessToken("access-token"))).thenReturn(response)
 
-        assertEquals(response, syncManager.deleteAccount())
+        assertEquals(true, syncManager.deleteAccount().success)
         assertEquals(UserAccountDeletedEvent, eventSink.pollEvent())
         assertTrue(eventSink.isEmpty())
     }
 
     @Test
     fun `deleting the account fires no event when the server reports failure`() = runTest {
-        val response = UserChangeResponse(success = false, message = "error")
+        val response = retrofit2.Response.error<Unit>(403, "".toResponseBody(null))
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.deleteAccount(AccessToken("access-token"))).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(AccessToken("access-token"))).thenReturn(response)
 
-        assertEquals(response, syncManager.deleteAccount())
+        assertEquals(false, syncManager.deleteAccount().success)
         assertTrue(eventSink.isEmpty())
     }
 

@@ -180,6 +180,13 @@ open class SyncServiceManager @Inject constructor(
 
     suspend fun deleteAccount(token: AccessToken): UserChangeResponse = service.deleteAccount(addBearer(token))
 
+    /**
+     * Deletes the Auris account (`DELETE /api/v1/account`, docs/specs/accounts.md).
+     *
+     * The route answers `204 No Content`, so there is no body to read: success is the status code.
+     */
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = service.aurisDeleteAccount(addBearer(token))
+
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)
         return service.updatePassword(authorization = addBearer(token), request = request)

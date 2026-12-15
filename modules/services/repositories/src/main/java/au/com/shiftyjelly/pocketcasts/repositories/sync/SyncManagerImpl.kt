@@ -131,9 +131,16 @@ class SyncManagerImpl @Inject constructor(
     }
 
     override suspend fun deleteAccount(): UserChangeResponse {
-        val result = getCacheTokenOrLogin { token ->
-            syncServiceManager.deleteAccount(token)
+        // The Auris account service owns this account: /user/delete would ask Pocket Casts to
+        // delete an account it does not have, leaving the real one alive. The route answers 204,
+        // so the outcome is the status code and not a body.
+        val outcome = getCacheTokenOrLogin { token ->
+            syncServiceManager.aurisDeleteAccount(token)
         }
+        val result = UserChangeResponse(
+            success = outcome.isSuccessful,
+            message = if (outcome.isSuccessful) null else "HTTP ${outcome.code()}",
+        )
         if (result.success == true) {
             eventHorizon.track(UserAccountDeletedEvent)
         }

@@ -64,6 +64,7 @@ class OpmlImportTask @AssistedInject constructor(
     private val eventHorizon: EventHorizon,
     private val onboardingNotificationManager: OnboardingNotificationManager,
     private val settings: Settings,
+    private val pickRecorder: StepFivePickRecorder,
 ) : CoroutineWorker(context, parameters) {
 
     companion object {
@@ -71,11 +72,13 @@ class OpmlImportTask @AssistedInject constructor(
         private const val INPUT_URL = "INPUT_URL"
         private const val INPUT_ONBOARDING_PICKS = "INPUT_ONBOARDING_PICKS"
 
-        /** Merges the podcasts an OPML import subscribed with the picks already
-         *  recorded at step 5, distinct and order-stable. */
-        internal fun mergedStepFivePicks(current: String, imported: List<String>): String =
-            (current.split(',').filter { it.isNotBlank() } + imported).distinct().joinToString(",")
         private const val WORKER_TAG = "OpmlImportTask.Tag"
+
+        /** True when an import landing via deep link should count as step-5
+         *  picks: the intro flow is still in progress exactly when a saved
+         *  intro step exists. */
+        fun shouldRecordOnboardingPicks(storedIntroStep: String): Boolean =
+            storedIntroStep.isNotBlank()
 
         /** [recordOnboardingPicks] marks an import started from the intro flow's
          *  step 5: every podcast it subscribes counts as a step-5 pick, so the
@@ -138,12 +141,7 @@ class OpmlImportTask @AssistedInject constructor(
                 // Fresh-install onboarding: everything now subscribed came from
                 // this import, so it is all step-5 picks (merged with any made
                 // earlier in the flow).
-                val imported = podcastManager.findSubscribedBlocking().map { it.uuid }
-                settings.onboardingStepFivePodcastUuids.set(
-                    mergedStepFivePicks(settings.onboardingStepFivePodcastUuids.value, imported),
-                    updateModifiedAt = false,
-                    commit = false,
-                )
+                pickRecorder.record()
             }
 
             CoroutineScope(Dispatchers.Main).launch {

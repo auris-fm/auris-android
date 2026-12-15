@@ -1,9 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.account.viewmodel
 
-import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.localization.helper.tryToLocalise
 import au.com.shiftyjelly.pocketcasts.preferences.Settings

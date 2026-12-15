@@ -1,10 +1,10 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations
 
-import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import android.content.Context
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.FolderItem

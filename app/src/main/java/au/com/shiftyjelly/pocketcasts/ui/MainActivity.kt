@@ -1979,7 +1979,14 @@ class MainActivity :
 
                 is OpmlImportDeepLink -> {
                     closePlayer()
-                    OpmlImportTask.run(deepLink.uri, this)
+                    // Step 5's "open the exported file in Auris" path comes back
+                    // through this deep link; while the intro flow is in progress
+                    // the imported podcasts are step-5 picks.
+                    OpmlImportTask.run(
+                        deepLink.uri,
+                        this,
+                        recordOnboardingPicks = OpmlImportTask.shouldRecordOnboardingPicks(settings.onboardingIntroStep.value),
+                    )
                 }
 
                 is ImportDeepLink -> {

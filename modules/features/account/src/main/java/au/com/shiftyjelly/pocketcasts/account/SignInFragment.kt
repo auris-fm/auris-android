@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.fragment.app.viewModels
 import androidx.navigation.fragment.findNavController
@@ -35,19 +36,24 @@ class SignInFragment : BaseFragment() {
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val form = form
             var email by rememberSaveable { mutableStateOf("") }
-            var password by rememberSaveable { mutableStateOf("") }
+            var code by rememberSaveable { mutableStateOf("") }
+            val step by viewModel.step.observeAsState()
             LaunchedEffect(Unit) {
                 if (email.isNotEmpty()) viewModel.updateEmail(email)
-                if (password.isNotEmpty()) viewModel.updatePassword(password)
+                if (code.isNotEmpty()) viewModel.updateCode(code)
             }
             SignInPage(
                 state = SignInPageState(
                     isCar = isCar,
                     isLandscape = isLandscape,
                     email = email,
-                    password = password,
+                    code = code,
+                    isCodeStep = step == SignInViewModel.Step.Code,
                     isEmailValid = !form.isEmailInvalid,
-                    isFormValid = !form.isEmailInvalid && !form.isPasswordInvalid,
+                    isFormValid = when (step) {
+                        SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
+                        else -> !form.isEmailInvalid
+                    },
                     isLoading = form.isLoading,
                     isProgressVisible = form.isProgressVisible,
                     errorText = form.errorText,
@@ -56,12 +62,17 @@ class SignInFragment : BaseFragment() {
                     email = it
                     viewModel.updateEmail(it)
                 },
-                onPasswordChange = {
-                    password = it
-                    viewModel.updatePassword(it)
+                onCodeChange = {
+                    code = it
+                    viewModel.updateCode(it)
                 },
-                onSignInClick = ::signIn,
-                onForgotPasswordClick = { findNavController().navigate(R.id.action_signInFragment_to_resetPasswordFragment) },
+                onSignInClick = {
+                    if (step == SignInViewModel.Step.Code) signIn() else requestCode()
+                },
+                onChangeEmailClick = {
+                    code = ""
+                    viewModel.backToEmail()
+                },
             )
         }
     }
@@ -76,20 +87,20 @@ class SignInFragment : BaseFragment() {
         viewModel.signInState.observe(viewLifecycleOwner) {
             when (it) {
                 is SignInState.Empty -> {
-                    updateForm(invalidEmail = false, invalidPwd = false, loading = false)
+                    updateForm(invalidEmail = false, invalidCode = false, loading = false)
                 }
 
                 is SignInState.Failure -> {
                     form = form.copy(isProgressVisible = false)
 
                     val invalidEmail = it.errors.contains(SignInError.INVALID_EMAIL)
-                    val invalidPwd = it.errors.contains(SignInError.INVALID_PASSWORD)
+                    val invalidCode = it.errors.contains(SignInError.INVALID_CODE)
                     val serverFail = it.errors.contains(SignInError.SERVER)
 
-                    updateForm(invalidEmail, invalidPwd, loading = false)
+                    updateForm(invalidEmail, invalidCode, loading = false)
 
                     if (serverFail) {
-                        val error = it.message ?: "Check your email and password"
+                        val error = it.message ?: "Check your connection and try again"
                         form = form.copy(errorText = error)
                         viewModel.clearServerError()
                     }
@@ -98,7 +109,7 @@ class SignInFragment : BaseFragment() {
                 is SignInState.Loading -> {
                     form = form.copy(errorText = form.errorText?.let { "" }, isProgressVisible = true)
 
-                    updateForm(invalidEmail = false, invalidPwd = false, loading = true)
+                    updateForm(invalidEmail = false, invalidCode = false, loading = true)
                 }
 
                 is SignInState.Success -> {
@@ -120,6 +131,13 @@ class SignInFragment : BaseFragment() {
         viewModel.signIn()
     }
 
+    private fun requestCode() {
+        val view = view ?: return
+        form = form.copy(isProgressVisible = true)
+        UiUtil.hideKeyboard(view)
+        viewModel.requestCode()
+    }
+
     override fun onPause() {
         super.onPause()
 
@@ -127,14 +145,14 @@ class SignInFragment : BaseFragment() {
         UiUtil.hideKeyboard(view)
     }
 
-    private fun updateForm(invalidEmail: Boolean, invalidPwd: Boolean, loading: Boolean) {
-        form = form.copy(isEmailInvalid = invalidEmail, isPasswordInvalid = invalidPwd, isLoading = loading)
+    private fun updateForm(invalidEmail: Boolean, invalidCode: Boolean, loading: Boolean) {
+        form = form.copy(isEmailInvalid = invalidEmail, isCodeInvalid = invalidCode, isLoading = loading)
     }
 }
 
 private data class SignInForm(
     val isEmailInvalid: Boolean = false,
-    val isPasswordInvalid: Boolean = false,
+    val isCodeInvalid: Boolean = false,
     val isLoading: Boolean = false,
     val isProgressVisible: Boolean = false,
     val errorText: String? = null,

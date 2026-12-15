@@ -80,10 +80,10 @@ interface SyncManager : NamedSettingsCaller {
     /**
      * Ask the account service to email a sign-in code to [email].
      *
-     * Returns normally for any answer the service gives for a valid request, including its `202`
-     * for an address that is unknown to it: the endpoint deliberately reveals nothing about which
-     * addresses have accounts, so "we sent it" and "you do not exist" are the same answer and the
-     * caller must not distinguish them either.
+     * Returns normally for any answer the service gives for a valid request. The service answers
+     * `202` even when a send limit stopped it mailing anything, so a `202` means "accepted", not
+     * "delivered"; there is no failure result for an address, only for a request that did not reach
+     * the service.
      */
     suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
 

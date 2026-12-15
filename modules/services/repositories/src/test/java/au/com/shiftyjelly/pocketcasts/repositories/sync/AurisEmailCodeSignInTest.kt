@@ -106,6 +106,30 @@ class AurisEmailCodeSignInTest {
     }
 
     @Test
+    fun `only the invalid_code answer is reported as a wrong code`() = runBlocking {
+        // A 401 is also what a bad token gets. Telling the user their code is wrong because the
+        // route answered 401 for some other reason sends them to re-request a code that was fine.
+        val h = Harness()
+        whenever(h.service.aurisEmailSignIn(any(), any())).thenAnswer {
+            throw HttpException(
+                Response.error<Any>(401, """{"error":"unauthorized"}""".toResponseBody()),
+            )
+        }
+
+        val result = h.manager.aurisSignInWithEmailCode(
+            "person@example.com",
+            "123456",
+            SignInSource.UserInitiated.SignInViewModel,
+        )
+
+        val message = (result as LoginResult.Failed).message
+        assertTrue(
+            "a 401 that is not invalid_code must not blame the code: $message",
+            !message.contains("code is not right", ignoreCase = true),
+        )
+    }
+
+    @Test
     fun `the address the service returns wins over the one typed`() = runBlocking {
         // The service is the authority on the account's address (it is the sign-up path too); a
         // typed address kept verbatim would show a different email than the account actually has.
@@ -133,7 +157,7 @@ class AurisEmailCodeSignInTest {
     }
 
     @Test
-    fun `a code request that cannot reach the service says so, and nothing about the address`() = runBlocking {
+    fun `a code request that cannot reach the service reports a failed request, not a bad address`() = runBlocking {
         val h = Harness()
         whenever(h.service.aurisEmailCode(any())).thenAnswer {
             throw java.net.UnknownHostException("network unreachable")
@@ -143,11 +167,14 @@ class AurisEmailCodeSignInTest {
 
         assertTrue("a failed request is a failure", result is CodeRequestResult.Failed)
         val message = (result as CodeRequestResult.Failed).message
-        // The endpoint answers 202 for unknown addresses on purpose; the app must never imply it
-        // learned something about the account from a failed send.
+        // The address is not something this call can be wrong about: an unknown email is the
+        // sign-up path, and a send limit is invisible through this endpoint. The failure is the
+        // request, and the message must not suggest otherwise.
         assertTrue(
             "the message is about the request, not the address: $message",
-            !message.contains("account", ignoreCase = true) && !message.contains("exist", ignoreCase = true),
+            !message.contains("account", ignoreCase = true) &&
+                !message.contains("exist", ignoreCase = true) &&
+                !message.contains("registered", ignoreCase = true),
         )
     }
 }

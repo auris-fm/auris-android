@@ -4,9 +4,9 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
  * What came back from asking the account service to email a sign-in code.
  *
  * Deliberately not a success/failure about the *address*. `POST /api/v1/account/email-code` answers
- * `202` whether or not the address has an account — that is how it avoids becoming a way to discover
- * which emails are registered — so the app cannot tell, and must not pretend to. [Requested] means
- * the service accepted our request; the screen shows the code entry step either way.
+ * `202` even when it sends nothing, because a request can exceed the send limits, so a `202` does not
+ * promise a code was mailed. [Requested] means the service accepted our request; the screen shows the
+ * code entry step either way, and offers a resend rather than claiming a delivery it cannot confirm.
  */
 sealed class CodeRequestResult {
     /** The service accepted the request. A code may reach the address; we are not told whether one will. */

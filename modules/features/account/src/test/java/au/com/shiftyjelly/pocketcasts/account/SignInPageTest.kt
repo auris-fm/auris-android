@@ -32,33 +32,70 @@ class SignInPageTest {
     private val clicks = mutableListOf<String>()
 
     @Test
-    fun `valid form signs in, shows the error and opens forgot password`() {
-        setContent(SignInPageState(isCar = false, isLandscape = false, email = "test@example.com", password = "abcdef12", isEmailValid = true, isFormValid = true, isLoading = false, isProgressVisible = false, errorText = "Incorrect password"))
+    fun `the email step asks for a code, and offers no password reset`() {
+        setContent(SignInPageState(isCar = false, isLandscape = false, email = "test@example.com", isEmailValid = true, isFormValid = true, isLoading = false, isProgressVisible = false, errorText = "Could not send the code"))
 
-        composeTestRule.onNodeWithText("Incorrect password").assertExists()
-        composeTestRule.onNodeWithText("Sign in").assertIsEnabled().performClick()
-        composeTestRule.onNodeWithText("I forgot my password").performClick()
+        composeTestRule.onNodeWithText("Could not send the code").assertExists()
+        composeTestRule.onNodeWithText("Continue with email").assertIsEnabled().performClick()
 
-        assertEquals(listOf("signIn", "forgot"), clicks)
+        assertEquals(listOf("requestCode"), clicks)
+        // There is no password to reset and no separate sign-up, so the link is gone from the screen.
+        composeTestRule.onAllNodesWithText("I forgot my password").assertCountEquals(0)
     }
 
     @Test
-    fun `typing updates the fields and the keyboard actions move focus and sign in`() {
-        setContent(SignInPageState(isCar = false, isLandscape = false, email = "", password = "", isEmailValid = false, isFormValid = false, isLoading = false, isProgressVisible = false, errorText = null))
+    fun `the code step accepts six digits and signs in`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                code = "",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
 
-        composeTestRule.onNode(hasImeAction(ImeAction.Next)).performTextInput("test@example.com")
-        composeTestRule.onNode(hasImeAction(ImeAction.Next)).performImeAction()
-        composeTestRule.onNode(hasImeAction(ImeAction.Done)).assertIsFocused().performTextInput("abcdef12")
+        // The code step names the address it was sent to.
+        composeTestRule.onNodeWithText("test@example.com", substring = true).assertExists()
+        composeTestRule.onNode(hasImeAction(ImeAction.Done)).assertIsFocused().performTextInput("123456")
         composeTestRule.onNode(hasImeAction(ImeAction.Done)).performImeAction()
 
-        assertEquals(listOf("email:test@example.com", "password:abcdef12", "signIn"), clicks)
+        assertEquals(listOf("code:123456", "signIn"), clicks)
+    }
+
+    @Test
+    fun `the code step can go back to the email field`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = true,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Use a different email").performClick()
+
+        assertEquals(listOf("changeEmail"), clicks)
     }
 
     @Test
     fun `invalid form disables sign in and car shows the title`() {
-        setContent(SignInPageState(isCar = true, isLandscape = true, email = "", password = "", isEmailValid = false, isFormValid = false, isLoading = false, isProgressVisible = false, errorText = null))
+        setContent(SignInPageState(isCar = true, isLandscape = true, email = "", isEmailValid = false, isFormValid = false, isLoading = false, isProgressVisible = false, errorText = null))
 
-        composeTestRule.onAllNodesWithText("Sign in").assertCountEquals(2)[1].assertIsNotEnabled().performClick()
+        // The email step's button, not a "Sign in" title: the title text is unchanged from the car
+        // layout, but the submit label is now the email step's own.
+        composeTestRule.onNodeWithText("Continue with email").assertIsNotEnabled().performClick()
 
         assertEquals(emptyList<String>(), clicks)
     }
@@ -73,12 +110,14 @@ class SignInPageTest {
                         clicks += "email:$it"
                         pageState = pageState.copy(email = it)
                     },
-                    onPasswordChange = {
-                        clicks += "password:$it"
-                        pageState = pageState.copy(password = it)
+                    onCodeChange = {
+                        clicks += "code:$it"
+                        pageState = pageState.copy(code = it)
                     },
-                    onSignInClick = { clicks += "signIn" },
-                    onForgotPasswordClick = { clicks += "forgot" },
+                    // The page's one primary action: requesting a code on the email step, signing in
+                    // on the code step. The test records which it was so a mix-up is visible.
+                    onSignInClick = { clicks += if (pageState.isCodeStep) "signIn" else "requestCode" },
+                    onChangeEmailClick = { clicks += "changeEmail" },
                 )
             }
         }

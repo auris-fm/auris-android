@@ -109,6 +109,8 @@ class SyncManagerImpl @Inject constructor(
     override fun discardLegacySession(): Int = syncAccountManager.discardLegacySession()
 
     private companion object {
+        /** The account service's error code for a wrong or expired emailed code. */
+        const val AURIS_INVALID_CODE = "invalid_code"
         const val MAX_POLL_ATTEMPTS = 20
         const val NO_REDIRECT_PATH = "none"
     }
@@ -649,9 +651,19 @@ class SyncManagerImpl @Inject constructor(
      * not a generic login failure — and every other answer stays generic, because the only thing
      * they share is that sign-in did not happen.
      */
-    private fun aurisSignInFailureMessage(exception: HttpException): String = when {
-        exception.code() == 401 -> "That code is not right, or it has expired. Request a new one."
-        else -> "Could not sign in. Check your connection and try again."
+    private fun aurisSignInFailureMessage(exception: HttpException): String {
+        val error = try {
+            exception.response()?.errorBody()?.string()
+        } catch (e: Exception) {
+            null
+        }
+        // Match on the code, not the status: a 401 is also what a bad token gets, and only
+        // `invalid_code` says the code itself is wrong or expired.
+        return if (error?.contains(AURIS_INVALID_CODE) == true) {
+            "That code is not right, or it has expired. Request a new one."
+        } else {
+            "Could not sign in. Check your connection and try again."
+        }
     }
 
     private fun exceptionToAuthResult(exception: Exception, fallbackMessage: Int): LoginResult.Failed {

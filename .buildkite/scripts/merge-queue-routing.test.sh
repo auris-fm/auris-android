@@ -1,7 +1,8 @@
 #!/bin/bash
 # Control for upload-pipeline.sh, the merge-queue queue routing.
 #
-# The generated pipeline must give each of the five PR-test steps the right queue for
+# The generated pipeline must give each of the five PR-test steps (the app-only step is now
+# one all-module step, key all-module-tests) the right queue for
 # the branch being built: on a PR (or main) branch the file passes through unchanged
 # with the top-level auris-android default; on a gh-readonly-queue/* branch every step
 # is overridden onto auris-android-merge. Labels and commands must be identical in
@@ -12,7 +13,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 fails=0
 check() { if [ "$2" = 0 ]; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fails+1)); fi }
 
-KEYS="voice-tests androidtest-compile app-unit-tests lint cloud-transport-tests"
+KEYS="voice-tests androidtest-compile all-module-tests lint cloud-transport-tests"
 
 PR_OUT="$(mktemp)" || exit 1
 Q_OUT="$(mktemp)" || exit 1

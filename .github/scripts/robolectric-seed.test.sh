@@ -66,6 +66,17 @@ ART="android-all-instrumented"
 REL="org/robolectric/$ART/$VERSION/$ART-$VERSION"
 echo "--- pins: robolectric $RV, sdk $SDK -> $ART $VERSION"
 
+# A hermetic WARM GRADLE CACHE holding the Robolectric jar itself. The warm-cache cases below run
+# the seed against a repository that does not exist, which is only a fair "no fetch" proof if the
+# seed can still DERIVE the coordinate without a repository -- and it derives it from the Robolectric
+# jar in the Gradle cache. Borrowing the runner's real cache made the control depend on job ordering:
+# on a runner whose Gradle cache had not fetched Robolectric yet, the derivation fetch hit the
+# nonexistent repository and the warm case failed before the warm android-all jar was looked at
+# (seen on CI, 15 Dec). So the warm cases point GRADLE_USER_HOME here.
+WARM_GHOME="$WORK/ghome-warm"
+mkdir -p "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV"
+cp "$RJAR" "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV/robolectric-$RV.jar"
+
 # A fake Maven repository holding a small stand-in jar plus its true checksum. The script must not
 # care that the payload is small: it verifies the checksum, not a size. It also serves the real
 # Robolectric jar, so a cold Gradle home can derive the coordinate from this repository alone -- no
@@ -210,7 +221,8 @@ grep -q "$ART-$VERSION" "$WORK/retry.out" && ok "the failure names the artifact 
 M2="$WORK/m2-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" bash "$SEED" > "$WORK/warm.out" 2>&1
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  bash "$SEED" > "$WORK/warm.out" 2>&1
 check_zero "a warm cache needs no repository" $?
 grep -q "already present" "$WORK/warm.out" && ok "a warm cache performs no fetch" || bad "a warm cache still fetched"
 
@@ -240,6 +252,83 @@ cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" \
   && ok "the unverifiable cached jar was replaced" \
   || bad "an unverifiable cached jar was trusted"
 
+# 6e. TWO SDKS SIDE BY SIDE: the all-modules step seeds the targetSdk default and the voice pin
+#     into the same ~/.m2. A warm cache for EACH must fetch nothing (the old exactly-one-version-dir
+#     check would have refetched or misread this state), and a corrupt jar in ONE version must
+#     refetch only that one.
+ALT_SDK2=34
+ALT_AV2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==1){print $NF; exit}}' "$T/prov.txt")"
+ALT_BID2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==2){print $NF; exit}}' "$T/prov.txt")"
+ALT_VER2="$ALT_AV2-robolectric-$ALT_BID2-i7"
+if [ -z "$ALT_AV2" ] || [ "$ALT_VER2" = "$VERSION" ]; then
+  bad "cannot exercise the side-by-side cases: SDK $ALT_SDK2 yields no distinct coordinate"
+else
+  ALT_REL2="org/robolectric/$ART/$ALT_VER2/$ART-$ALT_VER2"
+  mkdir -p "$REPO/$(dirname "$ALT_REL2")"
+  printf 'stand-in payload for the second sdk\n' > "$REPO/$ALT_REL2.jar"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.jar" | awk '{print $1}' > "$ART-$ALT_VER2.jar.sha512" )
+  printf '<project/>\n' > "$REPO/$ALT_REL2.pom"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.pom" | awk '{print $1}' > "$ART-$ALT_VER2.pom.sha512" )
+
+  SHARED="$WORK/m2-sidebyside"
+  seed "$SHARED" > "$WORK/sbs1.out" 2>&1
+  check_zero "the default-pin seed runs into the shared cache" $?
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs2.out" 2>&1
+  check_zero "the ROBOLECTRIC_SDK-pinned seed runs into the same shared cache" $?
+  [ -s "$SHARED/$REL.jar" ] && [ -s "$SHARED/$ALT_REL2.jar" ] \
+    && ok "both version directories exist side by side" \
+    || bad "side-by-side seeding incomplete"
+
+  # Warm for BOTH, against a repository that does not exist: neither version may fetch.
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    bash "$SEED" > "$WORK/sbs-warm1.out" 2>&1
+  check_zero "a warm shared cache needs no repository (default pin)" $?
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-warm2.out" 2>&1
+  check_zero "a warm shared cache needs no repository (pinned sdk)" $?
+  grep -q "already present" "$WORK/sbs-warm1.out" \
+    && ok "the default-pin warm seed short-circuits" \
+    || bad "the default-pin warm seed still fetched"
+  grep -q "already present" "$WORK/sbs-warm2.out" \
+    && ok "the pinned-sdk warm seed short-circuits" \
+    || bad "the pinned-sdk warm seed still fetched"
+
+  # Corrupt ONE version; the other stays warm. The pinned seed refetches only its own version and
+  # must not touch the healthy one.
+  printf 'truncated side-by-side payload\n' > "$SHARED/$ALT_REL2.jar"
+  cp "$SHARED/$REL.jar" "$WORK/keep-default.jar"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-refetch.out" 2>&1
+  check_zero "a corrupt jar in one version refetches that version" $?
+  grep -q "fails its checksum; refetching" "$WORK/sbs-refetch.out" \
+    && ok "the corrupt pinned version is refetched" \
+    || bad "the corrupt pinned version was treated as warm"
+  cmp -s "$REPO/$ALT_REL2.jar" "$SHARED/$ALT_REL2.jar" && ok "the pinned version is repaired" || bad "the corrupt pinned jar was left in place"
+  cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the refetch disturbed the other version"
+fi
+
+# 6f. ROBOLECTRIC_SDK SET BUT EMPTY is an error naming the pin, not a silent fall-back to the voice
+#     file (which would seed the wrong sdk and read as success).
+ROBOLECTRIC_M2_DIR="$WORK/m2-emptypin" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK= \
+  bash "$SEED" > "$WORK/emptypin.out" 2>&1
+check_nonzero "a set-but-empty ROBOLECTRIC_SDK fails" $?
+grep -q "ROBOLECTRIC_SDK is set but empty" "$WORK/emptypin.out" \
+  && ok "the empty-pin failure names the variable" \
+  || bad "the empty-pin failure is misleading: $(tail -1 "$WORK/emptypin.out")"
+
+# 7. THE SDK SOURCE IS NAMED: a caller reading the log must see where sdk came from, so a wrong
+#    seed is diagnosable without opening the script.
+seed "$WORK/m2-source" > "$WORK/source.out" 2>&1
+grep -q "from modules/services/voice/src/test/resources/robolectric.properties" "$WORK/source.out" \
+  && ok "the unpinned seed names the voice pin as its sdk source" \
+  || bad "the unpinned seed does not name its sdk source"
+ROBOLECTRIC_M2_DIR="$WORK/m2-source2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK="$SDK" \
+  bash "$SEED" > "$WORK/source2.out" 2>&1
+grep -q "from the ROBOLECTRIC_SDK pin" "$WORK/source2.out" \
+  && ok "the pinned seed names ROBOLECTRIC_SDK as its sdk source" \
+  || bad "the pinned seed does not name its sdk source"
+
 # 6d. THE STEP OUTPUT A GATE WOULD READ (the Actions save job is gone; the seed still
 #     reports jar-present, and that contract is what remains). hashFiles only sees files under GITHUB_WORKSPACE, so a
 #     gate written against ~/.m2 is always empty and the save silently never runs. The script must
@@ -255,7 +344,7 @@ GHO="$WORK/gho-warm"; : > "$GHO"
 M2="$WORK/m2-out-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-GITHUB_OUTPUT="$GHO" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+GITHUB_OUTPUT="$GHO" GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
   bash "$SEED" > "$WORK/out-warm.out" 2>&1
 check_zero "a warm cache runs" $?
 [ "$(output_of "$GHO")" = yes ] && ok "a warm cache also reports jar-present=yes" || bad "warm cache reported '$(output_of "$GHO")'"
@@ -268,6 +357,133 @@ check_nonzero "a failed seed fails" $?
 [ "$(output_of "$GHO")" = no ] \
   && ok "a failed seed reports jar-present=no, so nothing empty is cached" \
   || bad "failed seed reported '$(output_of "$GHO")' instead of no"
+
+# 10. THE SDK DERIVATION (derive-test-sdk-list.sh): the set the all-modules step seeds must come
+#     from the tree. A bracketed VERSION_CODES name, a numeric list, and an unknown name that must
+#     fail rather than be skipped — a skipped SDK ships a step that waits on rate-limited egress.
+FIXT="$WORK/fixture"
+mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
+       "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java" \
+       "$FIXT/wear/src/test/resources"
+# wear is deliberately NOT included: an excluded module's test sources must contribute nothing.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 45)\n}\n' > "$FIXT/dependencies.gradle.kts"
+printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
+printf 'sdk=46\n' > "$FIXT/wear/src/test/resources/robolectric.properties"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+# A bracket group split across lines (seen in real suites) must still be covered...
+printf '@Config(\n  sdk = [\n    Build.VERSION_CODES.UPSIDE_DOWN_CAKE,\n  ],\n)\n' > "$FIXT/app/src/sharedTest/kotlin/C.kt"
+# ...and a pin under a top-level module outside modules/ too...
+printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/src/test/java/W.kt"
+# ...while a pin in src/main must NOT count: scanning src/main would fail the step on the
+# unmapped name P, and the exact-set check below catches it either way.
+printf '@Config(sdk = [Build.VERSION_CODES.P])\n' > "$FIXT/app/src/main/java/M.kt"
+# 30 comes ONLY from the properties pin, 34 ONLY from the sharedTest multi-line bracket,
+# 36 from the base targetSdk: delete any fixture file and its level drops out of the set.
+# wear is excluded from settings.gradle.kts, so its test pin (35) and its variant pin
+# targetSdkVersionWear (45, deliberately distinctive) must NOT appear: seeding an SDK nothing
+# consumes ships dead jars, and the exact-set check fails the step if they leak in.
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "30
+31
+32
+33
+34
+36" ]; then
+  ok "the derivation covers included modules only, multi-line brackets, sharedTest and top-level modules, and ignores src/main and excluded modules"
+else
+  bad "derivation wrong: $DERIVED"
+fi
+# A robolectric.properties pin under the EXCLUDED wear module (46) must be absent too.
+if echo "$DERIVED" | grep -qx 46; then
+  bad "an excluded module's robolectric.properties pin leaked into the set: $DERIVED"
+else
+  ok "an excluded module's robolectric.properties pin is ignored"
+fi
+# An EXCLUDED module (wear) contributes neither its test pins nor its variant targetSdk; adding
+# it to settings brings both back, proving the include list drives the set, not a hardcoded
+# module list.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\ninclude(":wear")\n' > "$FIXT/settings.gradle.kts"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "30
+31
+32
+33
+34
+35
+36
+45
+46" ]; then
+  ok "including wear restores its test, variant-targetSdk and properties pins"
+else
+  bad "wear include did not restore 35/45/46: $DERIVED"
+fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+# A MULTI-ARGUMENT include line is a form the parser does not handle: every parsed module would
+# silently drop out, so the step must fail and say so, not seed a short set.
+printf 'include(":app", ":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "include parsing mismatch"; then
+  ok "a multi-argument include line fails the step, naming the mismatch"
+else
+  bad "a multi-argument include line did not fail: rc=$DERIVED_RC out=$DERIVED"
+fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ]; then
+  ok "an unmapped VERSION_CODES name fails the step (exit $DERIVED_RC)"
+else
+  bad "an unknown sdk name exited 0"
+fi
+if echo "$DERIVED" | grep -q "not in the mapping table"; then
+  ok "an unmapped VERSION_CODES name says which name was unmapped"
+else
+  bad "an unknown sdk name was not reported: $DERIVED"
+fi
+# A @Config pin in a form the derivation does not parse (Java-style scalar, intArrayOf) would
+# silently miss its jar, so it must fail the step and name the file.
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/A.kt"
+# stderr only: the FAIL line must reach the step log even when the caller captures stdout.
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a Java-style scalar @Config(sdk = 28) fails the step, naming the file on stderr"
+else
+  bad "a Java-style scalar sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+printf '@Config(sdk = intArrayOf(28, 29))\n' > "$FIXT/app/src/test/java/A.kt"
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "an intArrayOf @Config sdk pin fails the step"
+else
+  bad "an intArrayOf sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+# The exact case the ruling names: a JAVA test source with a scalar pin, which the parser's
+# *.kt find would skip entirely.
+rm "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/T.java"
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a scalar pin in a .java test source fails the step"
+else
+  bad "a .java scalar sdk pin did not fail: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+rm "$FIXT/app/src/test/java/T.java"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" = 0 ]; then
+  ok "a bracketed @Config sdk pin still passes"
+else
+  bad "bracketed sdk pin broke the step: $DERIVED"
+fi
 
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded

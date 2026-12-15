@@ -1,8 +1,16 @@
 # Android's PR-test pipeline, running NATIVELY on the Mac mini (M2, 8 cores,
-# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The step
-# labels are unchanged from the hosted pipeline this moved off of, so the
-# Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) —
-# and the merge-queue ruleset that points at them — read exactly as before.
+# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The
+# Buildkite commit status of a step (`buildkite/auris-android-hosted/<step-label>`)
+# is derived from its LABEL, so the merge-queue ruleset that requires those
+# statuses must name the labels here exactly.
+#
+# CHANGE IN THIS PR: the app-only step (`app:testDebugUnitTest`, required check
+# `app-testdebugunittest`) becomes one all-module step labelled
+# `all modules:testDebugUnitTest`, posting `all-modules-testdebugunittest`.
+# The required check in the `main` ruleset must be swapped to that context when
+# this merges: until it is, every PR — this one included — waits for a status no
+# build will post.
+#
 # The release workflows stay on the hosted queue; this pipeline is PR tests +
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change (after a day of green mini runs).
@@ -53,17 +61,19 @@ steps:
     key: androidtest-compile
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
-  - label: "app:testDebugUnitTest"
-    key: app-unit-tests
-    # Runs every :app unit test on every PR build. Before this step existed the :app
-    # unit-test sourceset was compiled by no pipeline step, so a broken test file
-    # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
-    # green.
-    command: ".buildkite/commands/hosted-app-unit-tests.sh"
+  - label: "all modules:testDebugUnitTest"
+    key: all-module-tests
+    # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
+    # so one red module still reports the rest. Replaces the :app-only step: a broken test
+    # file in any module sat on main with the pipeline green as long as no dedicated step
+    # compiled it. The android-all SDK set is derived from the tree (robolectric.properties pins,
+    # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
+    # run, so Robolectric never fetches one at test time (see the step script).
+    command: ".buildkite/commands/hosted-all-module-tests.sh"
     artifact_paths:
-      - "app/build/reports/tests/testDebugUnitTest/**"
-      - "app/build/test-results/testDebugUnitTest/**"
-      - "app-test-output.log"
+      - "**/build/reports/tests/testDebugUnitTest/**"
+      - "**/build/test-results/testDebugUnitTest/**"
+      - "all-module-test-output.log"
 
   - label: "lint errors (app + dependencies)"
     key: lint

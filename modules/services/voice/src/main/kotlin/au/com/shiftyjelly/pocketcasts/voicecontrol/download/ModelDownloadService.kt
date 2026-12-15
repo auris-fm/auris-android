@@ -35,10 +35,22 @@ class ModelDownloadService : JobService() {
     @Inject lateinit var notifications: ModelDownloadNotifications
     @Inject lateinit var translationStage: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var progressRelay: DownloadProgressNotificationRelay? = null
     private lateinit var notificationManager: NotificationManager
-    @Volatile private var stopped = false
+
+    /**
+     * Everything belonging to the CURRENT job run, created fresh in [onStartJob]:
+     * JobScheduler can deliver a rescheduled job to a still-bound service
+     * instance, so the run's scope and stop flag must be per run — a previous
+     * run's cancelled scope and set flag must never leave the new run hanging
+     * or silent.
+     */
+    private var run: Run? = null
+
+    private class Run(
+        val scope: CoroutineScope,
+        val relay: DownloadProgressNotificationRelay,
+        val stopped: java.util.concurrent.atomic.AtomicBoolean,
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -61,14 +73,17 @@ class ModelDownloadService : JobService() {
         // per-file state restarts at 0 for each file; the controller's state is the
         // byte-weighted whole-set line the user should see. The relay is stopped
         // when the job finishes, so a finished run cannot keep reposting.
-        progressRelay = DownloadProgressNotificationRelay(
-            scope = scope,
+        val runScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val runStopped = java.util.concurrent.atomic.AtomicBoolean(false)
+        val relay = DownloadProgressNotificationRelay(
+            scope = runScope,
             state = controller.state,
             notificationFor = notifications::notificationFor,
             post = { notificationManager.notify(NOTIFICATION_ID, it) },
         ).also { it.start() }
-        val work = DownloadJobWork<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend> { stopped }
-        scope.launch {
+        val work = DownloadJobWork<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend> { runStopped.get() }
+        run = Run(runScope, relay, runStopped)
+        runScope.launch {
             work.run(
                 selectBackend = asrBackendSelector::select,
                 ensureAsr = { modelManager.ensureModel(it.requiredModel) },
@@ -81,7 +96,7 @@ class ModelDownloadService : JobService() {
                 },
                 onReady = controller::onVerifiedReady,
                 onFailed = controller::onFailed,
-                finish = { reschedule -> finish(notificationManager, params, reschedule) },
+                finish = { reschedule -> finish(notificationManager, relay, params, reschedule) },
             )
         }
         return true // work continues off the main thread
@@ -90,25 +105,30 @@ class ModelDownloadService : JobService() {
     override fun onStopJob(params: JobParameters?): Boolean {
         // Stop requested (e.g. constraints changed): reschedule, the download must survive.
         // The in-flight work run must neither report failure nor finish: a stop is not a
-        // failure, the shade stays empty, and the rescheduled run redoes the work.
-        stopped = true
-        JobEndShade.stopped(
-            manager = notificationManager,
-            relay = progressRelay,
-            postId = NOTIFICATION_ID,
-        )
-        scope.cancel()
+        // failure, the shade stays empty, and the rescheduled run redoes the work. Only
+        // THIS run's scope and flag are touched — the rescheduled run gets fresh ones.
+        val current = run
+        if (current != null) {
+            current.stopped.set(true)
+            JobEndShade.stopped(
+                manager = notificationManager,
+                relay = current.relay,
+                postId = NOTIFICATION_ID,
+            )
+            current.scope.cancel()
+        }
         return true
     }
 
     private fun finish(
         notificationManager: NotificationManager,
+        relay: DownloadProgressNotificationRelay,
         params: JobParameters?,
         reschedule: Boolean,
     ) {
         JobEndShade.finish(
             manager = notificationManager,
-            relay = progressRelay,
+            relay = relay,
             state = controller.state.value,
             notificationFor = notifications::notificationFor,
             reschedule = reschedule,

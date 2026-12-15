@@ -66,6 +66,20 @@ class DownloadJobWorkTest {
     }
 
     @Test
+    fun `a fresh run after a stopped one runs and reports again`() = runTest {
+        stopped = true
+        try {
+            runWork(asr = { throw CancellationException("job stopped") })
+        } catch (_: CancellationException) {
+        }
+        stopped = false // the second onStartJob creates a fresh per-run flag
+        failedWith = null
+        runWork(asr = { Result.failure(IllegalStateException("HTTP 500")) })
+        assertEquals("the rescheduled run must run and report again", "HTTP 500", failedWith)
+        assertEquals(listOf(true), finished)
+    }
+
+    @Test
     fun `a running job still reports failure and finishes for reschedule`() = runTest {
         runWork(asr = { Result.failure(IllegalStateException("HTTP 500")) })
         assertEquals("HTTP 500", failedWith)

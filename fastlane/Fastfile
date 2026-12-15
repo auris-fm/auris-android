@@ -744,14 +744,6 @@ platform :android do
     }.transform_values { |value| "<code>#{CGI.escapeHTML(value.to_s)}</code>" }
   end
 
-  # Mimics the subset of ActiveSupport's `String#parameterize` we rely on.
-  # release-toolkit dropped its `activesupport` runtime dependency in v14.3.1,
-  # so `String#parameterize` is no longer available here.
-  def parameterize(string)
-    string.downcase.gsub(/[^a-z0-9\-_]+/, '-').squeeze('-').gsub(/\A-|-\z/, '')
-  end
-
-
   #####################################################################################
   # Private lanes
   #####################################################################################

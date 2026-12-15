@@ -92,11 +92,18 @@ fetch() {
       if [ "$want" = "$got" ]; then
         return 0
       fi
-      echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt" >&2
+      # A mismatched file is complete-length but wrong, so resuming it gets nowhere: the next
+      # attempt would append nothing (or answer 416) and fail the same way forever. Delete it and
+      # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
+      echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
+      rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+      attempt=$((attempt + 1))
+      sleep $((attempt * 3))
+      continue
     fi
     echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
-    # The digest is re-fetched every attempt; the artifact is NOT deleted, so the next attempt can
-    # resume it. A corrupt digest on a resumed file still fails closed below, after verification.
+    # The transfer itself failed, so the file on disk is a partial prefix: keep it for -C - to
+    # resume from, and drop the digest, which is re-fetched every attempt anyway.
     rm -f "$dest/$stem.$ext.sha512"
     attempt=$((attempt + 1))
     sleep $((attempt * 3))

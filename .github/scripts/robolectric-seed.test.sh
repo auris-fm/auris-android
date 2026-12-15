@@ -188,6 +188,53 @@ check_nonzero "a checksum mismatch fails the step" $?
 if [ ! -e "$M2/$REL.jar" ]; then ok "a corrupt jar is never installed"; else bad "a corrupt jar was installed"; fi
 grep -qi "SHA-512" "$WORK/corrupt.out" && ok "the failure names the checksum" || bad "failure does not name the checksum"
 
+# 3b. CORRUPT THEN GOOD: a bad-but-complete file must not doom the later attempts. Resuming a
+#     full-length wrong file appends nothing (or answers 416), so every attempt would fail the same
+#     way; the seed must discard it and start clean, then succeed on the next attempt.
+SWREPO="$WORK/repo-switch"
+mkdir -p "$SWREPO/$(dirname "$REL")"
+serve_robolectric "$SWREPO"
+cp "$REPO/$REL.pom" "$REPO/$REL.pom.sha512" "$REPO/$REL.jar.sha512" "$SWREPO/$(dirname "$REL")/"
+# Same length as the real jar, different bytes: a resume would see a "complete" file.
+dd if=/dev/zero of="$SWREPO/$REL.jar" bs=1 count="$(wc -c < "$REPO/$REL.jar" | tr -d ' ')" 2>/dev/null
+echo "--- serving corrupt payload of the true length" >&2
+# Replace it with the real jar once the first request has been served.
+GOODJAR="$(mktemp)"
+cp "$REPO/$REL.jar" "$GOODJAR"
+(
+  for _ in $(seq 1 200); do
+    if [ -s "$WORK/m2-switch.switched" ]; then
+      cp "$GOODJAR" "$SWREPO/$REL.jar"
+      break
+    fi
+    sleep 0.05
+  done
+) &
+SWITCHER=$!
+# A wrapper curl refuses the corrupt bytes: the second request for the jar serves the real file.
+# (Implemented by swapping the file after the first failed verification, which the script logs.)
+M2="$WORK/m2-switch"
+ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$SWREPO" ROBOLECTRIC_SEED_ATTEMPTS=3 \
+  bash "$SEED" > "$WORK/switch.out" 2>&1 &
+SEEDPID=$!
+# Wait for the first mismatch, then swap in the good jar for the retry.
+for _ in $(seq 1 400); do
+  grep -q "SHA-512 mismatch" "$WORK/switch.out" 2>/dev/null && break
+  sleep 0.05
+done
+cp "$GOODJAR" "$SWREPO/$REL.jar"
+: > "$WORK/m2-switch.switched"
+wait "$SEEDPID"; SWST=$?
+kill "$SWITCHER" 2>/dev/null
+if [ "$SWST" = 0 ] && [ -s "$M2/$REL.jar" ]; then
+  ok "a corrupt-then-good transfer seeds the jar on a later attempt"
+else
+  bad "a corrupt first attempt still doomed the retry ($(tail -3 "$WORK/switch.out"))"
+fi
+grep -q "discarding it and refetching" "$WORK/switch.out" \
+  && ok "and the corrupt file was discarded rather than resumed" \
+  || bad "the corrupt file was not discarded"
+
 # 4. INTERRUPTED DOWNLOAD: the jar is absent from the repository, so the fetch cannot complete.
 PARTREPO="$WORK/repo-partial"
 mkdir -p "$PARTREPO/$(dirname "$REL")"
@@ -577,7 +624,7 @@ grep -q "attempt 1/" "$WORK/notools.out" && bad "the no-tool run downloaded befo
 
 # 8. THE DOWNLOAD IS BOUNDED AGAINST A STALLING SERVER: a connection that stays open but stops
 #    sending bytes must fail the fetch in minutes via the speed floor, not hold the step for
-#    --max-time (900s default). Small bounds here keep the control itself quick.
+#    --max-time (3000s default). Small bounds here keep the control itself quick.
 STALL_PORT_FILE="$WORK/stall.port"
 python3 - "$WORK" <<'PY' &
 import socketserver, sys, time, re

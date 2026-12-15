@@ -47,22 +47,29 @@ class PlaybackManagerLoadEpisodePausedAtTopTest {
     private val queuedA = PodcastEpisode(uuid = "queued-a", publishedDate = Date())
     private val queuedB = PodcastEpisode(uuid = "queued-b", publishedDate = Date())
 
-    /** Order-tracking fake: playNextBlocking places the episode at the TOP and
-     *  removes any earlier occurrence, mirroring the queue contract the manager
-     *  relies on. currentEpisode is the head of the list. */
+    /** Order-tracking fake mirroring the REAL UpNextQueueImpl position rules
+     *  (UpNextQueueImpl.saveChangesBlocking): the PlayNow action inserts at POSITION 0
+     *  and becomes current; PlayNext inserts at POSITION 1, behind the current
+     *  episode. An episode already in the queue is not duplicated. */
     private inner class FakeUpNextQueue : UpNextQueue {
         val episodes = mutableListOf<PodcastEpisode>()
-        var playedNext: PodcastEpisode? = null
+        var playedNow: PodcastEpisode? = null
+        var playedNextAtOne: PodcastEpisode? = null
 
         override val isEmpty: Boolean get() = episodes.isEmpty()
         override val currentEpisode: BaseEpisode? get() = episodes.firstOrNull()
         override val queueEpisodes: List<BaseEpisode> get() = episodes
 
-        override suspend fun playNow(episode: BaseEpisode, automaticUpNextSource: au.com.shiftyjelly.pocketcasts.preferences.model.AutoPlaySource?, isUserInitiated: Boolean, onAdd: (() -> Unit)?) = error("not expected")
-        override suspend fun playNextBlocking(episode: BaseEpisode, isUserInitiated: Boolean, onAdd: (() -> Unit)?) {
+        override suspend fun playNow(episode: BaseEpisode, automaticUpNextSource: au.com.shiftyjelly.pocketcasts.preferences.model.AutoPlaySource?, isUserInitiated: Boolean, onAdd: (() -> Unit)?) {
             episodes.removeAll { it.uuid == episode.uuid }
             episodes.add(0, episode as PodcastEpisode)
-            playedNext = episode
+            playedNow = episode
+            onAdd?.invoke()
+        }
+        override suspend fun playNextBlocking(episode: BaseEpisode, isUserInitiated: Boolean, onAdd: (() -> Unit)?) {
+            episodes.removeAll { it.uuid == episode.uuid }
+            if (episodes.isEmpty()) episodes.add(episode as PodcastEpisode) else episodes.add(1, episode as PodcastEpisode)
+            playedNextAtOne = episode
             onAdd?.invoke()
         }
 
@@ -165,6 +172,18 @@ class PlaybackManagerLoadEpisodePausedAtTopTest {
         assertEquals(listOf("chosen", "queued-a", "queued-b"), fakeQueue.episodes.map { it.uuid })
         assertEquals("chosen", fakePlayer.loadedEpisode?.uuid)
         assertTrue("loading paused must never start playback", !fakePlayer.started)
+    }
+
+    @Test
+    fun `the manager uses the PlayNow action - never PlayNext`() {
+        fakeQueue.changeList(listOf(queuedA, queuedB))
+
+        loadChosenPaused()
+
+        // PlayNext inserts at POSITION 1 in UpNextQueueImpl, which would leave the old
+        // current episode current. Only the PlayNow action gives the step-7 contract.
+        assertEquals("chosen", fakeQueue.playedNow?.uuid)
+        assertEquals(null, fakeQueue.playedNextAtOne)
     }
 
     private fun buildManager(queue: UpNextQueue): PlaybackManager {

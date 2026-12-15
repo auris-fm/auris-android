@@ -43,6 +43,9 @@ agents:
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-voice-tests.sh"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
@@ -51,6 +54,9 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    timeout_in_minutes: 45
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
   - label: "all modules:testDebugUnitTest"
@@ -73,6 +79,9 @@ steps:
 
   - label: "lint errors (app + dependencies)"
     key: lint
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    timeout_in_minutes: 60
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
@@ -81,6 +90,9 @@ steps:
 
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    timeout_in_minutes: 30
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.

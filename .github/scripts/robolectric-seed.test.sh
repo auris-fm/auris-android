@@ -281,10 +281,10 @@ else
     || bad "side-by-side seeding incomplete"
 
   # Warm for BOTH, against a repository that does not exist: neither version may fetch.
-  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
     bash "$SEED" > "$WORK/sbs-warm1.out" 2>&1
   check_zero "a warm shared cache needs no repository (default pin)" $?
-  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
     ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-warm2.out" 2>&1
   check_zero "a warm shared cache needs no repository (pinned sdk)" $?
   grep -q "already present" "$WORK/sbs-warm1.out" \

@@ -7,7 +7,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStateMachine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryViewModel
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
-import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -26,12 +25,14 @@ class GuidedTryScreenViewModel @Inject constructor(
     routeMonitor: AudioRouteMonitor,
     guidedTryObserver: GuidedTryObserver,
     settings: Settings,
-    modelManager: ModelManager,
+    modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController,
 ) : ViewModel() {
     private val settings: Settings = settings
 
     /** Whether the download is verified-ready: the try is offered only then. */
-    val modelsReady: StateFlow<Boolean> = modelManager.downloadState
+    // Byte-weighted controller state (the notification's numbers): the
+    // percentage only ever rises, unlike the per-file manager state.
+    val modelsReady: StateFlow<Boolean> = modelDownloadController.state
         .map { it is ModelDownloadState.Ready }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

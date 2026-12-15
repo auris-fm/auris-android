@@ -311,7 +311,7 @@ class MainActivity :
     lateinit var settings: Settings
 
     @Inject
-    lateinit var modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
+    lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
 
     @Inject
     lateinit var voiceLanguageSupport: au.com.shiftyjelly.pocketcasts.voicecontrol.download.VoiceLanguageSupport
@@ -540,6 +540,9 @@ class MainActivity :
 
         // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
         // after the intro it sits in the app until the models are verified-ready.
+        // Byte-weighted controller state, the same numbers the download
+        // notification uses, so the percentage only ever rises across a file
+        // boundary (review of the first proof).
         val gettingReadyView = android.widget.TextView(this).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
@@ -552,11 +555,18 @@ class MainActivity :
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
                 gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
-                topMargin = 16.dpToPx()
             },
         )
+        // Below the system status bar (review of the first proof: the line was
+        // drawn inside it), and pushing the app content down while visible.
+        ViewCompat.setOnApplyWindowInsetsListener(gettingReadyView) { view, windowInsets ->
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            }
+            windowInsets
+        }
         lifecycleScope.launch {
-            modelManager.downloadState.collect { state ->
+            modelDownloadController.state.collect { state ->
                 val ui = au.com.shiftyjelly.pocketcasts.voicecontrol.download.GettingReadyLine.update(
                     state = state,
                     onboardingDone = settings.hasCompletedOnboarding(),
@@ -568,8 +578,10 @@ class MainActivity :
                         ui.progressPercent ?: 0,
                     )
                     gettingReadyView.visibility = android.view.View.VISIBLE
+                    binding.mainFragment.updatePadding(top = gettingReadyView.height.takeIf { it > 0 } ?: gettingReadyView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED).let { gettingReadyView.measuredHeight })
                 } else {
                     gettingReadyView.visibility = android.view.View.GONE
+                    binding.mainFragment.updatePadding(top = 0)
                 }
             }
         }

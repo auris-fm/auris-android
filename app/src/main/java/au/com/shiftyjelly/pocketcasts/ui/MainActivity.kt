@@ -63,7 +63,6 @@ import androidx.mediarouter.media.MediaRouter
 import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
 import au.com.shiftyjelly.pocketcasts.account.AccountActivity
-import au.com.shiftyjelly.pocketcasts.account.PromoCodeUpgradedFragment
 import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
@@ -94,6 +93,7 @@ import au.com.shiftyjelly.pocketcasts.deeplink.OpmlImportDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.PairDeviceDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.PlayFromSearchDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.PocketCastsWebsiteGetDeepLink
+import au.com.shiftyjelly.pocketcasts.deeplink.DeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.PromoCodeDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.RecommendationsDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.ReferralsDeepLink
@@ -286,7 +286,24 @@ class MainActivity :
             AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
         }
 
-        const val PROMOCODE_REQUEST_CODE = 2
+        /**
+         * A link that points at a Pocket Casts account flow we no longer have.
+         *
+         * Device pairing, upgrading, promo codes and referral guest passes all answer to the
+         * Pocket Casts account: its device-code flow, its subscriptions, its codes, its guest
+         * passes. The account service has none of them. These links are still declared in the
+         * manifest, so they are recognised and land in the app rather than opening a screen that
+         * cannot work -- or one that signs the user into Pocket Casts to reach it.
+         */
+        internal fun isRetiredAccountDeepLink(deepLink: DeepLink): Boolean = when (deepLink) {
+            is PairDeviceDeepLink,
+            is UpgradeAccountDeepLink,
+            is PromoCodeDeepLink,
+            is ReferralsDeepLink,
+            -> true
+
+            else -> false
+        }
     }
 
     @Inject
@@ -1891,9 +1908,7 @@ class MainActivity :
                     // Do nothing when the user goes to https://pocketcasts.com/get it should either open the play store or the user's app
                 }
 
-                is ReferralsDeepLink -> {
-                    openReferralClaim(deepLink.code)
-                }
+                is ReferralsDeepLink -> openAppForRetiredAccountDeepLink()
 
                 is ShowPodcastFromUrlDeepLink -> {
                     openPodcastUrl(deepLink.url)
@@ -1927,14 +1942,8 @@ class MainActivity :
                     openTab(VR.id.navigation_podcasts)
                 }
 
-                is UpgradeAccountDeepLink, is PromoCodeDeepLink -> {
-                    // Both are Pocket Casts subscription flows (a Plus upgrade, and a promo code
-                    // that grants one). The account service has no subscriptions, so there is
-                    // nothing to upgrade and no code that could grant anything: send the user to
-                    // the app rather than into a purchase flow that cannot complete.
-                    closePlayer()
-                    openTab(VR.id.navigation_podcasts)
-                }
+                is UpgradeAccountDeepLink, is PromoCodeDeepLink, is PairDeviceDeepLink ->
+                    openAppForRetiredAccountDeepLink()
 
                 is NativeShareDeepLink -> {
                     openSharingUrl(deepLink)
@@ -1985,15 +1994,6 @@ class MainActivity :
                         else -> OnboardingFlow.LoggedOut
                     }
                     openOnboardingFlow(onboardingFlow)
-                }
-
-                is PairDeviceDeepLink -> {
-                    // Device sign-in is retired with the Pocket Casts account it pairs: the account
-                    // service has no device-code flow, so there is nothing here to approve. The
-                    // link is still recognised (it is in the manifest) and lands the user on the
-                    // app rather than on a screen that cannot work.
-                    closePlayer()
-                    openTab(VR.id.navigation_podcasts)
                 }
 
                 is ThemesDeepLink -> {
@@ -2209,15 +2209,18 @@ class MainActivity :
     }
 
     @Suppress("DEPRECATION")
-    private fun openPromoCode(code: String) {
-        val accountIntent = AccountActivity.promoCodeInstance(this, code)
-        startActivityForResult(accountIntent, PROMOCODE_REQUEST_CODE)
-    }
-
-    private fun showUpgradedFromPromoCode(description: String) {
-        openTab(VR.id.navigation_profile)
-        PromoCodeUpgradedFragment.newInstance(description)
-            .show(supportFragmentManager, "upgraded_from_promocode")
+    /**
+     * Arrive in the app for a link that points at a Pocket Casts account flow we no longer have.
+     *
+     * Device pairing, upgrading and promo codes all answer to the Pocket Casts account: its
+     * device-code flow, its subscriptions, its codes. The account service has none of them. The
+     * links stay recognised -- they are declared in the manifest, and an old link should not be an
+     * error or a dead end -- so they land the user on the podcasts tab instead of on a screen that
+     * cannot work.
+     */
+    private fun openAppForRetiredAccountDeepLink() {
+        closePlayer()
+        openTab(VR.id.navigation_podcasts)
     }
 
     @Suppress("DEPRECATION")
@@ -2227,9 +2230,6 @@ class MainActivity :
         if (requestCode == SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT) {
             setResult(Activity.RESULT_OK, data)
             finish()
-        } else if (requestCode == PROMOCODE_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
-            val message = data?.getStringExtra(AccountActivity.PROMO_CODE_RETURN_DESCRIPTION)
-            showUpgradedFromPromoCode(message ?: "")
         }
     }
 

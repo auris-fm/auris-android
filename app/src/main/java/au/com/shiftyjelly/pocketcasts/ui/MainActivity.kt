@@ -279,6 +279,8 @@ class MainActivity :
     CoroutineScope,
     NotificationPermissionChecker {
 
+    private fun Int.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
+
     companion object {
         private const val INITIAL_KEY = "initial"
         private const val SOURCE_KEY = "source"
@@ -307,6 +309,12 @@ class MainActivity :
 
     @Inject
     lateinit var settings: Settings
+
+    @Inject
+    lateinit var modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
+
+    @Inject
+    lateinit var voiceLanguageSupport: au.com.shiftyjelly.pocketcasts.voicecontrol.download.VoiceLanguageSupport
 
     @Inject
     lateinit var userEpisodeManager: UserEpisodeManager
@@ -529,6 +537,42 @@ class MainActivity :
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
+        // after the intro it sits in the app until the models are verified-ready.
+        val gettingReadyView = android.widget.TextView(this).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
+            visibility = android.view.View.GONE
+        }
+        binding.root.addView(
+            gettingReadyView,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+                topMargin = 16.dpToPx()
+            },
+        )
+        lifecycleScope.launch {
+            modelManager.downloadState.collect { state ->
+                val ui = au.com.shiftyjelly.pocketcasts.voicecontrol.download.GettingReadyLine.update(
+                    state = state,
+                    onboardingDone = settings.hasCompletedOnboarding(),
+                    languageSupported = voiceLanguageSupport.isSupported(),
+                )
+                if (ui.visible) {
+                    gettingReadyView.text = getString(
+                        au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready_progress,
+                        ui.progressPercent ?: 0,
+                    )
+                    gettingReadyView.visibility = android.view.View.VISIBLE
+                } else {
+                    gettingReadyView.visibility = android.view.View.GONE
+                }
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())

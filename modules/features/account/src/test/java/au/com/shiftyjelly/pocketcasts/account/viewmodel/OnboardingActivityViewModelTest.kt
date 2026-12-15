@@ -100,6 +100,14 @@ class OnboardingActivityViewModelTest {
         )
         viewModel = OnboardingActivityViewModel(
             userManager = userManager,
+            settings = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.Settings>(lenient = true) {
+                val introStep = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String>>(
+                    lenient = true,
+                ) {
+                    on { it.set(org.mockito.kotlin.any(), org.mockito.kotlin.any<Boolean>(), org.mockito.kotlin.any<Boolean>(), org.mockito.kotlin.any()) }.thenAnswer { }
+                }
+                org.mockito.kotlin.whenever(it.onboardingIntroStep).thenReturn(introStep)
+            },
         )
     }
 }

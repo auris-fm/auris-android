@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.opml
 
+import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
@@ -89,13 +90,20 @@ class OpmlImportPicksTest {
 
     @Test
     fun `deep-link import records picks while the intro flow is in progress`() {
-        assertTrue(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "PickSomething"))
-        assertTrue(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "Account"))
+        assertTrue(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "PickSomething", onboardingDone = false))
+        assertTrue(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "Account", onboardingDone = false))
     }
 
     @Test
-    fun `deep-link import does not record picks once the intro flow is done`() {
-        assertFalse(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = ""))
+    fun `deep-link import does not record picks once onboarding is done, even with a step left behind`() {
+        // Closing or backing out of step 6 exits without clearing the saved
+        // intro step; the completed-onboarding flag is what rules this out.
+        assertFalse(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "Account", onboardingDone = true))
+    }
+
+    @Test
+    fun `deep-link import does not record picks without a saved intro step`() {
+        assertFalse(OpmlImportTask.shouldRecordOnboardingPicks(storedIntroStep = "", onboardingDone = false))
     }
 }
 
@@ -112,5 +120,5 @@ private class FakePickSetting(initial: String) : UserSetting<String>(
 
 /** Minimal holder: builds a subscribed podcast with just a uuid. */
 private class PodcastUuidHolder(uuid: String) {
-    val podcast = au.com.shiftyjelly.pocketcasts.models.entity.Podcast(uuid = uuid, isSubscribed = true)
+    val podcast = Podcast(uuid = uuid, isSubscribed = true)
 }

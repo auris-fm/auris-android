@@ -75,10 +75,11 @@ class OpmlImportTask @AssistedInject constructor(
         private const val WORKER_TAG = "OpmlImportTask.Tag"
 
         /** True when an import landing via deep link should count as step-5
-         *  picks: the intro flow is still in progress exactly when a saved
-         *  intro step exists. */
-        fun shouldRecordOnboardingPicks(storedIntroStep: String): Boolean =
-            storedIntroStep.isNotBlank()
+         *  picks: the intro flow is still in progress. Some exits (closing or
+         *  backing out of step 6) leave the saved intro step behind, so the
+         *  completed-onboarding flag is what rules out a finished flow. */
+        fun shouldRecordOnboardingPicks(storedIntroStep: String, onboardingDone: Boolean): Boolean =
+            storedIntroStep.isNotBlank() && !onboardingDone
 
         /** [recordOnboardingPicks] marks an import started from the intro flow's
          *  step 5: every podcast it subscribes counts as a step-5 pick, so the

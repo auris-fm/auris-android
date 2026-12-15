@@ -1985,7 +1985,10 @@ class MainActivity :
                     OpmlImportTask.run(
                         deepLink.uri,
                         this,
-                        recordOnboardingPicks = OpmlImportTask.shouldRecordOnboardingPicks(settings.onboardingIntroStep.value),
+                        recordOnboardingPicks = OpmlImportTask.shouldRecordOnboardingPicks(
+                            storedIntroStep = settings.onboardingIntroStep.value,
+                            onboardingDone = settings.hasCompletedOnboarding(),
+                        ),
                     )
                 }
 

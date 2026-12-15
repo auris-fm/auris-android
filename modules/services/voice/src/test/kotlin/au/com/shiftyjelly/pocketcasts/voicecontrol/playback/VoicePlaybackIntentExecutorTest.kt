@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -34,6 +35,28 @@ class VoicePlaybackIntentExecutorTest {
 
         assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
         assertEquals(listOf("pause"), sinks.fakePlayback.calls)
+    }
+
+    @Test
+    fun `an executed pause tells the guided try it matched`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver()
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+
+        executor.execute(VoiceIntent.Playback.Pause)
+
+        assertEquals(listOf(GuidedTryObserver.Event.CommandMatched), guidedTry.snapshot())
+    }
+
+    @Test
+    fun `a resume does not tell the guided try anything`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver()
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+
+        executor.execute(VoiceIntent.Playback.Resume)
+
+        assertEquals(emptyList<GuidedTryObserver.Event>(), guidedTry.snapshot())
     }
 
     @Test
@@ -1460,7 +1483,10 @@ class VoicePlaybackIntentExecutorTest {
 
         fun withRealCloudRoute(playbackSink: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackManagerPlaybackSink): FakeSinks = FakeSinks(playbackOverride = playbackSink, cloudRouteOverride = RealCloudRouteSink(playbackSink))
 
-        fun executor(signal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal()) = VoicePlaybackIntentExecutor(
+        fun executor(
+            signal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(),
+            guidedTryObserver: GuidedTryObserver = GuidedTryObserver(),
+        ) = VoicePlaybackIntentExecutor(
             playbackSink = playback,
             effectsSink = effects,
             volumeSink = volume,
@@ -1473,6 +1499,7 @@ class VoicePlaybackIntentExecutorTest {
             playbackQuerySink = playbackQuery,
             statsQuerySink = statsQuery,
             gracePeriodSignal = signal,
+            guidedTryObserver = guidedTryObserver,
             playbackManager = playbackManager,
             playbackContextMonitor = playbackContextMonitor,
         )

@@ -32,6 +32,8 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
      */
     private val playbackManager: PlaybackManager,
     private val playbackContextMonitor: PlaybackContextMonitor,
+    private val guidedTryObserver: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver =
+        au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver(),
 ) {
     /** The turn retained for [logicalRequestId], if any. Delegates to the sink's store. */
     private fun retainedForLogical(
@@ -192,7 +194,14 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // publishes what it measured instead of leaking its registry entry.
         try {
             val whenResult = when (intent) {
-                is VoiceIntent.Playback -> executePlayback(intent, onOutcome)
+                is VoiceIntent.Playback -> {
+                    // The guided first try confirms when its phrase's command
+                    // ("Auris, pause") actually runs (spec onboarding.md).
+                    if (intent == VoiceIntent.Playback.Pause) {
+                        guidedTryObserver.onCommandMatched()
+                    }
+                    executePlayback(intent, onOutcome)
+                }
 
                 is VoiceIntent.Effects -> executeEffects(intent)
 

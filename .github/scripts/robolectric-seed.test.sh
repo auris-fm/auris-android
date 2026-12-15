@@ -226,45 +226,31 @@ GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="
 check_zero "a warm cache needs no repository" $?
 grep -q "already present" "$WORK/warm.out" && ok "a warm cache performs no fetch" || bad "a warm cache still fetched"
 
-# 6b. A CACHED JAR THAT FAILS ITS DIGEST IS STILL NOT REFETCHED, AND THE RUN SAYS SO. A refetch of a
-#     version the cache already holds with a published digest rewrites the same bytes and the same
-#     verified digest, so it cannot change what the tests load -- it only re-downloads, gated behind
-#     the speed floor (which is how a 60 MB jar came to be re-downloaded on a branch that does not
-#     use it). What must not happen is silence: the run warns, on stderr and in the step summary.
+# 6b. A CACHED JAR THAT FAILS ITS DIGEST IS NOT WARM. Presence alone is what let a truncated file be
+#     treated as cached in the first place, so the warm short circuit must verify, and refetch when
+#     the digest disagrees.
 M2="$WORK/m2-warmcorrupt"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
 printf 'truncated after a restore\n' > "$M2/$REL.jar"
-printf 'this jar is unverifiable\n' > "$M2/$REL.jar.original"
-cp "$M2/$REL.jar" "$M2/$REL.jar.before"
-GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
-  GITHUB_STEP_SUMMARY="$WORK/warmcorrupt.summary" bash "$SEED" > "$WORK/warmcorrupt.out" 2>&1
-check_zero "an unmatched cached jar does not fail the run it is asked for" $?
-cmp -s "$M2/$REL.jar.before" "$M2/$REL.jar" \
-  && ok "an unmatched cached jar is left exactly as the cache holds it" \
-  || bad "an unmatched cached jar was rewritten"
-grep -q "does not match its published sha512" "$WORK/warmcorrupt.out" \
-  && ok "the mismatch is reported on stderr" \
-  || bad "the mismatch was silent"
-grep -q "does not match its published sha512" "$WORK/warmcorrupt.summary" 2>/dev/null \
-  && ok "the mismatch reaches the step summary" \
-  || bad "the mismatch did not reach the step summary"
+ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" bash "$SEED" > "$WORK/warmcorrupt.out" 2>&1
+check_zero "a cached jar failing its digest is refetched" $?
+grep -q "fails its checksum; refetching" "$WORK/warmcorrupt.out" \
+  && ok "the warm check verifies the digest rather than trusting presence" \
+  || bad "the warm check did not notice the corrupt cached jar"
+cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" && ok "the refetched jar matches the repository" || bad "the corrupt jar was left in place"
 
-# 6c. A cached jar with NO DIGEST is reported the same way, and is likewise not refetched: the digest
-#     is what a refetch would have verified, and paying a download to re-establish it on a machine
-#     inside the same step is the cost this script exists to avoid.
+# 6c. A cached jar with NO DIGEST cannot be verified, so it must be refetched, not trusted. This is
+#     the state an interrupted download leaves, and treating it as warm is how a truncated jar gets
+#     used.
 M2="$WORK/m2-warmpartial"
 mkdir -p "$M2/$(dirname "$REL")"
 printf 'jar with no digest beside it\n' > "$M2/$REL.jar"
-cp "$M2/$REL.jar" "$M2/$REL.jar.before"
-GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" bash "$SEED" > "$WORK/warmpartial.out" 2>&1
-check_zero "a cached jar with no digest does not fail the run" $?
-cmp -s "$M2/$REL.jar.before" "$M2/$REL.jar" \
-  && ok "the unverifiable cached jar is left in place" \
-  || bad "an unverifiable cached jar was rewritten"
-grep -q "no published sha512 beside it" "$WORK/warmpartial.out" \
-  && ok "the missing digest is reported" \
-  || bad "a jar with no digest passed silently"
+ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" bash "$SEED" > "$WORK/warmpartial.out" 2>&1
+check_zero "a cached jar with no digest is refetched" $?
+cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" \
+  && ok "the unverifiable cached jar was replaced" \
+  || bad "an unverifiable cached jar was trusted"
 
 # 6e. TWO SDKS SIDE BY SIDE: the all-modules step seeds the targetSdk default and the voice pin
 #     into the same ~/.m2. A warm cache for EACH must fetch nothing (the old exactly-one-version-dir
@@ -308,49 +294,18 @@ else
     && ok "the pinned-sdk warm seed short-circuits" \
     || bad "the pinned-sdk warm seed still fetched"
 
-  # Corrupt ONE version; the other stays warm. A run on the corrupted version reports it and leaves
-  # the file alone; the healthy version is untouched by that run.
+  # Corrupt ONE version; the other stays warm. The pinned seed refetches only its own version and
+  # must not touch the healthy one.
   printf 'truncated side-by-side payload\n' > "$SHARED/$ALT_REL2.jar"
-  cp "$SHARED/$ALT_REL2.jar" "$WORK/corrupt-pinned.before"
   cp "$SHARED/$REL.jar" "$WORK/keep-default.jar"
-  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
     ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-refetch.out" 2>&1
-  check_zero "a run on a version with a bad digest does not fail" $?
-  grep -q "does not match its published sha512" "$WORK/sbs-refetch.out" \
-    && ok "the corrupt pinned version is reported, not silently used" \
-    || bad "the corrupt pinned version was silent"
-  cmp -s "$WORK/corrupt-pinned.before" "$SHARED/$ALT_REL2.jar" \
-    && ok "the corrupt pinned jar is left as the cache holds it" \
-    || bad "the corrupt pinned jar was rewritten"
-  cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the run disturbed the other version"
-
-  # 9. A CACHE MISS IS NOT A REASON TO THROW AWAY A COMPLETE VERSION. The cache holds a complete
-  #    version whose published digest is missing or does not match the file. A run needing it cannot
-  #    use it, but a run needing a DIFFERENT version must not be made to refetch it -- that is what
-  #    happened live: with two versions in the cache and one of them unmatched, a branch wanting the
-  #    other version re-downloaded the jar to "repair" a version it does not use.
-  SHARED2="$WORK/m2-mismatch"
-  mkdir -p "$SHARED2"
-  ROBOLECTRIC_M2_DIR="$SHARED2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" bash "$SEED" > "$WORK/mm-seed.out" 2>&1
-  check_zero "the default version seeds into a fresh cache" $?
-  # Break the DEFAULT version's digest only, leaving a complete jar and a digest that does not match.
-  printf '%0128d\n' 0 > "$SHARED2/$REL.jar.sha512"
-  # A run needing the OTHER version must succeed WITHOUT a repository it could fetch from: that is the
-  # whole point -- it must neither refetch its sibling nor fail on the sibling's bad digest. (The
-  # sibling's own recovery is the case above, where a repository IS available.)
-  ROBOLECTRIC_M2_DIR="$SHARED2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
-    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/mm-other.out" 2>&1
-  check_zero "a run needing the other version, with an unmatched version in the cache, still succeeds" $?
-  grep -q "does not match its published sha512" "$WORK/mm-other.out" \
-    && bad "the run touched a sibling version it does not need" \
-    || ok "the other version is not the cache's business"
-  grep -q "FAIL" "$WORK/mm-other.out" \
-    && bad "an unmatched version in the cache failed a run that does not need it" \
-    || ok "an unmatched sibling does not fail a run that does not need it"
-  [ -s "$SHARED2/$ALT_REL2.jar" ] && ok "the version the run needed was fetched" || bad "the needed version was not fetched"
-  grep -q "$(printf '%0128d' 0)" "$SHARED2/$REL.jar.sha512" \
-    && ok "the unmatched version was left alone" \
-    || bad "the unmatched version was rewritten by a run that does not need it"
+  check_zero "a corrupt jar in one version refetches that version" $?
+  grep -q "fails its checksum; refetching" "$WORK/sbs-refetch.out" \
+    && ok "the corrupt pinned version is refetched" \
+    || bad "the corrupt pinned version was treated as warm"
+  cmp -s "$REPO/$ALT_REL2.jar" "$SHARED/$ALT_REL2.jar" && ok "the pinned version is repaired" || bad "the corrupt pinned jar was left in place"
+  cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the refetch disturbed the other version"
 fi
 
 # 6f. ROBOLECTRIC_SDK SET BUT EMPTY is an error naming the pin, not a silent fall-back to the voice

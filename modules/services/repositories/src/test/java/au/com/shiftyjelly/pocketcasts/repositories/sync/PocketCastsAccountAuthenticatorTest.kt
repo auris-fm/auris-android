@@ -107,13 +107,10 @@ class PocketCastsAccountAuthenticatorTest {
             .setBody(
                 """
                 {
-                    "email": "support@pocketcasts.com",
-                    "uuid": "79424ba0-f09b-013b-249c-566ad7a4dc9d",
-                    "isNew": false,
-                    "accessToken": "new access token",
-                    "tokenType": "Bearer",
-                    "expiresIn": 1800,
-                    "refreshToken": "refresh token"
+                    "access_token": "new access token",
+                    "refresh_token": "refresh token",
+                    "expires_in": 1800,
+                    "account": {"id": "79424ba0-f09b-013b-249c-566ad7a4dc9d", "email": "support@pocketcasts.com"}
                 }
                 """.trimIndent(),
             )
@@ -132,10 +129,10 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
-        // no scope is sent so the server keeps the scope the refresh token was issued with
+        // The account service owns the session: refreshing goes to its route, not the Server's.
+        assertEquals("/api/v1/account/refresh", request?.path)
         assertEquals(
-            """{"grant_type":"refresh_token","refresh_token":"refresh_token"}""",
+            """{"refresh_token":"refresh_token"}""",
             request?.body?.readUtf8(),
         )
     }
@@ -174,7 +171,7 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
+        assertEquals("/api/v1/account/refresh", request?.path)
     }
 
     /**
@@ -197,7 +194,7 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
+        assertEquals("/api/v1/account/refresh", request?.path)
     }
 
     /**

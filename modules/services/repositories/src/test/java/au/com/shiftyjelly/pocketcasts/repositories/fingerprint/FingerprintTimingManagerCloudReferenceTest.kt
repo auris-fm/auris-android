@@ -69,12 +69,7 @@ class FingerprintTimingManagerCloudReferenceTest {
     }
 
     /** No credential at all: every fetchReference is fail-closed Unavailable, no request leaves. */
-    private fun noCredentialProvider() = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-        clientProvider = { null },
-        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-            override fun credential(): String? = null
-        },
-    )
+    private fun noCredentialProvider() = FakeAurisSession(null).asTokenProvider()
 
     private fun compactV3Payload(format: String = ReferenceFingerprint.AURIS_FORMAT): ByteArray {
         // Placeholder values: these cases pin the revalidation fallback, not the scores.
@@ -145,14 +140,7 @@ class FingerprintTimingManagerCloudReferenceTest {
                 )
                 auth.start()
                 val fetcher = CloudFingerprintReferenceFetcher(
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                        clientProvider = {
-                            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                        },
-                        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                            override fun credential(): String = "session"
-                        },
-                    ),
+                    FakeAurisSession("session").asTokenProvider(),
                 )
                 val managerWithServer = FingerprintTimingManager(
                     playbackManager = playbackManager,
@@ -205,14 +193,7 @@ class FingerprintTimingManagerCloudReferenceTest {
                 )
                 auth.start()
                 val fetcher = CloudFingerprintReferenceFetcher(
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                        clientProvider = {
-                            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                        },
-                        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                            override fun credential(): String = "session"
-                        },
-                    ),
+                    FakeAurisSession("session").asTokenProvider(),
                 )
                 val managerWithServer = FingerprintTimingManager(
                     playbackManager = playbackManager,

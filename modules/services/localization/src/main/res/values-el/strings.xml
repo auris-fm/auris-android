@@ -656,8 +656,8 @@ Language: el_GR
     <string name="recommended_by_creator">Προτεινόμενες εκπομπές από τον δημιουργό</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">Συνέχισε την ακύρωση</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">Αποδοχή προσφοράς</string>
-    <string name="winback_claimed_offer_message_4">Ευχαριστούμε που επιλέγεις το Auris. Ο εκπτωτικός σου χρόνος ξεκινάει μετά τη τρέχουσα περίοδο χρέωσής σου.</string>
-    <string name="winback_claimed_offer_message_2">Ευχαριστούμε που επέλεξες το Auris. Ο δωρεάν μήνας σου θα προστεθεί στην τρέχουσα συνδρομή σου.</string>
+    <string name="winback_claimed_offer_message_4">Ευχαριστούμε που επιλέγεις το Pocket Casts. Ο εκπτωτικός σου χρόνος ξεκινάει μετά τη τρέχουσα περίοδο χρέωσής σου.</string>
+    <string name="winback_claimed_offer_message_2">Ευχαριστούμε που επέλεξες το Pocket Casts. Ο δωρεάν μήνας σου θα προστεθεί στην τρέχουσα συνδρομή σου.</string>
     <string name="recommendations_loved_by_listeners">Λατρεύτηκε από ακροατές του</string>
     <string name="winback_offer_free_offer_title">Πάρε τον επόμενο μήνα σου δωρεάν και κέρδισε %1$s</string>
     <string name="winback_offer_free_offer_yearly_title">Πάρε 50%% έκπτωση στον επόμενο χρόνο σου και κέρδισε %1$s</string>
@@ -727,7 +727,7 @@ Language: el_GR
     <string name="medium_player_classic_widget_label">Χειρισμοί Αναπαραγωγής Podcast (Κλασσικό)</string>
     <string name="transcript_generated_header">Αυτή η μεταγραφή παράγεται αυτόματα και είναι διαθέσιμη μόνο στους συνδρομητές Plus.</string>
     <string name="transcript_generated_paywall_description">Κάνε εγγραφή στο Plus για να έχεις πρόσβαση σ\' αυτό και άλλες προνομιακές δυνατότητες όπως σελιδοδείκτες και φακέλους.</string>
-    <string name="transcript_generated_paywall_title">Αυτή η μεταγραφή παράγεται αυτόματα από το Auris.</string>
+    <string name="transcript_generated_paywall_title">Αυτή η μεταγραφή παράγεται αυτόματα από το Pocket Casts.</string>
     <string name="onboarding_plus_feature_bookmarks_title">Σελιδοδείκτες</string>
     <string name="onboarding_plus_feature_chapters_title">Προεπιλογή κεφαλαίων</string>
     <string name="podcast_header_redesign_message">Πάτα στον τίτλο του podcast για να συμπτύξεις ή να αναπτύξεις την περιγραφή και τις λεπτομέρειες </string>
@@ -745,7 +745,7 @@ Language: el_GR
     <string name="suggested_folders_replace_folders_button">Αντικατάσταση φακέλων</string>
     <string name="suggested_folders_use_subtitle">Οργανώσαμε τα podcasts σου σε φακέλους. Αποθήκευσέ τους τώρα και επεξεργάσου τους αργότερα όπως σου ταιριάζουν.</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">Ανακάτεμα Επόμενου</string>
-    <string name="suggested_folders_plus_prompt">Οργάνωσε τις εκπομπές σου, με το Auris Plus και άλλα</string>
+    <string name="suggested_folders_plus_prompt">Οργάνωσε τις εκπομπές σου, με το Pocket Casts Plus και άλλα</string>
     <string name="onboarding_import_from_url_failed">Η εισαγωγή του OPML απέτυχε</string>
     <string name="onboarding_import_from_url_error_message">Μη έγκυρο URL</string>
     <string name="onboarding_import_from_url_importing_message">Η εισαγωγή του OPML είναι σε εξέλιξη. Μπορείς να γυρίσεις στη διαδικασία εισαγωγής σου.</string>
@@ -772,7 +772,7 @@ Language: el_GR
     <string name="winback_cancel_subscription_header_description">Αυτό θα αλλάξει το πλάνο σου σε δωρεάν λογαριασμό.</string>
     <string name="winback_changing_plan">Γίνεται αλλαγή πλάνου</string>
     <string name="winback_too_many_subscritpions_button_label">Διαχείριση συνδρομών στο Play Store</string>
-    <string name="winback_too_many_subscritpions_note">Έχεις περισσότερες από μία ενεργές συνδρομές Auris. Παρακαλώ διαχειρίσου τις συνδρομές σου στο Play Store για να αποφύγεις διπλές χρεώσεις.</string>
+    <string name="winback_too_many_subscritpions_note">Έχεις περισσότερες από μία ενεργές συνδρομές Pocket Casts. Παρακαλώ διαχειρίσου τις συνδρομές σου στο Play Store για να αποφύγεις διπλές χρεώσεις.</string>
     <string name="winback_too_many_subscritpions_title">Βρέθηκαν πολλαπλές συνδρομές</string>
     <string name="winback_error_fetch_description">Λυπούμαστε, αλλά κάτι πήγε στραβά κατά την ανάκτηση των πλάνων σου.</string>
     <string name="winback_available_plans_billing_note">Το νέο σου πλάνο θα ενεργοποιηθεί στο τέλος της τρέχουσας περιόδου χρέωσης.</string>
@@ -784,7 +784,7 @@ Language: el_GR
     <string name="sharing_is_not_available_for_private_podcasts">Η κοινοποίηση δεν είναι διαθέσιμη για ιδιωτικά podcasts</string>
     <string name="winback_claimed_offer_message_1">Απόλαυσε τον δωρεάν μήνα σου!</string>
     <string name="winback_offer_help_description">Δυσκολεύομαι με κάποια χαρακτηριστικά ή έχω προβλήματα.</string>
-    <string name="winback_offer_help_title">Χρειάζεσαι βοήθεια με το Auris;</string>
+    <string name="winback_offer_help_title">Χρειάζεσαι βοήθεια με το Pocket Casts;</string>
     <string name="winback_offer_differnt_plan_title">Ψάχνεις για ένα διαφορετικό πλάνο;</string>
     <string name="winback_offer_free_offer_button_label">Διεκδίκηση προσφοράς</string>
     <string name="winback_offer_cancel_continue_button_label">Συνέχισε την Ακύρωση</string>
@@ -808,11 +808,11 @@ Language: el_GR
     <string name="plus_subscription_finished">Η Συνδρομή Ολοκληρώθηκε</string>
     <string name="chapter_time_remaining_content_description">%s ακόμη στο κεφάλαιο</string>
     <string name="chapter_count_summary">%1$d από %2$d</string>
-    <string name="referrals_share_text">Γεια σου!↵\n↵\nΌρισε ένα πάσο επισκέπτη %1$s για το Auris Plus - τον αγαπημένο μου αναπαραγωγέα podcast. Είναι γεμάτο με μοναδικά χαρακτηριστικά όπως σελιδοδείκτες, φακέλους και άλλα που δεν θα βρεις πουθενά αλλού. Νομίζω ότι θα το αγαπήσεις κι εσύ!</string>
-    <string name="files_plus_prompt">Ανέβασε τα αρχεία σου με το Auris Plus και άλλα</string>
-    <string name="icons_plus_prompt">Απόκτησε αποκλειστικά εικονίδια εφαρμογής με το Auris Plus και άλλα</string>
-    <string name="themes_plus_prompt">Απόκτησε αποκλειστικά θέματα με το Auris Plus και άλλα</string>
-    <string name="folders_plus_prompt">Οργάνωσε τα podcast σου με το Auris Plus και άλλα</string>
+    <string name="referrals_share_text">Γεια σου!↵\n↵\nΌρισε ένα πάσο επισκέπτη %1$s για το Pocket Casts Plus - τον αγαπημένο μου αναπαραγωγέα podcast. Είναι γεμάτο με μοναδικά χαρακτηριστικά όπως σελιδοδείκτες, φακέλους και άλλα που δεν θα βρεις πουθενά αλλού. Νομίζω ότι θα το αγαπήσεις κι εσύ!</string>
+    <string name="files_plus_prompt">Ανέβασε τα αρχεία σου με το Pocket Casts Plus και άλλα</string>
+    <string name="icons_plus_prompt">Απόκτησε αποκλειστικά εικονίδια εφαρμογής με το Pocket Casts Plus και άλλα</string>
+    <string name="themes_plus_prompt">Απόκτησε αποκλειστικά θέματα με το Pocket Casts Plus και άλλα</string>
+    <string name="folders_plus_prompt">Οργάνωσε τα podcast σου με το Pocket Casts Plus και άλλα</string>
     <string name="end_of_year_story_top_podcast_title">Το κορυφαίο σου podcast το %1$d</string>
     <string name="drag_down_to_dismiss_content_description">Σύρε προς τα κάτω για απόρριψη</string>
     <string name="need_to_free_up_space">Χρειάζεσαι να ελευθερώσεις χώρο;</string>
@@ -826,7 +826,7 @@ Language: el_GR
     <string name="podcasts_no_subscriptions">Δεν βρέθηκαν podcasts</string>
     <string name="unsubscribe">Άρση ακολούθησης</string>
     <string name="subscribe">Ακολούθησε</string>
-    <string name="up_next_shuffle_plus_prompt">Ανακάτεψε τα επεισόδιά σου με το Auris Plus και άλλα</string>
+    <string name="up_next_shuffle_plus_prompt">Ανακάτεψε τα επεισόδιά σου με το Pocket Casts Plus και άλλα</string>
     <string name="save_space_by_managing_downloaded_episodes">Εξοικονόμησε %1$s - διαχειρίζοντας τα κατεβασμένα επεισόδια.</string>
     <string name="pencil_clean_up_icon_content_description">Καθαρισμός Μολυβιού</string>
     <string name="manage_downloads">Διαχείριση λήψεων</string>
@@ -865,7 +865,7 @@ Language: el_GR
     <string name="profile_cloud_add_invalid_file">Αδυναμία φόρτωσης του επιλεγμένου αρχείου. Προσπάθησε ξανά ή επέλεξε ένα άλλο αρχείο.</string>
     <string name="error_generic_message">Κάτι πήγε στραβά. Προσπάθησε ξανά αργότερα.</string>
     <string name="player_sleep_timer_settings">Ρυθμίσεις Χρονοδιακόπτη ύπνου</string>
-    <string name="referrals_share_subject">Πάσο Επισκέπτη %1$s για το Auris</string>
+    <string name="referrals_share_subject">Πάσο Επισκέπτη %1$s για το Pocket Casts</string>
     <string name="referrals_invalid_offer_title">Αυτή η προσφορά δεν είναι διαθέσιμη</string>
     <string name="referrals_invalid_offer_description">Αυτό το πάσο επισκέπτ μπορεί να εξαργυρωθεί μόνο μία φορά και είναι διαθέσιμη για όσους δεν έχουν ενεργή συνδρομή Plus ή Patron. Ευχαριστούμε που μας ακούς!</string>
     <string name="referrals_activate_my_pass">Ενεργοποίησε το πάσο μου</string>
@@ -873,7 +873,7 @@ Language: el_GR
     <string name="referrals_claim_guess_pass_banner_card_subtitle">Ξεκλείδωσε την πλήρη εμπειρία ακρόασης</string>
     <string name="referrals_claim_guess_pass_banner_card_title">Διεκδίκησε το Πάσο Επισκέπτη %1$s για το Plus</string>
     <string name="referrals_share_guest_pass">Κοινοποίηση Guest Pass</string>
-    <string name="referrals_send_guest_pass_title">Δώρισε %1$s Auris Plus</string>
+    <string name="referrals_send_guest_pass_title">Δώρισε %1$s Pocket Casts Plus</string>
     <string name="move_up">Μετακίνηση πάνω</string>
     <string name="move_down">Μετακίνηση κάτω</string>
     <string name="search_episodes_not_found_summary">Δεν μπορέσαμε να βρούμε κανένα επεισόδιο για αυτή την αναζήτηση. Δοκίμασε μια άλλη λέξη-κλειδί.</string>
@@ -1045,8 +1045,8 @@ Language: el_GR
     <string name="podcast_submit_rating_no_internet">Δεν βρέθηκε σύνδεση στο διαδίκτυο. Παρακαλώ συνδέσου στο διαδίκτυο για να υποβάλεις μια αξιολόγηση.</string>
     <string name="submit">Υποβολή</string>
     <string name="podcast_rate">Αξιολόγηση %s</string>
-    <string name="bookmarks_upsell_instructions_early_access">Απόκτησε πρώιμη πρόσβαση σε αυτή τη δυνατότητα με το Auris Patron και αποθήκευσε τις χρονοσφραγίδες των αγαπημένων σου επεισοδίων. Διαθέσιμο σύντομα για τους συνδρομητές Plus.</string>
-    <string name="bookmarks_upsell_instructions">Αποθήκευσε τις χρονοσφραγίδες των αγαπημένων σου επεισοδίων και ξεκλείδωσε πολλές ακόμα δυνατότητες με το Auris Plus.</string>
+    <string name="bookmarks_upsell_instructions_early_access">Απόκτησε πρώιμη πρόσβαση σε αυτή τη δυνατότητα με το Pocket Casts Patron και αποθήκευσε τις χρονοσφραγίδες των αγαπημένων σου επεισοδίων. Διαθέσιμο σύντομα για τους συνδρομητές Plus.</string>
+    <string name="bookmarks_upsell_instructions">Αποθήκευσε τις χρονοσφραγίδες των αγαπημένων σου επεισοδίων και ξεκλείδωσε πολλές ακόμα δυνατότητες με το Pocket Casts Plus.</string>
     <string name="error_loading_show_notes">Αδυναμία εύρεσης σημειώσεων για αυτό το επεισόδιο.</string>
     <string name="podcast_no_bookmarks_found">Δεν βρέθηκαν σελιδοδείκτες</string>
     <string name="player_tab_notes">Λεπτομέρειες</string>
@@ -1151,9 +1151,9 @@ Language: el_GR
     <string name="settings_forums">Φόρουμ Auris</string>
     <string name="settings_forums_description">Παρακαλούμε πήγαινε στα φόρουμ του Auris (%1$s) όπου η ομάδα υποστήριξής μας μπορεί να σε βοηθήσει.</string>
     <string name="profile_upgrade_to_patron">Αναβάθμιση σε Patron</string>
-    <string name="onboarding_plus_subscribe">Κάνε εγγραφή στο Auris Plus</string>
+    <string name="onboarding_plus_subscribe">Κάνε εγγραφή στο Pocket Casts Plus</string>
     <string name="upgrade_to">Αναβάθμιση σε %s</string>
-    <string name="onboarding_patron_subscribe">Εγγράψου στο Auris Patron</string>
+    <string name="onboarding_patron_subscribe">Εγγράψου στο Pocket Casts Patron</string>
     <string name="profile_patron_expires_in">Το Patron λήγει στις %s</string>
     <string name="profile_account">Λογαριασμός</string>
     <string name="log_in_watch_from_phone_instructions_2">Την επόμενη φορά που θα ανοίξεις το Auris στο ρολόι σου και θα έχεις σύνδεση δικτύου, θα συνδεθείς.</string>
@@ -1263,7 +1263,7 @@ Language: el_GR
     <string name="profile_cancel_confirm_item_web_player">Δεν θα μπορείς πλέον να έχετε πρόσβαση στο Pockets Casts από το πρόγραμμα περιήγησής ή τον υπολογιστή σου.</string>
     <string name="profile_cancel_confirm_cancel_button_title">Ναι, ακύρωσε τη συνδρομή μου</string>
     <string name="profile_cancel_confirm_stay_button_title">Στην πραγματικότητα, θέλω να μείνω</string>
-    <string name="profile_cancel_confirm_item_plus">Η πρόσβαση στα χαρακτηριστικά του Auris Plus θα κλειδώσει μετά από αυτή την ημερομηνία.</string>
+    <string name="profile_cancel_confirm_item_plus">Η πρόσβαση στα χαρακτηριστικά του Pocket Casts Plus θα κλειδώσει μετά από αυτή την ημερομηνία.</string>
     <string name="profile_cancel_confirm_item_uploads">Όλα τα αρχεία που έχουν μεταφορτωθεί στον λογαριασμό σου στο Auris θα διαγραφούν (αλλά τα κατεβασμένα αρχεία στις κινητές σου συσκευές θα παραμείνουν).</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">Η ημερομηνία λήξης σου</string>
     <string name="profile_cancel_confirm_sub_expiry">Η τρέχουσα συνδρομή σου θα παραμείνει ενεργή μέχρι τις %1$s.</string>
@@ -1299,7 +1299,7 @@ Language: el_GR
     <string name="onboarding_welcome_recommendations_text">Βρες podcasts που περνάνε απαρατήρητα ή είναι δημοφιλή στη σελίδα Ανακάλυψη που έχουμε επιμεληθεί προσεκτικά.</string>
     <string name="onboarding_welcome_recommendations_title">Ανακάλυψε κάτι νέο</string>
     <string name="onboarding_plus_start_free_trial_and_subscribe">Ξεκίνα δωρεάν δοκιμή &amp; εγγραφή</string>
-    <string name="onboarding_plus_become_a_plus_member">Γίνε μέλος Plus και ξεκλείδωσε όλες τις δυνατότητες του Auris</string>
+    <string name="onboarding_plus_become_a_plus_member">Γίνε μέλος Plus και ξεκλείδωσε όλες τις δυνατότητες του Pocket Casts</string>
     <string name="onboarding_plus_continuing_agrees_to">Συνεχίζοντας, συμφωνείς με %1$s και %2$s.</string>
     <string name="onboarding_plus_recurring_after_free_trial">Οι επαναλαμβανόμενες πληρωμές θα ξεκινήσουν μετά το %1$s (%2$s)</string>
     <string name="onboarding_plus_feature_themes_icons_title">Θέματα &amp; Εικονίδια</string>
@@ -1309,7 +1309,7 @@ Language: el_GR
     <string name="onboarding_plus_feature_cloud_storage_title">20GB Αποθήκευσης στο Cloud</string>
     <string name="onboarding_plus_feature_folders_text">Οργάνωσε τα podcasts σου σε φακέλους και κράτησέ τα συγχρονισμένα σε όλες τις συσκευές σου.</string>
     <string name="onboarding_plus_feature_desktop_apps_text">Άκου σε περισσότερα μέρη με τις εφαρμογές μας για Windows, macOS και Ιστό.</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Όλα όσα αγαπάς στο Auris και ακόμη περισσότερα</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Όλα όσα αγαπάς στο Pocket Casts και ακόμη περισσότερα</string>
     <string name="onboarding_recommendations_find_favorite_podcasts">Βρες τα αγαπημένα σου podcasts</string>
     <string name="onboarding_plus_feature_cloud_storage_text">Μεταφόρτωση των αρχείων σου στον αποθηκευτικό χώρο cloud για να είναι διαθέσιμα παντού.</string>
     <string name="onboarding_recommendations_make_pocket_casts_yours">Κάνε το Auris δικό σου επιλέγοντας τα αγαπημένα σου podcasts ή εισάγοντας τα από μία άλλη εφαρμογή podcast. Μπορείς πάντα να το κάνεις αργότερα.</string>

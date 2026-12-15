@@ -91,8 +91,8 @@ Language: nb_NO
     <string name="settings_take_me_there">Bring meg dit</string>
     <string name="profile_upgrade_to_patron">Oppgrader til Patron</string>
     <string name="upgrade_to">Oppgrader til %s</string>
-    <string name="onboarding_patron_subscribe">Abonner på Auris Patron</string>
-    <string name="onboarding_plus_subscribe">Abonner på Auris Plus</string>
+    <string name="onboarding_patron_subscribe">Abonner på Pocket Casts Patron</string>
+    <string name="onboarding_plus_subscribe">Abonner på Pocket Casts Plus</string>
     <string name="profile_account">Konto</string>
     <string name="profile_patron_expires_in">Patron utløper om %s</string>
     <string name="log_in_subtitle">Begynn å lytte til favorittpodcastene</string>
@@ -194,7 +194,7 @@ Language: nb_NO
     <string name="no_episode_ids_provided">Ingen episode-ID oppgitt</string>
     <string name="no_episodes_found_for_episode_ids_x">Fant ingen episoder for episode-ID %1$s</string>
     <string name="episode_count">Antall episoder</string>
-    <string name="profile_cancel_confirm_item_plus">Tilgang til Auris Plus-funksjoner blir sperret etter denne datoen.</string>
+    <string name="profile_cancel_confirm_item_plus">Tilgang til Pocket Casts Plus-funksjoner blir sperret etter denne datoen.</string>
     <string name="profile_cancel_confirm_item_folders">Mappene blir fjernet og innholdet flyttes tilbake til Podcasts-skjermbildet.</string>
     <string name="profile_cancel_confirm_item_uploads">Alle filer lastet opp til Auris-kontoen din, blir slettet (men filer lastet ned på mobilenhetene dine, blir værende).</string>
     <string name="profile_cancel_confirm_item_web_player">Du vil ikke lenger ha tilgang til Auris gjennom nettleseren eller datamaskinen din.</string>
@@ -240,7 +240,7 @@ Language: nb_NO
     <string name="onboarding_recommendations_find_favorite_podcasts">Finn favorittpodcasten din</string>
     <string name="onboarding_recommendations_make_pocket_casts_yours">Gjør Auris til din egen ved å velge favorittpodcaster eller importere dem fra en annen podcastspiller. Du kan alltids gjøre dette senere.</string>
     <string name="onboarding_recommendations_import">Importer</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Alt du liker med Auris, pluss mye mer</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Alt du liker med Pocket Casts, pluss mye mer</string>
     <string name="onboarding_plus_feature_desktop_apps_text">Lytt på flere steder med appene våre for Windows, macOS og nett.</string>
     <string name="onboarding_plus_feature_folders_title">Mapper</string>
     <string name="onboarding_plus_feature_folders_text">Ordne podcastene i mapper og synkroniser dem mellom alle enhetene dine.</string>

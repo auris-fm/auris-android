@@ -340,7 +340,7 @@ Language: ru
     <string name="profile_last_refresh_at">Последнее обновление: %s</string>
     <string name="profile_just_now">Прямо сейчас</string>
     <string name="referrals_claim_guest_pass_description_installment">Бесплатно в течение %1$s, затем %2$s в месяц в течение %3$d месяцев. Общая сумма выплат: %4$s в течение 1 года.</string>
-    <string name="winback_claimed_offer_message_6">Благодарим за то, что вы выбрали Auris. Ваш льготный тарифный план с рассрочкой на 12 месяцев начнёт действовать по окончании текущего расчётного периода.</string>
+    <string name="winback_claimed_offer_message_6">Благодарим за то, что вы выбрали Pocket Casts. Ваш льготный тарифный план с рассрочкой на 12 месяцев начнёт действовать по окончании текущего расчётного периода.</string>
     <string name="winback_claimed_offer_message_5">Скидка 50 % на следующий год с помесячной оплатой!</string>
     <string name="winback_offer_free_offer_installment_description">Оформите годовую подписку на Auris Plus за полцены, совершив 12 ежемесячных платежей в размере %1$s. Ваш льготный тарифный план с рассрочкой начнёт действовать по истечении срока текущего тарифного плана.</string>
     <string name="plus_yearly_installments">Годовой тарифный план с помесячной оплатой</string>
@@ -401,7 +401,7 @@ Language: ru
     <string name="end_of_year_failed_to_load_message">Не удалось загрузить Ваш год в подкастах</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">Привилегии Plus позволяют вам пользоваться расширенной статистикой и мощными функциями</string>
     <string name="end_of_year_stories_subscribe_to_plus">Подписывайтесь на Auris Plus и пользуйтесь расширенной статистикой, закладками, папками, выбором глав и множеством других инструментов для прослушивания</string>
-    <string name="end_of_year_stories_plus_title">Благодарим вас за поддержку Auris!</string>
+    <string name="end_of_year_stories_plus_title">Благодарим вас за поддержку Pocket Casts!</string>
     <string name="end_of_year_stories_theres_more">Хотите больше возможностей?</string>
     <string name="end_of_year_story_longest_episode_stats">Самым длинным выпуском стал «%1$s» из «%2$s»</string>
     <string name="end_of_year_story_longest_episode_subtitle">Готовьтесь узнать новости!</string>
@@ -682,8 +682,8 @@ Language: ru
     <string name="recommended_by_creator">Рекомендованные шоу автора</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">Отменить и продолжить</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">Принять предложение</string>
-    <string name="winback_claimed_offer_message_4">Благодарим за то, что выбрали Auris. Ваш годовой тарифный план со скидкой начнёт действовать по окончании текущего расчётного периода.</string>
-    <string name="winback_claimed_offer_message_2">Благодарим за то, что выбрали Auris. Ваш бесплатный месяц будет добавлен к текущей подписке.</string>
+    <string name="winback_claimed_offer_message_4">Благодарим за то, что выбрали Pocket Casts. Ваш годовой тарифный план со скидкой начнёт действовать по окончании текущего расчётного периода.</string>
+    <string name="winback_claimed_offer_message_2">Благодарим за то, что выбрали Pocket Casts. Ваш бесплатный месяц будет добавлен к текущей подписке.</string>
     <string name="winback_offer_free_offer_yearly_description">Заплатите %1$s сейчас, чтобы в течение года пользоваться Auris Plus за полцены. Ваш годовой тарифный план со скидкой начнёт действовать по истечении срока текущего тарифного плана.</string>
     <string name="winback_offer_free_offer_description">Пользуйтесь Auris Plus бесплатно в течение месяца! Предложение будет добавлено к вашей текущей подписке.</string>
     <string name="winback_offer_free_offer_yearly_title">Получите скидку 50 %% на следующий год и сэкономьте %1$s</string>
@@ -752,7 +752,7 @@ Language: ru
     <string name="small_player_widget_label">Кнопка воспроизведения подкаста</string>
     <string name="medium_player_classic_widget_label">Элементы управления воспроизведением подкастов (классический вариант)</string>
     <string name="transcript_generated_header">Эта расшифровка генерируется автоматически и доступна только подписчикам Plus.</string>
-    <string name="transcript_generated_paywall_title">Auris автоматически генерирует эту расшифровку.</string>
+    <string name="transcript_generated_paywall_title">Pocket Casts автоматически генерирует эту расшифровку.</string>
     <string name="transcript_generated_paywall_description">Подпишитесь на Plus, чтобы пользоваться ею и другими премиум-функциями, такими как закладки и папки.</string>
     <string name="onboarding_plus_feature_chapters_title">Предварительный выбор глав</string>
     <string name="onboarding_plus_feature_bookmarks_title">Закладки</string>
@@ -771,7 +771,7 @@ Language: ru
     <string name="suggested_folders_replace_folders_button">Заменить папки</string>
     <string name="suggested_folders_use_subtitle">Мы распределили ваши подкасты по папкам. Сохраните их сейчас или настройте позже по вашему вкусу.</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">Следующий, случайно выбранный элемент</string>
-    <string name="suggested_folders_plus_prompt">Упорядочивайте ваши подкасты и не только с помощью Auris Plus.</string>
+    <string name="suggested_folders_plus_prompt">Упорядочивайте ваши подкасты и не только с помощью Pocket Casts Plus.</string>
     <string name="onboarding_import_from_url_failed">Не удалось импортировать OPML</string>
     <string name="onboarding_import_from_url_error_message">Недопустимый URL-адрес</string>
     <string name="onboarding_import_from_url_importing_message">Выполняется импорт OPML. Вы можете вернуться к процессу адаптации.</string>
@@ -798,7 +798,7 @@ Language: ru
     <string name="winback_cancel_subscription_header_description">При этом ваш тарифный план изменится на бесплатный.</string>
     <string name="winback_changing_plan">Изменение тарифного плана</string>
     <string name="winback_too_many_subscritpions_button_label">Управлять подписками в Play Store</string>
-    <string name="winback_too_many_subscritpions_note">У вас несколько активных подписок Auris. Организуйте свои подписки в Play Store, чтобы избежать удвоения платежей.</string>
+    <string name="winback_too_many_subscritpions_note">У вас несколько активных подписок Pocket Casts. Организуйте свои подписки в Play Store, чтобы избежать удвоения платежей.</string>
     <string name="winback_too_many_subscritpions_title">Найдено несколько подписок</string>
     <string name="winback_error_fetch_description">К сожалению, при получении ваших тарифных планов что-то пошло не так.</string>
     <string name="winback_available_plans_billing_note">Новый тарифный план будет активирован по окончании текущего расчётного периода.</string>
@@ -814,7 +814,7 @@ Language: ru
     <string name="winback_offer_differnt_plan_description">Выберите оптимальный тарифный план.</string>
     <string name="winback_offer_differnt_plan_title">Хотите перейти на другой тарифный план?</string>
     <string name="winback_offer_free_offer_button_label">Воспользоваться предложением</string>
-    <string name="winback_offer_help_title">Вам требуется помощь в работе с Auris?</string>
+    <string name="winback_offer_help_title">Вам требуется помощь в работе с Pocket Casts?</string>
     <string name="manage_download_dismiss_content_description">Закрыть баннер «Управление загрузкой»</string>
     <string name="dismiss_manage_download_banner">Закрыть</string>
     <string name="up_next_shuffle_enable_confirmation_message">Режим «В случайном порядке» включён. Выпуски будут воспроизводиться в случайном порядке.</string>
@@ -834,11 +834,11 @@ Language: ru
     <string name="plus_subscription_finished">Подписка оформлена</string>
     <string name="chapter_time_remaining_content_description">%s до конца главы</string>
     <string name="chapter_count_summary">%1$d из %2$d</string>
-    <string name="referrals_share_text">Здравствуйте!\n\nЭто гостевой пропуск на %1$s в Auris Plus — мой любимый плеер подкастов. В нём есть множество уникальных функций, которых больше нет нигде: закладки, папки и многое другое. Надеюсь, вам он тоже понравится!</string>
-    <string name="files_plus_prompt">Загружайте свои файлы с Auris Plus и многое другое</string>
-    <string name="icons_plus_prompt">Получайте эксклюзивные значки приложений с Auris Plus и многое другое</string>
-    <string name="themes_plus_prompt">Получайте эксклюзивные темы с Auris Plus и многое другое</string>
-    <string name="folders_plus_prompt">Упорядочивайте ваши подкасты с Auris Plus и многое другое</string>
+    <string name="referrals_share_text">Здравствуйте!\n\nЭто гостевой пропуск на %1$s в Pocket Casts Plus — мой любимый плеер подкастов. В нём есть множество уникальных функций, которых больше нет нигде: закладки, папки и многое другое. Надеюсь, вам он тоже понравится!</string>
+    <string name="files_plus_prompt">Загружайте свои файлы с Pocket Casts Plus и многое другое</string>
+    <string name="icons_plus_prompt">Получайте эксклюзивные значки приложений с Pocket Casts Plus и многое другое</string>
+    <string name="themes_plus_prompt">Получайте эксклюзивные темы с Pocket Casts Plus и многое другое</string>
+    <string name="folders_plus_prompt">Упорядочивайте ваши подкасты с Pocket Casts Plus и многое другое</string>
     <string name="end_of_year_story_top_podcast_title">Ваши любимые подкасты %1$d года</string>
     <string name="drag_down_to_dismiss_content_description">Перетащите вниз, чтобы закрыть</string>
     <string name="maybe_later">Возможно, позже</string>
@@ -852,7 +852,7 @@ Language: ru
     <string name="podcasts_no_subscriptions">Подкасты не найдены</string>
     <string name="unsubscribe">Отменить подписку</string>
     <string name="subscribe">Подписаться</string>
-    <string name="up_next_shuffle_plus_prompt">При помощи Auris Plus можно воспроизводить выпуски в случайном порядке и делать ещё много интересного.</string>
+    <string name="up_next_shuffle_plus_prompt">При помощи Pocket Casts Plus можно воспроизводить выпуски в случайном порядке и делать ещё много интересного.</string>
     <string name="pencil_clean_up_icon_content_description">Значок «Очистить» в виде карандаша</string>
     <string name="save_space_by_managing_downloaded_episodes">Сохраняйте %1$s — управляйте скачанными выпусками.</string>
     <string name="manage_downloads">Управлять скачиваниями</string>
@@ -891,7 +891,7 @@ Language: ru
     <string name="profile_cloud_add_invalid_file">Не удалось загрузить выбранный файл. Повторите попытку позже или выберите другой файл.</string>
     <string name="error_generic_message">Что-то пошло не так. Повторите попытку позже.</string>
     <string name="player_sleep_timer_settings">Настройки таймера сна</string>
-    <string name="referrals_share_subject">%1$s Гостевой пропуск Auris Plus!</string>
+    <string name="referrals_share_subject">%1$s Гостевой пропуск Pocket Casts Plus!</string>
     <string name="referrals_invalid_offer_title">Это предложение недействительно</string>
     <string name="referrals_invalid_offer_description">Этим предложением могут воспользоваться только те, у кого нет подписки Plus или Patron, и только один раз. Благодарим за прослушивание!</string>
     <string name="referrals_activate_my_pass">Активировать пропуск</string>
@@ -899,7 +899,7 @@ Language: ru
     <string name="referrals_claim_guess_pass_banner_card_subtitle">Откройте невероятные возможности прослушивания</string>
     <string name="referrals_claim_guess_pass_banner_card_title">Получите бесплатный гостевой пропуск в Plus на %1$s</string>
     <string name="referrals_share_guest_pass">Поделиться гостевым пропуском</string>
-    <string name="referrals_send_guest_pass_title">%1$s пользования Auris Plus в подарок</string>
+    <string name="referrals_send_guest_pass_title">%1$s пользования Pocket Casts Plus в подарок</string>
     <string name="move_down">Перенести вниз</string>
     <string name="move_up">Перенести вверх</string>
     <string name="search_episodes_not_found_summary">Не удалось найти выпуск по этому запросу. Попробуйте поискать по другому ключевому слову.</string>
@@ -1071,8 +1071,8 @@ Language: ru
     <string name="podcast_submit_rating_no_internet">Отсутствует подключение к Интернету. Чтобы отправить оценку, подключитесь к Интернету.</string>
     <string name="submit">Отправить</string>
     <string name="podcast_rate">Оцените %s</string>
-    <string name="bookmarks_upsell_instructions_early_access">Получите ранний доступ к этой и многим другим функциям с Auris Patron и сохраняйте отметки времени понравившихся вам эпизодов. Уже скоро станет доступным для подписчиков Plus.</string>
-    <string name="bookmarks_upsell_instructions">Сохраняйте отметки времени понравившихся вам эпизодов и разблокируйте многие другие функции с Auris Plus.</string>
+    <string name="bookmarks_upsell_instructions_early_access">Получите ранний доступ к этой и многим другим функциям с Pocket Casts Patron и сохраняйте отметки времени понравившихся вам эпизодов. Уже скоро станет доступным для подписчиков Plus.</string>
+    <string name="bookmarks_upsell_instructions">Сохраняйте отметки времени понравившихся вам эпизодов и разблокируйте многие другие функции с Pocket Casts Plus.</string>
     <string name="error_loading_show_notes">Не удалось найти заметки для показа к этому эпизоду.</string>
     <string name="podcast_no_bookmarks_found">Закладки не найдены</string>
     <string name="player_tab_notes">Сведения</string>
@@ -1177,8 +1177,8 @@ Language: ru
     <string name="settings_forums_description">Посетите форумы Auris (%1$s), где можно обратиться в службу поддержки.</string>
     <string name="settings_forums">Форумы Auris</string>
     <string name="profile_upgrade_to_patron">Перейти на Patron</string>
-    <string name="onboarding_plus_subscribe">Подписаться на Auris Plus</string>
-    <string name="onboarding_patron_subscribe">Подписаться на Auris Patron</string>
+    <string name="onboarding_plus_subscribe">Подписаться на Pocket Casts Plus</string>
+    <string name="onboarding_patron_subscribe">Подписаться на Pocket Casts Patron</string>
     <string name="upgrade_to">Перейти на %s</string>
     <string name="profile_patron_expires_in">Срок действия Patron истекает %s</string>
     <string name="profile_account">Учётная запись</string>
@@ -1291,7 +1291,7 @@ Language: ru
     <string name="profile_cancel_confirm_item_web_player">Вы больше не сможете получить доступ к Auris в браузере или на настольном компьютере.</string>
     <string name="profile_cancel_confirm_item_uploads">Файлы, загруженные в вашу учётную запись Auris, будут удалены (однако файлы, загруженные на ваши мобильные устройства, сохранятся)</string>
     <string name="profile_cancel_confirm_item_folders">Папки будут удалены, а их содержимое перемещено обратно на экран подкастов.</string>
-    <string name="profile_cancel_confirm_item_plus">С этой даты доступ к функциям Auris Plus будет заблокирован.</string>
+    <string name="profile_cancel_confirm_item_plus">С этой даты доступ к функциям Pocket Casts Plus будет заблокирован.</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">срок действия</string>
     <string name="profile_cancel_confirm_sub_expiry">Ваша текущая подписка будет действовать до %1$s.</string>
     <string name="profile_cancel_confirm_subtitle">При этом ваш тарифный план изменится на бесплатный.</string>
@@ -1323,7 +1323,7 @@ Language: ru
     <string name="onboarding_plus_terms_and_conditions">Условия предоставления услуг</string>
     <string name="onboarding_plus_privacy_policy">Политику конфиденциальности</string>
     <string name="onboarding_plus_continuing_agrees_to">Продолжая, вы принимаете %1$s и %2$s.</string>
-    <string name="onboarding_plus_become_a_plus_member">Станьте пользователем Plus и получите доступ ко всем возможностям Auris</string>
+    <string name="onboarding_plus_become_a_plus_member">Станьте пользователем Plus и получите доступ ко всем возможностям Pocket Casts</string>
     <string name="onboarding_sign_up">Регистрация</string>
     <string name="onboarding_create_account">Создать учётную запись</string>
     <string name="onboarding_log_in">Войти</string>
@@ -1339,7 +1339,7 @@ Language: ru
     <string name="onboarding_recommendations_find_favorite_podcasts">Найти любимые подкасты</string>
     <string name="not_now">Не сейчас</string>
     <string name="onboarding_recommendations_make_pocket_casts_yours">Переходите на Auris. Выберите любимые подкасты или импортируйте их из другого плеера. Вы всегда сможете сделать это позже.</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Всё, что вам нравится в Auris, и ещё больше</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Всё, что вам нравится в Pocket Casts, и ещё больше</string>
     <string name="onboarding_plus_feature_cloud_storage_title">Облачное хранилище объемом 20 ГБ</string>
     <string name="settings_open_player_automatically_summary">Если функция включена, плеер откроется на весь экран, когда вы запустите подкаст.</string>
     <string name="settings_open_player_automatically">Открывать плеер автоматически</string>

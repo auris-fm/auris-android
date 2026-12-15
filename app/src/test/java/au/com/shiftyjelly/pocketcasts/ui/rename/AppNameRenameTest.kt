@@ -171,13 +171,22 @@ class AppNameRenameTest {
 
     @Test
     fun heldKeys_stillSayPocketCasts() {
-        val default = File(root, "modules/services/localization/src/main/res/values/strings.xml")
-        val entries = STRING_ENTRY.findAll(default.readText())
-            .map { it.groupValues[1] to it.groupValues[2] }
-            .toMap()
+        // The hold is per locale: every translated file that defines a held key
+        // must still say the old name in that language.
+        val resRoot = File(root, "modules/services/localization/src/main/res")
+        val localeFiles = mutableListOf<File>()
+        resRoot.listFiles()?.filterTo(localeFiles) { dir -> dir.isDirectory && dir.name.startsWith("values") }
+        val entries = mutableMapOf<String, String>()
+        for (dir in localeFiles) {
+            val file = File(dir, "strings.xml")
+            if (!file.isFile) continue
+            for (match in STRING_ENTRY.findAll(file.readText())) {
+                entries.putIfAbsent(match.groupValues[1], match.groupValues[2])
+            }
+        }
         val missing = heldKeys.filter { it !in entries }
         val notSaying = heldKeys.filter { key -> entries[key]?.let { !OLD_NAME.containsMatchIn(it) } == true }
-        assertTrue("held keys missing from default locale: $missing", missing.isEmpty())
+        assertTrue("held keys missing from the locale files: $missing", missing.isEmpty())
         assertTrue("held keys no longer say the old name: $notSaying", notSaying.isEmpty())
     }
 

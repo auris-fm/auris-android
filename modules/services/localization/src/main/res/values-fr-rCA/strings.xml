@@ -340,7 +340,7 @@ Language: fr
     <string name="profile_last_refresh_at">Dernière actualisation : %s</string>
     <string name="profile_just_now">À l’instant</string>
     <string name="referrals_claim_guest_pass_description_installment">Gratuit pendant %1$s, puis %2$s/mois pendant %3$d mois. Engagement total : %4$s sur 1 an.</string>
-    <string name="winback_claimed_offer_message_6">Merci d’avoir choisi Auris. La remise sur le prochain plan de paiement de 12 mois débutera à la fin de votre période de facturation actuelle.</string>
+    <string name="winback_claimed_offer_message_6">Merci d’avoir choisi Pocket Casts. La remise sur le prochain plan de paiement de 12 mois débutera à la fin de votre période de facturation actuelle.</string>
     <string name="winback_claimed_offer_message_5">Avec les paiements mensuels, bénéficiez de 50 % de remise l’année prochaine !</string>
     <string name="winback_offer_free_offer_installment_description">Profitez d’une année de Auris Plus à moitié prix avec 12 paiements mensuels de %1$s. Cette offre à prix réduit commence une fois votre plan de paiement actuel achevé.</string>
     <string name="winback_offer_free_offer_installment_title">Bénéficiez d’une réduction de 50 %% sur la prochaine année et économisez %2$s en payant %1$s/mois</string>
@@ -401,7 +401,7 @@ Language: fr
     <string name="end_of_year_failed_to_load_message">Toutes nos excuses, impossible de charger la rétrospective</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">Vos avantages Plus débloquent des statistiques et des fonctionnalités de puissance supplémentaires</string>
     <string name="end_of_year_stories_subscribe_to_plus">Abonnez-vous à Auris Plus pour profiter de statistiques, de signets, de dossiers, d’une sélection de chapitres étendue et d’autres façons de découvrir vos habitudes d’écoute</string>
-    <string name="end_of_year_stories_plus_title">Merci de soutenir Auris !</string>
+    <string name="end_of_year_stories_plus_title">Merci de soutenir Pocket Casts !</string>
     <string name="end_of_year_stories_theres_more">Vous voulez une immersion en profondeur ?</string>
     <string name="end_of_year_story_longest_episode_stats">L’épisode le plus long était « %1$s » de « %2$s »</string>
     <string name="end_of_year_story_longest_episode_subtitle">J’espère que vous avez pensé aux étirements au préalable !</string>
@@ -682,8 +682,8 @@ Language: fr
     <string name="recommended_by_creator">Émissions recommandées par le créateur</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">Poursuivre l’annulation</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">Accepter l’offre</string>
-    <string name="winback_claimed_offer_message_4">Merci d’avoir choisi Auris. La remise sur la prochaine année débute à la fin de votre période de facturation actuelle.</string>
-    <string name="winback_claimed_offer_message_2">Merci d’avoir choisi Auris. Votre mois gratuit sera ajouté à votre abonnement actuel.</string>
+    <string name="winback_claimed_offer_message_4">Merci d’avoir choisi Pocket Casts. La remise sur la prochaine année débute à la fin de votre période de facturation actuelle.</string>
+    <string name="winback_claimed_offer_message_2">Merci d’avoir choisi Pocket Casts. Votre mois gratuit sera ajouté à votre abonnement actuel.</string>
     <string name="winback_offer_free_offer_yearly_description">Payez %1$s maintenant pour profiter d’une année complète de Auris Plus à moitié prix. Votre année de réduction commence après la fin de votre plan actuel.</string>
     <string name="winback_offer_free_offer_description">Profitez d’un mois de Auris Plus, c’est la maison qui offre ! L’offre sera ajoutée à votre abonnement actuel.</string>
     <string name="winback_offer_free_offer_yearly_title">Obtenir -50 %% sur la prochaine année et économiser %1$s</string>
@@ -753,7 +753,7 @@ Language: fr
     <string name="medium_player_classic_widget_label">Contrôles de lecture du podcast (Classique)</string>
     <string name="transcript_generated_header">Cette transcription est générée automatiquement et n’est disponible que pour les abonnés Plus.</string>
     <string name="transcript_generated_paywall_description">Abonnez-vous à Plus pour y avoir accès ainsi qu’à d’autres fonctionnalités Premium comme les signets et les dossiers.</string>
-    <string name="transcript_generated_paywall_title">Cette transcription est générée automatiquement par Auris.</string>
+    <string name="transcript_generated_paywall_title">Cette transcription est générée automatiquement par Pocket Casts.</string>
     <string name="onboarding_plus_feature_chapters_title">Présélectionner des chapitres</string>
     <string name="onboarding_plus_feature_bookmarks_title">Signets</string>
     <string name="podcast_header_redesign_message">Appuyez sur le titre du podcast pour réduire ou développer sa description et ses détails</string>
@@ -771,7 +771,7 @@ Language: fr
     <string name="suggested_folders_replace_folders_button">Remplacer les dossiers</string>
     <string name="suggested_folders_use_subtitle">Nous avons organisé vos podcasts dans des dossiers. Enregistrez-les maintenant et personnalisez-les plus tard pour les faire correspondre à votre style.</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">Lecture aléatoire dans la file d’attente</string>
-    <string name="suggested_folders_plus_prompt">Organiser vos émissions avec Auris Plus, et plus encore</string>
+    <string name="suggested_folders_plus_prompt">Organiser vos émissions avec Pocket Casts Plus, et plus encore</string>
     <string name="onboarding_import_from_url_failed">Échec de l’importation OPML</string>
     <string name="onboarding_import_from_url_error_message">URL non valide</string>
     <string name="onboarding_import_from_url_importing_message">Importation OPML en cours Vous pouvez revenir à votre processus d’intégration.</string>
@@ -799,7 +799,7 @@ Language: fr
     <string name="winback_changing_plan">Changement de plan</string>
     <string name="winback_too_many_subscritpions_title">Plusieurs abonnements détectés</string>
     <string name="winback_too_many_subscritpions_button_label">Gérer les abonnements dans le Play Store</string>
-    <string name="winback_too_many_subscritpions_note">Vous avez plusieurs abonnements Auris actifs. Veuillez gérer vos abonnements dans le Play Store afin d’éviter une double facturation.</string>
+    <string name="winback_too_many_subscritpions_note">Vous avez plusieurs abonnements Pocket Casts actifs. Veuillez gérer vos abonnements dans le Play Store afin d’éviter une double facturation.</string>
     <string name="winback_error_fetch_description">Veuillez nous excuser, un problème est survenu lors de l’extraction de vos plans.</string>
     <string name="winback_available_plans_billing_note">Votre nouveau plan sera activé à la fin de votre période de facturation actuelle.</string>
     <string name="winback_available_plans_title">Plans disponibles</string>
@@ -811,7 +811,7 @@ Language: fr
     <string name="winback_claimed_offer_message_1">Profitez de votre mois gratuit !</string>
     <string name="winback_offer_cancel_continue_button_label">Poursuivre vers l’annulation</string>
     <string name="winback_offer_help_description">Des problèmes avec des fonctionnalités ou autres ?</string>
-    <string name="winback_offer_help_title">Besoin d’aide avec Auris ?</string>
+    <string name="winback_offer_help_title">Besoin d’aide avec Pocket Casts ?</string>
     <string name="winback_offer_differnt_plan_description">Trouvez le plan qui vous convient.</string>
     <string name="winback_offer_differnt_plan_title">À la recherche d’un plan différent ?</string>
     <string name="winback_offer_free_offer_button_label">Profiter de l’offre</string>
@@ -834,11 +834,11 @@ Language: fr
     <string name="plus_subscription_finished">Abonnement terminé</string>
     <string name="chapter_time_remaining_content_description">Il reste %s dans le chapitre</string>
     <string name="chapter_count_summary">%1$d sur %2$d</string>
-    <string name="referrals_share_text">Bonjour !\n\nVoici un passe invité %1$s pour Auris Plus, mon lecteur de podcast préféré. Il regorge de fonctionnalités uniques, comme les signets, les dossiers et d’autres fonctionnalités que tu ne trouveras nulle part ailleurs. Je pense que tu l’aimeras aussi !</string>
-    <string name="files_plus_prompt">Charger vos fichiers avec Auris Plus, et plus encore</string>
-    <string name="icons_plus_prompt">Obtenir des icônes d’application exclusives avec Auris Plus, et plus encore</string>
-    <string name="themes_plus_prompt">Obtenir des thèmes exclusifs avec Auris Plus, et plus encore</string>
-    <string name="folders_plus_prompt">Organiser vos podcasts avec Auris Plus, et plus encore</string>
+    <string name="referrals_share_text">Bonjour !\n\nVoici un passe invité %1$s pour Pocket Casts Plus, mon lecteur de podcast préféré. Il regorge de fonctionnalités uniques, comme les signets, les dossiers et d’autres fonctionnalités que tu ne trouveras nulle part ailleurs. Je pense que tu l’aimeras aussi !</string>
+    <string name="files_plus_prompt">Charger vos fichiers avec Pocket Casts Plus, et plus encore</string>
+    <string name="icons_plus_prompt">Obtenir des icônes d’application exclusives avec Pocket Casts Plus, et plus encore</string>
+    <string name="themes_plus_prompt">Obtenir des thèmes exclusifs avec Pocket Casts Plus, et plus encore</string>
+    <string name="folders_plus_prompt">Organiser vos podcasts avec Pocket Casts Plus, et plus encore</string>
     <string name="end_of_year_story_top_podcast_title">Votre meilleur podcast de %1$d</string>
     <string name="drag_down_to_dismiss_content_description">Faire glisser vers le bas pour ignorer</string>
     <string name="maybe_later">Peut-être plus tard</string>
@@ -852,7 +852,7 @@ Language: fr
     <string name="unsubscribe">Se désabonner</string>
     <string name="subscribe">S’abonner</string>
     <string name="podcasts_share_subscribe_to_all">TOUT SUIVRE</string>
-    <string name="up_next_shuffle_plus_prompt">Écoutez vos épisodes en mode aléatoire avec Auris Plus, et bien plus encore</string>
+    <string name="up_next_shuffle_plus_prompt">Écoutez vos épisodes en mode aléatoire avec Pocket Casts Plus, et bien plus encore</string>
     <string name="save_space_by_managing_downloaded_episodes">Économisez %1$s – en gérant les épisodes téléchargés.</string>
     <string name="pencil_clean_up_icon_content_description">Nettoyage</string>
     <string name="manage_downloads">Gérer les téléchargements</string>
@@ -891,7 +891,7 @@ Language: fr
     <string name="profile_cloud_add_invalid_file">Impossible de charger le fichier sélectionné. Veuillez réessayer ou choisir un autre fichier.</string>
     <string name="error_generic_message">Un problème est survenu. Veuillez réessayer plus tard.</string>
     <string name="player_sleep_timer_settings">Réglages du minuteur de veille</string>
-    <string name="referrals_share_subject">Passe invité %1$s pour Auris Plus !</string>
+    <string name="referrals_share_subject">Passe invité %1$s pour Pocket Casts Plus !</string>
     <string name="referrals_invalid_offer_title">Cette offre n’est pas disponible</string>
     <string name="referrals_invalid_offer_description">Ce passe invité ne peut être utilisé qu’une seule fois et est réservé aux utilisateurs qui n’ont pas d’abonnement Plus ou Patron actif. Merci pour votre écoute !</string>
     <string name="referrals_activate_my_pass">Activer mon passe</string>
@@ -899,7 +899,7 @@ Language: fr
     <string name="referrals_claim_guess_pass_banner_card_subtitle">Découvrir une expérience d’écoute complète</string>
     <string name="referrals_claim_guess_pass_banner_card_title">Demander votre passe invité Plus %1$s</string>
     <string name="referrals_share_guest_pass">Partager le passe invité</string>
-    <string name="referrals_send_guest_pass_title">Offrir %1$s de Auris Plus</string>
+    <string name="referrals_send_guest_pass_title">Offrir %1$s de Pocket Casts Plus</string>
     <string name="move_down">Déplacer vers le bas</string>
     <string name="move_up">Déplacer vers le haut</string>
     <string name="search_episodes_not_found_summary">Nous n’avons trouvé aucun épisode correspondant à cette recherche. Essayez un autre mot-clé.</string>
@@ -1071,8 +1071,8 @@ Language: fr
     <string name="podcast_submit_rating_no_internet">Aucune connexion Internet détectée. Veuillez vous connecter à Internet pour envoyer une note.</string>
     <string name="podcast_rate">Évaluer %s</string>
     <string name="submit">Envoyer</string>
-    <string name="bookmarks_upsell_instructions_early_access">Bénéficiez d’un accès anticipé à cette fonctionnalité avec Auris Patron et enregistrez les horodatages de vos épisodes favoris. Bientôt disponible pour les abonnés Plus.</string>
-    <string name="bookmarks_upsell_instructions">Enregistrez les horodatages de vos épisodes favoris et déverrouillez bien d’autres fonctionnalités avec Auris Plus.</string>
+    <string name="bookmarks_upsell_instructions_early_access">Bénéficiez d’un accès anticipé à cette fonctionnalité avec Pocket Casts Patron et enregistrez les horodatages de vos épisodes favoris. Bientôt disponible pour les abonnés Plus.</string>
+    <string name="bookmarks_upsell_instructions">Enregistrez les horodatages de vos épisodes favoris et déverrouillez bien d’autres fonctionnalités avec Pocket Casts Plus.</string>
     <string name="error_loading_show_notes">Impossible de trouver des notes pour cet épisode.</string>
     <string name="podcast_no_bookmarks_found">Aucun signet trouvé</string>
     <string name="player_tab_notes">Détails</string>
@@ -1177,8 +1177,8 @@ Language: fr
     <string name="settings_forums_description">Rendez-vous sur les forums de Auris (%1$s) pour obtenir de l’aide de notre équipe d’assistance.</string>
     <string name="settings_forums">Forums Auris</string>
     <string name="profile_upgrade_to_patron">Passer à Patron</string>
-    <string name="onboarding_plus_subscribe">S’abonner à Auris Plus</string>
-    <string name="onboarding_patron_subscribe">S’abonner à Auris Patron</string>
+    <string name="onboarding_plus_subscribe">S’abonner à Pocket Casts Plus</string>
+    <string name="onboarding_patron_subscribe">S’abonner à Pocket Casts Patron</string>
     <string name="upgrade_to">Passer à %s</string>
     <string name="profile_patron_expires_in">Le parrainage expire dans %s</string>
     <string name="profile_account">Compte</string>
@@ -1291,7 +1291,7 @@ Language: fr
     <string name="profile_cancel_confirm_item_web_player">Vous n’aurez plus accès à Auris à l’aide de votre navigateur Web ou de votre ordinateur.</string>
     <string name="profile_cancel_confirm_item_uploads">Tous les fichiers importés sur votre compte Auris seront supprimés (mais les fichiers téléchargés sur vos appareils mobiles seront conservés).</string>
     <string name="profile_cancel_confirm_item_folders">Vos dossiers seront supprimés et leur contenu sera retransféré vers l’écran Podcasts.</string>
-    <string name="profile_cancel_confirm_item_plus">L’accès aux fonctionnalités de Auris Plus sera verrouillé après cette date.</string>
+    <string name="profile_cancel_confirm_item_plus">L’accès aux fonctionnalités de Pocket Casts Plus sera verrouillé après cette date.</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">votre date d’expiration</string>
     <string name="profile_cancel_confirm_sub_expiry">Votre abonnement actuel restera actif jusqu’au %1$s.</string>
     <string name="profile_cancel_confirm_subtitle">Votre plan passera à un compte gratuit.</string>
@@ -1323,7 +1323,7 @@ Language: fr
     <string name="onboarding_plus_terms_and_conditions">Conditions générales</string>
     <string name="onboarding_plus_privacy_policy">Politique de confidentialité</string>
     <string name="onboarding_plus_continuing_agrees_to">En poursuivant, vous acceptez nos %1$s et notre %2$s.</string>
-    <string name="onboarding_plus_become_a_plus_member">Devenir un membre Plus et profiter de toutes les fonctionnalités de Auris</string>
+    <string name="onboarding_plus_become_a_plus_member">Devenir un membre Plus et profiter de toutes les fonctionnalités de Pocket Casts</string>
     <string name="onboarding_sign_up">S’inscrire</string>
     <string name="onboarding_create_account">Créer un compte</string>
     <string name="onboarding_log_in">Se connecter</string>
@@ -1339,7 +1339,7 @@ Language: fr
     <string name="onboarding_recommendations_make_pocket_casts_yours">Personnalisez Auris en sélectionnant vos podcasts préférés ou en les important à partir d’un autre lecteur de podcast. Vous pouvez toujours le faire plus tard.</string>
     <string name="onboarding_recommendations_find_favorite_podcasts">Rechercher vos podcasts préférés</string>
     <string name="not_now">Pas maintenant</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Tout ce que vous aimez chez Auris, et bien plus encore</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Tout ce que vous aimez chez Pocket Casts, et bien plus encore</string>
     <string name="onboarding_plus_feature_cloud_storage_title">20 Go de stockage Cloud</string>
     <string name="settings_open_player_automatically_summary">S’il est activé, le lecteur en mode plein écran s’ouvrira lorsque vous lancerez la lecture d’un épisode de podcast.</string>
     <string name="settings_open_player_automatically">Ouvrir le lecteur automatiquement</string>

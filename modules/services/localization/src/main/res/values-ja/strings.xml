@@ -340,7 +340,7 @@ Language: ja_JP
     <string name="profile_last_refresh_at">最終再読み込み: %s</string>
     <string name="profile_just_now">たった今</string>
     <string name="referrals_claim_guest_pass_description_installment">%1$sは無料、その後%3$dか月間月額%2$sでご利用いただけます。 コミットメント合計: 年間 %4$s。</string>
-    <string name="winback_claimed_offer_message_6">Auris をお選びいただきありがとうございます。 割引の12か月間分割払いプランは現在の請求期間の後に開始します。</string>
+    <string name="winback_claimed_offer_message_6">Pocket Casts をお選びいただきありがとうございます。 割引の12か月間分割払いプランは現在の請求期間の後に開始します。</string>
     <string name="winback_claimed_offer_message_5">月額支払いで来年50% オフ !</string>
     <string name="winback_offer_free_offer_installment_description">1年のAuris Plusを半額で利用でき、月々12回の支払いが可能%1$sです。 年間割引は現在のプランが終了した後に開始します。</string>
     <string name="winback_offer_free_offer_installment_title">次年度50%% オフ — 月額たったの%1$sで%2$s節約</string>
@@ -401,7 +401,7 @@ Language: ja_JP
     <string name="end_of_year_failed_to_load_message">再生を読み込めませんでした</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">Plus の特典で追加の統計情報と強力な機能を利用できます</string>
     <string name="end_of_year_stories_subscribe_to_plus">Auris Plus をサブスクリプションすると、追加の統計情報、ブックマーク、フォルダー、チャプターの選択などで、聴取習慣を詳しく知ることができます</string>
-    <string name="end_of_year_stories_plus_title">Auris をご利用いただきありがとうございます。</string>
+    <string name="end_of_year_stories_plus_title">Pocket Casts をご利用いただきありがとうございます。</string>
     <string name="end_of_year_stories_theres_more">詳しく知りたいですか ?</string>
     <string name="end_of_year_story_longest_episode_stats">最も長かったエピソードは「%2$s」の「%1$s」です</string>
     <string name="end_of_year_story_longest_episode_subtitle">ストレッチは済ませましたね ?</string>
@@ -682,8 +682,8 @@ Language: ja_JP
     <string name="recommended_by_creator">クリエイターのおすすめ番組</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">キャンセルを続行</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">オファーを受理</string>
-    <string name="winback_claimed_offer_message_4">Auris をお選びいただきありがとうございます。 年間割引は現在の請求期間の後に開始します。</string>
-    <string name="winback_claimed_offer_message_2">Auris をお選びいただきありがとうございます。 現在のサブスクリプションに1か月の無料期間が追加されます。</string>
+    <string name="winback_claimed_offer_message_4">Pocket Casts をお選びいただきありがとうございます。 年間割引は現在の請求期間の後に開始します。</string>
+    <string name="winback_claimed_offer_message_2">Pocket Casts をお選びいただきありがとうございます。 現在のサブスクリプションに1か月の無料期間が追加されます。</string>
     <string name="winback_offer_free_offer_yearly_description">今すぐ%1$sを支払うと Auris Plus を1年間半額でご利用いただけます。 年間割引は現在のプランが終了した後に開始します。</string>
     <string name="winback_offer_free_offer_description">Auris Plus を1か月間無料でお楽しみください。 現在のサブスクリプションにオファーが追加されます。</string>
     <string name="winback_offer_free_offer_yearly_title">次年度50%% オフを獲得して%1$s節約</string>
@@ -752,7 +752,7 @@ Language: ja_JP
     <string name="small_player_widget_label">ポッドキャスト再生ボタン</string>
     <string name="medium_player_classic_widget_label">ポッドキャスト再生制御 (クラシック)</string>
     <string name="transcript_generated_header">こちらのトランスクリプトは自動的に生成され、Plus サブスクリプションの登録者のみが利用できます。</string>
-    <string name="transcript_generated_paywall_title">こちらのトランスクリプトは Auris によって自動的に生成されます。</string>
+    <string name="transcript_generated_paywall_title">こちらのトランスクリプトは Pocket Casts によって自動的に生成されます。</string>
     <string name="transcript_generated_paywall_description">Plus サブスクリプションに登録すると、Plus にアクセスし、ブックマークやフォルダーなどのその他のプレミアム機能もご利用いただけます。</string>
     <string name="onboarding_plus_feature_chapters_title">チャプターを事前に選択</string>
     <string name="onboarding_plus_feature_bookmarks_title">ブックマーク</string>
@@ -771,7 +771,7 @@ Language: ja_JP
     <string name="suggested_folders_replace_folders_button">フォルダーを置換</string>
     <string name="suggested_folders_use_subtitle">ポッドキャストをフォルダーにまとめました。 今すぐ保存して、後でカスタマイズしてご自身のスタイルに合わせます。</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">次のシャッフル</string>
-    <string name="suggested_folders_plus_prompt">Auris Plus で番組の整理などを利用しましょう</string>
+    <string name="suggested_folders_plus_prompt">Pocket Casts Plus で番組の整理などを利用しましょう</string>
     <string name="onboarding_import_from_url_failed">OPML インポートに失敗しました</string>
     <string name="onboarding_import_from_url_error_message">無効な URLです</string>
     <string name="onboarding_import_from_url_importing_message">OPML インポートが進行中です。 オンボーディングプロセスに戻ることができます。</string>
@@ -799,7 +799,7 @@ Language: ja_JP
     <string name="winback_changing_plan">プランの変更</string>
     <string name="winback_too_many_subscritpions_button_label">Play Store でサブスクリプションを管理</string>
     <string name="winback_too_many_subscritpions_title">複数のサブスクリプションが見つかりました</string>
-    <string name="winback_too_many_subscritpions_note">アクティブな Auris サブスクリプションが複数あります。  Play Store でサブスクリプションを管理して、重複請求を回避してください。</string>
+    <string name="winback_too_many_subscritpions_note">アクティブな Pocket Casts サブスクリプションが複数あります。  Play Store でサブスクリプションを管理して、重複請求を回避してください。</string>
     <string name="winback_error_fetch_description">申し訳ありません、プランの取得中にエラーが発生しました。</string>
     <string name="winback_available_plans_billing_note">新しいプランは現在の請求期間の終了時に有効化されます。</string>
     <string name="winback_available_plans_title">利用可能なプラン</string>
@@ -811,7 +811,7 @@ Language: ja_JP
     <string name="winback_claimed_offer_message_1">1か月の無料期間をお楽しみください !</string>
     <string name="winback_offer_cancel_continue_button_label">キャンセルに進む</string>
     <string name="winback_offer_help_description">機能に不便がある、または問題が発生しています。</string>
-    <string name="winback_offer_help_title">Auris のサポートが必要ですか ?</string>
+    <string name="winback_offer_help_title">Pocket Casts のサポートが必要ですか ?</string>
     <string name="winback_offer_differnt_plan_description">自分にぴったりのプランを見つけましょう。</string>
     <string name="winback_offer_differnt_plan_title">別のプランをお探しですか ?</string>
     <string name="winback_offer_free_offer_button_label">オファーを獲得</string>
@@ -834,11 +834,11 @@ Language: ja_JP
     <string name="plus_subscription_finished">サブスクリプションが終了しました</string>
     <string name="chapter_time_remaining_content_description">チャプターの残り%s</string>
     <string name="chapter_count_summary">%1$d/%2$d</string>
-    <string name="referrals_share_text">こんにちは。\n\nこちらは、私のお気に入りのポッドキャストプレイヤー、Auris Plus を利用できる%1$sのゲストパスです。 ブックマークやフォルダーなど、他にはないユニークな機能が満載です。 きっと気に入ってもらえると思います。</string>
-    <string name="files_plus_prompt">Auris Plus でファイルのアップロードなどを利用しましょう</string>
-    <string name="icons_plus_prompt">Auris Plus で専用アプリアイコンの取得などを利用しましょう</string>
-    <string name="themes_plus_prompt">Auris Plus で専用テーマの取得などを利用しましょう</string>
-    <string name="folders_plus_prompt">Auris Plus でポッドキャストの整理などを利用しましょう</string>
+    <string name="referrals_share_text">こんにちは。\n\nこちらは、私のお気に入りのポッドキャストプレイヤー、Pocket Casts Plus を利用できる%1$sのゲストパスです。 ブックマークやフォルダーなど、他にはないユニークな機能が満載です。 きっと気に入ってもらえると思います。</string>
+    <string name="files_plus_prompt">Pocket Casts Plus でファイルのアップロードなどを利用しましょう</string>
+    <string name="icons_plus_prompt">Pocket Casts Plus で専用アプリアイコンの取得などを利用しましょう</string>
+    <string name="themes_plus_prompt">Pocket Casts Plus で専用テーマの取得などを利用しましょう</string>
+    <string name="folders_plus_prompt">Pocket Casts Plus でポッドキャストの整理などを利用しましょう</string>
     <string name="end_of_year_story_top_podcast_title">%1$d の人気ポッドキャスト</string>
     <string name="drag_down_to_dismiss_content_description">下にドラッグして閉じる</string>
     <string name="maybe_later">後で</string>
@@ -852,7 +852,7 @@ Language: ja_JP
     <string name="podcasts_no_subscriptions">ポッドキャストが見つかりません</string>
     <string name="unsubscribe">フォロー解除</string>
     <string name="subscribe">フォロー</string>
-    <string name="up_next_shuffle_plus_prompt">Auris Plus でエピソードをシャッフル、など</string>
+    <string name="up_next_shuffle_plus_prompt">Pocket Casts Plus でエピソードをシャッフル、など</string>
     <string name="save_space_by_managing_downloaded_episodes">ダウンロード済みエピソードを管理して %1$s を保存します。</string>
     <string name="pencil_clean_up_icon_content_description">鉛筆のクリーンアップ</string>
     <string name="manage_downloads">ダウンロードを管理</string>
@@ -891,7 +891,7 @@ Language: ja_JP
     <string name="profile_cloud_add_invalid_file">選択したファイルを読み込めません。 もう一度試すか、別のファイルを選択してください。</string>
     <string name="error_generic_message">問題が発生しました。 後でもう一度お試しください。</string>
     <string name="player_sleep_timer_settings">スリープタイマー設定</string>
-    <string name="referrals_share_subject">Auris Plus の%1$sのゲストパス !</string>
+    <string name="referrals_share_subject">Pocket Casts Plus の%1$sのゲストパス !</string>
     <string name="referrals_invalid_offer_title">このオファーは利用できません</string>
     <string name="referrals_invalid_offer_description">このゲストパスは Plus または Patron のサブスクリプションがアクティブでないユーザーが対象で、1回に限りご利用いただけます。 お聴きいただきありがとうございます !</string>
     <string name="referrals_activate_my_pass">パスを有効化</string>
@@ -899,7 +899,7 @@ Language: ja_JP
     <string name="referrals_claim_guess_pass_banner_card_subtitle">リスニング体験をすべてご利用いただけます</string>
     <string name="referrals_claim_guess_pass_banner_card_title">Plus の%1$sのゲストパスを取得しましょう</string>
     <string name="referrals_share_guest_pass">ゲストパスを共有</string>
-    <string name="referrals_send_guest_pass_title">Auris Plus を%1$sプレゼント</string>
+    <string name="referrals_send_guest_pass_title">Pocket Casts Plus を%1$sプレゼント</string>
     <string name="move_down">下に移動</string>
     <string name="move_up">上に移動</string>
     <string name="search_episodes_not_found_summary">その検索に該当するエピソードは見つかりませんでした。 別のキーワードを試してください。</string>
@@ -1071,8 +1071,8 @@ Language: ja_JP
     <string name="podcast_submit_rating_no_internet">インターネット接続が見つかりません。 評価を送信するにはインターネットに接続してください。</string>
     <string name="podcast_rate">%s を評価する</string>
     <string name="submit">送信</string>
-    <string name="bookmarks_upsell_instructions_early_access">お早めに Auris Patron でこの機能にアクセスすると、お気に入りのエピソードのタイムスタンプを保存できます。 まもなく Plus にご登録の皆さまもご利用いただけるようになります。</string>
-    <string name="bookmarks_upsell_instructions">Auris Plus でお気に入りのエピソードのタイムスタンプを保存し、その他多くの機能のロックを解除します。</string>
+    <string name="bookmarks_upsell_instructions_early_access">お早めに Pocket Casts Patron でこの機能にアクセスすると、お気に入りのエピソードのタイムスタンプを保存できます。 まもなく Plus にご登録の皆さまもご利用いただけるようになります。</string>
+    <string name="bookmarks_upsell_instructions">Pocket Casts Plus でお気に入りのエピソードのタイムスタンプを保存し、その他多くの機能のロックを解除します。</string>
     <string name="error_loading_show_notes">このエピソードのショーノートが見つかりません。</string>
     <string name="podcast_no_bookmarks_found">ブックマークが見つかりません</string>
     <string name="player_tab_notes">詳細</string>
@@ -1177,8 +1177,8 @@ Language: ja_JP
     <string name="settings_forums_description">Auris のフォーラム (%1$s) にアクセスしてください。サポートチームがサポートします。</string>
     <string name="settings_forums">Auris フォーラム</string>
     <string name="profile_upgrade_to_patron">Patron へのアップグレード</string>
-    <string name="onboarding_plus_subscribe">Auris Plus を購読</string>
-    <string name="onboarding_patron_subscribe">Auris Patron を購読</string>
+    <string name="onboarding_plus_subscribe">Pocket Casts Plus を購読</string>
+    <string name="onboarding_patron_subscribe">Pocket Casts Patron を購読</string>
     <string name="upgrade_to">%s へのアップグレード </string>
     <string name="profile_patron_expires_in">Patron は%sで期限が切れます</string>
     <string name="profile_account">アカウント</string>
@@ -1291,7 +1291,7 @@ Language: ja_JP
     <string name="profile_cancel_confirm_item_web_player">ウェブブラウザーやデスクトップコンピューターで Auris にアクセスできなくなります。</string>
     <string name="profile_cancel_confirm_item_uploads">Auris アカウントにアップロードされたファイルはすべて削除されます (ただし、モバイルデバイスにダウンロードされたファイルは残ります)。</string>
     <string name="profile_cancel_confirm_item_folders">フォルダーは消去され、保存されているコンテンツは再びポッドキャスト画面に移動します。</string>
-    <string name="profile_cancel_confirm_item_plus">この日付以降、Auris Plus の機能が利用できなくなります。</string>
+    <string name="profile_cancel_confirm_item_plus">この日付以降、Pocket Casts Plus の機能が利用できなくなります。</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">有効期限</string>
     <string name="profile_cancel_confirm_sub_expiry">現在のサブスクリプションは%1$sまで有効です。</string>
     <string name="profile_cancel_confirm_subtitle">これにより、お客様のプランが無料アカウントに変更されます。</string>
@@ -1323,7 +1323,7 @@ Language: ja_JP
     <string name="onboarding_plus_terms_and_conditions">利用規約</string>
     <string name="onboarding_plus_privacy_policy">プライバシーポリシー</string>
     <string name="onboarding_plus_continuing_agrees_to">続行すると、%1$sと%2$sに同意したことになります。</string>
-    <string name="onboarding_plus_become_a_plus_member">Plus のメンバーになると、すべての Auris 機能を利用できるようになります</string>
+    <string name="onboarding_plus_become_a_plus_member">Plus のメンバーになると、すべての Pocket Casts 機能を利用できるようになります</string>
     <string name="onboarding_create_account">アカウントを作成</string>
     <string name="onboarding_log_in">ログイン</string>
     <string name="plus_trial_duration_free_trial">%s 無料トライアル</string>
@@ -1339,7 +1339,7 @@ Language: ja_JP
     <string name="onboarding_recommendations_make_pocket_casts_yours">お気に入りのポッドキャストを選択するか、別のポッドキャストプレイヤーからインポートして、Auris を自分のものにしましょう。 この操作は後でいつでも実行できます。</string>
     <string name="onboarding_recommendations_find_favorite_podcasts">お気に入りのポッドキャストを見つける</string>
     <string name="not_now">後で</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">お気に入りの Auris の機能に加え、さらなる機能を利用できます</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">お気に入りの Pocket Casts の機能に加え、さらなる機能を利用できます</string>
     <string name="onboarding_plus_feature_cloud_storage_title">20GB のクラウドストレージ</string>
     <string name="settings_open_player_automatically_summary">オンの場合、ポッドキャストのエピソードの再生を開始すると、フルスクリーンプレイヤーが開きます。</string>
     <string name="settings_open_player_automatically">プレーヤーを自動的に開く</string>

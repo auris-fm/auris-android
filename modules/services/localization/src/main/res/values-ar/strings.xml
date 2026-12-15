@@ -340,7 +340,7 @@ Language: ar
     <string name="profile_last_refresh_at">آخر تحديث: %s</string>
     <string name="profile_just_now">الآن</string>
     <string name="referrals_claim_guest_pass_description_installment">مجاني لمدة ⁦%1$s⁩، ثم ⁦%2$s⁩شهريًا لمدة ⁦%3$d⁩ من الأشهر. إجمالي الالتزام: ⁦%4$s⁩ خلال عام واحد.</string>
-    <string name="winback_claimed_offer_message_6">شكرًا لاختيارك Auris. تبدأ خطة التقسيط المخفَّضة لمدة 12 شهرًا بعد فترة الفوترة الحالية الخاصة بك.</string>
+    <string name="winback_claimed_offer_message_6">شكرًا لاختيارك Pocket Casts. تبدأ خطة التقسيط المخفَّضة لمدة 12 شهرًا بعد فترة الفوترة الحالية الخاصة بك.</string>
     <string name="winback_claimed_offer_message_5">خصم 50% على اشتراكك السنوي القادم باستخدام المدفوعات الشهرية!</string>
     <string name="winback_offer_free_offer_installment_description">استمتع بسنة كاملة من Auris Plus بنصف السعر من خلال 12 دفعة شهرية بقيمة ⁦%1$s⁩. تبدأ خطة التقسيط المخفَّضة بعد انتهاء خطتك الحالية.</string>
     <string name="winback_offer_free_offer_installment_title">احصل على خصم قدره 50%% على عامك القادم — ادفع فقط ⁦%1$s⁩شهريًا ووفر ⁦%2$s⁩</string>
@@ -401,7 +401,7 @@ Language: ar
     <string name="end_of_year_failed_to_load_message">نأسف، تعذّر علينا تحميل التشغيل</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">يسمح Plus لديك بإلغاء قفل الإحصاءات الإضافية وميزات الطاقة</string>
     <string name="end_of_year_stories_subscribe_to_plus">اشترك في Auris Plus للحصول على الإحصاءات الموسعة، والإشارات المرجعية، والمجلدات، وتحديد الفصول، والمزيد من الطرق للتعمق في عادات الاستماع لديك</string>
-    <string name="end_of_year_stories_plus_title">شكرًا على دعم Auris!</string>
+    <string name="end_of_year_stories_plus_title">شكرًا على دعم Pocket Casts!</string>
     <string name="end_of_year_stories_theres_more">هل ترغب في التعمق؟</string>
     <string name="end_of_year_story_longest_episode_stats">أطول حلقة كانت \"⁦%1$s⁩\" من \"⁦%2$s⁩\"</string>
     <string name="end_of_year_story_longest_episode_subtitle">نأمل أن تشعر بالاسترخاء والراحة أولاً!</string>
@@ -682,8 +682,8 @@ Language: ar
     <string name="recommended_by_creator">العروض التي يوصي بها المبدعون</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">الاستمرار مع الإلغاء</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">قبول العرض</string>
-    <string name="winback_claimed_offer_message_4">شكرًا على اختيار Auris. يبدأ عامك المخفَّض بعد فترة الفوترة الحالية الخاصة بك.</string>
-    <string name="winback_claimed_offer_message_2">شكرًا على اختيار Auris. ستتم إضافة شهرك المجاني إلى اشتراكك الحالي.</string>
+    <string name="winback_claimed_offer_message_4">شكرًا على اختيار Pocket Casts. يبدأ عامك المخفَّض بعد فترة الفوترة الحالية الخاصة بك.</string>
+    <string name="winback_claimed_offer_message_2">شكرًا على اختيار Pocket Casts. ستتم إضافة شهرك المجاني إلى اشتراكك الحالي.</string>
     <string name="winback_offer_free_offer_yearly_description">ادفع ⁦%1$s⁩ الآن لتأمين عام من Auris Plus بنصف السعر. يبدأ عامك المخفَّض بعد انتهاء خطتك الحالية.</string>
     <string name="winback_offer_free_offer_description">استمتع بشهر واحد من Auris Plus وسنتحمل تكلفته! ستتم إضافة العرض إلى اشتراكك الحالي.</string>
     <string name="winback_offer_free_offer_yearly_title">الحصول على خصم قدره 50%% على عامك التالي وتوفير ⁦%1$s⁩</string>
@@ -753,7 +753,7 @@ Language: ar
     <string name="medium_player_classic_widget_label">عناصر التحكم في تشغيل البث الصوتي (تقليدي)</string>
     <string name="transcript_generated_header">يتم إنشاء هذه النسخة الصوتية تلقائيًا وتتاح للمشتركين في Plus فقط.</string>
     <string name="transcript_generated_paywall_description">اشترك في Plus للوصول إليه وإلى الميزات المميزة الأخرى، مثل: الإشارات المرجعية والمجلدات.</string>
-    <string name="transcript_generated_paywall_title">يتم إنشاء هذه النسخة الصوتية تلقائيًا بواسطة Auris.</string>
+    <string name="transcript_generated_paywall_title">يتم إنشاء هذه النسخة الصوتية تلقائيًا بواسطة Pocket Casts.</string>
     <string name="onboarding_plus_feature_chapters_title">تحديد الفصول سابقًا</string>
     <string name="onboarding_plus_feature_bookmarks_title">إشارات مرجعية</string>
     <string name="podcast_header_redesign_message">النقر على عنوان البث الصوتي لطي الوصف الخاص به وتفاصيله، أو توسيعه</string>
@@ -771,7 +771,7 @@ Language: ar
     <string name="suggested_folders_replace_folders_button">استبدال المجلدات</string>
     <string name="suggested_folders_use_subtitle">لقد نظمَّنا حلقات البث الصوتي الخاصة بك في مجلدات. احفظها الآن وخصصها لاحقًا لتناسب نمطك.</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">خلط العناصر التالية</string>
-    <string name="suggested_folders_plus_prompt">تنظيم عروضك باستخدام Auris Plus والمزيد</string>
+    <string name="suggested_folders_plus_prompt">تنظيم عروضك باستخدام Pocket Casts Plus والمزيد</string>
     <string name="onboarding_import_from_url_failed">فشل تصدير OPML</string>
     <string name="onboarding_import_from_url_error_message">عنوان موقع غير صالح</string>
     <string name="onboarding_import_from_url_importing_message">استيراد OPML قيد التقدُّم. يمكنك الرجوع إلى عملية الإعداد الخاصة بك.</string>
@@ -798,7 +798,7 @@ Language: ar
     <string name="winback_cancel_subscription_header_description">سيؤدي ذلك إلى تغيير خطتك إلى حساب مجاني.</string>
     <string name="winback_changing_plan">تغيير خطة</string>
     <string name="winback_too_many_subscritpions_button_label">إدارة الاشتراكات في Play Store</string>
-    <string name="winback_too_many_subscritpions_note">لديك أكثر من اشتراك واحد نشط في Auris. يرجى إدارة اشتراكاتك في Play Store لتجنب الرسوم المكررة.</string>
+    <string name="winback_too_many_subscritpions_note">لديك أكثر من اشتراك واحد نشط في Pocket Casts. يرجى إدارة اشتراكاتك في Play Store لتجنب الرسوم المكررة.</string>
     <string name="winback_too_many_subscritpions_title">تم العثور على الاشتراكات العديدة</string>
     <string name="winback_error_fetch_description">عذرًا، حدث خطأ ما في أثناء إحضار خططك.</string>
     <string name="winback_available_plans_billing_note">سيتم تفعيل خطتك الجديدة في نهاية فترة الفوترة الحالية الخاصة بك.</string>
@@ -811,7 +811,7 @@ Language: ar
     <string name="winback_claimed_offer_message_1">استمتع بشهرك المجاني!</string>
     <string name="winback_offer_cancel_continue_button_label">الاستمرار إلى الإلغاء</string>
     <string name="winback_offer_help_description">المعاناة مع أي ميزات أو مواجهة مشكلات.</string>
-    <string name="winback_offer_help_title">هل تحتاج إلى مساعدة بشأن Auris؟</string>
+    <string name="winback_offer_help_title">هل تحتاج إلى مساعدة بشأن Pocket Casts؟</string>
     <string name="winback_offer_differnt_plan_description">ابحث عن الخطة المناسبة لك.</string>
     <string name="winback_offer_differnt_plan_title">هل تبحث عن خطة مختلفة؟</string>
     <string name="winback_offer_free_offer_button_label">المطالبة بعرض</string>
@@ -834,11 +834,11 @@ Language: ar
     <string name="plus_subscription_finished">انتهى الاشتراك</string>
     <string name="chapter_time_remaining_content_description">تم ترك %s في الفصل</string>
     <string name="chapter_count_summary">⁦%1$d⁩ من ⁦%2$d⁩</string>
-    <string name="referrals_share_text">مرحبًا!\n\nإليك ⁦%1$s⁩ دعوة ضيف إلى Auris Plus - مشغّل البودكاست المفضل لدي. يحتوي على ميزات فريدة مثل العلامات المرجعية والمجلدات والمزيد، وهي أشياء لن تجدها في أي مكان آخر. أعتقد أنك ستحبه أيضًا!</string>
-    <string name="files_plus_prompt">رفع ملفاتك باستخدام Auris Plus، والمزيد</string>
-    <string name="icons_plus_prompt">الحصول على أيقونات تطبيق حصرية من خلال Auris Plus، والمزيد</string>
-    <string name="themes_plus_prompt">الحصول على قوالب حصرية من خلال Auris Plus، والمزيد</string>
-    <string name="folders_plus_prompt">تنظيم حلقات البث الصوتي الخاصة بك باستخدام Auris Plus والمزيد</string>
+    <string name="referrals_share_text">مرحبًا!\n\nإليك ⁦%1$s⁩ دعوة ضيف إلى Pocket Casts Plus - مشغّل البودكاست المفضل لدي. يحتوي على ميزات فريدة مثل العلامات المرجعية والمجلدات والمزيد، وهي أشياء لن تجدها في أي مكان آخر. أعتقد أنك ستحبه أيضًا!</string>
+    <string name="files_plus_prompt">رفع ملفاتك باستخدام Pocket Casts Plus، والمزيد</string>
+    <string name="icons_plus_prompt">الحصول على أيقونات تطبيق حصرية من خلال Pocket Casts Plus، والمزيد</string>
+    <string name="themes_plus_prompt">الحصول على قوالب حصرية من خلال Pocket Casts Plus، والمزيد</string>
+    <string name="folders_plus_prompt">تنظيم حلقات البث الصوتي الخاصة بك باستخدام Pocket Casts Plus والمزيد</string>
     <string name="end_of_year_story_top_podcast_title">البودكاست المفضل لديك ⁦%1$d⁩</string>
     <string name="drag_down_to_dismiss_content_description">السحب إلى الأسفل للتجاهل</string>
     <string name="maybe_later">ربما لاحقًا</string>
@@ -852,7 +852,7 @@ Language: ar
     <string name="podcasts_no_subscriptions">لم يتم العثور على حلقات البث الصوتي</string>
     <string name="unsubscribe">إلغاء المتابعة</string>
     <string name="subscribe">متابعة</string>
-    <string name="up_next_shuffle_plus_prompt">خلط حلقاتك باستخدام Auris Plus، والمزيد</string>
+    <string name="up_next_shuffle_plus_prompt">خلط حلقاتك باستخدام Pocket Casts Plus، والمزيد</string>
     <string name="manage_downloads">إدارة التنزيلات</string>
     <string name="save_space_by_managing_downloaded_episodes">حفظ ⁦%1$s⁩ - عن طريق إدارة الحلقات التي تم تنزيلها.</string>
     <string name="pencil_clean_up_icon_content_description">تنظيف القلم الرصاص</string>
@@ -891,7 +891,7 @@ Language: ar
     <string name="profile_cloud_add_invalid_file">يتعذر تحميل الملف المحدد. يرجى المحاولة مرة أخرى أو اختيار ملف مختلف.</string>
     <string name="error_generic_message">حدث خطأ. يرجى المحاولة مرة أخرى لاحقًا.</string>
     <string name="player_sleep_timer_settings">إعدادات مؤقت السكون</string>
-    <string name="referrals_share_subject">%1$s Guest Pass لـ Auris Plus!</string>
+    <string name="referrals_share_subject">%1$s Guest Pass لـ Pocket Casts Plus!</string>
     <string name="referrals_invalid_offer_title">هذا العرض غير متاح</string>
     <string name="referrals_invalid_offer_description">لا يمكن استرداد هذا المرور الخاص بالضيف إلا مرة واحدة، وهو متاح لأولئك الذين ليس لديهم اشتراك Plus أو Patron نشط. شكرًا على الاستماع!</string>
     <string name="referrals_claim_guest_pass_title">المطالبة بـ ⁦%1$s⁩ Guest Pass الخاص بك</string>
@@ -899,7 +899,7 @@ Language: ar
     <string name="referrals_claim_guess_pass_banner_card_subtitle">إطلاق العنان لتجربة الاستماع الكاملة</string>
     <string name="referrals_claim_guess_pass_banner_card_title">المطالبة بـ ⁦%1$s⁩ Guest Pass إلى Plus الخاص بك</string>
     <string name="referrals_share_guest_pass">مشاركة ممر الضيف</string>
-    <string name="referrals_send_guest_pass_title">هدية ⁦%1$s⁩ من Auris Plus </string>
+    <string name="referrals_send_guest_pass_title">هدية ⁦%1$s⁩ من Pocket Casts Plus </string>
     <string name="move_down">نقل إلى أسفل</string>
     <string name="move_up">نقل إلى أعلى</string>
     <string name="search_episodes_not_found_summary">لم نتمكن من العثور على أي حلقة لذلك البحث. جرِّب كلمة مفتاحية أخرى.</string>
@@ -1071,8 +1071,8 @@ Language: ar
     <string name="podcast_submit_rating_no_internet">لا يوجد اتصال بالإنترنت. يرجى الاتصال بالإنترنت لإرسال تقييم.</string>
     <string name="submit">إرسال</string>
     <string name="podcast_rate">تقييم %s</string>
-    <string name="bookmarks_upsell_instructions_early_access">احصل على وصول مبكر إلى هذه الميزة باستخدام Auris Patron واحفظ الطوابع الزمنية لحلقاتك المفضلة. متاح لمشتركي Plus قريبًا.</string>
-    <string name="bookmarks_upsell_instructions">احفظ الطوابع الزمنية لحلقاتك المفضلة وافتح العديد من الميزات الأخرى باستخدام Auris Plus.</string>
+    <string name="bookmarks_upsell_instructions_early_access">احصل على وصول مبكر إلى هذه الميزة باستخدام Pocket Casts Patron واحفظ الطوابع الزمنية لحلقاتك المفضلة. متاح لمشتركي Plus قريبًا.</string>
+    <string name="bookmarks_upsell_instructions">احفظ الطوابع الزمنية لحلقاتك المفضلة وافتح العديد من الميزات الأخرى باستخدام Pocket Casts Plus.</string>
     <string name="error_loading_show_notes">يتعذر العثور على ملحوظات العرض لهذه الحلقة.</string>
     <string name="podcast_no_bookmarks_found">لم يتم العثور على أي إشارات مرجعية</string>
     <string name="player_tab_notes">تفاصيل</string>
@@ -1178,8 +1178,8 @@ Language: ar
     <string name="settings_take_me_there">انقلني إلى هناك</string>
     <string name="profile_upgrade_to_patron">الترقية إلى Patron</string>
     <string name="upgrade_to">الترقية إلى %s</string>
-    <string name="onboarding_patron_subscribe">الاشتراك في Auris Patron</string>
-    <string name="onboarding_plus_subscribe">الاشتراك في Auris Plus</string>
+    <string name="onboarding_patron_subscribe">الاشتراك في Pocket Casts Patron</string>
+    <string name="onboarding_plus_subscribe">الاشتراك في Pocket Casts Plus</string>
     <string name="profile_account">حساب</string>
     <string name="profile_patron_expires_in">تنتهي صلاحية Patron في %s</string>
     <string name="log_in_subtitle">بدء الاستماع إلى حلقات البودكاست التي تفضلها</string>
@@ -1286,7 +1286,7 @@ Language: ar
     <string name="pocket_casts_query_filter_episodes">الاستعلام عن الحلقات في قوائم تشغيل Auris</string>
     <string name="filter_id_description">معرّف فريد يمثّل قائمة التشغيل. يُمكن استخدامه في إجراء \"الاستعلام عن الحلقات في قائمة التشغيل\".</string>
     <string name="filter_id_or_title">معرّف أو عنوان قائمة التشغيل</string>
-    <string name="profile_cancel_confirm_item_plus">سيتم قفل الوصول إلى ميزات Auris Plus بعد هذا التاريخ.</string>
+    <string name="profile_cancel_confirm_item_plus">سيتم قفل الوصول إلى ميزات Pocket Casts Plus بعد هذا التاريخ.</string>
     <string name="profile_cancel_confirm_item_folders">ستتم إزالة مجلداتك كما ستنتقل محتوياتها مجددًا إلى شاشة حلقات البودكاست.</string>
     <string name="profile_cancel_confirm_item_uploads">سيتم حذف كل الملفات المرفوعة إلى حسابك على Auris (لكن ستظل الملفات التي تم تنزيلها على أجهزتك المحمولة).</string>
     <string name="profile_cancel_confirm_item_web_player">لن تتمكن بعد ذلك من الوصول إلى Auris باستخدام متصفح الويب لديك، أو الحاسوب المكتبي.</string>
@@ -1318,7 +1318,7 @@ Language: ar
     <string name="onboarding_log_in">تسجيل الدخول</string>
     <string name="onboarding_create_account">إنشاء حساب</string>
     <string name="onboarding_sign_up">تسجيل</string>
-    <string name="onboarding_plus_become_a_plus_member">كن عضوًا في Plus وافتح ميزات Auris</string>
+    <string name="onboarding_plus_become_a_plus_member">كن عضوًا في Plus وافتح ميزات Pocket Casts</string>
     <string name="onboarding_plus_continuing_agrees_to">تعني المتابعة أنك توافق على ⁦%1$s⁩ و⁦%2$s⁩ لدينا.</string>
     <string name="onboarding_plus_privacy_policy">سياسة الخصوصية</string>
     <string name="onboarding_plus_terms_and_conditions">الشروط والأحكام</string>
@@ -1333,7 +1333,7 @@ Language: ar
     <string name="onboarding_recommendations_find_favorite_podcasts">العثور على حلقات البودكاست التي أفضّلها</string>
     <string name="onboarding_recommendations_make_pocket_casts_yours">اجعل Auris خاصًا بك من خلال تحديد حلقات البودكاست التي تفضلها أو قم باستيرادها من مشغل حلقة بودكاست أخرى. يمكنك دومًا القيام بذلك لاحقًا.</string>
     <string name="onboarding_recommendations_import">استيراد</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">كل شيء تحبه بشأن Auris، إلى جانب المزيد</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">كل شيء تحبه بشأن Pocket Casts، إلى جانب المزيد</string>
     <string name="onboarding_plus_feature_desktop_apps_text">يمكنك الاستماع في مزيد من الأماكن من خلال تطبيقاتنا التي تعمل بنظامَي التشغيل Windows وmacOS وتطبيقات الويب.</string>
     <string name="onboarding_plus_feature_folders_title">المجلدات</string>
     <string name="onboarding_plus_feature_folders_text">يمكنك تنظيم حلقات البودكاست الخاصة بك في المجلدات وحافظ عليها قيد المزامنة عبر كل أجهزتك.</string>

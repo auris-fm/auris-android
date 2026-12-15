@@ -340,7 +340,7 @@ Language: ca
     <string name="profile_last_refresh_at">Darrera actualització: %s</string>
     <string name="profile_just_now">Ara mateix</string>
     <string name="referrals_claim_guest_pass_description_installment">Gratuït durant %1$s, després %2$s/mes durant %3$d mesos. Compromís total: %4$s en 1 any.</string>
-    <string name="winback_claimed_offer_message_6">Gràcies per triar Auris. El teu pla de pagament a terminis de 12 mesos amb descompte comença després del teu període de facturació actual.</string>
+    <string name="winback_claimed_offer_message_6">Gràcies per triar Pocket Casts. El teu pla de pagament a terminis de 12 mesos amb descompte comença després del teu període de facturació actual.</string>
     <string name="winback_claimed_offer_message_5">50% de descompte el teu any vinent amb pagaments mensuals!</string>
     <string name="winback_offer_free_offer_installment_description">Assegura\'t un any de Auris Plus a meitat de preu amb 12 pagaments mensuals de %1$s. El teu pla de pagament a terminis amb descompte comença quan acabi el teu pla actual.</string>
     <string name="winback_offer_free_offer_installment_title">Aconsegueix un 50%% de descompte el teu any vinent — paga només %1$s/mes i estalvia %2$s</string>
@@ -400,7 +400,7 @@ Language: ca
     <string name="added_to_playlist_single">Afegit a %1$s</string>
     <string name="end_of_year_failed_to_load_message">No s\'ha pogut carregar la reproducció</string>
     <string name="end_of_year_stories_theres_more">Vols aprofundir més?</string>
-    <string name="end_of_year_stories_plus_title">Gràcies per donar suport a Auris!</string>
+    <string name="end_of_year_stories_plus_title">Gràcies per donar suport a Pocket Casts!</string>
     <string name="end_of_year_stories_subscribe_to_plus">Subscriu-te a Auris Plus per a estadístiques ampliades, marcadors, carpetes, selecció de capítols i més maneres de millorar els teus hàbits d\'escolta</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">Els teus avantatges Plus activen estadístiques addicionals i funcions avançades</string>
     <string name="end_of_year_story_longest_episode_title">La teva escolta de marató: %1$s</string>
@@ -681,8 +681,8 @@ Language: ca
     <string name="podroll_information_button">D\'acord</string>
     <string name="recommended_by_creator">Pòdcasts recomants pel creador</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">Continua amb la cancel·lació</string>
-    <string name="winback_claimed_offer_message_4">Gràcies per triar Auris. El teu any amb descompte comença després del teu període de facturació actual.</string>
-    <string name="winback_claimed_offer_message_2">Gràcies per triar Auris. El mes gratuït s\'afegirà a la teva subscripció actual.</string>
+    <string name="winback_claimed_offer_message_4">Gràcies per triar Pocket Casts. El teu any amb descompte comença després del teu període de facturació actual.</string>
+    <string name="winback_claimed_offer_message_2">Gràcies per triar Pocket Casts. El mes gratuït s\'afegirà a la teva subscripció actual.</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">Accepta l\'oferta</string>
     <string name="winback_offer_free_offer_description">Gaudeix d\'un mes de Auris Plus per la nostra part! L\'oferta s\'afegirà a la teva subscripció actual.</string>
     <string name="winback_offer_free_offer_yearly_title">Aconsegueix un 50%% de descompte en el teu pròxim any i estalvia %1$s</string>
@@ -752,7 +752,7 @@ Language: ca
     <string name="small_player_widget_label">Botó de reproducció del pòdcast</string>
     <string name="medium_player_classic_widget_label">Controls de reproducció del pòdcast (clàssics)</string>
     <string name="transcript_generated_header">Aquesta transcripció es genera automàticament i només està disponible per als subscriptors de Plus.</string>
-    <string name="transcript_generated_paywall_title">Auris genera automàticament aquesta transcripció.</string>
+    <string name="transcript_generated_paywall_title">Pocket Casts genera automàticament aquesta transcripció.</string>
     <string name="transcript_generated_paywall_description">Subscriu-te a Plus per a accedir a aquesta funció i a altres Prèmium, com ara els marcadors i les carpetes.</string>
     <string name="onboarding_plus_feature_chapters_title">Preselecció de capítols</string>
     <string name="onboarding_plus_feature_bookmarks_title">Marcadors</string>
@@ -771,7 +771,7 @@ Language: ca
     <string name="suggested_folders_replace_folders_button">Substitueix les carpetes</string>
     <string name="suggested_folders_use_subtitle">Hem organitzat els teus pòdcasts en carpetes. Desa-les ara i personalitza-les més endavant per a adaptar-les al teu estil.</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">Reproducció aleatòria</string>
-    <string name="suggested_folders_plus_prompt">Organitza els teus pòdcasts amb Auris Plus, i més</string>
+    <string name="suggested_folders_plus_prompt">Organitza els teus pòdcasts amb Pocket Casts Plus, i més</string>
     <string name="onboarding_import_from_url_failed">Ha fallat la importació des de l\'OPML</string>
     <string name="onboarding_import_from_url_error_message">URL no vàlid</string>
     <string name="onboarding_import_from_url_importing_message">S\'està fent la importació de l\'OPML. Pots tornar al teu procés d\'incorporació.</string>
@@ -799,7 +799,7 @@ Language: ca
     <string name="winback_changing_plan">Canviant el pla</string>
     <string name="winback_too_many_subscritpions_title">S\'han trobat diverses subscripcions</string>
     <string name="winback_too_many_subscritpions_button_label">Gestiona les subscripcions a Play Store</string>
-    <string name="winback_too_many_subscritpions_note">Tens més d\'una subscripció activa a Auris. Gestiona les teves subscripcions a la Play Store per a evitar càrrecs duplicats.</string>
+    <string name="winback_too_many_subscritpions_note">Tens més d\'una subscripció activa a Pocket Casts. Gestiona les teves subscripcions a la Play Store per a evitar càrrecs duplicats.</string>
     <string name="winback_available_plans_billing_note">El teu nou pla s\'activarà al final del teu període de facturació actual.</string>
     <string name="winback_available_plans_title">Plans disponibles</string>
     <string name="winback_error_fetch_description">Hi ha hagut un problema per a obtenir els teus plans.</string>
@@ -811,7 +811,7 @@ Language: ca
     <string name="winback_claimed_offer_message_1">Gaudeix del teu mes gratuït!</string>
     <string name="winback_offer_cancel_continue_button_label">Continua la cancel·lació</string>
     <string name="winback_offer_help_description">Tens problemes amb alguna funcionalitat?</string>
-    <string name="winback_offer_help_title">Necessites ajuda amb Auris?</string>
+    <string name="winback_offer_help_title">Necessites ajuda amb Pocket Casts?</string>
     <string name="winback_offer_differnt_plan_description">Troba el pla que s\'adequa per a tu.</string>
     <string name="winback_offer_differnt_plan_title">Busques un pla diferent?</string>
     <string name="winback_offer_free_offer_button_label">Reclama l\'oferta</string>
@@ -834,11 +834,11 @@ Language: ca
     <string name="plus_subscription_finished">Subscripció finalitzada</string>
     <string name="chapter_time_remaining_content_description">%s queden al capítol</string>
     <string name="chapter_count_summary">%1$d de %2$d</string>
-    <string name="referrals_share_text">Ep!\n\nAquí tens  %1$s  invitacions per a Auris Plus, el meu reproductor de pòdcasts favorit. Està ple de funcions úniques com ara marcadors, carpetes i més, que no trobaràs enlloc més. Crec que també t\'encantarà!</string>
-    <string name="files_plus_prompt">Carrega els teus arxius amb Auris Plus, i més</string>
-    <string name="icons_plus_prompt">Aconsegueix icones de l\'app exclusives amb Auris Plus, i més</string>
-    <string name="themes_plus_prompt">Aconsegueix temes exclusius amb Auris Plus, i més</string>
-    <string name="folders_plus_prompt">Organitza els teus pòdcasts amb Auris Plus, i més</string>
+    <string name="referrals_share_text">Ep!\n\nAquí tens  %1$s  invitacions per a Pocket Casts Plus, el meu reproductor de pòdcasts favorit. Està ple de funcions úniques com ara marcadors, carpetes i més, que no trobaràs enlloc més. Crec que també t\'encantarà!</string>
+    <string name="files_plus_prompt">Carrega els teus arxius amb Pocket Casts Plus, i més</string>
+    <string name="icons_plus_prompt">Aconsegueix icones de l\'app exclusives amb Pocket Casts Plus, i més</string>
+    <string name="themes_plus_prompt">Aconsegueix temes exclusius amb Pocket Casts Plus, i més</string>
+    <string name="folders_plus_prompt">Organitza els teus pòdcasts amb Pocket Casts Plus, i més</string>
     <string name="end_of_year_story_top_podcast_title">Aquest va ser el teu pòdcast més escoltat en %1$d</string>
     <string name="drag_down_to_dismiss_content_description">Arrossega cap avall per a descartar</string>
     <string name="maybe_later">Potser més tard</string>
@@ -852,7 +852,7 @@ Language: ca
     <string name="podcasts_no_subscriptions">No s\'han trobat pòdcasts</string>
     <string name="unsubscribe">Deixa de seguir</string>
     <string name="subscribe">Segueix</string>
-    <string name="up_next_shuffle_plus_prompt">Reprodueix els episodis de manera aleatòria amb Auris Plus, i més</string>
+    <string name="up_next_shuffle_plus_prompt">Reprodueix els episodis de manera aleatòria amb Pocket Casts Plus, i més</string>
     <string name="save_space_by_managing_downloaded_episodes">Estalvia %1$s – gestionant els episodis descarregats.</string>
     <string name="pencil_clean_up_icon_content_description">Neteja del llapis</string>
     <string name="manage_downloads">Gestiona les descàrregues</string>
@@ -891,7 +891,7 @@ Language: ca
     <string name="referrals_claim_guest_pass_description">La subscripció es renovarà automàticament a un pagament anual de %s.</string>
     <string name="error_generic_message">Alguna cosa ha anat malament. Torna-ho a provar més tard.</string>
     <string name="player_sleep_timer_settings">Configuració del temporitzador de son</string>
-    <string name="referrals_share_subject">%1$s accés de convidat a Auris</string>
+    <string name="referrals_share_subject">%1$s accés de convidat a Pocket Casts</string>
     <string name="referrals_invalid_offer_title">Aquesta oferta no està disponible</string>
     <string name="referrals_invalid_offer_description">La invitació només es pot bescanviar una vegada i està disponible per a aquells sense una subscripció Plus o Patron activa. Gràcies per escoltar!</string>
     <string name="referrals_activate_my_pass">Activa la meva invitació</string>
@@ -899,7 +899,7 @@ Language: ca
     <string name="referrals_claim_guess_pass_banner_card_subtitle">Desbloqueja l\'experiència d\'escolta completa</string>
     <string name="referrals_claim_guess_pass_banner_card_title">Reclama el teu %1$s accés de convidat a Plus</string>
     <string name="referrals_share_guest_pass">Comparteix les invitacions per a convidats</string>
-    <string name="referrals_send_guest_pass_title">Regal %1$s de Auris Plus</string>
+    <string name="referrals_send_guest_pass_title">Regal %1$s de Pocket Casts Plus</string>
     <string name="move_down">Mou cap avall</string>
     <string name="move_up">Mou cap amunt</string>
     <string name="search_episodes_not_found_title">No s\'han trobat episodis</string>
@@ -1071,8 +1071,8 @@ Language: ca
     <string name="podcast_submit_rating_no_internet">No s\'ha trobat connexió a Internet. Connecta\'t per a enviar una valoració.</string>
     <string name="podcast_rate">Valoració %s</string>
     <string name="submit">Envia</string>
-    <string name="bookmarks_upsell_instructions">Desa les marques de temps dels teus episodis favorits i desbloqueja moltes més funcions amb Auris Plus.</string>
-    <string name="bookmarks_upsell_instructions_early_access">Aconsegueix accés anticipat a aquesta funció amb Auris Patron i guarda els marcadors de temps dels teus episodis preferits. Disponible aviat per als subscriptors Plus.</string>
+    <string name="bookmarks_upsell_instructions">Desa les marques de temps dels teus episodis favorits i desbloqueja moltes més funcions amb Pocket Casts Plus.</string>
+    <string name="bookmarks_upsell_instructions_early_access">Aconsegueix accés anticipat a aquesta funció amb Pocket Casts Patron i guarda els marcadors de temps dels teus episodis preferits. Disponible aviat per als subscriptors Plus.</string>
     <string name="error_loading_show_notes">No s\'han pogut trobar les notes d\'aquest episodi.</string>
     <string name="player_tab_notes">Notes</string>
     <string name="podcast_no_bookmarks_found">No s\'han trobat marcadors</string>
@@ -1177,8 +1177,8 @@ Language: ca
     <string name="settings_forums">Fòrums de Auris</string>
     <string name="settings_forums_description">Ves als fòrums de Auris (%1$s) on el nostre equip de suport et pot ajudar.</string>
     <string name="profile_upgrade_to_patron">Actualitza a Patron</string>
-    <string name="onboarding_plus_subscribe">Subscriu-te a Auris Plus</string>
-    <string name="onboarding_patron_subscribe">Subscriu-te a Auris Patron</string>
+    <string name="onboarding_plus_subscribe">Subscriu-te a Pocket Casts Plus</string>
+    <string name="onboarding_patron_subscribe">Subscriu-te a Pocket Casts Patron</string>
     <string name="upgrade_to">Actualitza a %s</string>
     <string name="profile_account">Compte</string>
     <string name="profile_patron_expires_in">Patron expira en %s</string>
@@ -1290,7 +1290,7 @@ Language: ca
     <string name="profile_cancel_confirm_stay_button_title">De fet, vull quedar-me</string>
     <string name="profile_cancel_confirm_item_web_player">No podràs accedir a Auris amb el teu navegador web, ni amb l\'ordinador.</string>
     <string name="profile_cancel_confirm_item_uploads">Tots els fitxers pujats al teu compte de Auris seran eliminats (però els fitxers descarregats als teus dispositius mòbils es mantindran).</string>
-    <string name="profile_cancel_confirm_item_plus">L\'accés a les funcions de Auris Plus estarà bloquejat després d\'aquesta data.</string>
+    <string name="profile_cancel_confirm_item_plus">L\'accés a les funcions de Pocket Casts Plus estarà bloquejat després d\'aquesta data.</string>
     <string name="profile_cancel_confirm_item_folders">Les carpetes s\'eliminaran i els seus continguts es traslladaran a la pantalla Pòdcast.</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">la data de caducitat</string>
     <string name="profile_cancel_confirm_subtitle">Això canviarà el teu pla a un compte de franc.</string>
@@ -1321,7 +1321,7 @@ Language: ca
     <string name="onboarding_plus_start_free_trial_and_subscribe">Comença la prova gratuïta i subscriu-te</string>
     <string name="onboarding_plus_terms_and_conditions">Termes i condicions</string>
     <string name="onboarding_plus_continuing_agrees_to">En continuar, acceptes el nostre %1$s i %2$s.</string>
-    <string name="onboarding_plus_become_a_plus_member">Fes-te membre Plus i desbloqueja totes les funcions de Auris</string>
+    <string name="onboarding_plus_become_a_plus_member">Fes-te membre Plus i desbloqueja totes les funcions de Pocket Casts</string>
     <string name="onboarding_sign_up">Registra\'t</string>
     <string name="plus_trial_duration_free_trial">Prova gratuïta de %s</string>
     <string name="onboarding_plus_recurring_after_free_trial">Els pagaments recurrents començaran després del teu %1$s (%2$s)</string>
@@ -1336,7 +1336,7 @@ Language: ca
     <string name="onboarding_plus_feature_folders_text">Organitza els teus pòdcasts en carpetes i així els podràs tenir sincronitzats en tots els teus dispositius.</string>
     <string name="onboarding_plus_feature_desktop_apps_text">Escolta a  més llocs amb les nostres aplicacions per a Windows, macOS i Web.</string>
     <string name="onboarding_recommendations_make_pocket_casts_yours">Fes que Auris sigui teu seleccionant els teus pòdcasts preferits o important-los d\'un altre reproductor de pòdcasts. Sempre ho pots fer més tard.</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Tot el que t\'agrada de Auris, i molt més</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Tot el que t\'agrada de Pocket Casts, i molt més</string>
     <string name="onboarding_plus_feature_folders_title">Carpetes</string>
     <string name="onboarding_recommendations_import">Importa</string>
     <string name="onboarding_plus_feature_cloud_storage_text">Carrega els teus arxius a l\'emmagatzematge al núvol per a poder accedir-hi des de qualsevol lloc.</string>

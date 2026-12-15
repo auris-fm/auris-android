@@ -340,7 +340,7 @@ Language: zh_CN
     <string name="profile_last_refresh_at">上次刷新时间：%s</string>
     <string name="profile_just_now">刚才</string>
     <string name="referrals_claim_guest_pass_description_installment">免费 %1$s，然后每月 %2$s，持续 %3$d 个月。 总承诺：%4$s，为期超过 1 年。</string>
-    <string name="winback_claimed_offer_message_6">感谢您选用 Auris。 您的 12 个月分期付款优惠计划将在当前计费周期结束后开始生效。</string>
+    <string name="winback_claimed_offer_message_6">感谢您选用 Pocket Casts。 您的 12 个月分期付款优惠计划将在当前计费周期结束后开始生效。</string>
     <string name="winback_claimed_offer_message_5">按月付款即可享受次年半价优惠！</string>
     <string name="winback_offer_free_offer_installment_description">以半价锁定 Auris Plus 一年使用权，分 12 期付款，每期 %1$s。 您的分期付款优惠计划将在当前套餐结束后开始生效。</string>
     <string name="winback_offer_free_offer_installment_title">次年可享 50%% 优惠，每月仅需支付 %1$s，立省 %2$s</string>
@@ -401,7 +401,7 @@ Language: zh_CN
     <string name="end_of_year_failed_to_load_message">很抱歉，我们无法加载播放记录</string>
     <string name="end_of_year_stories_already_subscribed_to_plus">您的 Plus 福利可解锁额外统计信息和强大功能</string>
     <string name="end_of_year_stories_subscribe_to_plus">订阅 Auris Plus，解锁更详尽的统计信息、书签、文件夹、章节选择等功能，并运用更多方式深度探索您的收听习惯</string>
-    <string name="end_of_year_stories_plus_title">感谢您支持 Auris！</string>
+    <string name="end_of_year_stories_plus_title">感谢您支持 Pocket Casts！</string>
     <string name="end_of_year_stories_theres_more">想要深入探索？</string>
     <string name="end_of_year_story_longest_episode_stats">您收听时间最长的剧集为来自“%2$s”的“%1$s”</string>
     <string name="end_of_year_story_longest_episode_subtitle">先热身，准备好了吗！</string>
@@ -682,8 +682,8 @@ Language: zh_CN
     <string name="recommended_by_creator">创作者推荐的节目</string>
     <string name="winback_cancel_subscription_continue_cancel_button_label">继续取消</string>
     <string name="winback_cancel_subscription_accept_offer_button_label">接受优惠</string>
-    <string name="winback_claimed_offer_message_4">感谢您选用 Auris。 您的年度折扣套餐将从您当前的计费周期结束后开始计算。</string>
-    <string name="winback_claimed_offer_message_2">感谢您选用 Auris。 您的免费月份将添加到您的当前订阅。</string>
+    <string name="winback_claimed_offer_message_4">感谢您选用 Pocket Casts。 您的年度折扣套餐将从您当前的计费周期结束后开始计算。</string>
+    <string name="winback_claimed_offer_message_2">感谢您选用 Pocket Casts。 您的免费月份将添加到您的当前订阅。</string>
     <string name="winback_offer_free_offer_yearly_description">现在支付 %1$s，即可锁定 Auris Plus 一年期套餐半价。 您的年度折扣套餐将从您当前的套餐结束后开始计算。</string>
     <string name="winback_offer_free_offer_description">免费畅享一个月的 Auris Plus！ 该优惠将添加到您当前的订阅中。</string>
     <string name="winback_offer_free_offer_yearly_title">下一年获享 50%% 优惠，可节省 %1$s</string>
@@ -753,7 +753,7 @@ Language: zh_CN
     <string name="medium_player_classic_widget_label">播客播放控件（经典）</string>
     <string name="transcript_generated_header">此文字转录稿为自动生成，仅供 Plus 订阅者使用。</string>
     <string name="transcript_generated_paywall_description">订阅 Plus 以使用此功能和其他高级功能（如书签和文件夹）。</string>
-    <string name="transcript_generated_paywall_title">此文字转录稿由 Auris 自动生成。</string>
+    <string name="transcript_generated_paywall_title">此文字转录稿由 Pocket Casts 自动生成。</string>
     <string name="onboarding_plus_feature_chapters_title">预选章节</string>
     <string name="onboarding_plus_feature_bookmarks_title">书签</string>
     <string name="podcast_header_redesign_message">轻点播客标题即可收起或展开其描述和详细信息</string>
@@ -771,7 +771,7 @@ Language: zh_CN
     <string name="suggested_folders_replace_folders_button">替换文件夹</string>
     <string name="suggested_folders_use_subtitle">我们已将您的播客整理到文件夹中。 立即保存，稍后根据您的风格进行自定义。</string>
     <string name="onboarding_plus_feature_up_next_shuffle_title">下一个随机播放</string>
-    <string name="suggested_folders_plus_prompt">通过 Auris Plus 整理您的节目，并享用更多功能</string>
+    <string name="suggested_folders_plus_prompt">通过 Pocket Casts Plus 整理您的节目，并享用更多功能</string>
     <string name="onboarding_import_from_url_failed">OPML 导入失败</string>
     <string name="onboarding_import_from_url_error_message">URL 无效</string>
     <string name="onboarding_import_from_url_importing_message">正在导入 OPML。 您可以返回入门流程。</string>
@@ -798,7 +798,7 @@ Language: zh_CN
     <string name="winback_cancel_subscription_header_description">这会将您的套餐更改为免费账户。</string>
     <string name="winback_changing_plan">更改套餐</string>
     <string name="winback_too_many_subscritpions_button_label">在 Play 商店中管理订阅</string>
-    <string name="winback_too_many_subscritpions_note">您已激活多项 Auris 订阅。 请在 Play 商店中管理您的订阅，以避免重复收费。</string>
+    <string name="winback_too_many_subscritpions_note">您已激活多项 Pocket Casts 订阅。 请在 Play 商店中管理您的订阅，以避免重复收费。</string>
     <string name="winback_too_many_subscritpions_title">找到多项订阅</string>
     <string name="winback_error_fetch_description">很抱歉，获取您的套餐时出错了。</string>
     <string name="winback_available_plans_billing_note">您的新套餐将在当前计费周期结束时激活。</string>
@@ -811,7 +811,7 @@ Language: zh_CN
     <string name="winback_claimed_offer_message_1">享受一个月的免费体验！</string>
     <string name="winback_offer_cancel_continue_button_label">继续取消</string>
     <string name="winback_offer_help_description">在使用任何功能时感到困难或遇到问题。</string>
-    <string name="winback_offer_help_title">需要有关 Auris 的帮助？</string>
+    <string name="winback_offer_help_title">需要有关 Pocket Casts 的帮助？</string>
     <string name="winback_offer_differnt_plan_description">找到适合您的套餐。</string>
     <string name="winback_offer_differnt_plan_title">想换个套餐？</string>
     <string name="winback_offer_free_offer_button_label">领取优惠</string>
@@ -834,11 +834,11 @@ Language: zh_CN
     <string name="plus_subscription_finished">订阅完成</string>
     <string name="chapter_time_remaining_content_description">本章还剩 %s</string>
     <string name="chapter_count_summary">%1$d/%2$d</string>
-    <string name="referrals_share_text">您好！\n\n这是一张 %1$s 的 Auris Plus 访客通行证，Auris Plus 是我最喜欢的播客播放器。 它拥有您在别处享受不到的独特功能，如书签、文件夹等。 我想您也会喜欢！</string>
-    <string name="files_plus_prompt">通过 Auris Plus 上传文件，并享用更多功能</string>
-    <string name="icons_plus_prompt">通过 Auris Plus 获取独家应用程序图标，并享用更多功能</string>
-    <string name="themes_plus_prompt">通过 Auris Plus 获取专属主题，并享用更多功能</string>
-    <string name="folders_plus_prompt">通过 Auris Plus 整理您的播客，并享用更多功能</string>
+    <string name="referrals_share_text">您好！\n\n这是一张 %1$s 的 Pocket Casts Plus 访客通行证，Pocket Casts Plus 是我最喜欢的播客播放器。 它拥有您在别处享受不到的独特功能，如书签、文件夹等。 我想您也会喜欢！</string>
+    <string name="files_plus_prompt">通过 Pocket Casts Plus 上传文件，并享用更多功能</string>
+    <string name="icons_plus_prompt">通过 Pocket Casts Plus 获取独家应用程序图标，并享用更多功能</string>
+    <string name="themes_plus_prompt">通过 Pocket Casts Plus 获取专属主题，并享用更多功能</string>
+    <string name="folders_plus_prompt">通过 Pocket Casts Plus 整理您的播客，并享用更多功能</string>
     <string name="end_of_year_story_top_podcast_title">您的 %1$d 年热门播客</string>
     <string name="drag_down_to_dismiss_content_description">向下拖动即可取消</string>
     <string name="maybe_later">稍后再说</string>
@@ -852,7 +852,7 @@ Language: zh_CN
     <string name="podcasts_no_subscriptions">未找到播客</string>
     <string name="unsubscribe">取消关注</string>
     <string name="subscribe">关注</string>
-    <string name="up_next_shuffle_plus_prompt">使用 Auris Plus 随机排列您的剧集，以及更多内容</string>
+    <string name="up_next_shuffle_plus_prompt">使用 Pocket Casts Plus 随机排列您的剧集，以及更多内容</string>
     <string name="save_space_by_managing_downloaded_episodes">节省 %1$s – 通过管理下载的剧集。</string>
     <string name="pencil_clean_up_icon_content_description">铅笔清理</string>
     <string name="manage_downloads">管理下载</string>
@@ -891,7 +891,7 @@ Language: zh_CN
     <string name="profile_cloud_add_invalid_file">无法加载所选文件。 请重试或选择其他文件。</string>
     <string name="error_generic_message">出错了。 请稍后重试。</string>
     <string name="player_sleep_timer_settings">睡眠计时器设置</string>
-    <string name="referrals_share_subject">%1$s 的 Auris Plus 访客通行证！</string>
+    <string name="referrals_share_subject">%1$s 的 Pocket Casts Plus 访客通行证！</string>
     <string name="referrals_invalid_offer_title">此优惠不可用</string>
     <string name="referrals_invalid_offer_description">该访客通行证仅可兑换一次，适用于未激活 Plus 或 Patron 订阅的用户。 感谢收听！</string>
     <string name="referrals_activate_my_pass">激活我的通行证</string>
@@ -899,7 +899,7 @@ Language: zh_CN
     <string name="referrals_claim_guess_pass_banner_card_subtitle">解锁完整的收听体验</string>
     <string name="referrals_claim_guess_pass_banner_card_title">领取您的 %1$s Plus 访客通行证</string>
     <string name="referrals_share_guest_pass">共享访客通行证</string>
-    <string name="referrals_send_guest_pass_title">赠送 %1$s Auris Plus 使用权</string>
+    <string name="referrals_send_guest_pass_title">赠送 %1$s Pocket Casts Plus 使用权</string>
     <string name="move_down">下移</string>
     <string name="move_up">上移</string>
     <string name="search_episodes_not_found_summary">我们未搜索到任何相关剧集。 请尝试使用其他关键字。</string>
@@ -1071,8 +1071,8 @@ Language: zh_CN
     <string name="podcast_submit_rating_no_internet">未发现互联网连接。 请连接到互联网，以提交评级。</string>
     <string name="podcast_rate">评分 %s</string>
     <string name="submit">提交</string>
-    <string name="bookmarks_upsell_instructions">通过 Auris Plus 保存收藏剧集的时间戳，并解锁更多功能。</string>
-    <string name="bookmarks_upsell_instructions_early_access">通过 Auris Patron 尽早使用此功能，并保存收藏剧集的时间戳。 即将面向 Plus 订阅用户推出。</string>
+    <string name="bookmarks_upsell_instructions">通过 Pocket Casts Plus 保存收藏剧集的时间戳，并解锁更多功能。</string>
+    <string name="bookmarks_upsell_instructions_early_access">通过 Pocket Casts Patron 尽早使用此功能，并保存收藏剧集的时间戳。 即将面向 Plus 订阅用户推出。</string>
     <string name="error_loading_show_notes">无法找到本剧集的节目注释。</string>
     <string name="podcast_no_bookmarks_found">未找到书签</string>
     <string name="player_tab_notes">详细信息</string>
@@ -1177,8 +1177,8 @@ Language: zh_CN
     <string name="settings_forums_description">请前往 Auris 论坛 (%1$s)，在那里我们的支持团队可以帮助您。</string>
     <string name="settings_forums">Auris 论坛</string>
     <string name="profile_upgrade_to_patron">升级至 Patron</string>
-    <string name="onboarding_plus_subscribe">订阅 Auris Plus</string>
-    <string name="onboarding_patron_subscribe">订阅 Auris Patron</string>
+    <string name="onboarding_plus_subscribe">订阅 Pocket Casts Plus</string>
+    <string name="onboarding_patron_subscribe">订阅 Pocket Casts Patron</string>
     <string name="upgrade_to">升级至 %s</string>
     <string name="profile_patron_expires_in">Patron 到期时间 %s</string>
     <string name="profile_account">账户</string>
@@ -1291,7 +1291,7 @@ Language: zh_CN
     <string name="profile_cancel_confirm_item_web_player">您将无法再使用 Web 浏览器或台式计算机访问 Auris。</string>
     <string name="profile_cancel_confirm_item_uploads">上传至您的 Auris 帐户的文件将会删除（但下载到您移动设备上的文件会保留）。</string>
     <string name="profile_cancel_confirm_item_folders">您的文件夹将被删除，并且其中的内容将移回“播客”屏幕。</string>
-    <string name="profile_cancel_confirm_item_plus">在此日期后，对 Auris Plus 功能的访问将被锁定。</string>
+    <string name="profile_cancel_confirm_item_plus">在此日期后，对 Pocket Casts Plus 功能的访问将被锁定。</string>
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">您的到期日期</string>
     <string name="profile_cancel_confirm_sub_expiry">您的当前订阅将保持启用状态，直到 %1$s</string>
     <string name="profile_cancel_confirm_subtitle">这会将您的套餐更改为免费帐户。</string>
@@ -1323,7 +1323,7 @@ Language: zh_CN
     <string name="onboarding_plus_terms_and_conditions">条款和条件</string>
     <string name="onboarding_plus_privacy_policy">隐私政策</string>
     <string name="onboarding_plus_continuing_agrees_to">继续即表示您同意我们的%1$s和%2$s。</string>
-    <string name="onboarding_plus_become_a_plus_member">成为 Plus 会员并解锁所有 Auris 功能</string>
+    <string name="onboarding_plus_become_a_plus_member">成为 Plus 会员并解锁所有 Pocket Casts 功能</string>
     <string name="onboarding_sign_up">注册</string>
     <string name="onboarding_create_account">创建账户</string>
     <string name="onboarding_log_in">登录</string>
@@ -1339,7 +1339,7 @@ Language: zh_CN
     <string name="onboarding_recommendations_make_pocket_casts_yours">选择您喜欢的播客，或从其他播客播放器导入播客，定制您的 Auris。 您可以稍后完成此操作。</string>
     <string name="onboarding_recommendations_find_favorite_podcasts">查找您喜欢的播客</string>
     <string name="not_now">现在不行</string>
-    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">您喜欢的 Auris 的一切，还有更多内容</string>
+    <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">您喜欢的 Pocket Casts 的一切，还有更多内容</string>
     <string name="onboarding_plus_feature_cloud_storage_title">20GB 云存储空间</string>
     <string name="settings_open_player_automatically_summary">如果开启，当您开始播放播客剧集时，系统会打开全屏播放器。</string>
     <string name="settings_open_player_automatically">自动打开播放器</string>

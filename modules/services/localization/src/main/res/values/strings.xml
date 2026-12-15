@@ -1214,7 +1214,7 @@
     <string name="profile_account_created">Account Created</string>
     <string name="profile_account_delete" translatable="false">@string/delete</string>
     <string name="profile_account_delete_yes">Yes, delete it</string>
-    <string name="profile_already_have_account">Already have a Auris account?</string>
+    <string name="profile_already_have_account">Already have an Auris account?</string>
     <string name="profile_alreadysignedin">You are already signed in</string>
     <string name="profile_alreadysignedindescription">You can only be signed in to one account at a time.</string>
     <string name="profile_amount_free">%s free</string>
@@ -1225,8 +1225,8 @@
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">your expiration date</string>
     <string name="profile_cancel_confirm_item_plus">Access to Pocket&#160;Casts Plus features will be locked after this date.</string>
     <string name="profile_cancel_confirm_item_folders">Your folders will be removed and their contents will move back to the Podcasts screen.</string>
-    <string name="profile_cancel_confirm_item_uploads">All files uploaded to your Pocket&#160;Casts account will be deleted (but downloaded files on your mobile devices will remain).</string>
-    <string name="profile_cancel_confirm_item_web_player">You will no longer be able to access Pocket&#160;Casts using your web browser, or desktop computer.</string>
+    <string name="profile_cancel_confirm_item_uploads">All files uploaded to your Auris account will be deleted (but downloaded files on your mobile devices will remain).</string>
+    <string name="profile_cancel_confirm_item_web_player">You will no longer be able to access Auris using your web browser, or desktop computer.</string>
     <string name="profile_cancel_confirm_stay_button_title">Actually, I want to stay</string>
     <string name="profile_cancel_confirm_cancel_button_title">Yes, cancel my subscription</string>
     <string name="profile_change_avatar">Change avatar</string>
@@ -1378,7 +1378,7 @@
     <string name="profile_privacy_policy_read">Read privacy policy</string>
     <string name="profile_privacy_policy_title">Privacy policy</string>
     <string name="profile_promo_create_account" translatable="false">@string/create_account</string>
-    <string name="profile_promo_create_pocket_casts_account">Create a Auris Account</string>
+    <string name="profile_promo_create_pocket_casts_account">Create an Auris Account</string>
     <string name="profile_pocket_casts_account">Auris Account</string>
     <string name="profile_promo_sign_in_or_create">Sign in or create an account</string>
     <string name="profile_promo_sign_in_or_create_summary">A Pocket Casts account is required for Pocket Casts Plus. This ensures seamless listening across all your devices.\n\nCreate an account or sign in to redeem your access to Pocket Casts Plus.</string>
@@ -1414,7 +1414,7 @@
     <string name="profile_sonos_description">Connecting to Sonos will allow the Sonos app to access your episode information.  Your email address, password and other sensitive items are never shared.</string>
     <string name="profile_sonos_linking_failed">Linking Failed</string>
     <string name="profile_sonos_linking_failed_summary">Unable to link Auris account at this time. Please try again later.</string>
-    <string name="profile_sonos_need_account">You need to have a Auris account before you can connect with Sonos.</string>
+    <string name="profile_sonos_need_account">You need to have an Auris account before you can connect with Sonos.</string>
     <string name="profile_sonos_retry" translatable="false">@string/retry</string>
     <string name="profile_sonos_setup_account">Setup Account</string>
     <string name="profile_sonos_title">Auris And Sonos</string>
@@ -2228,7 +2228,7 @@
     <string name="server_login_email_invalid">Invalid email</string>
     <string name="server_promo_already_redeemed">You have already claimed this promo code. It was worth a shot though!</string>
     <string name="server_promo_code_expired_or_invalid">This promo code has expired or is invalid.</string>
-    <string name="server_promo_already_plus">You are already a Auris Plus subscriber, there\'s no need to redeem any codes.</string>
+    <string name="server_promo_already_plus">You are already an Auris Plus subscriber, there\'s no need to redeem any codes.</string>
     <string name="server_files_upload_failed_generic">Unable to upload file, please try again later.</string>
     <string name="server_files_uuid_required">File uuid is required.</string>
     <string name="server_login_email_taken">Email taken</string>
@@ -2316,7 +2316,7 @@
     <!-- Text that appear when someone share the longest episode they listened to story to Twitter. %1$d is the year and %2$s is the URL to the episode. -->
     <string name="end_of_year_story_longest_episode_share_text">The longest episode I listened to in %1$d %2$s</string>
     <!-- Title for the epilogue story. %1$d is the yer. -->
-    <string name="end_of_year_story_epilogue_title">Thanks for spending your year with Pocket\u00A0Casts</string>
+    <string name="end_of_year_story_epilogue_title">Thanks for spending your year with Auris</string>
     <!-- Subtitle for the epilogue story -->
     <string name="end_of_year_story_epilogue_subtitle">Share your Playback with friends and show some love to the podcasters who kept you company all&#160;year</string>
     <!-- Title of the top categories story. -->
@@ -2514,7 +2514,7 @@
     <string name="onboarding_import_from_other_apps_step_1">Find the other app\’s export option and export an OPML file.</string>
     <string name="onboarding_import_from_other_apps_step_2">Use your phone\’s \“Share\” menu to send the file to Auris. Alternatively, import the file from Auris\’ \“Import &amp; export OPML\” settings menu.</string>
     <string name="account_encourage_title">We noticed you’re not logged&#160;in</string>
-    <string name="account_encourage_description">Create an account or log in to enjoy Pocket&#160;Casts to the fullest.</string>
+    <string name="account_encourage_description">Create an account or log in to enjoy Auris to the fullest.</string>
     <string name="account_encourage_benefits_title">Account Benefits</string>
     <string name="account_benefit_sync_title">Sync across devices</string>
     <string name="account_benefit_sync_description">Sync your progress, and shows across all your devices.</string>
@@ -3028,8 +3028,8 @@
     <string name="onboarding_intro_get_started">Get Started</string>
     <string name="onboarding_login_continue_with_email">Continue with email</string>
     <string name="onboarding_login_or">OR</string>
-    <string name="onboarding_create_account_title">Create your Pocket\u00A0Casts account</string>
-    <string name="onboarding_create_account_message">Your podcasts, always in sync. Keep your library safe, and enjoy Pocket\u00A0Casts on web and desktop.</string>
+    <string name="onboarding_create_account_title">Create your Auris account</string>
+    <string name="onboarding_create_account_message">Your podcasts, always in sync. Keep your library safe, and enjoy Auris on web and desktop.</string>
     <string name="onboarding_create_account_sign_up_email">Sign up with email</string>
     <string name="onboarding_create_account_sign_up_google">Sign up with Google</string>
     <string name="onboarding_interests_title">Tell us about your favourite topics</string>
@@ -3049,7 +3049,7 @@
     <string name="eoy_playback_intro_title">Your year in podcasts,\nwrapped and ready to relive</string>
 
     <!-- App rating prompt -->
-    <string name="app_rating_title">Enjoying Pocket\u00A0Casts?</string>
+    <string name="app_rating_title">Enjoying Auris?</string>
     <string name="app_rating_body">Hi there! We’d love to know if you’re enjoying our\u00A0app.</string>
     <!-- A label under the sad face emoji. A user will be redirected to help pages after tapping it. -->
     <string name="app_rating_no_label">Not really</string>

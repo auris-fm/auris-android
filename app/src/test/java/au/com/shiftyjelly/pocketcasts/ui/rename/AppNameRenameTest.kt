@@ -22,7 +22,13 @@ import org.junit.Assert.assertFalse
 class AppNameRenameTest {
 
     companion object {
-        private val OLD_NAME = Regex("Pocket[\\s\u00A0\u202F]Casts", RegexOption.IGNORE_CASE)
+        private val OLD_NAME = Regex(
+            // The space between the two words is sometimes written as a real space,
+            // an NBSP/narrow NBSP character, an XML entity (&#160;, &nbsp;) or an
+            // Android escape (\u00A0). All of them are the old name.
+            "Pocket(?:[\\s\u00A0\u202F]|&#160;|&#xA0;|&#xa0;|&nbsp;|\\\\u00[Aa]0|\\\\u202[Ff])Casts",
+            RegexOption.IGNORE_CASE,
+        )
 
         private val STRING_ENTRY = Regex(
             """<string\s[^>]*name="([^"]+)"[^>]*>(.*?)</string>""",
@@ -36,6 +42,9 @@ class AppNameRenameTest {
         )
 
         private val ITEM = Regex("""<item[^>]*>(.*?)</item>""", RegexOption.DOT_MATCHES_ALL)
+
+        /** English value must not read "a Auris" — the article agrees with "an". */
+        private val WRONG_ARTICLE = Regex("\\ba Auris\\b", RegexOption.IGNORE_CASE)
 
         /** Parses `include(":path")` entries from a settings.gradle.kts body. */
         fun includedModules(settingsText: String): List<String> =
@@ -54,6 +63,7 @@ class AppNameRenameTest {
                 val moduleDir = File(repoRoot, module.replace(':', '/'))
                 val resDirs = moduleDir.walkTopDown()
                     .filter { it.isDirectory && it.name.startsWith("values") && it.parentFile?.name == "res" }
+                    .filter { dir -> dir.invariantSeparatorsPath.split("/").none { it == "build" } }
                     .toList()
                 for (dir in resDirs) {
                     dir.listFiles { f -> f.isFile && f.extension == "xml" }.orEmpty().forEach { file ->
@@ -122,6 +132,29 @@ class AppNameRenameTest {
             "plus_trial_finished_locked",
             "plus_upgrade_to_pocket_casts_plus",
             "settings_get_plus_and_more",
+            "bookmarks_upsell_instructions",
+            "bookmarks_upsell_instructions_early_access",
+            "end_of_year_stories_plus_title",
+            "files_plus_prompt",
+            "folders_plus_prompt",
+            "icons_plus_prompt",
+            "themes_plus_prompt",
+            "suggested_folders_plus_prompt",
+            "up_next_shuffle_plus_prompt",
+            "onboarding_patron_subscribe",
+            "onboarding_plus_become_a_plus_member",
+            "onboarding_plus_subscribe",
+            "onboarding_upgrade_everything_you_love_about_pocket_casts_plus",
+            "profile_cancel_confirm_item_plus",
+            "referrals_send_guest_pass_title",
+            "referrals_share_subject",
+            "referrals_share_text",
+            "transcript_generated_paywall_title",
+            "winback_claimed_offer_message_2",
+            "winback_claimed_offer_message_4",
+            "winback_claimed_offer_message_6",
+            "winback_offer_help_title",
+            "winback_too_many_subscritpions_note",
         )
     }
 
@@ -157,6 +190,8 @@ class AppNameRenameTest {
             """
             <resources>
                 <string name="app_name">Pocket Casts</string>
+                <string name="encoded_entity">Pocket&#160;Casts entity</string>
+                <string name="encoded_escape">Pocket\u00A0Casts escape</string>
                 <plurals name="dirty_items">
                     <item quantity="one">One Pocket Casts item</item>
                     <item quantity="other">%d clean items</item>
@@ -177,6 +212,15 @@ class AppNameRenameTest {
             "the fixture string carrying the old name must fail: $offenders",
             offenders.any { it.endsWith(": app_name") },
         )
+        // Entity- and escape-encoded spaces are still the old name.
+        assertTrue(
+            "the entity-encoded name must fail: $offenders",
+            offenders.any { it.endsWith(": encoded_entity") },
+        )
+        assertTrue(
+            "the escape-encoded name must fail: $offenders",
+            offenders.any { it.endsWith(": encoded_escape") },
+        )
         // A plurals item has no name of its own: the PARENT must be flagged.
         assertTrue(
             "the dirty plurals parent must be flagged: $offenders",
@@ -188,6 +232,26 @@ class AppNameRenameTest {
         )
         // The plurals whose items are clean must not be flagged.
         assertTrue(offenders.none { it.contains("clean_items") })
+    }
+
+    @Test
+    fun englishValues_neverSayAAuris() {
+        val offenders = mutableListOf<String>()
+        val locales = listOf(
+            "modules/services/localization/src/main/res/values/strings.xml",
+            "modules/services/localization/src/main/res/values-en-rGB/strings.xml",
+        )
+        for (path in locales) {
+            val file = File(root, path)
+            val locale = requireNotNull(file.parentFile) { "no parent: $file" }.name
+            if (locale != "values" && locale != "values-en-rGB") continue
+            for (match in STRING_ENTRY.findAll(file.readText())) {
+                if (WRONG_ARTICLE.containsMatchIn(match.groupValues[2])) {
+                    offenders += "$locale/${match.groupValues[1]}"
+                }
+            }
+        }
+        assertTrue("\"a Auris\" in English values: $offenders", offenders.isEmpty())
     }
 
     @Test

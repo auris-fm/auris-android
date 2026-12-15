@@ -428,9 +428,9 @@ Language: ko_KR
     <string name="app_rating_yes_label">예!</string>
     <string name="app_rating_no_label">관심 없음</string>
     <string name="app_rating_body">안녕하세요! \u00A0앱을 즐겁게 사용하고 계시는지 알고 싶습니다.</string>
-    <string name="app_rating_title">Pocket\u00A0Casts를 즐겨 사용하시나요?</string>
+    <string name="app_rating_title">Auris를 즐겨 사용하시나요?</string>
     <string name="end_of_year_story_epilogue_subtitle">재생 기록을 친구와 공유하고 1년 내내 함께한 팟캐스터에게 사랑을 보여주세요.</string>
-    <string name="end_of_year_story_epilogue_title">Pocket\u00A0Casts와 함께 한 해를 보내주셔서 감사합니다.</string>
+    <string name="end_of_year_story_epilogue_title">Auris와 함께 한 해를 보내주셔서 감사합니다.</string>
     <string name="end_of_year_stories_year_completion_rate_subtitle">시작한 %2$d개 에피소드 중 %1$d개를 완료했습니다.\n헬스장보다 자주 찾는 팟캐스트.</string>
     <string name="search_suggestions_no_results_message">다른 검색어로 시도하거나 팟캐스트 피드 URL을 추가하세요</string>
     <string name="search_suggestions_no_results_title">결과 없음</string>
@@ -502,8 +502,8 @@ Language: ko_KR
     <string name="onboarding_interests_title">좋아하는 주제를 알려주세요</string>
     <string name="onboarding_create_account_sign_up_google">Google로 등록</string>
     <string name="onboarding_create_account_sign_up_email">이메일로 등록</string>
-    <string name="onboarding_create_account_message">팟캐스트가 항상 동기화됩니다. 라이브러리를 안전하게 유지하고 웹과 데스크톱에서 Pocket\u00A0Casts를 즐기세요.</string>
-    <string name="onboarding_create_account_title">Pocket\u00A0Casts 계정 생성</string>
+    <string name="onboarding_create_account_message">팟캐스트가 항상 동기화됩니다. 라이브러리를 안전하게 유지하고 웹과 데스크톱에서 Auris를 즐기세요.</string>
+    <string name="onboarding_create_account_title">Auris 계정 생성</string>
     <string name="onboarding_login_or">또는</string>
     <string name="onboarding_login_continue_with_email">이메일로 계속</string>
     <string name="playlist_artwork_description">실행 목록의 아트워크</string>

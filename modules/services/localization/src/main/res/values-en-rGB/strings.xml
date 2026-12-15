@@ -459,7 +459,7 @@ Language: en_GB
     <string name="server_login_email_taken">Email taken</string>
     <string name="server_files_uuid_required">File uuid is required.</string>
     <string name="server_files_upload_failed_generic">Unable to upload file, please try again later.</string>
-    <string name="server_promo_already_plus">You are already a Auris Plus subscriber, there\'s no need to redeem any codes.</string>
+    <string name="server_promo_already_plus">You are already an Auris Plus subscriber, there\'s no need to redeem any codes.</string>
     <string name="server_promo_code_expired_or_invalid">This promo code has expired or is invalid.</string>
     <string name="server_promo_already_redeemed">You have already claimed this promo code. It was worth a shot though!</string>
     <string name="server_login_email_invalid">Invalid email</string>
@@ -851,7 +851,7 @@ Language: en_GB
     <string name="profile_stat_days_listened">Days listened</string>
     <string name="profile_sonos_title">Auris And Sonos</string>
     <string name="profile_sonos_setup_account">Set Up Account</string>
-    <string name="profile_sonos_need_account">You need to have a Auris account before you can connect with Sonos.</string>
+    <string name="profile_sonos_need_account">You need to have an Auris account before you can connect with Sonos.</string>
     <string name="profile_sonos_linking_failed_summary">Unable to link Auris account at this time. Please try again later.</string>
     <string name="profile_sonos_linking_failed">Linking Failed</string>
     <string name="profile_sonos_description">Connecting to Sonos will allow the Sonos app to access your episode information.  Your email address, password and other sensitive items are never shared.</string>
@@ -882,7 +882,7 @@ Language: en_GB
     <string name="profile_promo_sign_up_for_plus">Sign up for Pocket Casts Plus</string>
     <string name="profile_promo_sign_in_or_create_summary">A Pocket Casts account is required for Pocket Casts Plus. This ensures seamless listening across all your devices.\n\nCreate an account or sign in to redeem your access to Pocket Casts Plus.</string>
     <string name="profile_promo_sign_in_or_create">Sign in or create account</string>
-    <string name="profile_promo_create_pocket_casts_account">Create a Auris Account</string>
+    <string name="profile_promo_create_pocket_casts_account">Create an Auris Account</string>
     <string name="profile_privacy_policy_title">Privacy policy</string>
     <string name="profile_privacy_policy">Privacy policy</string>
     <string name="profile_pocket_casts_newsletter">Auris newsletter</string>
@@ -999,7 +999,7 @@ Language: en_GB
     <string name="profile_amount_free">%s free</string>
     <string name="profile_alreadysignedindescription">You can only be signed in to one account at a time.</string>
     <string name="profile_alreadysignedin">You are already signed in</string>
-    <string name="profile_already_have_account">Already have a Auris account?</string>
+    <string name="profile_already_have_account">Already have an Auris account?</string>
     <string name="profile_account_delete_yes">Yes, delete it</string>
     <string name="profile_account_created">Account Created</string>
     <string name="profile_access_ends">Access ends: %s</string>

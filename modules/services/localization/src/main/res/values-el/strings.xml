@@ -406,8 +406,8 @@ Language: el_GR
     <string name="app_rating_yes_label">Ναι!</string>
     <string name="app_rating_no_label">Όχι ιδιαίτερα</string>
     <string name="app_rating_body">Γεια! Θα θέλαμε πολύ να μάθουμε αν απολαμβάνεις την\u00A0εφαρμογή μας.</string>
-    <string name="app_rating_title">Απολαμβάνεις το Pocket\u00A0Casts;</string>
-    <string name="end_of_year_story_epilogue_title">Ευχαριστούμε που πέρασες τη χρονιά σου με το Pocket\u00A0Casts</string>
+    <string name="app_rating_title">Απολαμβάνεις το Auris;</string>
+    <string name="end_of_year_story_epilogue_title">Ευχαριστούμε που πέρασες τη χρονιά σου με το Auris</string>
     <string name="search_suggestions_no_results_message">Δοκίμασε μια νέα αναζήτηση ή πρόσθεσε μια διεύθυνση URL ροής podcast</string>
     <string name="search_suggestions_no_results_title">Κανένα αποτέλεσμα</string>
     <string name="eoy_playback_intro_title">Η χρονιά σου στα podcast,\nτυλιγμένη και έτοιμη να τη ξαναζήσεις</string>
@@ -478,8 +478,8 @@ Language: el_GR
     <string name="onboarding_interests_title">Πες μας για τα αγαπημένα σου θέματα</string>
     <string name="onboarding_create_account_sign_up_google">Εγγραφή με Google</string>
     <string name="onboarding_create_account_sign_up_email">Εγγραφή με email</string>
-    <string name="onboarding_create_account_message">Τα podcasts σου, πάντα συγχρονισμένα. Κράτα τη βιβλιοθήκη σου ασφαλή και απόλαυσε το Pocket\u00A0Casts στον ιστό και τον υπολογιστή.</string>
-    <string name="onboarding_create_account_title">Δημιούργησε τον λογαριασμό σου Pocket\u00A0Casts</string>
+    <string name="onboarding_create_account_message">Τα podcasts σου, πάντα συγχρονισμένα. Κράτα τη βιβλιοθήκη σου ασφαλή και απόλαυσε το Auris στον ιστό και τον υπολογιστή.</string>
+    <string name="onboarding_create_account_title">Δημιούργησε τον λογαριασμό σου Auris</string>
     <string name="onboarding_login_or">Ή</string>
     <string name="onboarding_login_continue_with_email">Συνέχισε με email</string>
     <string name="playlist_artwork_description">Εξώφυλλο λίστας αναπαραγωγής</string>

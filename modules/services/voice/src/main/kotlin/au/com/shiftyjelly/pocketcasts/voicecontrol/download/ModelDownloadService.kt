@@ -37,6 +37,7 @@ class ModelDownloadService : JobService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var progressRelay: DownloadProgressNotificationRelay? = null
+    private lateinit var notificationManager: NotificationManager
 
     override fun onCreate() {
         super.onCreate()
@@ -44,7 +45,7 @@ class ModelDownloadService : JobService() {
     }
 
     override fun onStartJob(params: JobParameters?): Boolean {
-        val notificationManager =
+        notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // A user-initiated job must register its notification on the JOB within seconds of
         // starting, or the system stops it; progress updates then go to the same ID.
@@ -111,7 +112,11 @@ class ModelDownloadService : JobService() {
 
     override fun onStopJob(params: JobParameters?): Boolean {
         // Stop requested (e.g. constraints changed): reschedule, the download must survive.
-        progressRelay?.stop()
+        JobEndShade.stopped(
+            manager = notificationManager,
+            relay = progressRelay,
+            postId = NOTIFICATION_ID,
+        )
         scope.cancel()
         return true
     }
@@ -128,7 +133,6 @@ class ModelDownloadService : JobService() {
             notificationFor = notifications::notificationFor,
             reschedule = reschedule,
             postId = NOTIFICATION_ID,
-            onCancel = { },
             jobFinished = { jobFinished(params, it) },
         )
     }

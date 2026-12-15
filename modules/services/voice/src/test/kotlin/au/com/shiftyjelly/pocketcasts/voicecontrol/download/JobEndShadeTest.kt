@@ -29,7 +29,6 @@ class JobEndShadeTest {
     private val state = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     private val posted = mutableListOf<Notification>()
     private lateinit var manager: NotificationManager
-    private var cancelled = 0
     private var jobEndedWith: Boolean? = null
 
     @Before
@@ -61,7 +60,6 @@ class JobEndShadeTest {
             notificationFor = notificationFor,
             reschedule = reschedule,
             postId = ModelDownloadService.NOTIFICATION_ID,
-            onCancel = { cancelled += 1 },
             jobFinished = { jobEndedWith = it },
         )
     }
@@ -84,11 +82,22 @@ class JobEndShadeTest {
     }
 
     @Test
+    fun `a stopped job leaves no notification in the shade`() = runTest(UnconfinedTestDispatcher()) {
+        state.value = ModelDownloadState.Downloading(60)
+        val r = relay()
+        r.start()
+        JobEndShade.stopped(manager = manager, relay = r, postId = ModelDownloadService.NOTIFICATION_ID)
+        assertEquals(0, manager.activeNotifications.size)
+        // And the stopped relay does not repost when the rescheduled state churns.
+        state.value = ModelDownloadState.Downloading(90)
+        assertEquals(0, manager.activeNotifications.size)
+    }
+
+    @Test
     fun `a successful finish removes the progress notification`() = runTest(UnconfinedTestDispatcher()) {
         val r = relay()
         r.start()
         finish(reschedule = false, relay = r)
-        assertEquals(1, cancelled)
         assertEquals(false, jobEndedWith)
     }
 }

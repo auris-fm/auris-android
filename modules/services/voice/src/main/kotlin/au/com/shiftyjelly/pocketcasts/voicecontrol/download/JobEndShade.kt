@@ -19,7 +19,6 @@ internal object JobEndShade {
         notificationFor: (ModelDownloadState) -> Notification?,
         reschedule: Boolean,
         postId: Int,
-        onCancel: () -> Unit,
         jobFinished: (Boolean) -> Unit,
     ) {
         relay?.stop()
@@ -29,8 +28,22 @@ internal object JobEndShade {
             }
         } else {
             manager.cancel(postId)
-            onCancel()
         }
         jobFinished(reschedule)
+    }
+
+    /**
+     * The system stopped the job (constraints changed, the user stopped it):
+     * cancel the progress notification — with DETACH the system no longer
+     * removes it, and a stuck ongoing line nothing updates is worse than an
+     * empty shade. The rescheduled run posts progress again when it starts.
+     */
+    fun stopped(
+        manager: NotificationManager,
+        relay: DownloadProgressNotificationRelay?,
+        postId: Int,
+    ) {
+        relay?.stop()
+        manager.cancel(postId)
     }
 }

@@ -24,8 +24,8 @@ class CreateDonePageTest {
         setContent(isCar = false)
 
         composeTestRule.onNodeWithText("Account Created").assertExists()
-        composeTestRule.onNodeWithText("Welcome to Pocket Casts!").assertExists()
-        composeTestRule.onNodeWithText("Pocket Casts newsletter").performClick()
+        composeTestRule.onNodeWithText("Welcome to Auris!").assertExists()
+        composeTestRule.onNodeWithText("Auris newsletter").performClick()
         composeTestRule.onNodeWithContentDescription("Close").performClick()
         composeTestRule.onNodeWithText("Done").performClick()
 
@@ -50,7 +50,7 @@ class CreateDonePageTest {
                         isCar = isCar,
                         imageRes = R.drawable.ic_created_free_account,
                         title = "Account Created",
-                        detail = "Welcome to Pocket Casts!",
+                        detail = "Welcome to Auris!",
                         isNewsletterChecked = false,
                         isProgressVisible = false,
                     ),

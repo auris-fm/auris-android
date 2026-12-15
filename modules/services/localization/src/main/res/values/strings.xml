@@ -262,7 +262,7 @@
     <string name="tv_row_because_you_liked">Because you liked Podcast</string>
     <string name="tv_home_keep_listening">Keep Listening</string>
     <string name="tv_search_browse_categories">Browse categories</string>
-    <string name="tv_sponsored_podcast_section_title">Pocket Casts recommends</string>
+    <string name="tv_sponsored_podcast_section_title">Auris recommends</string>
     <string name="tv_banner_create_account_title">One account. Every screen</string>
     <string name="tv_banner_create_account_subtitle">Your follows and progress exactly where you left them</string>
     <string name="tv_banner_create_account_action_title">Create a free account</string>
@@ -288,7 +288,7 @@
     <string name="tv_settings_subscription_other_platform">This subscription was made on another platform. Please use that platform to manage the subscription.</string>
     <string name="tv_settings_privacy_policy_qr_message">Scan the QR code below, or open the URL on your phone to access the Privacy Policy.</string>
     <string name="tv_settings_terms_of_use_qr_message">Scan the QR code below, or open the URL on your phone to access the Terms of Use.</string>
-    <string name="tv_sign_in_title">Log in to Pocket Casts</string>
+    <string name="tv_sign_in_title">Log in to Auris</string>
     <string name="tv_sign_in_step_scan">Scan the QR code or go to %1$s</string>
     <string name="tv_sign_in_step_login">Log in to your account</string>
     <string name="tv_sign_in_step_confirm_code">If asked, confirm the code below</string>
@@ -297,7 +297,7 @@
     <string name="tv_sign_in_tab_email">Email</string>
     <string name="tv_sign_in_signing_in">Signing in</string>
     <string name="tv_account_signed_out_alert_title">You\'ve been logged out</string>
-    <string name="tv_account_signed_out_alert_message">There was a problem and you\'ve been logged out.\nSelect the button below to log in to your Pocket Casts account again.</string>
+    <string name="tv_account_signed_out_alert_message">There was a problem and you\'ve been logged out.\nSelect the button below to log in to your Auris account again.</string>
     <string name="tv_create_account_modal_title">Your podcasts deserve a home</string>
     <string name="tv_create_account_modal_subtitle">Create a free account to follow podcasts, build your Up Next, and pick up right where you left off, on any device.</string>
     <string name="tv_create_account_modal_step_create">Create your account or log in</string>
@@ -491,7 +491,7 @@
     <string name="time_short_seconds">%ds</string>
     <string name="time_left">%s left</string>
 
-    <string name="tracking_consent_dialog_title">Allow "Pocket Casts" to track your activity across other companies\' apps and websites?</string>
+    <string name="tracking_consent_dialog_title">Allow "Auris" to track your activity across other companies\' apps and websites?</string>
     <string name="tracking_consent_dialog_message">We use analytics to make the app better and to measure if our ad campaigns are successful.</string>
     <string name="tracking_consent_dialog_allow">Allow</string>
     <string name="tracking_consent_dialog_reject">Ask App Not to Track</string>
@@ -1214,7 +1214,7 @@
     <string name="profile_account_created">Account Created</string>
     <string name="profile_account_delete" translatable="false">@string/delete</string>
     <string name="profile_account_delete_yes">Yes, delete it</string>
-    <string name="profile_already_have_account">Already have a Pocket Casts account?</string>
+    <string name="profile_already_have_account">Already have an Auris account?</string>
     <string name="profile_alreadysignedin">You are already signed in</string>
     <string name="profile_alreadysignedindescription">You can only be signed in to one account at a time.</string>
     <string name="profile_amount_free">%s free</string>
@@ -1225,8 +1225,8 @@
     <string name="profile_cancel_confirm_sub_expiry_date_fallback">your expiration date</string>
     <string name="profile_cancel_confirm_item_plus">Access to Pocket&#160;Casts Plus features will be locked after this date.</string>
     <string name="profile_cancel_confirm_item_folders">Your folders will be removed and their contents will move back to the Podcasts screen.</string>
-    <string name="profile_cancel_confirm_item_uploads">All files uploaded to your Pocket&#160;Casts account will be deleted (but downloaded files on your mobile devices will remain).</string>
-    <string name="profile_cancel_confirm_item_web_player">You will no longer be able to access Pocket&#160;Casts using your web browser, or desktop computer.</string>
+    <string name="profile_cancel_confirm_item_uploads">All files uploaded to your Auris account will be deleted (but downloaded files on your mobile devices will remain).</string>
+    <string name="profile_cancel_confirm_item_web_player">You will no longer be able to access Auris using your web browser, or desktop computer.</string>
     <string name="profile_cancel_confirm_stay_button_title">Actually, I want to stay</string>
     <string name="profile_cancel_confirm_cancel_button_title">Yes, cancel my subscription</string>
     <string name="profile_change_avatar">Change avatar</string>
@@ -1326,7 +1326,7 @@
     <string name="profile_files_addfile_save">Save</string>
     <string name="profile_files_delete" translatable="false">@string/delete</string>
     <string name="profile_files_edit" translatable="false">@string/edit</string>
-    <string name="profile_files_empty_summary">Want to listen to your own files?\nTap the + button to open them in Pocket Casts, and they&#x2019;ll appear here.</string>
+    <string name="profile_files_empty_summary">Want to listen to your own files?\nTap the + button to open them in Auris, and they&#x2019;ll appear here.</string>
     <string name="profile_files_empty_title">Listen or watch your own files</string>
     <string name="profile_files_mark_as_played" translatable="false">@string/mark_as_played</string>
     <string name="profile_files_options" translatable="false">@string/options</string>
@@ -1373,13 +1373,13 @@
     <string name="profile_plus_expires">Expires %s</string>
     <string name="profile_plus_expires_in">Plus expires in %s</string>
     <string name="profile_plus_thankyou">The Pocket Casts Web Player is now part of Pocket Casts Plus. As a thank you for your support, we&#x2019;ve upgraded your account to Pocket Casts Plus for %s.</string>
-    <string name="profile_pocket_casts_newsletter">Pocket Casts newsletter</string>
+    <string name="profile_pocket_casts_newsletter">Auris newsletter</string>
     <string name="profile_privacy_policy">Privacy policy</string>
     <string name="profile_privacy_policy_read">Read privacy policy</string>
     <string name="profile_privacy_policy_title">Privacy policy</string>
     <string name="profile_promo_create_account" translatable="false">@string/create_account</string>
-    <string name="profile_promo_create_pocket_casts_account">Create a Pocket Casts Account</string>
-    <string name="profile_pocket_casts_account">Pocket Casts Account</string>
+    <string name="profile_promo_create_pocket_casts_account">Create an Auris Account</string>
+    <string name="profile_pocket_casts_account">Auris Account</string>
     <string name="profile_promo_sign_in_or_create">Sign in or create an account</string>
     <string name="profile_promo_sign_in_or_create_summary">A Pocket Casts account is required for Pocket Casts Plus. This ensures seamless listening across all your devices.\n\nCreate an account or sign in to redeem your access to Pocket Casts Plus.</string>
     <string name="profile_promo_sign_up_for_plus">Sign up for Pocket Casts Plus</string>
@@ -1413,11 +1413,11 @@
     <string name="profile_sonos_connecting">Connecting&#x2026;</string>
     <string name="profile_sonos_description">Connecting to Sonos will allow the Sonos app to access your episode information.  Your email address, password and other sensitive items are never shared.</string>
     <string name="profile_sonos_linking_failed">Linking Failed</string>
-    <string name="profile_sonos_linking_failed_summary">Unable to link Pocket Casts account at this time. Please try again later.</string>
-    <string name="profile_sonos_need_account">You need to have a Pocket Casts account before you can connect with Sonos.</string>
+    <string name="profile_sonos_linking_failed_summary">Unable to link Auris account at this time. Please try again later.</string>
+    <string name="profile_sonos_need_account">You need to have an Auris account before you can connect with Sonos.</string>
     <string name="profile_sonos_retry" translatable="false">@string/retry</string>
     <string name="profile_sonos_setup_account">Setup Account</string>
-    <string name="profile_sonos_title">Pocket Casts And Sonos</string>
+    <string name="profile_sonos_title">Auris And Sonos</string>
     <string name="profile_stat_days_listened">Days listened</string>
     <string name="profile_stat_podcasts" translatable="false">@string/podcasts</string>
     <plurals name="profile_stats_day_saved">
@@ -1472,7 +1472,7 @@
     <string name="profile_sub_android_goto">To cancel your subscription, you&#x2019;ll need to cancel via the Google Play Store.</string>
     <string name="profile_sub_cancel_hint0">Your current subscription will remain active until</string>
     <string name="profile_sub_cancel_hint1">Access to Pocket Casts Plus features will be locked</string>
-    <string name="profile_sub_cancel_hint2">All files uploaded to your Pocket Casts account will be deleted</string>
+    <string name="profile_sub_cancel_hint2">All files uploaded to your Auris account will be deleted</string>
     <string name="profile_sub_cancel_web_link">https://play.pocketcasts.com</string>
     <string name="profile_sub_from_android">It looks like you subscribed to Pocket Casts Plus from an Android device</string>
     <string name="profile_sub_from_ios">Your subscription is managed by the Apple App Store</string>
@@ -1498,7 +1498,7 @@
     <string name="profile_updates_ends">Updates end: %s</string>
     <string name="profile_upgrade_to_patron">Upgrade to Patron</string>
     <string name="profile_web_player">Web Player</string>
-    <string name="profile_welcome_to_free">Welcome to Pocket Casts!</string>
+    <string name="profile_welcome_to_free">Welcome to Auris!</string>
     <string name="profile_welcome_to_plus">Welcome to Pocket Casts Plus!</string>
     <string name="profile_whats_included">What\'s Included?</string>
     <string name="profile_yearly">Yearly</string>
@@ -1674,14 +1674,14 @@
     <string name="settings_help_cant_load">Could not load Help &amp; Feedback.\nPlease check your internet connection and try again.</string>
     <string name="settings_help_contact_support">Contact Support</string>
     <string name="settings_help_contact_support_email_sent_to_phone">If your phone is currently paired, it will show a pop-up to email support with your logs attached</string>
-    <string name="settings_help_contact_support_no_phone_connection">Please pair your watch with a phone that has Pocket Casts installed to view your logs or contact support</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Please pair your watch with a phone that has Pocket Casts installed before proceeding.</string>
+    <string name="settings_help_contact_support_no_phone_connection">Please pair your watch with a phone that has Auris installed to view your logs or contact support</string>
+    <string name="settings_help_contact_support_wear_requires_nearby_phone">Please pair your watch with a phone that has Auris installed before proceeding.</string>
     <string name="settings_help_send_logs_to_phone">Send Logs To Phone</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">If your phone is currently paired, it will show a pop-up with your logs</string>
     <string name="settings_help_phone_unavailable_message">Please try again when your phone is connected to your watch.</string>
     <string name="settings_import_choose_file">Choose an OPML file.</string>
     <string name="settings_import_file">Select file</string>
-    <string name="settings_import_file_summary">If you have podcasts in another app or service, Pocket Casts can import them from an OPML file.</string>
+    <string name="settings_import_file_summary">If you have podcasts in another app or service, Auris can import them from an OPML file.</string>
     <string name="settings_import_url">By URL</string>
     <string name="settings_import_url_summary">Import your podcasts from an OPML file using a URL.</string>
     <string name="settings_import_opml_progress">%1$d of %2$d podcasts</string>
@@ -1697,7 +1697,7 @@
     <string name="settings_fix_downloads_complete_title">Fixing downloads complete</string>
     <string name="settings_fix_downloads_complete_message">Fixed %d downloads</string>
     <string name="settings_generated_chapters">Auto generate chapters</string>
-    <string name="settings_generated_chapters_summary">When an episode has no chapters of its own, Pocket Casts will automatically generate them for you.</string>
+    <string name="settings_generated_chapters_summary">When an episode has no chapters of its own, Auris will automatically generate them for you.</string>
     <string name="settings_inactive_episodes">Inactive episodes</string>
     <string name="settings_instagram">instagram link</string>
     <string name="settings_keep_screen_awake">Keep screen awake</string>
@@ -1731,7 +1731,7 @@
     <string name="settings_notification_daily_reminders">Daily Reminders</string>
     <string name="settings_notification_recommendations">Trending &amp; Recommendations</string>
     <string name="settings_notification_new_features">New Features &amp; Tips</string>
-    <string name="settings_notification_offers">Pocket Casts Offers</string>
+    <string name="settings_notification_offers">Auris Offers</string>
     <string name="settings_notification_play_over">Play over notifications</string>
     <string name="settings_notification_play_over_never">Never</string>
     <string name="settings_notification_play_over_duck">Duck volume</string>
@@ -1747,7 +1747,7 @@
     <string name="settings_open_player_automatically_summary">If on, the full-screen player will open when you start playing a podcast episode.</string>
     <string name="settings_other_media_actions">Other media actions</string>
     <string name="settings_playback_resumption">Intelligent playback resumption</string>
-    <string name="settings_playback_resumption_summary">If on, Pocket Casts will go back a little in episodes you resume so you can catch up more comfortably.</string>
+    <string name="settings_playback_resumption_summary">If on, Auris will go back a little in episodes you resume so you can catch up more comfortably.</string>
     <string name="settings_podcast_artwork">Podcast Artwork</string>
     <string name="settings_podcast_custom">Custom for this podcast</string>
     <string name="settings_podcast_episode_grouping">Podcast episode grouping</string>
@@ -1763,7 +1763,7 @@
     <string name="settings_podcasts_selected_x">%d podcasts</string>
     <string name="settings_podcasts_selected_zero">No podcasts selected</string>
     <string name="settings_refresh_all_podcast_artwork">Refresh all podcast artwork</string>
-    <string name="settings_refresh_artwork_message">Pocket Casts is now refreshing all your podcast images, this will happen in the background and may take a little time.</string>
+    <string name="settings_refresh_artwork_message">Auris is now refreshing all your podcast images, this will happen in the background and may take a little time.</string>
     <string name="settings_refresh_artwork_ok" translatable="false">@string/ok</string>
     <string name="settings_refresh_artwork_title">Right away!</string>
     <string name="settings_row_action">Row action</string>
@@ -1784,10 +1784,10 @@
     <string name="settings_storage">Storage</string>
     <string name="settings_storage_android_10_custom">We can no longer support custom folders for storage on Android 10+. We have switched your storage option back to your phones default.</string>
     <string name="settings_storage_background_refresh">Background refresh</string>
-    <string name="settings_storage_background_refresh_off">Pocket Casts will only refresh when you open the app.\n\nEpisode notifications and auto downloads will only happen when you open the app.</string>
-    <string name="settings_storage_background_refresh_off_watch">Pocket Casts will only sync your account when you open the app.</string>
-    <string name="settings_storage_background_refresh_on">Pocket Casts will periodically check for new episodes and auto downloads in the background.</string>
-    <string name="settings_storage_background_refresh_on_watch">Pocket Casts will periodically sync your account in the background.</string>
+    <string name="settings_storage_background_refresh_off">Auris will only refresh when you open the app.\n\nEpisode notifications and auto downloads will only happen when you open the app.</string>
+    <string name="settings_storage_background_refresh_off_watch">Auris will only sync your account when you open the app.</string>
+    <string name="settings_storage_background_refresh_on">Auris will periodically check for new episodes and auto downloads in the background.</string>
+    <string name="settings_storage_background_refresh_on_watch">Auris will periodically sync your account in the background.</string>
     <string name="settings_storage_clear_cache">Clearing download cache</string>
     <string name="settings_storage_clear_download_cache">Clear download cache</string>
     <string name="settings_storage_custom_folder">Custom Folder</string>
@@ -1813,7 +1813,7 @@
     <string name="settings_storage_sorry">Sorry</string>
     <string name="settings_storage_store_on">Store podcasts on</string>
     <string name="settings_storage_fix_downloads">Fix downloads</string>
-    <string name="settings_storage_fix_downloads_description">Attempt to restore any downloaded files if they are missing in the Pocket Casts app.</string>
+    <string name="settings_storage_fix_downloads_description">Attempt to restore any downloaded files if they are missing in the Auris app.</string>
     <string name="settings_subscribe_to_played">Follow played podcasts</string>
     <string name="settings_show_played">Show played episodes</string>
     <string name="settings_show_played_summary">Episodes that you have finished playing will still be displayed</string>
@@ -1893,7 +1893,7 @@
     <string name="settings_use_dynamic_colors_widget">Use dynamic colors for widget</string>
     <string name="settings_use_dynamic_colors_widget_details">When enabled, widget colors will change based on the device theme colors.</string>
     <string name="settings_use_episode_artwork">Use episode artwork</string>
-    <string name="settings_use_episode_artwork_details">Some shows have custom artwork for certain episodes. Enable this option and Pocket Casts will display them instead of the show’s artwork.</string>
+    <string name="settings_use_episode_artwork_details">Some shows have custom artwork for certain episodes. Enable this option and Auris will display them instead of the show’s artwork.</string>
     <string name="settings_use_episode_artwork_advanced">Advanced episode artwork settings</string>
     <string name="settings_use_episode_artwork_title">Episode Artwork</string>
     <string name="settings_use_episode_artwork_customization_section">Customization</string>
@@ -1975,8 +1975,8 @@
     <string name="settings_no_email_app_title">Unable to email</string>
     <string name="settings_no_email_app">Please check you have an email app installed.</string>
     <string name="settings_opml_exporting">Exporting podcasts…</string>
-    <string name="settings_opml_email_subject">Pocket Casts - Backup of Podcast List</string>
-    <string name="settings_opml_email_body"><![CDATA[Hi, <br/><br/>Please find attached your freshly exported podcast list in an OPML file. <br/><br/>Pocket Casts Team]]></string>
+    <string name="settings_opml_email_subject">Auris - Backup of Podcast List</string>
+    <string name="settings_opml_email_body"><![CDATA[Hi, <br/><br/>Please find attached your freshly exported podcast list in an OPML file. <br/><br/>Auris Team]]></string>
     <string name="settings_no_file_browser_title">Unable to save file</string>
     <string name="settings_no_file_browser">Please check you have a file manager installed.</string>
     <string name="settings_opml_export_failed_title">OPML export failed</string>
@@ -2005,15 +2005,15 @@
     <string name="settings_status_service_ad_blocker_help_singular">The most common cause is that you have an ad-blocker configured on your phone or network. You’ll need to unblock the domain %s</string>
     <string name="settings_status_service_ad_blocker_help_plural">The most common cause is that you have an ad-blocker configured on your phone or network. You’ll need to unblock the domains %s</string>
     <string name="settings_status_service_hosts">Common Podcast Hosts</string>
-    <string name="settings_status_service_hosts_summary">Podcast authors host episode files in various hosting providers not managed by Pocket Casts.</string>
-    <string name="settings_status_service_hosts_help">The most common cause is that you have an ad-blocker configured on your phone or network. You’ll need to unblock this domain to download podcasts. Please note Pocket Casts doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.</string>
+    <string name="settings_status_service_hosts_summary">Podcast authors host episode files in various hosting providers not managed by Auris.</string>
+    <string name="settings_status_service_hosts_help">The most common cause is that you have an ad-blocker configured on your phone or network. You’ll need to unblock this domain to download podcasts. Please note Auris doesn’t host or choose where podcasts are hosted, that’s up to the author of the show and is out of our control.</string>
     <string name="settings_status_service_support">Support</string>
     <string name="settings_status_service_support_summary">Access to the support FAQ and contact us.</string>
-    <string name="settings_forums">Pocket Casts Forums</string>
-    <string name="settings_forums_description">Please go to Pocket Casts\' forums (%1$s) where our support team can help you.</string>
+    <string name="settings_forums">Auris Forums</string>
+    <string name="settings_forums_description">Please go to Auris\' forums (%1$s) where our support team can help you.</string>
     <string name="settings_take_me_there">Take me there</string>
     <string name="settings_about_share_with_friends">Share with friends</string>
-    <string name="settings_about_share_with_friends_message">Hey! Here is a link to download the Pocket Casts app. I\'m really enjoying it and thought you might too. \nhttps://www.pocketcasts.com</string>
+    <string name="settings_about_share_with_friends_message">Hey! Here is a link to download the Auris app. I\'m really enjoying it and thought you might too. \nhttps://www.pocketcasts.com</string>
     <string name="settings_about_rate_us">Rate us</string>
     <string name="settings_about_instagram">Instagram</string>
     <string name="settings_about_x" translatable="false">X</string>
@@ -2044,7 +2044,7 @@
     <string name="settings_privacy_crash_summary">Allow us to collect crash reports.</string>
     <string name="settings_privacy_crash_link">Link your account to crashes</string>
     <string name="settings_privacy_crash_link_short">Link your account</string>
-    <string name="settings_privacy_crash_link_summary">Allow us to link your Pocket Casts account to crash reports.</string>
+    <string name="settings_privacy_crash_link_summary">Allow us to link your Auris account to crash reports.</string>
     <string name="settings_open_on_phone">Open on phone</string>
     <string name="settings_could_not_open_on_phone">Unable to open on phone</string>
 
@@ -2052,7 +2052,7 @@
     <string name="settings_advanced_sync_on_metered">Sync on Metered Networks</string>
     <string name="settings_advanced_sync_on_metered_summary">Permits automatic background sync on metered networks. This is enabled by default and has no effect if background refresh is turned off.</string>
     <string name="settings_advanced_prioritize_seek_accuracy">Prioritizing seek accuracy</string>
-    <string name="settings_advanced_prioritize_seek_accuracy_summary">Prioritizing seek accuracy can significantly slow down seek responsiveness and cause Pocket Casts to consume more data.</string>
+    <string name="settings_advanced_prioritize_seek_accuracy_summary">Prioritizing seek accuracy can significantly slow down seek responsiveness and cause Auris to consume more data.</string>
     <string name="settings_advanced_cache_entire_playing_episode">Cache playing episode</string>
     <string name="settings_advanced_cache_entire_playing_episode_summary">Entire playing episode is temporarily cached to minimize streaming.</string>
     <!-- Button title to upgrade to Plus. Don't translate "Plus" -->
@@ -2080,7 +2080,7 @@
     <string name="error_unable_to_play">Unable to play file</string>
     <string name="error_playing_format">File cannot be played. Try converting to another format.</string>
     <string name="error_playing_format_external">This episode appears to be in a format we can’t play, some other apps might be able to though?</string>
-    <string name="error_storage_permission">Denied! Pocket Casts can\'t play this file, please check your storage permissions.</string>
+    <string name="error_storage_permission">Denied! Auris can\'t play this file, please check your storage permissions.</string>
     <string name="error_file_not_found">Episode file not found, please try downloading again.</string>
     <string name="error_invalid_email">This email address is invalid</string>
     <string name="error_invalid_password">This password is too short</string>
@@ -2228,7 +2228,7 @@
     <string name="server_login_email_invalid">Invalid email</string>
     <string name="server_promo_already_redeemed">You have already claimed this promo code. It was worth a shot though!</string>
     <string name="server_promo_code_expired_or_invalid">This promo code has expired or is invalid.</string>
-    <string name="server_promo_already_plus">You are already a Pocket Casts Plus subscriber, there\'s no need to redeem any codes.</string>
+    <string name="server_promo_already_plus">You are already an Auris Plus subscriber, there\'s no need to redeem any codes.</string>
     <string name="server_files_upload_failed_generic">Unable to upload file, please try again later.</string>
     <string name="server_files_uuid_required">File uuid is required.</string>
     <string name="server_login_email_taken">Email taken</string>
@@ -2245,7 +2245,7 @@
     <string name="server_user_email_success">Successfully sent email.</string>
     <string name="server_user_email_verification_failed">Email verification failed.</string>
     <string name="server_user_change_email_success">Your email has been successfully changed.</string>
-    <string name="server_user_delete_account_with_sub_failed">Your account has an active Pocket Casts Plus subscription. Please cancel this first before deleting your account.</string>
+    <string name="server_user_delete_account_with_sub_failed">Your account has an active Auris Plus subscription. Please cancel this first before deleting your account.</string>
 
     <!-- End of Year -->
 
@@ -2260,7 +2260,7 @@
     <!-- Description of the Playback 2026 banner in the Profile tab -->
     <string name="playback_2026_banner_description">Discover your listening stats, which kind of listener you are, and more.</string>
     <!-- Description in the Playback 2026 announcement sheet -->
-    <string name="playback_2026_sheet_description">What you listened to. The podcasts you loved. And what sets you apart as a listener. Your year in Pocket Casts is here.</string>
+    <string name="playback_2026_sheet_description">What you listened to. The podcasts you loved. And what sets you apart as a listener. Your year in Auris is here.</string>
     <!-- Label of the call to action button in the Playback 2026 announcement sheet. Playback 2026 is a proper noun and shouldn't be translated -->
     <string name="playback_2026_sheet_button">View My Playback&#160;2026</string>
     <string name="end_of_year_replay">Play again</string>
@@ -2316,7 +2316,7 @@
     <!-- Text that appear when someone share the longest episode they listened to story to Twitter. %1$d is the year and %2$s is the URL to the episode. -->
     <string name="end_of_year_story_longest_episode_share_text">The longest episode I listened to in %1$d %2$s</string>
     <!-- Title for the epilogue story. %1$d is the yer. -->
-    <string name="end_of_year_story_epilogue_title">Thanks for spending your year with Pocket\u00A0Casts</string>
+    <string name="end_of_year_story_epilogue_title">Thanks for spending your year with Auris</string>
     <!-- Subtitle for the epilogue story -->
     <string name="end_of_year_story_epilogue_subtitle">Share your Playback with friends and show some love to the podcasters who kept you company all&#160;year</string>
     <!-- Title of the top categories story. -->
@@ -2360,11 +2360,11 @@
     <!-- Title of the story paywall if the user is already a Plus subscriber. -->
     <string name="end_of_year_stories_plus_title">Thanks for supporting Pocket&#160;Casts!</string>
     <!-- Subtitle explaining the user why they should subscribe to Plus in the context of the end of year stories. -->
-    <string name="end_of_year_stories_subscribe_to_plus">Subscribe to Pocket Casts Plus for extended stats, bookmarks, folders, chapter selection, and more ways to dig into your listening&#160;habits</string>
+    <string name="end_of_year_stories_subscribe_to_plus">Subscribe to Auris Plus for extended stats, bookmarks, folders, chapter selection, and more ways to dig into your listening&#160;habits</string>
     <!-- Subtitle explaining the user reason for having Plus in the context of the end of year stories. -->
     <string name="end_of_year_stories_already_subscribed_to_plus">Your Plus perks unlock extra stats and power&#160;features</string>
     <!-- Label of a button to incentivize users to subscribe to Pocket Casts Plus. -->
-    <string name="eoy_story_stories_subscribe_to_plus_button_label">Get Pocket Casts Plus</string>
+    <string name="eoy_story_stories_subscribe_to_plus_button_label">Get Auris Plus</string>
     <!-- Title for the story showing the podcast ratings given by the user when they gave high ratings. -->
     <string name="eoy_story_ratings_title_1">You dropped %1$d-star ratings like&#160;confetti!</string>
     <!-- Title for the story showing the podcast ratings given by the user when they gave low ratings. -->
@@ -2407,9 +2407,9 @@
     <string name="log_in_with_code_instructions">Scan the QR code with your phone, or go to %1$s and enter this code</string>
     <string name="log_in_with_code_error">Couldn\'t get your log in code</string>
     <string name="enter_email">Enter email</string>
-    <string name="log_in_watch_from_phone_instructions_1">Log into Pocket Casts on a paired Android phone.</string>
-    <string name="log_in_watch_from_phone_instructions_2">The next time you open Pocket Casts on your watch and have a network connection, you will be logged in.</string>
-    <string name="log_in_watch_from_phone_instructions_3">If you are having trouble, make sure your phone is running the same version of Pocket Casts as your watch (%s)</string>
+    <string name="log_in_watch_from_phone_instructions_1">Log into Auris on a paired Android phone.</string>
+    <string name="log_in_watch_from_phone_instructions_2">The next time you open Auris on your watch and have a network connection, you will be logged in.</string>
+    <string name="log_in_watch_from_phone_instructions_3">If you are having trouble, make sure your phone is running the same version of Auris as your watch (%s)</string>
 
     <!-- Watch sync status -->
     <string name="watch_sync_syncing">Syncing with phone…</string>
@@ -2439,7 +2439,7 @@
     <string name="onboarding_email_invalid_message">Please enter a valid email</string>
     <string name="onboarding_create_account">Create Account</string>
     <string name="onboarding_recommendations_find_favorite_podcasts">Find your favorite podcasts</string>
-    <string name="onboarding_recommendations_make_pocket_casts_yours">Make Pocket Casts yours by selecting your favorite podcasts or import them from another podcast player. You can always do this later.</string>
+    <string name="onboarding_recommendations_make_pocket_casts_yours">Make Auris yours by selecting your favorite podcasts or import them from another podcast player. You can always do this later.</string>
     <string name="onboarding_recommendations_import">Import</string>
     <string name="onboarding_recommendations_more">More %s</string>
     <string name="onboarding_upgrade_everything_you_love_about_pocket_casts_plus">Everything you love about Pocket&#160;Casts, plus more</string>
@@ -2451,7 +2451,7 @@
     <string name="onboarding_patron_feature_early_access_title">Early access to features</string>
     <string name="onboarding_patron_feature_cloud_storage_title">100GB Cloud Storage</string>
     <string name="onboarding_patron_feature_profile_badge_title">Supporters profile badge</string>
-    <string name="onboarding_patron_feature_special_icons_title">Special Pocket Casts app icons</string>
+    <string name="onboarding_patron_feature_special_icons_title">Special Auris app icons</string>
     <string name="onboarding_patron_feature_gratitude_title" translatable="false">@string/onboarding_plus_feature_gratitude_title</string>
     <string name="onboarding_patron_subscribe">Subscribe to Pocket&#160;Casts Patron</string>
     <string name="onboarding_plus_features_title" translatable="false">@string/onboarding_upgrade_everything_you_love_about_pocket_casts_plus</string>
@@ -2468,7 +2468,7 @@
     <string name="onboarding_plus_feature_extra_themes_icons_title">Extra themes &amp; icons</string>
     <string name="onboarding_plus_feature_themes_icons_title">Themes &amp; Icons</string>
     <string name="onboarding_plus_feature_themes_icons_text">Fly your true colors. Exclusive icons and themes for the Plus club only.</string>
-    <string name="onboarding_plus_feature_gratitude_title">The undying gratitude of everyone here at Pocket Casts</string>
+    <string name="onboarding_plus_feature_gratitude_title">The undying gratitude of everyone here at Auris</string>
     <string name="onboarding_plus_feature_libro_title"><![CDATA[Free audiobook from <a href="https://libro.fm/">Libro.fm</a>]]></string>
     <!-- Do not translate Slumber Studios -->
     <string name="onboarding_plus_feature_slumber_studios_title"><![CDATA[1 year of exclusive content from <a href="https://slumberstudios.com/">Slumber&#160;Studios</a>]]></string>
@@ -2510,11 +2510,11 @@
     <string name="onboarding_import_from_castbox_step_4">Scroll down to \“OPML Export\” and tap it.</string>
     <string name="onboarding_import_from_castbox_step_5" translatable="false">@string/onboarding_import_from_other_apps_step_2</string>
     <string name="onboarding_import_from_castbox_open">Open Castbox&#8230;</string>
-    <string name="onboarding_can_import_from_opml">Pocket Casts can import podcasts from OPML files, so if your current app can export an OPML file, you can follow these steps:</string>
+    <string name="onboarding_can_import_from_opml">Auris can import podcasts from OPML files, so if your current app can export an OPML file, you can follow these steps:</string>
     <string name="onboarding_import_from_other_apps_step_1">Find the other app\’s export option and export an OPML file.</string>
-    <string name="onboarding_import_from_other_apps_step_2">Use your phone\’s \“Share\” menu to send the file to Pocket Casts. Alternatively, import the file from Pocket Casts\’ \“Import &amp; export OPML\” settings menu.</string>
+    <string name="onboarding_import_from_other_apps_step_2">Use your phone\’s \“Share\” menu to send the file to Auris. Alternatively, import the file from Auris\’ \“Import &amp; export OPML\” settings menu.</string>
     <string name="account_encourage_title">We noticed you’re not logged&#160;in</string>
-    <string name="account_encourage_description">Create an account or log in to enjoy Pocket&#160;Casts to the fullest.</string>
+    <string name="account_encourage_description">Create an account or log in to enjoy Auris to the fullest.</string>
     <string name="account_encourage_benefits_title">Account Benefits</string>
     <string name="account_benefit_sync_title">Sync across devices</string>
     <string name="account_benefit_sync_description">Sync your progress, and shows across all your devices.</string>
@@ -2525,10 +2525,10 @@
 
     <!-- Notification channel -->
 
-    <string name="notification_channel_description_download">Shows while Pocket Casts is downloading episodes</string>
+    <string name="notification_channel_description_download">Shows while Auris is downloading episodes</string>
     <string name="notification_channel_description_episode">Shows when a new episode comes out</string>
     <string name="notification_channel_description_playback_error">Errors during playback</string>
-    <string name="notification_channel_description_playback">Shows while Pocket Casts is playing audio</string>
+    <string name="notification_channel_description_playback">Shows while Auris is playing audio</string>
     <string name="notification_channel_description_podcast_import">Import podcast collections</string>
     <string name="notification_channel_description_sign_in_error">Shows when signed out in background and cannot auto re sign-in</string>
     <string name="notification_channel_description_bookmark">Shows when bookmark is added using headphones</string>
@@ -2536,8 +2536,8 @@
     <string name="notification_channel_description_fix_downloads_complete">Shows when downloads fix is complete</string>
     <string name="notification_channel_description_daily_reminders">Shows helpful suggestions to support your listening routine.</string>
     <string name="notification_channel_description_trending_and_recommendations">Shows trending podcasts and curated recommendations to help you discover new favorites</string>
-    <string name="notification_channel_description_new_features_and_tips">Shows notifications about new features, updates, and handy tips to help you optimize your Pocket Casts experience</string>
-    <string name="notification_channel_description_offers">Shows notifications about exclusive offers, discounts, and promotions to help you make the most of your Pocket Casts experience</string>
+    <string name="notification_channel_description_new_features_and_tips">Shows notifications about new features, updates, and handy tips to help you optimize your Auris experience</string>
+    <string name="notification_channel_description_offers">Shows notifications about exclusive offers, discounts, and promotions to help you make the most of your Auris experience</string>
 
     <!-- Bookmarks -->
 
@@ -2664,14 +2664,14 @@
     <string name="time_to_skip_to_not_valid">Time to skip to %1$s not valid</string>
     <string name="time_to_skip_not_valid">Time to skip %1$s not valid</string>
     <string name="playback_speed_not_valid">Playback Speed %1$s not valid</string>
-    <string name="pocket_casts_play_filter">Pocket Casts Play Playlist</string>
-    <string name="pocket_casts_control_playback">Pocket Casts Control Playback</string>
-    <string name="pocket_casts_query_podcasts">Pocket Casts Query Podcasts</string>
-    <string name="pocket_casts_query_podcast_episodes">Pocket Casts Query Podcast Episodes</string>
-    <string name="pocket_casts_add_to_up_next">Pocket Casts Add To Up Next</string>
-    <string name="pocket_casts_query_filters">Pocket Casts Query Playlists</string>
-    <string name="pocket_casts_query_filter_episodes">Pocket Casts Query Playlist Episodes</string>
-    <string name="pocket_casts_query_up_next_episodes">Pocket Casts Query Up Next Episodes</string>
+    <string name="pocket_casts_play_filter">Auris Play Playlist</string>
+    <string name="pocket_casts_control_playback">Auris Control Playback</string>
+    <string name="pocket_casts_query_podcasts">Auris Query Podcasts</string>
+    <string name="pocket_casts_query_podcast_episodes">Auris Query Podcast Episodes</string>
+    <string name="pocket_casts_add_to_up_next">Auris Add To Up Next</string>
+    <string name="pocket_casts_query_filters">Auris Query Playlists</string>
+    <string name="pocket_casts_query_filter_episodes">Auris Query Playlist Episodes</string>
+    <string name="pocket_casts_query_up_next_episodes">Auris Query Up Next Episodes</string>
     <string name="set_playback_speed">Set Playback Speed</string>
     <string name="playback_speed_between_values">Playback Speed (between 0.5 and 3)</string>
     <string name="set_trim_silence_mode">Set Trim Silence Mode</string>
@@ -2784,10 +2784,10 @@
     <string name="synced_transcripts_whats_new_button_note">Synced transcripts available for recent episodes only.</string>
 
     <!-- Pocket Casts Champion -->
-    <string name="pocket_casts_champion_dialog_title">You’re a true champion of Pocket Casts!</string>
+    <string name="pocket_casts_champion_dialog_title">You’re a true champion of Auris!</string>
     <string name="pocket_casts_champion_dialog_description">Thanks for being with us since the beginning! If you enjoy using our app, we’d love to hear your feedback.</string>
-    <string name="rate_pocket_casts">Rate Pocket Casts</string>
-    <string name="pocket_casts_logo">Pocket Casts logo</string>
+    <string name="rate_pocket_casts">Rate Auris</string>
+    <string name="pocket_casts_logo">Auris logo</string>
 
     <string name="folders_plus_prompt">Organize your podcasts with Pocket&#160;Casts&#160;Plus, and more</string>
     <string name="themes_plus_prompt">Get exclusive themes with Pocket&#160;Casts&#160;Plus, and more</string>
@@ -2851,10 +2851,10 @@
     <string name="winback_offer_header">Thinking of leaving?\nLet us help first</string>
     <string name="winback_offer_free_offer_title">Get your next month free and save %1$s</string>
     <string name="winback_offer_free_offer_yearly_title">Get 50%% off your next year and save %1$s</string>
-    <string name="winback_offer_free_offer_description">Enjoy one month of Pocket Casts Plus on us! The offer will be added to your current subscription.</string>
-    <string name="winback_offer_free_offer_yearly_description">Pay %1$s now to lock in a year of Pocket Casts Plus at half price. Your discounted year begins after your current plan ends.</string>
+    <string name="winback_offer_free_offer_description">Enjoy one month of Auris Plus on us! The offer will be added to your current subscription.</string>
+    <string name="winback_offer_free_offer_yearly_description">Pay %1$s now to lock in a year of Auris Plus at half price. Your discounted year begins after your current plan ends.</string>
     <string name="winback_offer_free_offer_installment_title">Get 50%% off your next year — pay just %1$s/month and save %2$s</string>
-    <string name="winback_offer_free_offer_installment_description">Lock in a year of Pocket Casts Plus at half price with 12 monthly payments of %1$s. Your discounted installment plan begins after your current plan ends.</string>
+    <string name="winback_offer_free_offer_installment_description">Lock in a year of Auris Plus at half price with 12 monthly payments of %1$s. Your discounted installment plan begins after your current plan ends.</string>
     <string name="winback_offer_free_offer_button_label">Claim offer</string>
     <string name="winback_offer_differnt_plan_title">Looking for a different plan?</string>
     <string name="winback_offer_differnt_plan_description">Find the plan that\'s right for you.</string>
@@ -2879,11 +2879,11 @@
     <string name="winback_cancel_subscription_header_description">This will change your plan to a free account.</string>
     <string name="winback_cancel_subscription_perk_active_with_date">Your current subscription will remain active until %1$s.</string>
     <string name="winback_cancel_subscription_perk_active_without_date">Your current subscription will remain active until its expiration date.</string>
-    <string name="winback_cancel_subscription_perk_plus">Access to Pocket Casts Plus features will be locked after this date.</string>
+    <string name="winback_cancel_subscription_perk_plus">Access to Auris Plus features will be locked after this date.</string>
     <string name="winback_cancel_subscription_perk_folders">Your folders will be removed and their contents will move back to the Podcasts screen.</string>
-    <string name="winback_cancel_subscription_perk_files">All files uploaded to your Pocket Casts account will be deleted (but downloaded files on your mobile devices will remain).</string>
+    <string name="winback_cancel_subscription_perk_files">All files uploaded to your Auris account will be deleted (but downloaded files on your mobile devices will remain).</string>
     <string name="winback_cancel_subscription_perk_history">Your podcasts and listening history will continue to be accessible.</string>
-    <string name="winback_cancel_subscription_header_description_installment">Cancelling ends your Pocket Casts subscription.\nYour Google Play payment plan will continue.</string>
+    <string name="winback_cancel_subscription_header_description_installment">Cancelling ends your Auris subscription.\nYour Google Play payment plan will continue.</string>
     <string name="winback_cancel_subscription_perk_installment">You\'re on a 12-month installment plan. Cancelling ends your access, but Google Play will continue charging the remaining months.</string>
     <string name="winback_cancel_subscription_stay_button_label">Keep my subscription</string>
     <string name="winback_cancel_subscription_cancel_button_label">Yes, Cancel my Subscription</string>
@@ -2922,7 +2922,7 @@
     <string name="notification_sync_title">Your shows, on any device!</string>
     <string name="notification_sync_message">Create a free account to sync your shows and listen anywhere.</string>
     <string name="notification_import_title">Easily import your podcasts</string>
-    <string name="notification_import_message">Switching from another app? Bring all your favorite shows to Pocket Casts.</string>
+    <string name="notification_import_message">Switching from another app? Bring all your favorite shows to Auris.</string>
     <string name="notification_up_next_title">Simplify your queue</string>
     <string name="notification_up_next_message">Build a playback queue and say goodbye to jumping around between episodes.</string>
     <string name="notification_filters_title">Organize your episodes</string>
@@ -2945,14 +2945,14 @@
     <string name="notification_content_recommendations_title">New recommendations for you</string>
     <string name="notification_content_recommendations_message">Wondering what to listen to next? Check out these shows!</string>
     <string name="notifications_settings_turn_on_push_title">Turn on push notifications?</string>
-    <string name="notifications_settings_turn_on_push_message">To get notifications from Pocket Casts, you\'ll need to turn them on in your device settings.</string>
+    <string name="notifications_settings_turn_on_push_message">To get notifications from Auris, you\'ll need to turn them on in your device settings.</string>
     <string name="notifications_settings_turn_on_push_button">Go to device settings</string>
     <string name="notification_new_features_smart_folders_title">Your podcasts organized</string>
     <string name="notification_new_features_smart_folders_message">Try Plus and automatically organize your shows with folders</string>
     <string name="notification_offers_upgrade_title">Level up your podcast game</string>
     <string name="notification_offers_upgrade_message">Unblock exclusive features like folders, bookmarks, and more with Plus!</string>
     <string name="notification_prompt_title">Stay up to date!</string>
-    <string name="notification_prompt_message">Notifications are the best way to keep track of new episodes, get recommendations of new shows and tips about Pocket Casts.</string>
+    <string name="notification_prompt_message">Notifications are the best way to keep track of new episodes, get recommendations of new shows and tips about Auris.</string>
     <string name="notification_prompt_cta">Allow Notifications</string>
     <string name="notification_snack_message">Please allow notifications in your device settings</string>
     <string name="notification_snack_cta">Open Settings</string>
@@ -2991,8 +2991,8 @@
     <string name="onboarding_upgrade_patron_early_access">Early access to new features</string>
     <string name="onboarding_upgrade_patron_cloud_storage">100 GB Cloud Storage for your files</string>
     <string name="onboarding_upgrade_patron_badge">Supporters profile badge</string>
-    <string name="onboarding_upgrade_app_icons">Special Pocket Casts app icons</string>
-    <string name="onboarding_upgrade_gratitude">The undying gratitude of everyone here at Pocket Casts</string>
+    <string name="onboarding_upgrade_app_icons">Special Auris app icons</string>
+    <string name="onboarding_upgrade_gratitude">The undying gratitude of everyone here at Auris</string>
     <string name="onboarding_upgrade_account_message">Unlock all paid features like Folders, Shuffle, Bookmarks and many more</string>
     <string name="onboarding_folders_title">Folders: your podcasts, perfectly placed</string>
     <string name="onboarding_folders_title_1">Books</string>
@@ -3024,12 +3024,12 @@
     <string name="onboarding_intro_carousel_best_app_title">\"The best podcast app out there. By far\"</string>
     <string name="onboarding_intro_carousel_customization_insane_title">\"The amount of customization is insane\"</string>
     <string name="onboarding_intro_carousel_organizing_podcasts_title">\"Organizing my podcasts by folders is genius\"</string>
-    <string name="onboarding_intro_carousel_pc_user">Pocket Casts user</string>
+    <string name="onboarding_intro_carousel_pc_user">Auris user</string>
     <string name="onboarding_intro_get_started">Get Started</string>
     <string name="onboarding_login_continue_with_email">Continue with email</string>
     <string name="onboarding_login_or">OR</string>
-    <string name="onboarding_create_account_title">Create your Pocket\u00A0Casts account</string>
-    <string name="onboarding_create_account_message">Your podcasts, always in sync. Keep your library safe, and enjoy Pocket\u00A0Casts on web and desktop.</string>
+    <string name="onboarding_create_account_title">Create your Auris account</string>
+    <string name="onboarding_create_account_message">Your podcasts, always in sync. Keep your library safe, and enjoy Auris on web and desktop.</string>
     <string name="onboarding_create_account_sign_up_email">Sign up with email</string>
     <string name="onboarding_create_account_sign_up_google">Sign up with Google</string>
     <string name="onboarding_interests_title">Tell us about your favourite topics</string>
@@ -3049,7 +3049,7 @@
     <string name="eoy_playback_intro_title">Your year in podcasts,\nwrapped and ready to relive</string>
 
     <!-- App rating prompt -->
-    <string name="app_rating_title">Enjoying Pocket\u00A0Casts?</string>
+    <string name="app_rating_title">Enjoying Auris?</string>
     <string name="app_rating_body">Hi there! We’d love to know if you’re enjoying our\u00A0app.</string>
     <!-- A label under the sad face emoji. A user will be redirected to help pages after tapping it. -->
     <string name="app_rating_no_label">Not really</string>
@@ -3081,8 +3081,8 @@
     <string name="play_this_episode">Play this episode</string>
 
     <!-- TV Onboarding -->
-    <string name="tv_onboarding_welcome">Welcome to Pocket Casts</string>
-    <string name="tv_onboarding_welcome_tv">Welcome to Pocket Casts TV</string>
+    <string name="tv_onboarding_welcome">Welcome to Auris</string>
+    <string name="tv_onboarding_welcome_tv">Welcome to Auris TV</string>
     <string name="tv_onboarding_subtitle">Your podcasts. On the big screen. Obviously.</string>
     <string name="tv_onboarding_create_free_account">Create free account</string>
     <string name="tv_onboarding_browse_without_account">Browse without an account</string>

@@ -370,7 +370,7 @@ private fun WhatsNewFeedPagePreview(
                     WhatsNewFeedItem(
                         id = type.key,
                         type = type,
-                        title = "A message about something new in Pocket Casts that wraps onto a second line",
+                        title = "A message about something new in Auris that wraps onto a second line",
                         publishedAt = now.minus(index * 40L, ChronoUnit.DAYS),
                         isUnread = index < 2,
                     )

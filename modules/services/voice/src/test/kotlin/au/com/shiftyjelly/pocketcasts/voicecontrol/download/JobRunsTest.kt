@@ -1,8 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,7 +13,6 @@ import org.junit.Test
  * against a single shared scope/flag this fails (the second run would hang on
  * the cancelled scope or run with the stop flag still set).
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class JobRunsTest {
 
     private fun relay(scope: kotlinx.coroutines.CoroutineScope) =

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Controls for assert-tests-ran.sh: a green step that ran no tests must fail, and a step that
+# ran tests must pass. Each case builds a real build/test-results tree and runs the script on it.
+set -uo pipefail
+PASS=0
+FAIL=0
+ok()  { PASS=$((PASS + 1)); }
+bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT="$DIR/.buildkite/commands/assert-tests-ran.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+check_passes() { if [ "$1" -eq 0 ]; then ok; else bad "$2 (exit $1)"; fi; }
+check_fails()  { if [ "$1" -ne 0 ]; then ok; else bad "$2 (exit 0, expected failure)"; fi; }
+
+# 1. THE CASE THAT MOTIVATED THIS: BUILD SUCCESSFUL, a report directory, and every tasks' XML
+#    present -- but no <testcase>. A task that executed and ran zero tests looks exactly like this.
+D="$WORK/zero"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="0" failures="0"></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-x.xml"
+zero_out="$(bash "$SCRIPT" "$D" "the suite" 2>&1)"
+zero_rc=$?
+check_fails $zero_rc "a suite with zero test cases passes"
+case "$zero_out" in
+  *"ran 0 tests"*) ok ;;
+  *) bad "the failure does not say zero tests ran: $zero_out" ;;
+esac
+
+# 2. NO REPORT DIRECTORY AT ALL is zero tests. The step must not treat its absence as a pass --
+#    that is precisely the silent green this exists to stop.
+D="$WORK/missing"; mkdir -p "$D"
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_fails $? "a missing report directory passes"
+
+# 3. TESTS THAT RAN pass, and several <testcase> elements on ONE line are all counted (grep would
+#    otherwise count one line and undercount a real suite).
+D="$WORK/ran"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="3"><testcase name="a"/><testcase name="b"/><testcase name="c"/></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-x.xml"
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_passes $? "a suite with test cases fails"
+out="$(bash "$SCRIPT" "$D" "the suite" 2>&1)"
+echo "$out" | grep -q "3 test case(s)" && ok || bad "the count is wrong (multi-per-line): $out"
+
+# 4. A FILTERED STEP IS NOT SATISFIED BY ANOTHER MODULE'S RESULTS. The voice step covers one
+#    module; another module's results must not make it look green.
+D="$WORK/filter"; mkdir -p "$D/build/test-results"
+mkdir -p "$D/modules/services/views/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testsuite><testcase name="v"/></testsuite>' \
+  > "$D/modules/services/views/build/test-results/testDebugUnitTest/TEST-v.xml"
+bash "$SCRIPT" "$D" "voice" "/modules/services/voice" > /dev/null 2>&1
+check_fails $? "a step is satisfied by another module's results"
+cp -r "$D/modules/services/views/build/test-results/testDebugUnitTest" "$D/modules/services/voice/build/test-results/" 2>/dev/null \
+  || { mkdir -p "$D/modules/services/voice/build/test-results/testDebugUnitTest"; cp "$D/modules/services/views/build/test-results/testDebugUnitTest/TEST-v.xml" "$D/modules/services/voice/build/test-results/testDebugUnitTest/"; }
+bash "$SCRIPT" "$D" "voice" "/modules/services/voice" > /dev/null 2>&1
+check_passes $? "a step with its own module's results fails"
+
+# 5. --exclude is the complement: a step covering "everything except voice" must not be satisfied
+#    by voice's results alone, which is the exact shape of the all-modules step.
+D="$WORK/exclude"; mkdir -p "$D/modules/services/voice/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testsuite><testcase name="v"/></testsuite>' \
+  > "$D/modules/services/voice/build/test-results/testDebugUnitTest/TEST-v.xml"
+bash "$SCRIPT" "$D" "all-module" --exclude /modules/services/voice > /dev/null 2>&1
+check_fails $? "an excluded module's results satisfy the step"
+mkdir -p "$D/modules/services/views/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testsuite><testcase name="w"/></testsuite>' \
+  > "$D/modules/services/views/build/test-results/testDebugUnitTest/TEST-w.xml"
+out="$(bash "$SCRIPT" "$D" "all-module" --exclude /modules/services/voice 2>&1)"
+check_passes $? "a step with its own modules' results fails"
+echo "$out" | grep -q "1 test case(s)" \
+  && ok || bad "the excluded module was counted: $out"
+
+# 6. STALE REPORTS DO NOT COUNT. A persistent checkout keeps last run's XML; an up-to-date or
+#    skipped task never rewrites it. With a sentinel written after that file, the run must be judged
+#    as zero tests -- the same false green, one step removed.
+D="$WORK/stale"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testsuite><testcase name="old"/></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-old.xml"
+sleep 1
+SENTINEL="$WORK/stale.sentinel"; : > "$SENTINEL"
+bash "$SCRIPT" "$D" "the suite" --not-before "$SENTINEL" > /dev/null 2>&1
+check_fails $? "a report older than the step's start satisfies the guard"
+
+# 7. AND A REPORT WRITTEN DURING THIS STEP DOES COUNT, so the guard is not merely disabled.
+D="$WORK/fresh"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+SENTINEL="$WORK/fresh.sentinel"; : > "$SENTINEL"
+printf '%s\n' '<testsuite><testcase name="new"/></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-new.xml"
+bash "$SCRIPT" "$D" "the suite" --not-before "$SENTINEL" > /dev/null 2>&1
+check_passes $? "a report written during the step is rejected"
+
+# 8. A MISSING SENTINEL IS A FAILURE, not silently "judge everything": a typo in the caller would
+#    otherwise turn the guard back into the stale-tolerant version it replaced.
+bash "$SCRIPT" "$D" "the suite" --not-before "$WORK/no-such-sentinel" > /dev/null 2>&1
+check_fails $? "a missing sentinel passes"
+
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

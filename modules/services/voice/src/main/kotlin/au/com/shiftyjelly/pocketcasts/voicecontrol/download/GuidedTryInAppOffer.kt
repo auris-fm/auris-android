@@ -4,10 +4,12 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * The in-app offer of the guided first try (review round: the "later in the
@@ -23,16 +25,46 @@ class GuidedTryInAppOffer @Inject constructor(
     private val settings: Settings,
     @ApplicationContext private val context: Context,
 ) {
+    /** The completed-onboarding flag as a flow, seeded from settings: the flow
+     *  must re-evaluate when onboarding COMPLETES (step 7: MainActivity sets
+     *  the flag after the collector already started with Ready and a false
+     *  flag — the download state never re-emits on its own, review round 2). */
+    private val _onboardingCompleted = MutableStateFlow(settings.hasCompletedOnboarding())
+
+    /** Call when onboarding finishes (MainActivity, after setHasDoneInitialOnboarding). */
+    fun markOnboardingCompleted() {
+        _onboardingCompleted.value = true
+    }
+
     /** True when the guided try should be shown in place right now; the call
      *  spends the offer when it returns true. */
-    fun shouldOfferNow(): Boolean {
+    fun shouldOfferNow(): Boolean = decideFor(
+        modelsReady = modelDownloadController.state.value is au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready &&
+            voiceLanguageSupport.isSupported(),
+        introFinished = _onboardingCompleted.value,
+        micGranted = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED,
+        offeredBefore = settings.onboardingGuidedTryOffered.value,
+    )
+
+    /** Re-evaluates whenever the download state moves (the models finishing
+     *  while the app is open), whenever onboarding completes, and once per
+     *  collection (the app opening or coming to the foreground). */
+    fun shouldOfferNowFlow(): Flow<Boolean> =
+        combine(modelDownloadController.state, _onboardingCompleted) { _, _ -> shouldOfferNow() }
+            .distinctUntilChanged()
+
+    private fun decideFor(
+        modelsReady: Boolean,
+        introFinished: Boolean,
+        micGranted: Boolean,
+        offeredBefore: Boolean,
+    ): Boolean {
         val decision = GuidedTryOffer.decide(
-            modelsReady = modelDownloadController.state.value is au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready &&
-                voiceLanguageSupport.isSupported(),
-            introFinished = settings.hasCompletedOnboarding(),
-            micGranted = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED,
-            offeredBefore = settings.onboardingGuidedTryOffered.value,
+            modelsReady = modelsReady,
+            introFinished = introFinished,
+            micGranted = micGranted,
+            offeredBefore = offeredBefore,
         )
         if (decision == GuidedTryOffer.Decision.Offer) {
             settings.onboardingGuidedTryOffered.set(true, updateModifiedAt = false)
@@ -40,11 +72,4 @@ class GuidedTryInAppOffer @Inject constructor(
         }
         return false
     }
-
-    /** Re-evaluates [shouldOfferNow] whenever the download state moves (the
-     *  models finishing while the app is open) and once per collection (the
-     *  app opening or coming to the foreground) — the current state's value is
-     *  re-emitted on every start. */
-    fun shouldOfferNowFlow(): Flow<Boolean> =
-        modelDownloadController.state.map { shouldOfferNow() }.distinctUntilChanged()
 }

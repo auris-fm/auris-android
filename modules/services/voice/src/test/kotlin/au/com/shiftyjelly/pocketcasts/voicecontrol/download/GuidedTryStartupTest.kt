@@ -41,11 +41,6 @@ class GuidedTryStartupTest {
     // The per-file manager state: deliberately Ready while the controller is
     // NOT — the exact bug shape from the review (manager Ready before the
     // service warms the translation model and calls onVerifiedReady).
-    private val managerState = MutableStateFlow(ModelDownloadState.Ready)
-    private val modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager = mock {
-        on { downloadState }.doReturn(managerState as StateFlow<ModelDownloadState>)
-    }
-
     private val foreground = MutableStateFlow(false)
     private val foregroundMonitor: ForegroundStateMonitor = mock {
         on { isInForeground }.doReturn(foreground as StateFlow<Boolean>)
@@ -72,7 +67,6 @@ class GuidedTryStartupTest {
     }
 
     private fun startup() = GuidedTryStartup(
-        modelManager = modelManager,
         modelDownloadController = controller,
         foregroundStateMonitor = foregroundMonitor,
         voiceLanguageSupport = languageSupport,

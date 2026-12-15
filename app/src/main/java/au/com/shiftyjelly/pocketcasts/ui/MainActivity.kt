@@ -403,6 +403,10 @@ class MainActivity :
                 lifecycleScope.launch {
                     openLandingTabAfterOnboarding()
                     settings.setHasDoneInitialOnboarding()
+                    // The in-app offer's flow watches this flag (review round 2):
+                    // at step 7's landing the collector already ran with Ready and
+                    // the flag still false, and the download state never re-emits.
+                    guidedTryInAppOffer.markOnboardingCompleted()
                     playChosenEpisodeFromStepFive()
                 }
             }

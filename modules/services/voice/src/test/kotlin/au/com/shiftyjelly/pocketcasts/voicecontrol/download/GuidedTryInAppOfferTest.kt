@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -125,4 +126,36 @@ class GuidedTryInAppOfferTest {
             _flow.value = get()
         }
     }
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@Test
+fun `ready with onboarding not yet completed does not offer until the flag flips`() = kotlinx.coroutines.test.runTest {
+    val incompleteSettings: Settings = mock {
+        on { hasCompletedOnboarding() }.doReturn(false)
+        on { onboardingGuidedTryOffered }.doReturn(offered)
+    }
+    controllerState.value = ModelDownloadState.Ready
+    val inApp = GuidedTryInAppOffer(
+        modelDownloadController = controller,
+        voiceLanguageSupport = languageSupport,
+        settings = incompleteSettings,
+        context = context,
+    )
+    val events = mutableListOf<Boolean>()
+    backgroundScope.launch { inApp.shouldOfferNowFlow().collect { events += it } }
+    testScheduler.runCurrent()
+    // The step-7 landing case: the collector starts with Ready and the flag
+    // still false — no offer yet, the download state never re-emits.
+    assertEquals(listOf(false), events)
+    assertEquals(0, offered.written.size)
+
+    inApp.markOnboardingCompleted()
+    testScheduler.runCurrent()
+    // Flipping the completed flag re-evaluates and offers exactly once.
+    assertEquals(listOf(false, true), events)
+    assertEquals(listOf(true), offered.written)
+
+    inApp.markOnboardingCompleted()
+    testScheduler.runCurrent()
+    assertEquals(listOf(false, true), events)
+}
 }

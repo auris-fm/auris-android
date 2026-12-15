@@ -28,7 +28,6 @@ import kotlinx.coroutines.launch
  */
 @Singleton
 class GuidedTryStartup @Inject constructor(
-    private val modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager,
     private val modelDownloadController: ModelDownloadController,
     private val foregroundStateMonitor: ForegroundStateMonitor,
     private val voiceLanguageSupport: VoiceLanguageSupport,

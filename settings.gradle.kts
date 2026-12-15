@@ -55,7 +55,6 @@ include(":app")
 // Auris ships the phone app only: the automotive, tv and wear module sources
 // stay in the tree for upstream merges but are not part of this build.
 
-
 // features
 include(":modules:features:account")
 include(":modules:features:ads")

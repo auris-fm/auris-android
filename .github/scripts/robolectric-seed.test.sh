@@ -351,11 +351,13 @@ check_nonzero "a failed seed fails" $?
 #     fail rather than be skipped — a skipped SDK ships a step that waits on rate-limited egress.
 FIXT="$WORK/fixture"
 mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
-       "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java"
+       "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java" \
+       "$FIXT/wear/src/test/resources"
 # wear is deliberately NOT included: an excluded module's test sources must contribute nothing.
 printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
 printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 45)\n}\n' > "$FIXT/dependencies.gradle.kts"
 printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
+printf 'sdk=46\n' > "$FIXT/wear/src/test/resources/robolectric.properties"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 # A bracket group split across lines (seen in real suites) must still be covered...
@@ -381,6 +383,12 @@ if [ "$DERIVED" = "30
 else
   bad "derivation wrong: $DERIVED"
 fi
+# A robolectric.properties pin under the EXCLUDED wear module (46) must be absent too.
+if echo "$DERIVED" | grep -qx 46; then
+  bad "an excluded module's robolectric.properties pin leaked into the set: $DERIVED"
+else
+  ok "an excluded module's robolectric.properties pin is ignored"
+fi
 # An EXCLUDED module (wear) contributes neither its test pins nor its variant targetSdk; adding
 # it to settings brings both back, proving the include list drives the set, not a hardcoded
 # module list.
@@ -393,10 +401,11 @@ if [ "$DERIVED" = "30
 34
 35
 36
-45" ]; then
-  ok "including wear restores its test pin and variant targetSdk to the set"
+45
+46" ]; then
+  ok "including wear restores its test, variant-targetSdk and properties pins"
 else
-  bad "wear include did not restore 35/45: $DERIVED"
+  bad "wear include did not restore 35/45/46: $DERIVED"
 fi
 printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
 # A MULTI-ARGUMENT include line is a form the parser does not handle: every parsed module would

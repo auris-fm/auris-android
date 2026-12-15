@@ -21,6 +21,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowApplication
 
@@ -131,37 +132,15 @@ class GuidedTryStartupTest {
     }
 
     @Test
-    fun `below api 33 the notification posts without the runtime permission`() {
-        // Below 33, POST_NOTIFICATIONS does not exist; the gate decides from
-        // areNotificationsEnabled() only (tested directly below).
-        assertTrue(canPostNotifications(context, apiLevel = 28))
-        controllerState.value = ModelDownloadState.Ready
-        val startup = startup()
-        startup.start()
-        awaitNotification(1)
-        assertEquals(1, offered.written.size)
-    }
-
-    @Test
-    fun `the gate below api 33 reads only notifications-enabled`() {
-        // Below 33, POST_NOTIFICATIONS does not exist and the runtime check
-        // would wrongly report denied.
-        shadowOf(context as android.app.Application).denyPermissions(
-            android.Manifest.permission.POST_NOTIFICATIONS,
-        )
-        assertTrue(canPostNotifications(context, apiLevel = 28))
-    }
-
-    @Test
     fun `the gate at api 33+ reads the runtime permission`() {
         shadowOf(context as android.app.Application).grantPermissions(
             android.Manifest.permission.POST_NOTIFICATIONS,
         )
-        assertTrue(canPostNotifications(context, apiLevel = 33))
+        assertTrue(canPostNotifications(context))
         shadowOf(context).denyPermissions(
             android.Manifest.permission.POST_NOTIFICATIONS,
         )
-        assertFalse(canPostNotifications(context, apiLevel = 33))
+        assertFalse(canPostNotifications(context))
     }
 
     @Test

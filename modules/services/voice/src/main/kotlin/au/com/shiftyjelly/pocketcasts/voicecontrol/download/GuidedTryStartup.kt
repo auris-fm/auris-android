@@ -13,12 +13,12 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Offers the guided first try by notification when the models finish while the
@@ -116,8 +116,7 @@ class GuidedTryStartup @Inject constructor(
         }
     }
 
-    private fun canPostNotifications(): Boolean =
-        canPostNotifications(context, android.os.Build.VERSION.SDK_INT)
+    private fun canPostNotifications(): Boolean = canPostNotifications(context)
 
     companion object {
         private const val CHANNEL_ID = "auris_guided_try"
@@ -128,15 +127,9 @@ class GuidedTryStartup @Inject constructor(
     }
 }
 
-/** Whether a notification may be posted right now. API 33+ gates on the
- *  runtime permission; below 33 that permission does not exist and
- *  checkSelfPermission wrongly reports denied, so the notifications-enabled
- *  setting decides. [apiLevel] is a parameter so tests can exercise the
- *  below-33 branch on a single Robolectric SDK. */
-internal fun canPostNotifications(context: Context, apiLevel: Int): Boolean =
-    if (apiLevel >= 33) {
-        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-    } else {
-        NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
+/** Whether a notification may be posted right now: the runtime permission.
+ *  The app's minSdk is 35, so POST_NOTIFICATIONS always exists — there is no
+ *  below-33 case where the check would wrongly report denied. */
+internal fun canPostNotifications(context: Context): Boolean =
+    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED

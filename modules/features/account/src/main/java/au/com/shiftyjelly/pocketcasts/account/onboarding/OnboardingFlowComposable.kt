@@ -175,21 +175,14 @@ private fun onLoginToExistingAccount(
     exitOnboarding: (OnboardingExitInfo) -> Unit,
     navController: NavHostController,
 ) {
+    val directExit = loginToExistingAccountExitInfo(flow)
+    if (directExit != null) {
+        exitOnboarding(directExit)
+        return
+    }
+
+    // Upgrade flows navigate to the upsell instead of exiting.
     when (flow) {
-        is OnboardingFlow.AccountEncouragement,
-        is OnboardingFlow.InitialOnboarding,
-        is OnboardingFlow.LoggedOut,
-        is OnboardingFlow.EngageSdk,
-        -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-
-        is OnboardingFlow.ReferralLoginOrSignUp,
-        is OnboardingFlow.DeviceApproval,
-        is OnboardingFlow.EpisodeChatSignIn,
-        -> exitOnboarding(OnboardingExitInfo.Simple)
-
-        // this should never happens, login is not initiated from welcome screen
-        is OnboardingFlow.Welcome -> Unit
-
         is OnboardingFlow.PlusAccountUpgrade,
         is OnboardingFlow.PatronAccountUpgrade,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
@@ -211,8 +204,33 @@ private fun onLoginToExistingAccount(
                 exitOnboarding(exitInfo)
             }
         }
+
+        // this should never happen, login is not initiated from welcome screen
+        else -> Unit
     }
 }
+
+/** Where signing in to an EXISTING account leaves the onboarding. The intro flow
+ *  goes into the app for step 7 (like the new-account and Not-now paths); the
+ *  other direct flows keep their upsell or simple exits. Returns null for the
+ *  upgrade flows, which navigate to the upsell instead of exiting. */
+internal fun loginToExistingAccountExitInfo(flow: OnboardingFlow): OnboardingExitInfo? =
+    when (flow) {
+        is OnboardingFlow.AccountEncouragement,
+        is OnboardingFlow.LoggedOut,
+        is OnboardingFlow.EngageSdk,
+        -> OnboardingExitInfo.ShowPlusPromotion
+
+        // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+        is OnboardingFlow.InitialOnboarding -> OnboardingExitInfo.IntoApp
+
+        is OnboardingFlow.ReferralLoginOrSignUp,
+        is OnboardingFlow.DeviceApproval,
+        is OnboardingFlow.EpisodeChatSignIn,
+        -> OnboardingExitInfo.Simple
+
+        else -> null
+    }
 
 val forcedPurchaseSources = listOf(
     OnboardingUpgradeSource.BLOGS,

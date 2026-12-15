@@ -352,7 +352,9 @@ check_nonzero "a failed seed fails" $?
 FIXT="$WORK/fixture"
 mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
        "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java"
-printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 33)\n}\n' > "$FIXT/dependencies.gradle.kts"
+# wear is deliberately NOT included: an excluded module's test sources must contribute nothing.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 45)\n}\n' > "$FIXT/dependencies.gradle.kts"
 printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
 printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
 printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
@@ -363,10 +365,26 @@ printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/
 # ...while a pin in src/main must NOT count: scanning src/main would fail the step on the
 # unmapped name P, and the exact-set check below catches it either way.
 printf '@Config(sdk = [Build.VERSION_CODES.P])\n' > "$FIXT/app/src/main/java/M.kt"
-# 30 comes ONLY from the properties pin, 33 ONLY from targetSdkVersionWear, 34 ONLY from the
-# sharedTest multi-line bracket, 35 ONLY from the wear pin: delete any fixture file and its level
-# drops out of the set. This proves multi-line brackets, top-level modules, sharedTest sets and
-# the variant targetSdk pins are covered, and src/main is not.
+# 30 comes ONLY from the properties pin, 34 ONLY from the sharedTest multi-line bracket,
+# 36 from the base targetSdk: delete any fixture file and its level drops out of the set.
+# wear is excluded from settings.gradle.kts, so its test pin (35) and its variant pin
+# targetSdkVersionWear (45, deliberately distinctive) must NOT appear: seeding an SDK nothing
+# consumes ships dead jars, and the exact-set check fails the step if they leak in.
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "30
+31
+32
+33
+34
+36" ]; then
+  ok "the derivation covers included modules only, multi-line brackets, sharedTest and top-level modules, and ignores src/main and excluded modules"
+else
+  bad "derivation wrong: $DERIVED"
+fi
+# An EXCLUDED module (wear) contributes neither its test pins nor its variant targetSdk; adding
+# it to settings brings both back, proving the include list drives the set, not a hardcoded
+# module list.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\ninclude(":wear")\n' > "$FIXT/settings.gradle.kts"
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 if [ "$DERIVED" = "30
 31
@@ -374,11 +392,13 @@ if [ "$DERIVED" = "30
 33
 34
 35
-36" ]; then
-  ok "the derivation covers properties pins, multi-line brackets, sharedTest and top-level modules, and ignores src/main"
+36
+45" ]; then
+  ok "including wear restores its test pin and variant targetSdk to the set"
 else
-  bad "derivation wrong: $DERIVED"
+  bad "wear include did not restore 35/45: $DERIVED"
 fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
 printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
 DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
 DERIVED_RC=$?

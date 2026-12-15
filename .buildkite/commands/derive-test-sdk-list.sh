@@ -43,25 +43,58 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
   sdk_for_name "$t"
 }
 
+# Modules that are part of the build, from settings.gradle.kts: `include(":a:b")` lines become
+# repo-relative directories. Sources of modules excluded from the build (the unshipped
+# automotive/tv/wear ones are kept in the tree but disabled) must not contribute a jar
+# requirement: their suites never run, and seeding for them ships jars nothing consumes.
+included_module_paths() {
+  sed -n 's/^[[:space:]]*include(":\([^\"()]*\)")[[:space:]]*$/\1/p' "$ROOT/settings.gradle.kts" 2>/dev/null |
+    sed 's/:/\//g' | sed "s|^|$ROOT/|" | sort -u
+}
+
+# The module defaults for suites with no robolectric.properties of their own: the phone
+# targetSdkVersion, plus a variant pin (targetSdkVersionWear, ...) only when a module of that
+# name is actually part of the build.
 {
-  # The module defaults for suites with no robolectric.properties of their own: the phone
-  # targetSdkVersion plus the wear/automotive/tv variants, so a bump of any one of them moves
-  # the jar requirement with it.
-  sed -n 's/^[[:space:]]*set("targetSdkVersion[A-Za-z]*", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" | sort -u
+  base_target_sdk="$(sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" 2>/dev/null | head -1)"
+  [ -n "$base_target_sdk" ] && echo "$base_target_sdk"
+  sed -n 's/^[[:space:]]*set("targetSdkVersion\([A-Za-z]*\)", \([0-9][0-9]*\))$/\1 \2/p' "$ROOT/dependencies.gradle.kts" 2>/dev/null |
+    while IFS= read -r variant; do
+      vname="${variant%% *}"; vnum="${variant##* }"
+      [ -n "$vname" ] || continue
+      lname="$(echo "$vname" | tr 'A-Z' 'a-z')"
+      if [ -d "$ROOT/$lname" ] && included_module_paths | grep -qxF "$ROOT/$lname"; then
+        echo "$vnum"
+      fi
+    done
   # Per-suite pins.
   { grep -rh '^sdk=[0-9]' --include='robolectric.properties' "$ROOT" 2>/dev/null || true; } | cut -d= -f2
   # Literal @Config pins: bracketed groups, numbers or VERSION_CODES names, possibly split
-  # across lines (perl slurps each file whole). Only TEST source sets are scanned -- Robolectric
-  # pins cannot exist elsewhere, and scanning src/main would turn any production variable named
-  # sdk into a red step. The scan covers the top-level automotive/, tv/ and wear/ modules and
-  # app's sharedTest set alongside src/test. The lookbehind keeps taskSdk/minSdk from matching;
-  # each element prints on its own line.
-  COUNT="$(find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  # across lines (perl slurps each file whole). Only TEST source sets of INCLUDED modules are
+  # scanned -- Robolectric pins cannot exist elsewhere, src/main would turn any production
+  # variable named sdk into a red step, and an excluded module's suites never run. The
+  # lookbehind keeps taskSdk/minSdk from matching; each element prints on its own line.
+  # The find predicate is built from the include list (bash 3.2: no associative arrays).
+  PRED_ARGS=()
+  first=1
+  while IFS= read -r mdir; do
+    [ -n "$mdir" ] || continue
+    if [ "$first" = 1 ]; then
+      PRED_ARGS=( -path "$mdir/*" )
+      first=0
+    else
+      PRED_ARGS+=( -o -path "$mdir/*" )
+    fi
+  done < <(included_module_paths)
+  COUNT=0
+  if [ "$first" = 0 ]; then
+    COUNT="$(find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
+  fi
   if [ "$COUNT" -gt 0 ]; then
     # A @Config pin in a form this derivation does not parse (Java-style scalar `sdk = 28`,
     # intArrayOf(...), a different spelling) would silently miss its jar, so it must fail the
     # step: every @Config group whose arguments set sdk must assign it a bracket group.
-    find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+    find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
         while (/@Config\s*(\((?:[^()]|(?1))*\))/g) {
           my $g = $1;
@@ -71,7 +104,7 @@ emit() { # emit <sdk-token>: number, mapped VERSION_CODES name, or a hard failur
           }
         }
         END { exit 1 if $bad; }' || exit 1
-    find "$ROOT" \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+    find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
         while (/(?<![A-Za-z_])sdk\s*=\s*\[([^\]]*)\]/g) {
           print "$_\n" for split /\s*,\s*/, $1;

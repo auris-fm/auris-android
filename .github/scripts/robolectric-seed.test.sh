@@ -66,6 +66,17 @@ ART="android-all-instrumented"
 REL="org/robolectric/$ART/$VERSION/$ART-$VERSION"
 echo "--- pins: robolectric $RV, sdk $SDK -> $ART $VERSION"
 
+# A hermetic WARM GRADLE CACHE holding the Robolectric jar itself. The warm-cache cases below run
+# the seed against a repository that does not exist, which is only a fair "no fetch" proof if the
+# seed can still DERIVE the coordinate without a repository -- and it derives it from the Robolectric
+# jar in the Gradle cache. Borrowing the runner's real cache made the control depend on job ordering:
+# on a runner whose Gradle cache had not fetched Robolectric yet, the derivation fetch hit the
+# nonexistent repository and the warm case failed before the warm android-all jar was looked at
+# (seen on CI, 15 Dec). So the warm cases point GRADLE_USER_HOME here.
+WARM_GHOME="$WORK/ghome-warm"
+mkdir -p "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV"
+cp "$RJAR" "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV/robolectric-$RV.jar"
+
 # A fake Maven repository holding a small stand-in jar plus its true checksum. The script must not
 # care that the payload is small: it verifies the checksum, not a size. It also serves the real
 # Robolectric jar, so a cold Gradle home can derive the coordinate from this repository alone -- no
@@ -210,7 +221,8 @@ grep -q "$ART-$VERSION" "$WORK/retry.out" && ok "the failure names the artifact 
 M2="$WORK/m2-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" bash "$SEED" > "$WORK/warm.out" 2>&1
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  bash "$SEED" > "$WORK/warm.out" 2>&1
 check_zero "a warm cache needs no repository" $?
 grep -q "already present" "$WORK/warm.out" && ok "a warm cache performs no fetch" || bad "a warm cache still fetched"
 
@@ -332,7 +344,7 @@ GHO="$WORK/gho-warm"; : > "$GHO"
 M2="$WORK/m2-out-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-GITHUB_OUTPUT="$GHO" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+GITHUB_OUTPUT="$GHO" GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
   bash "$SEED" > "$WORK/out-warm.out" 2>&1
 check_zero "a warm cache runs" $?
 [ "$(output_of "$GHO")" = yes ] && ok "a warm cache also reports jar-present=yes" || bad "warm cache reported '$(output_of "$GHO")'"

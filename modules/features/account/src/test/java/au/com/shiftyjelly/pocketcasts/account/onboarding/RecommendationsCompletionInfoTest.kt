@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Review round 2: recommendations completing must be covered by a test. In the
+ * Recommendations completing must be covered by a test. In the
  * intro flow, step 5's completion lands on step 6 — the sign-in page, saved as
  * `Account` so a resume can reach it. Every other onboarding flow keeps its
  * sign-up path and persists nothing.

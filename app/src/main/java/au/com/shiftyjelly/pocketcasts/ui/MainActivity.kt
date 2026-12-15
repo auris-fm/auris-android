@@ -554,21 +554,21 @@ class MainActivity :
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // The guided first try's in-app surface (spec onboarding.md, guided first
-        // try; review round): whenever the app is open — landing at step 7, the
-        // models finishing while the app is open, or the next open after a
-        // background finish without notification permission — and
-        // GuidedTryOffer.decide says offer, the try is shown over the app. The
-        // offer is spent inside shouldOfferNow when it returns true, so a
-        // re-emitted Ready cannot re-offer.
+        // The guided first try's in-app surface (spec onboarding.md, guided
+        // first try): whenever the app is open — landing at step 7, the models
+        // finishing while the app is open, or the next open after a background
+        // finish without notification permission — and GuidedTryOffer.decide
+        // says offer, the try is shown over the app. The flow only reports
+        // readiness; the offer is spent where the try is launched.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                guidedTryInAppOffer.shouldOfferNowFlow().collect { shouldOffer ->
-                    // RESUMED, not just STARTED: while the app is animating
-                    // away (HOME), the collector still runs, and a launch from
-                    // a stopping activity either pops over the launcher or is
-                    // blocked — spending the offer with nothing shown.
-                    if (shouldOffer && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            // RESUMED, not STARTED: while the app is animating away (HOME)
+            // the collector would still run, and a launch from a stopping
+            // activity is blocked — spending the offer with nothing shown.
+            // The flow only reports readiness; the offer is spent here, at
+            // the launch, so nothing is spent unless the try is shown.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                guidedTryInAppOffer.offerReadyFlow().collect { ready ->
+                    if (ready && guidedTryInAppOffer.spend()) {
                         startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
                     }
                 }

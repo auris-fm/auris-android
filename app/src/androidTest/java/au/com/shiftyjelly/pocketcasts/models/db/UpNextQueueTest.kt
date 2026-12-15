@@ -49,7 +49,7 @@ class UpNextQueueTest {
     }
 
     /**
-     * Review round 2: the step-7 "chosen episode paused at the top" contract,
+     * The step-7 "chosen episode paused at the top" contract,
      * tested against the real queue on the real database. With a current
      * episode already loaded and one episode queued behind it, a PlayNow on a
      * new episode makes it the current one and keeps the old current and the

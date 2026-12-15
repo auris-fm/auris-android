@@ -79,19 +79,19 @@ class GuidedTryStartup @Inject constructor(
             // the try.
             NotificationChannel(CHANNEL_ID, context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_channel), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        // The tap opens the guided try with MainActivity beneath it: after the
-        // try is dismissed ("Not now" or finished) the user lands in the app,
-        // not on the launcher.
-        val tryIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
+        // The tap opens the guided try in the app's own task: NEW_TASK only,
+        // no clear flags. A running task (player, podcast page) comes forward
+        // with the try on top of it; if the process was dead the try is the
+        // task's root and starts MainActivity when it finishes.
+        val openIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
             .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val appIntent = Intent(Intent.ACTION_MAIN)
-            .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.MainActivity")
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-        val open = androidx.core.app.TaskStackBuilder.create(context)
-            .addNextIntent(appIntent)
-            .addNextIntent(tryIntent)
-            .getPendingIntent(0, PendingIntent.FLAG_IMMUTABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(au.com.shiftyjelly.pocketcasts.images.R.drawable.notification)
             .setContentTitle(context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_guided_try_title))

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
@@ -11,6 +12,7 @@ import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -115,20 +117,23 @@ class GuidedTryStartupTest {
     }
 
     @Test
-    fun `the notification's back stack has MainActivity under the guided try`() {
+    fun `the notification opens the guided try in the existing task, clearing nothing`() {
         controllerState.value = ModelDownloadState.Ready
         val startup = startup()
         startup.start()
         awaitNotification(1)
         val posted = notifications.activeNotifications.single()
-        val intents = shadowOf(posted.notification.contentIntent).savedIntents
+        val intent = shadowOf(posted.notification.contentIntent).savedIntent
         assertEquals(
-            listOf(
-                "au.com.shiftyjelly.pocketcasts.ui.MainActivity",
-                "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
-            ),
-            intents.map { it.component?.className },
+            "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
+            intent.component?.className,
         )
+        // NEW_TASK only: a running task (player, podcast page) comes forward
+        // with the try on top of it; nothing above MainActivity is cleared.
+        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals(0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        assertEquals(0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        assertEquals(0, intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 
     private fun awaitNotification(expected: Int) {

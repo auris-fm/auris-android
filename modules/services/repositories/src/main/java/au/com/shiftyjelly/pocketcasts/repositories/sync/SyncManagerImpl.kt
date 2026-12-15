@@ -224,6 +224,65 @@ class SyncManagerImpl @Inject constructor(
         syncServiceManager.loginToken(token)
     }
 
+    override suspend fun aurisRequestEmailCode(email: String): CodeRequestResult = try {
+        syncServiceManager.aurisEmailCode(email)
+        // The service answers 202 for a known and an unknown address alike, on purpose. Reporting
+        // "sent" for both is not a guess; it is the only thing the service told us.
+        CodeRequestResult.Requested
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "Failed to request an Auris sign-in code")
+        CodeRequestResult.Failed(
+            e.message?.takeIf { it.isNotBlank() } ?: "Could not send the code. Check your connection and try again.",
+        )
+    }
+
+    /**
+     * The session the account service returns is already everything the app stores: the account id,
+     * both tokens and the expiry. Unlike the Pocket Casts login there is no user record to fetch on
+     * top, so the session is committed straight to [SyncAccountManager] and the app is signed in
+     * when this returns.
+     */
+    override suspend fun aurisSignInWithEmailCode(
+        email: String,
+        code: String,
+        signInSource: SignInSource,
+    ): LoginResult {
+        val loginResult = try {
+            val session = syncServiceManager.aurisEmailSignIn(email = email, code = code)
+            syncAccountManager.addAccount(
+                email = session.account.email ?: email,
+                uuid = session.account.id,
+                refreshToken = session.refreshToken,
+                accessToken = session.accessToken,
+                loginIdentity = LoginIdentity.EmailCode,
+            )
+            isLoggedInObservable.accept(true)
+            settings.setFullySignedOut(false)
+            settings.setLastModified(null)
+            LoginResult.Success(
+                AuthResultModel(
+                    token = session.accessToken,
+                    uuid = session.account.id,
+                    isNewAccount = false,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            Timber.e(e, "The Auris account service refused the emailed code")
+            LoginResult.Failed(message = aurisSignInFailureMessage(e), messageId = null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to sign in to the Auris account with an email code")
+            LoginResult.Failed(message = "Could not sign in. Check your connection and try again.", messageId = null)
+        }
+        trackSignIn(loginResult, signInSource, LoginIdentity.EmailCode)
+        return loginResult
+    }
+
     override suspend fun loginWithEmailAndPassword(
         email: String,
         password: String,
@@ -583,6 +642,17 @@ class SyncManagerImpl @Inject constructor(
     }
 
 // private methods
+
+    /**
+     * The account service answers a rejected code with `401 invalid_code`
+     * (docs/specs/cloud-api.md#conventions). A user who mistyped a digit gets told to check the code,
+     * not a generic login failure — and every other answer stays generic, because the only thing
+     * they share is that sign-in did not happen.
+     */
+    private fun aurisSignInFailureMessage(exception: HttpException): String = when {
+        exception.code() == 401 -> "That code is not right, or it has expired. Request a new one."
+        else -> "Could not sign in. Check your connection and try again."
+    }
 
     private fun exceptionToAuthResult(exception: Exception, fallbackMessage: Int): LoginResult.Failed {
         val resources = context.resources

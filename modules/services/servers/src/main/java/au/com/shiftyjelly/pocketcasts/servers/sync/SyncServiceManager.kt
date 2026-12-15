@@ -24,6 +24,8 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.login.ExchangeSonosResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginGoogleRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginPocketCastsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
@@ -144,6 +146,35 @@ open class SyncServiceManager @Inject constructor(
      */
     suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
         service.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
+
+    /**
+     * Ask the account service to email a sign-in code (`POST /api/v1/account/email-code`).
+     *
+     * The service answers `202` whether or not the address has an account, and whether or not a code
+     * was actually sent, so that the endpoint cannot be used to discover which emails are
+     * registered. That is why the answer carries nothing to branch on.
+     */
+    suspend fun aurisEmailCode(email: String) {
+        service.aurisEmailCode(AurisEmailCodeRequest(email = email))
+    }
+
+    /**
+     * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
+     * up are the same call: a new address gets an account.
+     *
+     * The blocking form is used so a wrong or expired code — `401 invalid_code` — can be told apart
+     * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
+     * reliably separate from a network failure at the call site.
+     */
+    suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
+        val response = service.aurisEmailSignInBlocking(
+            AurisEmailSignInRequest(email = email, code = code),
+        )
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+        return response.body() ?: throw IllegalStateException("Auris email sign-in answered ${response.code()} with no session")
+    }
 
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse {
         val request = DeviceAuthorizeRequest(scope = scope)

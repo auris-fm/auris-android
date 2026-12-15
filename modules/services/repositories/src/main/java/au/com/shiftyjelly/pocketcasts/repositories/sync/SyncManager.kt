@@ -77,6 +77,28 @@ interface SyncManager : NamedSettingsCaller {
         signInSource: SignInSource,
         flow: OnboardingFlowType = OnboardingFlowType.Unknown,
     ): LoginResult
+    /**
+     * Ask the account service to email a sign-in code to [email].
+     *
+     * Returns normally for any answer the service gives for a valid request, including its `202`
+     * for an address that is unknown to it: the endpoint deliberately reveals nothing about which
+     * addresses have accounts, so "we sent it" and "you do not exist" are the same answer and the
+     * caller must not distinguish them either.
+     */
+    suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
+
+    /**
+     * Exchange an emailed [code] for a session. Signing in and signing up are one operation: a new
+     * address gets an account.
+     *
+     * On success the session is stored, so the app is signed in when this returns.
+     */
+    suspend fun aurisSignInWithEmailCode(
+        email: String,
+        code: String,
+        signInSource: SignInSource,
+    ): LoginResult
+
     suspend fun loginWithEmailAndPassword(email: String, password: String, signInSource: SignInSource): LoginResult
     suspend fun loginWithToken(token: RefreshToken, loginIdentity: LoginIdentity, signInSource: SignInSource): LoginResult
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse

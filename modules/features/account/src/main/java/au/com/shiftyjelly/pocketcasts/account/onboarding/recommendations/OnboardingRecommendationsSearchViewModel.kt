@@ -31,6 +31,7 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
     private val podcastManager: PodcastManager,
     private val searchHandler: SearchHandler,
     private val eventHorizon: EventHorizon,
+    private val settings: au.com.shiftyjelly.pocketcasts.preferences.Settings,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -118,12 +119,14 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
         val uuid = podcastResult.podcast.uuid
         val event = if (podcastResult.isSubscribed) {
             podcastManager.unsubscribeAsync(podcastUuid = uuid, SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH)
+            removeStepFivePick(uuid)
             PodcastUnsubscribedEvent(
                 uuid = uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH.analyticsValue,
             )
         } else {
             podcastManager.subscribeToPodcast(podcastUuid = uuid, sync = true)
+            addStepFivePick(uuid)
             PodcastSubscribedEvent(
                 uuid = uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS_SEARCH.analyticsValue,
@@ -142,6 +145,19 @@ class OnboardingRecommendationsSearchViewModel @Inject constructor(
                 },
             )
         }
+    }
+
+
+    /** Records a step-5 pick so step 7 chooses only among the podcasts the user
+     *  picked (or imported) in this flow. */
+    private fun addStepFivePick(uuid: String) {
+        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
+        settings.onboardingStepFivePodcastUuids.set((picks + uuid).distinct().joinToString(","), updateModifiedAt = false, commit = false)
+    }
+
+    private fun removeStepFivePick(uuid: String) {
+        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() && it != uuid }
+        settings.onboardingStepFivePodcastUuids.set(picks.joinToString(","), updateModifiedAt = false, commit = false)
     }
 
     fun onBackPressed() {

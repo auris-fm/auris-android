@@ -183,6 +183,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.VideoSurfaceState
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.Playlist
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.StepFiveEpisodeQuery
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -1543,19 +1544,32 @@ class MainActivity :
         navigator.switchTab(tabId)
     }
 
-    /** Step 7: the chosen episode (step 5's pick — the newest episode across the
-     *  podcasts chosen in onboarding) loaded into the player, PAUSED — pressing
-     *  play is the user's choice. */
+    /** Step 7: the chosen episode — the newest episode of the podcasts the user
+     *  picked (or imported) at step 5 ONLY, never other synced subscriptions
+     *  (spec ruling) — loaded into the player, PAUSED: pressing play is the user's
+     *  choice. Nothing is loaded when step 5 picked nothing or the picks have no
+     *  episodes in the database yet. */
     private suspend fun playChosenEpisodeFromStepFive() {
+        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
+        if (picks.isEmpty()) {
+            Timber.i("Step 7: no podcasts picked at step 5, loading nothing")
+            settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
+            return
+        }
         val episode = withContext(Dispatchers.IO) {
             episodeManager.findEpisodesWhereBlocking(
-                queryAfterWhere = "1 = 1 GROUP BY podcast_episodes.uuid HAVING MAX(podcast_episodes.published_date) ORDER BY podcast_episodes.published_date DESC LIMIT 1",
+                queryAfterWhere = StepFiveEpisodeQuery.chosenEpisodeQueryAfterWhere(picks)!!,
                 forSubscribedPodcastsOnly = true,
             ).firstOrNull()
-        } ?: return
-        // The chosen episode becomes the current one, paused, at the top of the
-        // queue — whatever a synced queue from another device holds.
-        playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)
+        }
+        if (episode == null) {
+            Timber.i("Step 7: picked podcasts (%d) have no episodes in the database yet, loading nothing", picks.size)
+        } else {
+            // The chosen episode becomes the current one, paused, at the top of the
+            // queue — whatever a synced queue from another device holds.
+            playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)
+        }
+        settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
     }
 
     private suspend fun openLandingTabAfterOnboarding() {

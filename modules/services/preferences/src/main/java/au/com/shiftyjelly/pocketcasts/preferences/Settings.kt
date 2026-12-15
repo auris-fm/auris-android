@@ -480,6 +480,11 @@ interface Settings : RemoteConfigFetchSettings {
      *  resumes at the same step on the next launch. */
     val onboardingIntroStep: UserSetting<String>
 
+    /** The podcast UUIDs picked (or imported) at onboarding step 5, comma-separated.
+     *  Step 7 chooses the newest episode among ONLY these podcasts. Cleared after
+     *  step 7 has loaded the chosen episode or onboarding finished another way. */
+    val onboardingStepFivePodcastUuids: UserSetting<String>
+
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long
     fun getPlayerReleaseTimeOutMs(): Long

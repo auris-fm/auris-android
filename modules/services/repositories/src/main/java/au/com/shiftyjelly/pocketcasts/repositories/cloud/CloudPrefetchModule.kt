@@ -35,8 +35,11 @@ internal abstract class CloudPrefetchModule {
          */
         @Provides
         @Singleton
-        fun provideAccountTokenProviding(syncAccountManager: SyncAccountManager): AurisAccountTokenProviding =
-            SyncAccountTokenProviding(syncAccountManager)
+        fun provideAccountTokenProviding(
+            syncAccountManager: SyncAccountManager,
+            syncServiceManager: au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager,
+        ): AurisAccountTokenProviding =
+            SyncAccountTokenProviding(syncAccountManager, syncServiceManager)
 
         /**
          * The bearer every cloud call presents: the account session's own token.

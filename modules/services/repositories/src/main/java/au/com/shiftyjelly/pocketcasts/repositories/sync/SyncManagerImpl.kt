@@ -143,6 +143,12 @@ class SyncManagerImpl @Inject constructor(
         )
         if (result.success == true) {
             eventHorizon.track(UserAccountDeletedEvent)
+            // The account no longer exists on the server, so nothing local may keep claiming it is
+            // signed in. Signing out is also what ends the voice-sharing session for this account:
+            // its consent and local data go with it, through the same session-end path a switch or
+            // a manual sign-out takes. A refusal deliberately does NOT reach here — signing out on
+            // a failed deletion would destroy a session without having deleted anything.
+            syncAccountManager.signOut()
         }
         return result
     }

@@ -17,6 +17,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.junit.runner.RunWith
+import org.mockito.kotlin.times
 import retrofit2.Response
 
 /**
@@ -35,8 +36,10 @@ class AurisDeleteAccountTest {
 
     private val token = AccessToken("access-1")
 
-    private fun managerWith(service: SyncServiceManager): SyncManagerImpl {
-        val accountManager: SyncAccountManager = mock()
+    private fun managerWith(
+        service: SyncServiceManager,
+        accountManager: SyncAccountManager = mock(),
+    ): SyncManagerImpl {
         runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
         return SyncManagerImpl(
             eventHorizon = mock(),
@@ -59,6 +62,41 @@ class AurisDeleteAccountTest {
         assertEquals("a 204 is a completed deletion", true, result.success)
         verify(service).aurisDeleteAccount(token)
         verify(service, never()).deleteAccount(any())
+    }
+
+    @Test
+    fun `a completed deletion signs the user out locally`(): Unit = runBlocking {
+        val service: SyncServiceManager = mock()
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.success(null))
+        val accountManager: SyncAccountManager = mock()
+        runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
+        val manager = managerWith(service, accountManager)
+
+        manager.deleteAccount()
+
+        // The account is gone on the server; leaving it on the device would keep a "signed in"
+        // state for an account that no longer exists, and the sign-out path is also what tears
+        // down the voice-sharing session (its consent and local data) for that account.
+        verify(accountManager).signOut()
+
+        // And nothing retries: the next launch reads the account list, finds no account, and the
+        // discard/refresh path never issues a deletion for a session that is already gone.
+        verify(service, times(1)).aurisDeleteAccount(any())
+    }
+
+    @Test
+    fun `a refused deletion leaves the user signed in`(): Unit = runBlocking {
+        val service: SyncServiceManager = mock()
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.error(403, "".toResponseBody(null)))
+        val accountManager: SyncAccountManager = mock()
+        runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
+        val manager = managerWith(service, accountManager)
+
+        manager.deleteAccount()
+
+        // A refusal is not a deletion: signing out here would destroy the user's session without
+        // having deleted anything, and they would need to sign in again to fix a failed request.
+        verify(accountManager, never()).signOut()
     }
 
     @Test

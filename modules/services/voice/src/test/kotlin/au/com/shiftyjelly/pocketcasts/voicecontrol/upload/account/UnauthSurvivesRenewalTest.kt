@@ -61,7 +61,11 @@ class UnauthSurvivesRenewalTest {
     }
 
     private val cleared = AtomicInteger(0)
+    private val purges: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
     private val store = SavedSharingChoiceStore(MemoryStore())
+
+    @Before
+    fun clearPurges() = purges.clear()
 
     @Before
     fun setUp() {
@@ -81,10 +85,12 @@ class UnauthSurvivesRenewalTest {
         currentAccountName = { account },
         aurisToken = session,
         onCredentialInvalid = {
-            // The irreversible path: drop the consent record. This is what the app does when the
-            // credential is known dead -- keeping it would admit captures for a dead session.
+            // The irreversible path, both halves: the consent record goes, AND every retained byte
+            // of voice-sharing audio is released. Rewriting the record alone would leave captured
+            // audio on disk for a session the server says no longer exists.
             cleared.incrementAndGet()
             store.recordNotEnrolled(account)
+            purges.add("account-change")
         },
         savedSharingChoice = store,
     )
@@ -106,6 +112,7 @@ class UnauthSurvivesRenewalTest {
         assertEquals("the consent epoch survives", "epoch-1", saved.epoch)
         assertEquals("and the accepted disclosure version", "v1", saved.acceptedDisclosureVersion)
         assertEquals("nothing on the irreversible path ran", 0, cleared.get())
+        assertEquals("and no retained audio was purged", emptyList<String>(), purges.toList())
     }
 
     @Test
@@ -117,6 +124,8 @@ class UnauthSurvivesRenewalTest {
 
         assertEquals("the session still tried to renew", 1, session.renewals.get())
         assertEquals("the irreversible path runs once", 1, cleared.get())
+        // Local data is deleted, not merely un-consented.
+        assertEquals("retained audio is purged", listOf("account-change"), purges.toList())
 
         val saved = store.read(account)
         assertNotNull("a record is written so the absence of consent is explicit", saved)

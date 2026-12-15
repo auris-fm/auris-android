@@ -2,6 +2,8 @@ package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 import javax.inject.Singleton
 
 /**
@@ -34,15 +36,38 @@ interface AurisAccountTokenProviding {
 @Singleton
 class SyncAccountTokenProviding @Inject constructor(
     private val syncAccountManager: SyncAccountManager,
+    private val syncServiceManager: au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager,
 ) : AurisAccountTokenProviding {
     override suspend fun accessToken(): String? = syncAccountManager.getAccessToken()?.value
 
     override fun refreshToken(): String? = syncAccountManager.getRefreshToken()?.value
 
+    /**
+     * Rotates the session through the account service.
+     *
+     * The distinction this has to keep: a refusal is the service saying the credential is no good,
+     * and everything else — offline, a timeout, a `5xx` — is the service not having answered. A
+     * caller told "refused" drops what it holds, so a tunnel must not be reported as a revocation.
+     * Both return null (fail closed, hold no token); only a refusal also ends the session.
+     */
     override suspend fun refreshAccessToken(): String? = try {
-        syncAccountManager.getAccessToken()?.value
+        val session = syncServiceManager.aurisRefresh(syncAccountManager.getRefreshToken() ?: return null)
+        // A rotation: the answer's refresh token replaces the one just spent, or the next refresh
+        // replays a used token and the service revokes the whole chain.
+        syncAccountManager.setRefreshToken(session.refreshToken)
+        syncAccountManager.setAccessToken(session.accessToken)
+        session.accessToken.value
+    } catch (e: HttpException) {
+        if (e.code() in 400..499) {
+            syncAccountManager.invalidateAccessToken()
+            null
+        } else {
+            null // the service could not answer; the session is still good
+        }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
-        null
+        null // network or parse failure: not a refusal
     }
 
     override suspend fun invalidate() {

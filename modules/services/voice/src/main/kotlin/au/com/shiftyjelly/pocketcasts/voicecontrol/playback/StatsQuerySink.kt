@@ -35,8 +35,6 @@ class StatsQuerySink @Inject constructor(
 
     override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("Download stats are available in the stats view")
 
-    override fun queueTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("Queue total is available in the player")
-
     override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("New episodes are shown in the podcast view")
 
     override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("Last listen time is available in the stats view")

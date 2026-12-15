@@ -15,6 +15,8 @@ bundle exec fastlane run configure_apply
 echo "--- 🧹 Linting"
 # Run lint on app module first, to make sure that the lint-results-debug.sarif file is always generated
 ./gradlew :app:lintRelease
-exit $?
+lint_exit_code=$?
 
 upload_sarif_to_github 'app/build/reports/lint-results-release.sarif' 'app'
+
+exit $lint_exit_code

@@ -115,9 +115,7 @@ fi
 WIRED_OUT="$(run_release_config 'sentryAuthToken=dummy-not-a-token
 sentryOrg=dummy-org
 sentryAndroidProject=dummy-project')" || exit 1
-# Other modules (wear/automotive) have their own project slugs this dummy file
-# does not carry, so they may still warn with their own missing list; THE APP
-# must not warn at all. The app's warning is the only one that can name
+# THE APP must not warn at all; its warning is the only one that can name
 # sentryAuthToken, so assert on that key, never on the bare warning string.
 check "a wired app release does NOT warn" no \
   "$(has "$WIRED_OUT" "missing: sentryAuthToken")"
@@ -146,8 +144,7 @@ sentryAndroidProject=dummy-project')" || exit 1
 check "a skip-flagged build reports skipped, not missing" yes \
   "$(has "$SKIP_OUT" "Sentry mapping upload skipped")"
 # THE APP must never claim missing configuration. (The bare claim can't be
-# grepped on the whole output: :automotive/:wear legitimately warn about their
-# own blank slugs in the same run.) The old app code printed exactly
+# grepped on the whole output.) The old app code printed exactly
 # "missing: skipSentryProguardMappingUpload"; both the skip key and the app's
 # slug are checked.
 check "a skip-flagged app never claims missing configuration" no \

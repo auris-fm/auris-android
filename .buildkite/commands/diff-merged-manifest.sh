@@ -16,5 +16,3 @@ bundle exec fastlane run configure_apply
 
 echo "--- 💾 Diff Merged Manifest (Module: app, Build Variant: ${BUILD_VARIANT})"
 comment_with_manifest_diff "app" ${BUILD_VARIANT}
-
-

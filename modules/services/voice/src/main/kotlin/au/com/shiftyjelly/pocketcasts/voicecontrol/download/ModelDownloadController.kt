@@ -64,6 +64,13 @@ class ModelDownloadController @Inject constructor(
                 val pct = overallPercent(progress)
                 if (pct > overallHighWaterPercent) overallHighWaterPercent = pct
                 if (_state.value is ModelDownloadState.Downloading) {
+                    val shown = (_state.value as ModelDownloadState.Downloading).progressPercent
+                    if (overallHighWaterPercent != shown) {
+                        // The number the in-app line displays (review of proof 2:
+                        // logged so a file boundary shows the set total holding
+                        // or rising while a per-file counter resets).
+                        timber.log.Timber.i("voice download progress: %d%% (set total)", overallHighWaterPercent)
+                    }
                     _state.value = ModelDownloadState.Downloading(progressPercent = overallHighWaterPercent)
                 }
             }

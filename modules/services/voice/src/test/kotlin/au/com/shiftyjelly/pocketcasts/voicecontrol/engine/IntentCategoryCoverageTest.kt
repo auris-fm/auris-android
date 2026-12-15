@@ -197,13 +197,10 @@ class IntentCategoryCoverageTest {
     }
 
     @Test
-    fun `an intent the schema does not define publishes no name`() {
-        // The canonical schema has no action for these two, and the spec says a name comes only
-        // from the schema. They are reachable -- the forward mapper builds them and the executor
-        // answers them -- so they are not dead code; publishing an invented action would put a
-        // name in the record that nothing can interpret.
-        assertEquals(null, predictedIntentFor(VoiceIntent.PlaybackQuery.CurrentPodcast))
-        assertEquals(null, predictedIntentFor(VoiceIntent.StatsQuery.QueueTotal))
+    fun `current podcast publishes the canonical schema name`() {
+        // core PR 316 added `playback_query.current_podcast` to the canonical tool schema, so the
+        // intent now publishes its name instead of leaving the record nameless.
+        assertEquals("playback_query.current_podcast", predictedIntentFor(VoiceIntent.PlaybackQuery.CurrentPodcast))
     }
 
     @Test
@@ -263,7 +260,7 @@ class IntentCategoryCoverageTest {
         VoiceIntent.StatsQuery.ListeningTime(), VoiceIntent.StatsQuery.TopPodcasts(),
         VoiceIntent.StatsQuery.EpisodesFinished(), VoiceIntent.StatsQuery.ListeningStreak,
         VoiceIntent.StatsQuery.SubscriptionCount, VoiceIntent.StatsQuery.UnplayedTotal,
-        VoiceIntent.StatsQuery.DownloadStats, VoiceIntent.StatsQuery.QueueTotal,
+        VoiceIntent.StatsQuery.DownloadStats,
         VoiceIntent.StatsQuery.NewEpisodes(), VoiceIntent.StatsQuery.TimeSinceLastListen,
         VoiceIntent.CloudRoute(request = "", tier = CloudTier.Free),
     )

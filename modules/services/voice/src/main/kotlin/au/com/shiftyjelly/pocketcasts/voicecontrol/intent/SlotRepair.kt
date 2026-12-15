@@ -149,7 +149,6 @@ object SlotRepair {
         "stats_query" to "subscription_count" to emptySet(),
         "stats_query" to "unplayed_total" to emptySet(),
         "stats_query" to "download_stats" to emptySet(),
-        "stats_query" to "queue_total" to emptySet(),
         "stats_query" to "new_episodes" to setOf("timeframe"),
         "stats_query" to "time_since_last_listen" to emptySet(),
         "cloud_route" to "route" to setOf("request", "tier"),

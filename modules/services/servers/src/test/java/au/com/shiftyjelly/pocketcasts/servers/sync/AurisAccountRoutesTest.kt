@@ -1,0 +1,134 @@
+package au.com.shiftyjelly.pocketcasts.servers.sync
+
+import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
+import com.squareup.moshi.Moshi
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
+
+/**
+ * The session routes the app must reach on the Auris API host (specs/accounts.md#routes,
+ * specs/cloud-api.md#conventions).
+ *
+ * These pin the boundary between app and server, so the bodies and paths here are the contract:
+ * a change that keeps the app compiling but moves a route or renames a field fails here instead of on
+ * a device.
+ */
+class AurisAccountRoutesTest {
+    private lateinit var server: MockWebServer
+    private lateinit var service: SyncService
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        // The app's own adapters: the token wrappers are the ones production uses, so a field
+        // that only "parse" through reflection would fail here.
+        val moshi = Moshi.Builder()
+            .add(AccessToken::class.java, AccessToken.Adapter)
+            .add(RefreshToken::class.java, RefreshToken.Adapter)
+            .build()
+        service = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .callFactory(OkHttpClient())
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(SyncService::class.java)
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun sessionResponse(): String = """
+        {
+          "access_token": "access-1",
+          "refresh_token": "refresh-2",
+          "expires_in": 900,
+          "account": { "id": "6f1a3f8e-1c56-4f3d-9d6f-30e1b0f0f5b1", "email": "person@example.com" }
+        }
+    """.trimIndent()
+
+    @Test
+    fun `refresh goes to the account refresh route, not the legacy token route`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        service.aurisRefresh(AurisRefreshRequest(refreshToken = RefreshToken("refresh-2")))
+
+        val recorded = server.takeRequest()
+        assertEquals("POST", recorded.method)
+        assertEquals("/api/v1/account/refresh", recorded.path)
+        val body = recorded.body.readUtf8()
+        assertTrue("the refresh token travels in the body: $body", body.contains("\"refresh_token\":\"refresh-2\""))
+        assertTrue("no legacy grant_type field: $body", !body.contains("grant_type"))
+    }
+
+    @Test
+    fun `the email code sign-in route sends the code and returns the session`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456"))
+
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/account/email", recorded.path)
+        val body = recorded.body.readUtf8()
+        assertTrue(body.contains("\"email\":\"person@example.com\""))
+        assertTrue(body.contains("\"code\":\"123456\""))
+    }
+
+    @Test
+    fun `the session answer yields both tokens and the account it belongs to`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        val session = service.aurisRefresh(AurisRefreshRequest(refreshToken = RefreshToken("refresh-2")))
+
+        assertEquals("access-1", session.accessToken.value)
+        assertEquals("refresh-2", session.refreshToken.value)
+        assertEquals("6f1a3f8e-1c56-4f3d-9d6f-30e1b0f0f5b1", session.account.id)
+        assertEquals("person@example.com", session.account.email)
+    }
+
+    @Test
+    fun `a wrong email code answers 401 with its error code`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"error":"invalid_code"}"""),
+        )
+
+        val response = service.aurisEmailSignInBlocking(AurisEmailSignInRequest(email = "person@example.com", code = "000000"))
+
+        assertEquals(401, response.code())
+        val error = response.errorBody()?.string().orEmpty()
+        assertTrue("the error is {\"error\":\"code\"}: $error", error.contains("\"invalid_code\""))
+    }
+}

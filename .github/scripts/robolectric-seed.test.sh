@@ -549,5 +549,48 @@ grep -qi "digest" "$WORK/notools.out" && ok "the no-tool failure names the diges
 grep -q "attempt 1/" "$WORK/notools.out" && bad "the no-tool run downloaded before discovering the missing tool" || ok "the no-tool run fails before any download"
 [ -e "$M2_B/$REL.jar" ] && bad "the no-tool run left a jar behind" || ok "the no-tool run installs nothing"
 
+# 8. THE DOWNLOAD IS BOUNDED AGAINST A STALLING SERVER: a connection that stays open but stops
+#    sending bytes must fail the fetch in minutes via the speed floor, not hold the step for
+#    --max-time (900s default). Small bounds here keep the control itself quick.
+STALL_PORT_FILE="$WORK/stall.port"
+python3 - "$WORK" <<'PY' &
+import socketserver, sys, time, re
+work = sys.argv[1]
+class H(socketserver.BaseRequestHandler):
+    def handle(self):
+        try:
+            data = self.request.recv(65536)
+            path = re.search(rb'GET (\S+)', data).group(1).decode()
+        except Exception:
+            return
+        if path.endswith('.jar'):
+            self.request.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 104857600\r\n\r\n' + b'x' * 2048)
+            time.sleep(600)          # connection open, bytes stopped: the stall
+        else:
+            self.request.sendall(b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/stall.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+STALL_SERVER=$!
+for i in $(seq 1 50); do [ -s "$STALL_PORT_FILE" ] && break; sleep 0.2; done
+STALL_PORT="$(cat "$STALL_PORT_FILE")"
+M2="$WORK/m2-stall"
+START="$(date +%s)"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$STALL_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=1 ROBOLECTRIC_SEED_MAX_TIME=600 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=1024 ROBOLECTRIC_SEED_SPEED_TIME=3 \
+  bash "$SEED" > "$WORK/stall.out" 2>&1
+RC=$?
+END="$(date +%s)"
+ELAPSED=$((END - START))
+check_nonzero "a stalling download fails the seed" $RC
+if [ "$ELAPSED" -lt 120 ]; then ok "the stall is bounded by the speed floor (${ELAPSED}s, far under the 600s max-time)"; else bad "the stall held for ${ELAPSED}s -- the speed floor is not bounding"; fi
+grep -q "attempt 1/" "$WORK/stall.out" && ok "the stalled fetch is reported as a named attempt" || bad "the stall failure is not reported as a fetch attempt"
+kill "$STALL_SERVER" 2>/dev/null || true
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

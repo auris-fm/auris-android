@@ -62,6 +62,10 @@ steps:
     # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
     # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
+    # The step runs every module's unit tests; green runs measure well under 2h. Without a
+    # bound a stuck seed download or a wedged Gradle holds the whole pipeline (agent spawn=1)
+    # for hours — the bound exists to fail that loudly instead.
+    timeout_in_minutes: 180
     artifact_paths:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"

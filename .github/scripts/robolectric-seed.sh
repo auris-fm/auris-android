@@ -16,6 +16,15 @@ DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="${ROBOLECTRIC_MAVEN_REPO:-https://repo1.maven.org/maven2}"
 M2="${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
 ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
+# Transfer bounds. The speed floor is the important one: a curl with only --max-time holds the
+# step for the full timeout on a connection that stays open but stops sending bytes (seen live
+# on the runner: 31 minutes at 0 bytes through a flaky proxy). --speed-limit/--speed-time abort
+# a transfer that averages below the floor for that many seconds, so a stalled download fails
+# in minutes, not in max-time. All three are overridable so the controls can exercise the
+# bounding with small values.
+SPEED_LIMIT="${ROBOLECTRIC_SEED_SPEED_LIMIT:-1024}"
+SPEED_TIME="${ROBOLECTRIC_SEED_SPEED_TIME:-60}"
+MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-900}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -60,7 +69,8 @@ fetch() {
   local rel="$1" stem="$2" dest="$3" ext="${4:-jar}" attempt=1
   mkdir -p "$dest" || return 1
   while [ "$attempt" -le "$ATTEMPTS" ]; do
-    if curl -fsS --retry 2 --connect-timeout 20 --max-time 900 \
+    if curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
+         --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
          -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
        && curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
          -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then

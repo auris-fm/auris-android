@@ -138,7 +138,13 @@ private fun Content(
                 navController.popBackStack()
             },
             onComplete = {
-                navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)
+                // Intro flow: recommendations are step 5, so completion lands on
+                // step 6 (the sign-in page). Other flows keep their sign-up path.
+                if (flow is OnboardingFlow.InitialOnboarding) {
+                    navController.navigate(OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP)
+                } else {
+                    navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)
+                }
             },
             navController = navController,
             onUpdateSystemBars = onUpdateSystemBars,

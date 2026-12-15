@@ -203,6 +203,8 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
 import au.com.shiftyjelly.pocketcasts.utils.Util
@@ -399,6 +401,22 @@ class MainActivity :
                     openLandingTabAfterOnboarding()
                     settings.setHasDoneInitialOnboarding()
                     playChosenEpisodeFromStepFive()
+                    // Step 7's guided first try (onboarding.md): when the models
+                    // finished during the intro, the try is offered here, as the
+                    // app lands — not on the step-6 sign-in page (review of
+                    // proof 2). The offer is spent when it is shown.
+                    val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (GuidedTryOffer.decide(
+                            modelsReady = modelDownloadController.state.value is ModelDownloadState.Ready,
+                            introFinished = true,
+                            micGranted = micGranted,
+                            offeredBefore = settings.onboardingGuidedTryOffered.value,
+                        ) == GuidedTryOffer.Decision.Offer
+                    ) {
+                        settings.onboardingGuidedTryOffered.set(true, updateModifiedAt = false)
+                        startActivity(android.content.Intent(this@MainActivity, GuidedTryActivity::class.java))
+                    }
                 }
             }
 

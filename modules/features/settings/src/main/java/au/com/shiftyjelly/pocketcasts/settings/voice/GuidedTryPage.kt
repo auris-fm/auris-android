@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.settings.voice
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -17,20 +15,16 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.core.content.ContextCompat
-import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.components.TextH10
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
@@ -107,27 +101,3 @@ fun GuidedTryPage(
  * (spec onboarding.md: offered at step 7 when the models finish during the
  * intro; offered only once). Calls [onStartTry] to expand into the guided try.
  */
-@Composable
-fun GuidedTrySection(
-    viewModel: GuidedTryScreenViewModel,
-    onStartTry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val micGranted by produceState(initialValue = false) {
-        value = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-    }
-    val modelsReady by viewModel.modelsReady.collectAsStateWithLifecycle()
-    val phase by viewModel.phase.collectAsStateWithLifecycle()
-
-    val visible = micGranted && modelsReady && !viewModel.offeredBefore &&
-        phase == GuidedTryStateMachine.Phase.WaitingForHeadset
-    if (!visible) return
-
-    RowButton(
-        text = stringResource(L10nR.string.onboarding_guided_try_title),
-        onClick = onStartTry,
-        modifier = modifier.fillMaxWidth(),
-    )
-}

@@ -205,6 +205,10 @@ class ModelDownloadController @Inject constructor(
 
     /** Progress callback from the platform job (its notification carries the same numbers). */
     fun onProgress(percent: Int, modelLabel: String = "") {
+        // Logged so the on-device proof can show the set-total number the
+        // in-app line displays holding or rising across a file boundary,
+        // next to the per-file log lines (review of proof 2).
+        timber.log.Timber.i("voice download progress: %d%% (set total, %s)", percent, modelLabel)
         _state.value = ModelDownloadState.Downloading(progressPercent = percent, modelLabel = modelLabel)
     }
 

@@ -74,9 +74,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import au.com.shiftyjelly.pocketcasts.settings.voice.GuidedTryPage
-import au.com.shiftyjelly.pocketcasts.settings.voice.GuidedTryScreenViewModel
-import au.com.shiftyjelly.pocketcasts.settings.voice.GuidedTrySection
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.ui.extensions.inLandscape
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -162,9 +159,7 @@ internal fun OnboardingLoginOrSignUpPage(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    val guidedTryViewModel: GuidedTryScreenViewModel = hiltViewModel()
     Content(
-        guidedTryViewModel = guidedTryViewModel,
         state = state,
         flow = flow,
         showContinueWithGoogleButton = viewModel.showContinueWithGoogleButton,
@@ -185,7 +180,6 @@ internal fun OnboardingLoginOrSignUpPage(
 
 @Composable
 private fun Content(
-    guidedTryViewModel: GuidedTryScreenViewModel,
     state: UiState,
     flow: OnboardingFlow,
     showContinueWithGoogleButton: Boolean,
@@ -197,7 +191,6 @@ private fun Content(
     onNotNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    var showGuidedTry by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val width = maxWidth
         val height = maxHeight
@@ -271,10 +264,6 @@ private fun Content(
                 // Guided first try (spec onboarding.md): when the models are
                 // already verified-ready at step 7's page, the try is offered
                 // here — once, and only with the microphone granted.
-                GuidedTrySection(
-                    viewModel = guidedTryViewModel,
-                    onStartTry = { showGuidedTry = true },
-                )
             } else {
                 TextH10(
                     text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
@@ -319,17 +308,6 @@ private fun Content(
             }
             Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
         }
-            if (showGuidedTry) {
-                // Full-screen overlay (review proof 2): weights collapse inside a
-                // scrollable column, so the expanded try must not live in it.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.theme.colors.primaryUi01),
-                ) {
-                    GuidedTryPage(onDone = { showGuidedTry = false })
-                }
-            }
         }
     }
 }

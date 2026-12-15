@@ -49,6 +49,18 @@ steps:
     key: androidtest-compile
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
+  - label: "app:testDebugUnitTest"
+    key: app-unit-tests
+    # Runs every :app unit test on every PR build. Before this step existed the :app
+    # unit-test sourceset was compiled by no pipeline step, so a broken test file
+    # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
+    # green.
+    command: ".buildkite/commands/hosted-app-unit-tests.sh"
+    artifact_paths:
+      - "app/build/reports/tests/testDebugUnitTest/**"
+      - "app/build/test-results/testDebugUnitTest/**"
+      - "app-test-output.log"
+
   - label: "lint errors (app + dependencies)"
     key: lint
     # --info prints the JVM arguments the build actually started with (the proof that

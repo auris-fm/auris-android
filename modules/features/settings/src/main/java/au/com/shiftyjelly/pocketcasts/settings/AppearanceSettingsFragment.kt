@@ -32,7 +32,6 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.settings.viewmodel.SettingsAppearanceState
 import au.com.shiftyjelly.pocketcasts.settings.viewmodel.SettingsAppearanceViewModel
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.ui.worker.RefreshArtworkWorker
@@ -66,11 +65,8 @@ class AppearanceSettingsFragment :
     private var isUpgradeClosed by mutableStateOf(false)
     private var themes by mutableStateOf(emptyList<Theme.ThemeType>())
     private var selectedTheme by mutableStateOf<Theme.ThemeType?>(null)
-    private var appIcons by mutableStateOf(emptyList<AppIcon.AppIconType>())
-    private var selectedAppIcon by mutableStateOf<AppIcon.AppIconType?>(null)
     private var signInState by mutableStateOf<SignInState?>(null)
     private var themeScrollRequest by mutableIntStateOf(0)
-    private var appIconScrollRequest by mutableIntStateOf(0)
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?) = contentWithoutConsumedInsets {
         val bottomInsetPx by settings.bottomInset.collectAsStateWithLifecycle(0)
@@ -92,7 +88,6 @@ class AppearanceSettingsFragment :
                 bottomInset = with(LocalDensity.current) { bottomInsetPx.toDp() },
                 listener = this,
                 themePicker = { ThemePicker() },
-                appIconPicker = { AppIconPicker() },
                 toolbarModifier = Modifier.pointerInput(Unit) {
                     detectTapGestures(onLongPress = { theme.toggleDarkLightThemeActivity(requireActivity() as AppCompatActivity) })
                 },
@@ -107,10 +102,7 @@ class AppearanceSettingsFragment :
             if (state is SettingsAppearanceState.ThemesAndIconsLoaded) {
                 themes = state.themeList
                 selectedTheme = state.currentThemeType
-                appIcons = state.iconList
-                selectedAppIcon = state.currentAppIcon
                 scrollToCurrentTheme()
-                scrollToCurrentAppIcon()
             }
         }
 
@@ -130,22 +122,6 @@ class AppearanceSettingsFragment :
                         viewModel.updateChangeThemeType(Pair(null, null))
                         selectedTheme = beforeThemeType
                         scrollToCurrentTheme()
-                    }
-                }
-            }
-
-            viewModel.changeAppIconType.let { changeAppIconType ->
-                val beforeAppIconType = changeAppIconType.first
-                val afterAppIconType = changeAppIconType.second
-
-                if (beforeAppIconType != null && afterAppIconType != null) {
-                    if (signInState.isSignedInAsPlusOrPatron) {
-                        viewModel.updateGlobalIcon(afterAppIconType)
-                        viewModel.updateChangeAppIconType(Pair(null, null))
-                        showAppIconUpdatedDialog()
-                    } else {
-                        selectedAppIcon = beforeAppIconType
-                        scrollToCurrentAppIcon()
                     }
                 }
             }
@@ -186,14 +162,6 @@ class AppearanceSettingsFragment :
         isUpgradeClosed = true
     }
 
-    private fun showAppIconUpdatedDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle(LR.string.settings_app_icon_updated)
-            .setMessage(LR.string.settings_app_icon_updated_message_v2)
-            .setPositiveButton(LR.string.settings_app_icon_ok, null)
-            .show()
-    }
-
     private fun openOnboardingFlow(tier: SubscriptionTier? = null, source: OnboardingUpgradeSource = OnboardingUpgradeSource.APPEARANCE) {
         val onboardingFlow = tier?.takeIf { tier == SubscriptionTier.Patron }?.let {
             OnboardingFlow.Upsell(source = source)
@@ -203,10 +171,6 @@ class AppearanceSettingsFragment :
 
     private fun scrollToCurrentTheme() {
         themeScrollRequest++
-    }
-
-    private fun scrollToCurrentAppIcon() {
-        appIconScrollRequest++
     }
 
     @Composable
@@ -236,45 +200,6 @@ class AppearanceSettingsFragment :
         )
     }
 
-    @Composable
-    private fun AppIconPicker() {
-        val signInState = signInState
-        AppearancePicker(
-            options = appIcons.map { appIcon ->
-                val isLocked = !appIcon.isValid(signInState)
-                val isSelected = appIcon == selectedAppIcon
-                AppearanceOption(
-                    imageResId = appIcon.settingsIcon,
-                    label = stringResource(appIcon.labelId),
-                    imageContentDescription = stringResource(LR.string.settings_app_icon),
-                    badgeResId = when {
-                        isLocked -> when (appIcon.tier) {
-                            SubscriptionTier.Plus -> R.drawable.ic_locked_plus
-                            SubscriptionTier.Patron -> R.drawable.ic_locked_patron
-                            null -> null
-                        }
-
-                        isSelected -> R.drawable.ic_circle_tick
-
-                        else -> null
-                    },
-                    isSelected = isSelected,
-                    isLocked = isLocked,
-                )
-            },
-            isTall = false,
-            endPadding = 16.dp,
-            scrollRequest = appIconScrollRequest,
-            onClick = { index -> onAppIconClick(appIcons[index]) },
-        )
-    }
-
-    private fun AppIcon.AppIconType.isValid(signInState: SignInState?) = when (tier) {
-        SubscriptionTier.Plus -> signInState?.isSignedInAsPlusOrPatron == true
-        SubscriptionTier.Patron -> signInState?.isSignedInAsPatron == true
-        null -> true
-    }
-
     private fun onThemeClick(afterThemeType: Theme.ThemeType) {
         val beforeThemeType = selectedTheme ?: return
         val validTheme = !afterThemeType.isPlus || signInState?.isSignedInAsPlusOrPatron == true
@@ -289,18 +214,6 @@ class AppearanceSettingsFragment :
             viewModel.updateChangeThemeType(Pair(beforeThemeType, afterThemeType))
             openOnboardingFlow(source = OnboardingUpgradeSource.THEMES)
             scrollToCurrentTheme()
-        }
-    }
-
-    private fun onAppIconClick(afterAppIconType: AppIcon.AppIconType) {
-        val beforeAppIconType = selectedAppIcon ?: return
-        selectedAppIcon = afterAppIconType
-        if (afterAppIconType.isValid(signInState)) {
-            viewModel.updateGlobalIcon(afterAppIconType)
-            showAppIconUpdatedDialog()
-        } else {
-            viewModel.updateChangeAppIconType(Pair(beforeAppIconType, afterAppIconType))
-            openOnboardingFlow(afterAppIconType.tier, source = OnboardingUpgradeSource.ICONS)
         }
     }
 

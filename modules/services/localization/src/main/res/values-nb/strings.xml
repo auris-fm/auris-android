@@ -86,10 +86,6 @@ Language: nb_NO
     <string name="enter_email">Oppgi e-postadresse</string>
     <string name="enter_password">Oppgi passord</string>
     <string name="profile_hi">Hei, %s</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
     <string name="settings_forums">Pocket Casts-forumer</string>
     <string name="settings_forums_description">Gå til Pocket Casts\' forumer (%1$s) der støtteteamet kan hjelpe deg.</string>
     <string name="settings_take_me_there">Bring meg dit</string>
@@ -298,7 +294,6 @@ Language: nb_NO
     <string name="playback_command">Avspillingskommando</string>
     <string name="chapter_to_skip_to">Kapittel å gå til</string>
     <string name="chapter_to_skip_to_not_valid">Kapittelet å gå til %1$s er ikke gyldig</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="end_of_year_launch_modal_summary">Se favorittpodcaster, kategorier, lyttestatistikk og mer. Del med venner og fremhev favorittskaperne!</string>
     <string name="settings_show_played">Vis avspilte episoder</string>
     <string name="settings_show_played_summary">Episoder som du har spilt av, vises fremdeles</string>
@@ -583,13 +578,6 @@ Language: nb_NO
     <string name="settings_no_email_app">Kontroller om du har en e-postapp installert.</string>
     <string name="settings_no_email_app_title">Kan ikke sende e-post</string>
     <string name="settings_support_please_wait">Vent litt mens vi samler inn detaljer for å hjelpe støtteteamet</string>
-    <string name="settings_app_icon_electric_pink">Elektrisk rosa</string>
-    <string name="settings_app_icon_electric_blue">Elektrisk blå</string>
-    <string name="settings_app_icon_plus">Pluss</string>
-    <string name="settings_app_icon_red_velvet">Rød fløyel</string>
-    <string name="settings_app_icon_round_dark">Avrundet mørk</string>
-    <string name="settings_app_icon_round_light">Avrundet lys</string>
-    <string name="settings_app_icon_default">Standard</string>
     <string name="settings_theme_radioactivity">Radioaktivitet</string>
     <string name="settings_theme_classic">Klassisk</string>
     <string name="settings_theme_electricity">Elektrisitet</string>
@@ -784,9 +772,6 @@ Language: nb_NO
     <string name="settings_apply_group_by">Vil du endre alle eksisterende podcaster til å bli gruppert av %s?</string>
     <string name="settings_apply_archived_show">Vil du endre alle eksisterende podcaster til å vise de arkiverte?</string>
     <string name="settings_apply_archived_hide">Vil du endre alle eksisterende podcaster til å skjule de arkiverte?</string>
-    <string name="settings_app_icon_updated">Ikon oppdatert</string>
-    <string name="settings_app_icon_title">Tittel</string>
-    <string name="settings_app_icon_image">ikonbilde</string>
     <string name="settings_app_icon">Appikon</string>
     <string name="settings">Innstillinger</string>
     <string name="plus_monthly">Månedlig</string>

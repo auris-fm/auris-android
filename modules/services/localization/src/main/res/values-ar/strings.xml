@@ -123,7 +123,6 @@ Language: ar
     <string name="bookmark_edit_transcript_selection">الفقرة المحددة: ⁦%1$s⁩</string>
     <string name="removed_from_playlist_feedback">تمت الإزالة من قائمة التشغيل</string>
     <string name="bookmark_adding_transcript">جارٍ إضافة النصّ المكتوب…</string>
-    <string name="settings_app_icon_updated_message_v2">قد يستغرق ظهور هذه الأيقونة الجديدة بضع دقائق. إذا اختفى اختصار شاشتك الرئيسية، أضف Pocket Casts مرة أخرى من شاشة جميع تطبيقاتك.</string>
     <string name="go_to_episode">الانتقال إلى الحلقة</string>
     <string name="smart_bookmarks_upsell_message">نقرة واحدة. إنه يحمل اسمًا، وتأتي الكلمات معه.</string>
     <string name="smart_bookmarks_upsell_title">حفظ الأجزاء التي تستحق الحفظ</string>
@@ -816,7 +815,6 @@ Language: ar
     <string name="winback_offer_differnt_plan_description">ابحث عن الخطة المناسبة لك.</string>
     <string name="winback_offer_differnt_plan_title">هل تبحث عن خطة مختلفة؟</string>
     <string name="winback_offer_free_offer_button_label">المطالبة بعرض</string>
-    <string name="settings_app_icon_pride">كبرياء</string>
     <string name="manage_download_dismiss_content_description">إدارة تجاهل شعار التنزيل</string>
     <string name="dismiss_manage_download_banner">تجاهل</string>
     <string name="up_next_shuffle_enable_confirmation_message">الخلط قيد التشغيل. سيتم تشغيل الحلقات بترتيب عشوائي.</string>
@@ -1175,10 +1173,6 @@ Language: ar
     <string name="player_effects_trim_level_down">خفض مستوى الاقتطاع</string>
     <string name="enter_email">إدخال البريد الإلكتروني</string>
     <string name="profile_hi">مرحبًا يا %s</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
     <string name="settings_forums">منتديات Pocket Casts</string>
     <string name="settings_forums_description">يرجى الانتقال إلى منتديات Pocket Casts (⁦%1$s⁩) حيث يمكن لفريق الدعم لدينا تقديم المساعدة إليك.</string>
     <string name="settings_take_me_there">انقلني إلى هناك</string>
@@ -1404,7 +1398,6 @@ Language: ar
     <string name="must_provide_filter_name">يجب توفير اسم قائمة التشغيل</string>
     <string name="filter_x_not_found">قائمة التشغيل ⁦%1$s⁩ غير موجودة</string>
     <string name="no_episodes_in_filter_x">لا توجد حلقات في قائمة التشغيل ⁦%1$s⁩</string>
-    <string name="settings_app_icon_halloween">عيد الهالوين</string>
     <string name="end_of_year_launch_modal_summary">اطلع على أهم حلقات البودكاست والتصنيفات وإحصاءات الاستماع الخاصة بك والمزيد. شارك مع الأصدقاء وعبّر عن المبدعين الذين تفضّلهم!</string>
     <string name="end_of_year_launch_modal_primary_button_title">عرض التشغيل الخاص بي في عام 2025</string>
     <string name="settings_show_played">عرض الحلقات التي تم تشغيلها</string>
@@ -1691,13 +1684,6 @@ Language: ar
     <string name="settings_no_email_app">يرجى التحقُّق من أن لديك تطبيق بريد إلكتروني مثبَّت.</string>
     <string name="settings_no_email_app_title">يتعذر إرسال بريد إلكتروني</string>
     <string name="settings_support_please_wait">يرجى الانتظار قليلاً بينما نقوم بتجميع تفاصيل لمساعدة فريق الدعم لدينا</string>
-    <string name="settings_app_icon_electric_pink">لون Electric Pink</string>
-    <string name="settings_app_icon_electric_blue">لون Electric Blue</string>
-    <string name="settings_app_icon_plus">زائد</string>
-    <string name="settings_app_icon_red_velvet">لون أحمر مخملي</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
-    <string name="settings_app_icon_default">الافتراضي</string>
     <string name="settings_theme_radioactivity">الإشعاع النووي</string>
     <string name="settings_theme_classic">تقليدي</string>
     <string name="settings_theme_electricity">الكهرباء</string>
@@ -1892,9 +1878,6 @@ Language: ar
     <string name="settings_apply_group_by">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك ليتم تجميعها حسب %s؟</string>
     <string name="settings_apply_archived_show">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك لعرض حلقات البث الصوتي التي تمت أرشفتها؟</string>
     <string name="settings_apply_archived_hide">هل ترغب في تغيير جميع حلقات البث الصوتي الموجودة الخاصة بك لإخفاء حلقات البث الصوتي التي تمت أرشفتها؟</string>
-    <string name="settings_app_icon_updated">تم تحديث الأيقونة</string>
-    <string name="settings_app_icon_title">الاسم</string>
-    <string name="settings_app_icon_image">صورة الأيقونة</string>
     <string name="settings_app_icon">أيقونة التطبيق</string>
     <string name="settings">الإعدادات</string>
     <string name="plus_monthly">شهريًا</string>

@@ -3,14 +3,9 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <group android:scaleX="0.2109375"
-      android:scaleY="0.2109375">
-    <path
-        android:pathData="M0,0h512v512h-512z"
-        android:fillColor="#F43E37"/>
-    <path
-        android:pathData="M478,256C478,378.61 378.61,478 256,478C133.39,478 34,378.61 34,256C34,133.39 133.39,34 256,34C378.61,34 478,133.39 478,256Z"
-        android:fillColor="#F43E37"
-        android:fillType="evenOdd"/>
-  </group>
+  <!-- Auris canvas, full bleed and opaque: the launcher applies the mask
+       (docs/specs/visual-identity.md > Logo; core docs/misc/brand app-icon-light.svg). -->
+  <path
+      android:pathData="M0,0h108v108h-108z"
+      android:fillColor="#FAF5EC"/>
 </vector>

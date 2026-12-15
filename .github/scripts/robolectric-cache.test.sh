@@ -4,11 +4,11 @@
 # only runner -- seeds before the suite, so no copy of the suite runs unseeded and a
 # Maven outage fails it.
 #
-# The PR-test pipeline lives on Buildkite hosted Linux (.buildkite/pipeline.hosted.yml),
-# Hosted agents are ephemeral processes, but the pipeline mounts a persistent 40 GB cache
-# volume across runs (gradle + maven caches); what there is NO cross-run cache for is the
-# android-all jar specifically -- it is not on the volume, so the hosted equivalent of
-# "the cache is in place" is "the seed script runs before the suite, every time".
+# The PR-test pipeline runs NATIVELY on the Mac mini (.buildkite/pipeline.hosted.yml,
+# queue auris-android). The agent's persistent gradle-home and ~/.m2 ARE the cross-run
+# cache; what there is NO persistent store for is the android-all jar specifically --
+# it is not in gradle-home, so the equivalent of "the cache is in place" is "the seed
+# script runs before the suite, every time".
 #
 # The seed step's behaviour (including its jar-present step output) is controlled by
 # robolectric-seed.test.sh;
@@ -101,9 +101,9 @@ for pipe in $BK; do
 done
 
 # 5. NO BUILDKITE STEP REDIRECTS MAVEN.LOCAL, and the gradle setup helper does not fetch
-#    anything: the SDK comes from the pinned image, not a per-job download. The stock JDK
-#    image lacked unzip/shasum and made every step die before Gradle — the image must carry
-#    the whole toolchain, and it must be pinned by digest, not by a floating tag.
+#    anything: the SDK comes from the environment (the hook's ANDROID_HOME; historically
+#    the pinned hosted image), not a per-job download. A per-job SDK download once made
+#    every step die before Gradle ran — the toolchain must be whole where the job runs.
 if grep -rn "maven.repo.local" $BK "$DIR/.buildkite/commands/hosted-gradle.sh" 2>/dev/null | grep -q .; then
   FAIL=$((FAIL+1)); echo "FAIL: the Buildkite pipeline redirects maven.repo.local"
 else
@@ -115,27 +115,45 @@ else
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
 for pipe in $BK; do
-  if grep -E 'image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
-    PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by digest"
+  # The mini runs natively: no container images anywhere in the pipeline. If a plugin
+  # (and with it an image) ever comes back, these fail until it is digest-pinned again.
+  if grep -E 'image:' "$pipe" | grep -q .; then
+    if grep -E 'image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by digest"
+    else
+      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
+    fi
+    if grep -E 'image:' "$pipe" | grep -v '@sha256:' | grep -q .; then
+      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an image without a digest"
+    else
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no digest-less image"
+    fi
   else
-    FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
-  fi
-  if grep -E 'image:' "$pipe" | grep -v '@sha256:' | grep -q .; then
-    FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an image without a digest"
-  else
-    PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no digest-less image"
+    PASS=$((PASS+1)); echo "ok: $(basename "$pipe") declares no container image (native execution)"
   fi
 done
 
-echo "$PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ]
-
-# 5b. EVERY GRADLE STEP MOUNTS THE HOSTED CACHE VOLUME. Hosted agents are ephemeral and share
-#     egress IPs that Maven Central rate-limits: a job that downloads every dependency each run
-#     fails intermittently (build #19's voice step, build #20's transport step). The pipeline
-#     declares a cache volume carrying the Gradle home (dependencies, wrapper dists, build
-#     cache) and the Robolectric ~/.m2 the seed fills, and every docker step mounts them.
+# 5b. THE PIPELINE NAMES ITS MACHINE DEPENDENCIES. On the mini the environment comes from
+#     the agent hook, not the repo; the pipeline header must say what the hook has to
+#     provide (HOME on local disk, JAVA_TOOL_OPTIONS pinning user.home to it, ANDROID_HOME
+#     on the complete SDK), because the 54-failure run proved a hook that misses one of
+#     them fails the suite in a way no CI red elsewhere explains. No step may use the
+#     docker plugin: the mini has no Docker and native execution is the point.
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
+# Anchored to a comment line: a bare substring also matches GRADLE_USER_HOME=/opt/homebrew/...
+# and would pass without the HOME line ever being present.
+for need in 'HOME=/opt/homebrew/var/buildkite-agent([[:space:]]|$)' 'JAVA_TOOL_OPTIONS' 'ANDROID_HOME=/opt/homebrew/share/android-commandlinetools'; do
+  if grep -qE "^#[[:space:]]+$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $(echo "$need" | cut -d'(' -f1)"
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name the hook requirement $need"
+  fi
+done
+if grep -qE '^ *- docker#' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  FAIL=$((FAIL+1)); echo "FAIL: a step still declares the docker plugin (the mini has no Docker)"
+else
+  PASS=$((PASS+1)); echo "ok: no step declares the docker plugin"
+fi
 # 5c. THE HOSTED MIRROR INIT SCRIPT IS PASSED. Hosted egress IPs get 429s from Maven Central
 #     (nativeruntime-dist-compat in builds #19-#21); hosted-gradle.sh must pass the init script
 #     that redirects repo.maven.apache.org to Google's mirror, for projects and plugin
@@ -166,37 +184,16 @@ grep -q "ROBOLECTRIC_MAVEN_REPO" "$DIR/.buildkite/commands/hosted-voice-tests.sh
 rc_seed_mirror=$?
 check "the hosted voice step points the seed at the mirror" 0 $rc_seed_mirror
 
-# 6. THE HOSTED MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
-#    Gradle heap, 4 GB Kotlin heap, 8 workers). The hosted queue is a container with a hard
-#    cap (linux-medium = 8 GB): asking for more gets the daemon OOM-killed mid-build (build
+# 6. THE MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
+#    Gradle heap, 4 GB Kotlin heap, 8 workers). The CI queues have hard caps (the mini's
+#    auris-android = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
 #    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
 #    heaps and the worker count so the total stays under the queue's memory; laptops keep
-#    their gradle.properties untouched.
-cat > /tmp/rc-cachevol.rb <<'RUBY'
-  pipe = YAML.load_file(ARGV[0])
-  steps = pipe["steps"] || []
-  cache = pipe["cache"]
-  abort "pipeline declares no cache volume" unless cache.is_a?(Hash) && Array(cache["paths"]).any?
-  paths = Array(cache["paths"])
-  abort "cache volume does not carry the Gradle home" unless paths.any? { |p| p.to_s.end_with?("gradle-cache") }
-  abort "cache volume does not carry the Robolectric m2" unless paths.any? { |p| p.to_s.end_with?("m2-cache") }
-  steps.each do |s|
-    label = (s["label"] || "?").to_s
-    next unless (s["command"].to_s.include?("hosted-gradle.sh") || s["command"].to_s.include?("hosted-voice-tests.sh"))
-    docker = (s["plugins"] || []).map { |p| p.is_a?(Hash) ? p[("docker#v5.12.0")] : nil }.compact.first || {}
-    vols = Array(docker["volumes"]).map(&:to_s)
-    abort "#{label}: does not mount the Gradle cache into the container" unless vols.any? { |v| v.include?("/opt/gradle-cache") }
-    abort "#{label}: does not mount the M2 cache into the container" unless vols.any? { |v| v.include?("/opt/m2-cache") }
-  end
-  puts "cache volume declared; every Gradle step mounts Gradle + M2 caches"
-RUBY
+#    their gradle.properties untouched. An unknown queue name must fail the control.
 PIPE="$DIR/.buildkite/pipeline.hosted.yml"
-ruby -ryaml /tmp/rc-cachevol.rb "$PIPE" > /tmp/rc-cachevol.out 2>&1
-check "every Gradle step mounts the hosted Gradle/M2 cache volume" 0 $?
-sed 's/^/    /' /tmp/rc-cachevol.out
-
 QUEUE_GB=0
-case "$(grep -A 6 '^agents:' "$DIR/.buildkite/pipeline.hosted.yml" | grep queue)" in
+case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
+  *auris-android*) QUEUE_GB=8 ;;  # the mini: 8 GB RAM, spawn=1
   *linux-small*) QUEUE_GB=4 ;;
   *linux-medium*) QUEUE_GB=8 ;;
   *linux-large*) QUEUE_GB=16 ;;
@@ -229,3 +226,6 @@ if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ]; then
     FAIL=$((FAIL+1)); echo "FAIL: hosted heaps ($TOTAL_GB GB incl. overhead) do not fit the ${QUEUE_GB} GB queue"
   fi
 fi
+
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

@@ -95,7 +95,6 @@ sealed interface VoiceIntent {
         data object SubscriptionCount : StatsQuery
         data object UnplayedTotal : StatsQuery
         data object DownloadStats : StatsQuery
-        data object QueueTotal : StatsQuery
         data class NewEpisodes(val timeframe: String? = null) : StatsQuery
         data object TimeSinceLastListen : StatsQuery
     }

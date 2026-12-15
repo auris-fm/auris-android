@@ -1965,7 +1965,6 @@ class VoicePlaybackIntentExecutorTest {
         override fun subscriptionCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("subs")
         override fun unplayedTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("unplayed")
         override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("downloads")
-        override fun queueTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("queue")
         override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("new")
         override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("last")
     }

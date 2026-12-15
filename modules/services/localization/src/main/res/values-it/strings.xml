@@ -123,7 +123,6 @@ Language: it
     <string name="bookmark_edit_transcript_selection">Passaggio selezionato: %1$s</string>
     <string name="removed_from_playlist_feedback">Rimosso dalla playlist</string>
     <string name="bookmark_adding_transcript">Aggiunta della trascrizione…</string>
-    <string name="settings_app_icon_updated_message_v2">La nuova icona potrebbe richiedere alcuni minuti per comparire. Se il collegamento nella schermata Home scompare, aggiungi nuovamente Pocket Casts dalla schermata di tutte le app.</string>
     <string name="go_to_episode">Vai all\'episodio</string>
     <string name="smart_bookmarks_upsell_message">Basta un tocco. Ha già un titolo e include il testo corrispondente.</string>
     <string name="smart_bookmarks_upsell_title">Salva i passaggi che vale la pena conservare</string>
@@ -815,7 +814,6 @@ Language: it
     <string name="winback_offer_differnt_plan_description">Trova il piano adatto alle tue esigenze.</string>
     <string name="winback_offer_differnt_plan_title">Stai cercando un piano differente?</string>
     <string name="winback_offer_free_offer_button_label">Riscatta l\'offerta</string>
-    <string name="settings_app_icon_pride">Pride</string>
     <string name="manage_download_dismiss_content_description">Gestione Download Banner Ignora</string>
     <string name="dismiss_manage_download_banner">Ignora</string>
     <string name="up_next_shuffle_enable_confirmation_message">Riproduzione casuale attiva. Riproduce gli episodi in ordine casuale.</string>
@@ -1177,10 +1175,6 @@ Language: it
     <string name="settings_take_me_there">Portami lì</string>
     <string name="settings_forums_description">Vai sui forum di Pocket Casts (%1$s) dove il nostro team di supporto può esserti di aiuto.</string>
     <string name="settings_forums">Forum di Pocket Casts</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">Aggiorna a Patron</string>
     <string name="onboarding_plus_subscribe">Abbonati a Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">Abbonati a Pocket Casts Patron</string>
@@ -1404,7 +1398,6 @@ Language: it
     <string name="filter_x_not_found">Playlist %1$s non trovata</string>
     <string name="must_provide_filter_name">Devi fornire il nome della playlist</string>
     <string name="end_of_year_launch_modal_summary">Visualizza i tuoi podcast principali, le categorie, le statistiche di ascolto e molto altro ancora. Condividi con gli amici e ringrazia pubblicamente i tuoi creatori preferiti!</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="end_of_year_launch_modal_primary_button_title">Visualizza Le mie riproduzioni 2025</string>
     <string name="settings_show_played_summary">Gli episodi che hai terminato di riprodurre verranno ancora visualizzati</string>
     <string name="settings_show_played">Mostra gli episodi riprodotti</string>
@@ -1649,16 +1642,9 @@ Language: it
     <string name="plus_renews_automatically_yearly">Si rinnova automaticamente ogni anno</string>
     <string name="settings_theme_classic">Classico</string>
     <string name="settings_theme_dark">Scuro</string>
-    <string name="settings_app_icon_default">Predefinito</string>
-    <string name="settings_app_icon_electric_blue">Electric Blue</string>
-    <string name="settings_app_icon_electric_pink">Electric Pink</string>
     <string name="settings_theme_indigo">Indigo</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
-    <string name="settings_app_icon_red_velvet">Red Velvet</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
     <string name="settings_theme">Tema</string>
     <string name="settings_auto_up_next_bottom">In basso</string>
     <string name="error_unable_to_cast_local">Impossibile trasmettere il file in locale</string>
@@ -1838,9 +1824,6 @@ Language: it
     <string name="settings_apply_group_by">Vuoi modificare tutti i tuoi podcast esistenti in modo che vengano raggruppati per %s?</string>
     <string name="settings_apply_archived_show">Vuoi modificare tutti i tuoi podcast esistenti in modo che vengano visualizzati gli archiviati?</string>
     <string name="settings_apply_archived_hide">Vuoi modificare tutti i tuoi podcast esistenti in modo che vengano nascosti gli archiviati?</string>
-    <string name="settings_app_icon_updated">Icona aggiornata</string>
-    <string name="settings_app_icon_title">Titolo</string>
-    <string name="settings_app_icon_image">immagine dell\'icona</string>
     <string name="plus_best_value">VALORE MIGLIORE</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Aggiorna a Pocket Casts Plus</string>
     <string name="plus_trial_finished_locked">L\'accesso alle funzionalità di Pocket Casts Plus verrà bloccato</string>

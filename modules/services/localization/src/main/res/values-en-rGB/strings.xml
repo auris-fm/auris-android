@@ -99,10 +99,6 @@ Language: en_GB
     <string name="settings_take_me_there">Take me there</string>
     <string name="settings_forums_description">Please go to Pocket Casts\' forums (%1$s) where our support team can help you.</string>
     <string name="settings_forums">Pocket Casts Forums</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">Upgrade to Patron</string>
     <string name="onboarding_plus_subscribe">Subscribe to Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">Subscribe to Pocket Casts Patron</string>
@@ -309,7 +305,6 @@ Language: en_GB
     <string name="command_x_not_valid">Command %1$s not valid</string>
     <string name="must_provide_command_name">Must provide command name</string>
     <string name="end_of_year_launch_modal_summary">See your top podcasts, categories, listening stats and more. Share with friends and shout out your favourite creators!</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="settings_show_played_summary">Episodes that you have finished playing will still be displayed</string>
     <string name="settings_show_played">Show played episodes</string>
     <string name="settings_privacy_analytics">Analytics</string>
@@ -594,13 +589,6 @@ Language: en_GB
     <string name="settings_no_email_app">Please check you have an email app installed.</string>
     <string name="settings_no_email_app_title">Unable to email</string>
     <string name="settings_support_please_wait">Please wait just a moment while we collect details to help our support team</string>
-    <string name="settings_app_icon_electric_pink">Electric Pink</string>
-    <string name="settings_app_icon_electric_blue">Electric Blue</string>
-    <string name="settings_app_icon_plus">Plus</string>
-    <string name="settings_app_icon_red_velvet">Red Velvet</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
-    <string name="settings_app_icon_default">Default</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
     <string name="settings_theme_classic">Classic</string>
     <string name="settings_theme_electricity">Electricity</string>
@@ -796,9 +784,6 @@ Language: en_GB
     <string name="settings_apply_group_by">Would you like to change all your existing podcasts to be grouped by %s?</string>
     <string name="settings_apply_archived_show">Would you like to change all your existing podcasts to show archived?</string>
     <string name="settings_apply_archived_hide">Would you like to change all your existing podcasts to hide archived?</string>
-    <string name="settings_app_icon_updated">Icon updated</string>
-    <string name="settings_app_icon_title">Title</string>
-    <string name="settings_app_icon_image">icon image</string>
     <string name="settings_app_icon">App Icon</string>
     <string name="settings">Settings</string>
     <string name="plus_monthly">Monthly</string>

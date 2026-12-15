@@ -1927,12 +1927,13 @@ class MainActivity :
                     openTab(VR.id.navigation_podcasts)
                 }
 
-                is UpgradeAccountDeepLink -> {
-                    showAccountUpgradeNowDialog()
-                }
-
-                is PromoCodeDeepLink -> {
-                    openPromoCode(deepLink.code)
+                is UpgradeAccountDeepLink, is PromoCodeDeepLink -> {
+                    // Both are Pocket Casts subscription flows (a Plus upgrade, and a promo code
+                    // that grants one). The account service has no subscriptions, so there is
+                    // nothing to upgrade and no code that could grant anything: send the user to
+                    // the app rather than into a purchase flow that cannot complete.
+                    closePlayer()
+                    openTab(VR.id.navigation_podcasts)
                 }
 
                 is NativeShareDeepLink -> {
@@ -1987,9 +1988,12 @@ class MainActivity :
                 }
 
                 is PairDeviceDeepLink -> {
-                    if (supportFragmentManager.findFragmentByTag("device_approve") == null) {
-                        DeviceApproveFragment.newInstance(deepLink.userCode).show(supportFragmentManager, "device_approve")
-                    }
+                    // Device sign-in is retired with the Pocket Casts account it pairs: the account
+                    // service has no device-code flow, so there is nothing here to approve. The
+                    // link is still recognised (it is in the manifest) and lands the user on the
+                    // app rather than on a screen that cannot work.
+                    closePlayer()
+                    openTab(VR.id.navigation_podcasts)
                 }
 
                 is ThemesDeepLink -> {

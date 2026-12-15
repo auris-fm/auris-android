@@ -55,10 +55,10 @@ class AccountSectionsRetirementTest {
     }
 
     @Test
-    fun `an existing paid subscription can still be cancelled`() {
-        // A legacy account can still be paying Pocket Casts; hiding the cancellation would trap the
-        // user in it. New subscriptions are not offered (above), so this row only removes one.
-        assertTrue(AccountSection.CancelSubscription in sections(canCancelSubscription = true))
-        assertFalse(AccountSection.CancelSubscription in sections(canCancelSubscription = false))
+    fun `cancelling is retired as well`() {
+        // A Pocket Casts subscription belongs to the Pocket Casts app's package: Play's
+        // subscription page cancels it. And the only account that could carry one is a Pocket Casts
+        // session, which the process-start discard removes before settings render.
+        assertFalse(AccountSection.CancelSubscription in sections(canCancelSubscription = true))
     }
 }

@@ -123,6 +123,10 @@ internal enum class ProfileSection(
         fun visibleEntries(): List<ProfileSection> = entries.filter { section ->
             when (section) {
                 Blogs -> FeatureFlag.isEnabled(Feature.BLOGS)
+                // Cloud files are Pocket Casts file uploads: the storage and the upload endpoint
+                // are the Pocket Casts account's. The account service has no file storage, so the
+                // list would only ever be empty.
+                CloudFiles -> false
                 else -> true
             }
         }

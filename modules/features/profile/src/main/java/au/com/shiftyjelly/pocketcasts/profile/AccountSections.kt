@@ -191,11 +191,12 @@ internal data class AccountSectionsState(
             remove(AccountSection.ChangeEmail)
             remove(AccountSection.ChangePassword)
             remove(AccountSection.UpgradeToPatron)
-            // Subscribing is retired with the rest of Pocket Casts; a cancellation only exists for
-            // an existing paid subscription, which the app can still have from a legacy account.
-            if (!canCancelSubscription) {
-                remove(AccountSection.CancelSubscription)
-            }
+            // Cancelling is retired too, and for a reason worth stating: a Pocket Casts
+            // subscription belongs to the Pocket Casts app's package, so Play's subscription page
+            // cancels it, not this app. And the only account that could have one is a Pocket Casts
+            // session, which the discard at process start removes before any settings render. A row
+            // that can only appear for a state we delete is dead code.
+            remove(AccountSection.CancelSubscription)
         },
     )
 

@@ -1549,7 +1549,7 @@ class MainActivity :
     private suspend fun playChosenEpisodeFromStepFive() {
         val episode = withContext(Dispatchers.IO) {
             episodeManager.findEpisodesWhereBlocking(
-                queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
+                queryAfterWhere = "1 = 1 GROUP BY podcast_episodes.uuid HAVING MAX(podcast_episodes.published_date) ORDER BY podcast_episodes.published_date DESC LIMIT 1",
                 forSubscribedPodcastsOnly = true,
             ).firstOrNull()
         } ?: return

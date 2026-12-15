@@ -24,7 +24,7 @@ import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 /**
- * Let the user sign into Pocket Casts with their Google account.
+ * Let the user sign into Auris with their Google account.
  * The One Tap for Android library is used. Sign in doesn't work when no Google accounts are set up on the device. In this case, fallback to the legacy Google Sign-In for Android.
  */
 @Composable

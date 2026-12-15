@@ -134,14 +134,13 @@ printf 'signingKeyStoreFile=%s\nsigningKeyStorePassword=%s\nsigningKeyAlias=%s\n
   "${ANDROID_UPLOAD_KEY_ALIAS:-}" \
   "${ANDROID_UPLOAD_KEY_PASSWORD:-}" >> secret.properties
 
-# Two Automattic-internal defaults are switched off for the Auris queue, by
-# appending to the checked-out settings file (last configuration wins, same
-# pattern as the gradle.properties caps above; the repo's own lines stay):
-# - remote build cache: the CI branch points at Automattic's internal
-#   10.0.2.214; a later buildCache block with remote disabled replaces it.
-# - build scans: the CI branch publishes unauthenticated to Gradle's public
-#   server, which would expose our build environment; publishing forced off.
-printf '\nbuildCache { remote<HttpBuildCache> { isEnabled = false } }\ndevelocity { buildScan { publishing.onlyIf { false } } }\n' >> settings.gradle.kts
+# A build scan published to Gradle's public server would expose our build
+# environment, so publishing is forced off by appending to the checked-out
+# settings file (last configuration wins, same pattern as the gradle.properties
+# caps above; the repo's own lines stay). The remote build cache needs no
+# override here: settings.gradle.kts configures no remote cache at all now that
+# Automattic's internal 10.0.2.214 node is gone.
+printf '\ndevelocity { buildScan { publishing.onlyIf { false } } }\n' >> settings.gradle.kts
 echo "--- effective Auris CI overrides in settings.gradle.kts"
 tail -n 2 settings.gradle.kts
 

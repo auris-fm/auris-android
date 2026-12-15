@@ -65,7 +65,7 @@ class FolderManagerImpl @Inject constructor(
         if (podcastUuids.isNotEmpty()) {
             podcastManager.updateFolderUuid(null, podcastUuids)
         }
-        // mark the folder as deleted, only signed in paid Pocket Casts users have the folder feature.
+        // mark the folder as deleted, only signed in paid Auris users have the folder feature.
         folderDao.updateDeleted(uuid = folder.uuid, deleted = true, syncModified = System.currentTimeMillis())
     }
 

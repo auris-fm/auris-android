@@ -64,7 +64,7 @@ private val DefaultColors = ColorProviders(
         onSecondary = Color(0xFFE0E6EA),
         secondaryContainer = Color(0xFFFAFAF9),
         onSecondaryContainer = Color(0xFF292B2E),
-        // Used as a trick for different Pocket Casts logo colors
+        // Used as a trick for different Auris logo colors
         tertiary = Color(0xFFF43E37),
         onTertiary = Color(0xFFFAFAF9),
         tertiaryContainer = UndefinedColor,
@@ -116,7 +116,7 @@ private val DefaultColors = ColorProviders(
         onSecondary = Color(0xFF333438),
         secondaryContainer = Color(0xFF292B2E),
         onSecondaryContainer = Color(0xFFFFFFFF),
-        // Used as a trick for different Pocket Casts logo colors
+        // Used as a trick for different Auris logo colors
         tertiary = Color(0xFFD9201C),
         onTertiary = Color(0xFFFAFAF9),
         tertiaryContainer = UndefinedColor,

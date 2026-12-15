@@ -158,23 +158,30 @@ DEST="$M2/$(dirname "$REL")"
 # optimisation, not a guard; the comparison below is the guard. The POM is Maven metadata and is not
 # needed to load classes.
 base="android-all-instrumented-$VERSION"
-if [ -s "$DEST/$base.jar" ] && [ -s "$DEST/$base.jar.sha512" ]; then
-  want="$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")"
-  got="$(sha512_line "$DEST/$base.jar" | awk '{print $1}')"
-  if [ "$want" = "$got" ]; then
+# THIS VERSION ONLY. The cache is shared by runs that need different versions (the all-modules step
+# seeds several side by side), so nothing here may read, rewrite or delete a version other than the
+# one derived above: a sibling's state is another run's business.
+#
+# A verified jar for exactly this VERSION is what "warm" means. Missing or unmatched, the run fetches
+# this version (and only this version) and verifies the result; a fetch that does not verify fails the
+# step loudly rather than handing the tests a jar nobody checked.
+STAGE="$TMP/stage"
+mkdir -p "$STAGE"
+if [ -s "$DEST/$base.jar" ]; then
+  if [ -s "$DEST/$base.jar.sha512" ] \
+     && [ "$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")" = "$(sha512_line "$DEST/$base.jar" | awk '{print $1}')" ]; then
     echo "--- already present, nothing to fetch"
     report_present yes
     exit 0
   fi
-  echo "--- cached jar fails its checksum; refetching" >&2
+  echo "--- cached jar fails its checksum; refetching $VERSION only" >&2
 fi
+
 echo "--- seeding $ARTIFACT $VERSION into $DEST"
 
 mkdir -p "$DEST" || fail "cannot create $DEST"
 # Fetch to a staging directory and move only after the checksum matches, so an interrupted download
 # can never leave a truncated jar that Robolectric would treat as cached.
-STAGE="$TMP/stage"
-mkdir -p "$STAGE"
 # The jar (verified inside fetch), then the POM and its digest. Robolectric reads all four files
 # from this directory, so all four are installed -- but only after every one of them is complete.
 fetch "$REL" "$ARTIFACT-$VERSION" "$STAGE" jar \

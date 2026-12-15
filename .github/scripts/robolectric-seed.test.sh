@@ -306,6 +306,32 @@ else
     || bad "the corrupt pinned version was treated as warm"
   cmp -s "$REPO/$ALT_REL2.jar" "$SHARED/$ALT_REL2.jar" && ok "the pinned version is repaired" || bad "the corrupt pinned jar was left in place"
   cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the refetch disturbed the other version"
+
+  # 9. A SIBLING'S STATE IS NOT THIS RUN'S BUSINESS. A version in the shared cache has a complete jar
+  #    and a digest that does not match. A run needing the OTHER version must fetch exactly its own
+  #    version and leave the sibling's files untouched: not refetch them, not fail because of them.
+  printf '%0128d\n' 0 > "$SHARED/$REL.jar.sha512"
+  cp "$SHARED/$REL.jar" "$WORK/mm-sibling.before"
+  cp "$SHARED/$REL.jar.sha512" "$WORK/mm-sibling-digest.before"
+  rm -f "$SHARED/$ALT_REL2.jar"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/mm-other.out" 2>&1
+  check_zero "a run needing the other version succeeds with an unmatched sibling in the cache" $?
+  [ -s "$SHARED/$ALT_REL2.jar" ] && ok "the version the run needed was fetched" || bad "the needed version was not fetched"
+  cmp -s "$WORK/mm-sibling.before" "$SHARED/$REL.jar" \
+    && ok "the unmatched sibling's jar is untouched" \
+    || bad "the run rewrote a sibling version it does not need"
+  cmp -s "$WORK/mm-sibling-digest.before" "$SHARED/$REL.jar.sha512" \
+    && ok "the unmatched sibling's digest is untouched" \
+    || bad "the run rewrote a sibling version's digest"
+
+  # A NEEDED VERSION THAT CANNOT BE VERIFIED FAILS LOUDLY: after its own refetch attempt, never by
+  # trusting the file that did not match, and never by proceeding into the tests.
+  printf '%0128d\n' 0 > "$SHARED/$ALT_REL2.jar.sha512"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/mm-fail.out" 2>&1
+  check_nonzero "a needed version that cannot be verified fails the step" $?
+  grep -q "FAIL" "$WORK/mm-fail.out" && ok "the failure is loud" || bad "the failure is silent"
 fi
 
 # 6f. ROBOLECTRIC_SDK SET BUT EMPTY is an error naming the pin, not a silent fall-back to the voice

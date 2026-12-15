@@ -51,9 +51,9 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 rootProject.name = "pocket-casts-android"
 
 include(":app")
-include(":automotive")
-include(":tv")
-include(":wear")
+
+// Auris ships the phone app only: the automotive, tv and wear module sources
+// stay in the tree for upstream merges but are not part of this build.
 
 // features
 include(":modules:features:account")

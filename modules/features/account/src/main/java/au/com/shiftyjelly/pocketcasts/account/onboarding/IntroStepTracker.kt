@@ -10,6 +10,7 @@ import javax.inject.Inject
  * resumes at the same step on the next launch. The persisted value is empty
  * once the flow is done; reaching step 7 marks it done.
  */
+@HiltViewModel
 class IntroStepTracker @Inject constructor(
     private val settings: Settings,
 ) : ViewModel() {

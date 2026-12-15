@@ -2701,4 +2701,9 @@ Language: de
     <string name="onboarding_language_offer_line">Sprache ist in der Sprache deines Telefons nicht verfügbar. Sprache in einer dieser Sprachen verwenden?</string>
     <string name="onboarding_language_offer_title">Sprachsprache wählen</string>
 
+    <string name="onboarding_guided_try_title">Teste deine Stimme</string>
+    <string name="onboarding_guided_try_instruction">Stecke deine Ohrhörer ein und sag: „Auris, pausieren.“</string>
+    <string name="onboarding_guided_try_waiting">Warte auf deine Ohrhörer oder dein Headset…</string>
+    <string name="onboarding_guided_try_listening">Hört zu…</string>
+    <string name="onboarding_guided_try_confirmed">Es funktioniert. Sag jederzeit „Auris“, um zu fragen.</string>
 </resources>

@@ -2659,4 +2659,9 @@ Language: ko_KR
     <string name="onboarding_language_offer_line">휴대전화 언어에서는 음성을 사용할 수 없습니다. 다음 언어 중 하나로 음성을 사용할까요?</string>
     <string name="onboarding_language_offer_title">음성 언어 선택</string>
 
+    <string name="onboarding_guided_try_title">음성을 사용해 보세요</string>
+    <string name="onboarding_guided_try_instruction">이어폰을 착용하고 “Auris, 일시정지”라고 말해 보세요.</string>
+    <string name="onboarding_guided_try_waiting">이어폰이나 헤드셋을 기다리는 중…</string>
+    <string name="onboarding_guided_try_listening">듣고 있어요…</string>
+    <string name="onboarding_guided_try_confirmed">잘 작동해요. 언제든지 “Auris”라고 말해 질문하세요.</string>
 </resources>

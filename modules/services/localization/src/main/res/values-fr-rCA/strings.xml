@@ -2699,4 +2699,9 @@ Language: fr
     <string name="onboarding_language_offer_line">La voix n\'est pas disponible dans la langue de votre téléphone. Utiliser la voix dans une de ces langues ?</string>
     <string name="onboarding_language_offer_title">Choisir une langue de voix</string>
 
+    <string name="onboarding_guided_try_title">Essaie ta voix</string>
+    <string name="onboarding_guided_try_instruction">Mets tes écouteurs et dis : « Auris, pause. »</string>
+    <string name="onboarding_guided_try_waiting">En attente de tes écouteurs ou de ton casque…</string>
+    <string name="onboarding_guided_try_listening">Écoute en cours…</string>
+    <string name="onboarding_guided_try_confirmed">Ça marche. Dis « Auris » à tout moment pour demander.</string>
 </resources>

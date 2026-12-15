@@ -2700,4 +2700,9 @@ Language: it
     <string name="onboarding_next">Avanti</string>
     <string name="onboarding_language_offer_title">Scegli una lingua vocale</string>
 
+    <string name="onboarding_guided_try_title">Prova la voce</string>
+    <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">In attesa degli auricolari o del cuffietto…</string>
+    <string name="onboarding_guided_try_listening">In ascolto…</string>
+    <string name="onboarding_guided_try_confirmed">Funziona. Di\' “Auris” quando vuoi chiedere.</string>
 </resources>

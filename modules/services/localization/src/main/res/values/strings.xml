@@ -3156,5 +3156,10 @@
     <string name="onboarding_mic_privacy_continue">Continue</string>
     <string name="onboarding_sign_in_to_ask">Sign in to ask</string>
     <string name="onboarding_language_offer_title">Choose a voice language</string>
+    <string name="onboarding_guided_try_title">Try your voice</string>
+    <string name="onboarding_guided_try_instruction">Put your earbuds in and say: \u201cAuris, pause.\u201d</string>
+    <string name="onboarding_guided_try_waiting">Waiting for your earbuds or headset…</string>
+    <string name="onboarding_guided_try_listening">Listening…</string>
+    <string name="onboarding_guided_try_confirmed">It works. Say \u201cAuris\u201d any time to ask.</string>
     <string name="onboarding_language_offer_line">Voice isn\u2019t available in your phone\u2019s language. Use voice in one of these languages?</string>
 </resources>

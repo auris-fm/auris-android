@@ -2701,4 +2701,9 @@ Language: sv_SE
     <string name="onboarding_language_offer_line">Rösten är inte tillgänglig på telefonens språk. Använda rösten på något av dessa språk?</string>
     <string name="onboarding_language_offer_title">Välj röstspråk</string>
 
+    <string name="onboarding_guided_try_title">Prova din röst</string>
+    <string name="onboarding_guided_try_instruction">Sätt på dig hörlurarna och säg: ”Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">Väntar på dina hörlurar eller headset…</string>
+    <string name="onboarding_guided_try_listening">Lyssnar…</string>
+    <string name="onboarding_guided_try_confirmed">Det fungerar. Säg ”Auris” när du vill fråga något.</string>
 </resources>

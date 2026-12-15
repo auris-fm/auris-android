@@ -2837,4 +2837,9 @@ Language: ar
     <string name="onboarding_language_offer_line">الصوت غير متاح بلغة هاتفك. استخدام الصوت بإحدى هذه اللغات؟</string>
     <string name="onboarding_language_offer_title">اختر لغة الصوت</string>
 
+    <string name="onboarding_guided_try_title">جرّب صوتك</string>
+    <string name="onboarding_guided_try_instruction">ضع سماعاتك وقل: “Auris، إيقاف مؤقت.”</string>
+    <string name="onboarding_guided_try_waiting">في انتظار سماعاتك…</string>
+    <string name="onboarding_guided_try_listening">أستمع…</string>
+    <string name="onboarding_guided_try_confirmed">إنها تعمل. قل “Auris” في أي وقت لتسأل.</string>
 </resources>

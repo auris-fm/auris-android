@@ -1408,4 +1408,9 @@ Language: nb_NO
     <string name="onboarding_language_offer_line">Stemmen er ikke tilgjengelig på telefonens språk. Bruke stemmen på ett av disse språkene?</string>
     <string name="onboarding_language_offer_title">Velg stemmespråk</string>
 
+    <string name="onboarding_guided_try_title">Prøv stemmen din</string>
+    <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
+    <string name="onboarding_guided_try_waiting">Venter på ørepluggene eller headsettet ditt…</string>
+    <string name="onboarding_guided_try_listening">Lytter…</string>
+    <string name="onboarding_guided_try_confirmed">Det fungerer. Si “Auris” når du vil spørre.</string>
 </resources>

@@ -2673,4 +2673,9 @@ Language: el_GR
     <string name="onboarding_language_offer_line">Η φωνή δεν είναι διαθέσιμη στη γλώσσα του τηλεφώνου σου. Να χρησιμοποιηθεί φωνή σε μία από αυτές τις γλώσσες;</string>
     <string name="onboarding_language_offer_title">Επιλέξτε γλώσσα φωνής</string>
 
+    <string name="onboarding_guided_try_title">Δοκίμασε τη φωνή σου</string>
+    <string name="onboarding_guided_try_instruction">Βάλε τα ακουστικά σου και πες: “Auris, παύση.”</string>
+    <string name="onboarding_guided_try_waiting">Αναμονή για τα ακουστικά σου…</string>
+    <string name="onboarding_guided_try_listening">Ακούω…</string>
+    <string name="onboarding_guided_try_confirmed">Λειτουργεί. Πες “Auris” όποτε θέλεις να ρωτήσεις.</string>
 </resources>

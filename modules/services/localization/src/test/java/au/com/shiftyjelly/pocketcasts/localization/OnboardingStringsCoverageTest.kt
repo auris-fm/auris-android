@@ -39,6 +39,11 @@ class OnboardingStringsCoverageTest {
         "onboarding_sign_in_to_ask",
         "onboarding_language_offer_line",
         "onboarding_language_offer_title",
+        "onboarding_guided_try_title",
+        "onboarding_guided_try_instruction",
+        "onboarding_guided_try_waiting",
+        "onboarding_guided_try_listening",
+        "onboarding_guided_try_confirmed",
     )
 
     /** Locale folders that carry real translations (English falls back to

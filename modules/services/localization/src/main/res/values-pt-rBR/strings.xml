@@ -2701,4 +2701,9 @@ Language: pt_BR
     <string name="onboarding_language_offer_line">A voz não está disponível no idioma do seu telefone. Usar a voz em um destes idiomas?</string>
     <string name="onboarding_language_offer_title">Escolha um idioma de voz</string>
 
+    <string name="onboarding_guided_try_title">Experimente sua voz</string>
+    <string name="onboarding_guided_try_instruction">Coloque seus fones e diga: “Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">Aguardando seus fones ou headset…</string>
+    <string name="onboarding_guided_try_listening">Ouvindo…</string>
+    <string name="onboarding_guided_try_confirmed">Funcionou. Diga “Auris” quando quiser perguntar.</string>
 </resources>

@@ -72,7 +72,8 @@ APPS_APP = 'app'
 APPS_AUTOMOTIVE = 'automotive'
 APPS_TV = 'tv'
 APPS_WEAR = 'wear'
-APPS = [APPS_APP, APPS_AUTOMOTIVE, APPS_WEAR, APPS_TV].freeze
+# Auris ships the phone app only; the automotive/tv/wear modules are excluded from the build.
+APPS = [APPS_APP].freeze
 
 UPLOAD_TO_PLAY_STORE_JSON_KEY = File.join(PROJECT_ROOT_FOLDER, 'google-upload-credentials.json')
 UPLOAD_TO_PLAY_STORE_COMMON_OPTIONS = {
@@ -731,18 +732,6 @@ platform :android do
     { app: '📱 Mobile', wear: '⌚ Wear', automotive: '🚗 Automotive', tv: '📺 TV' }.fetch(key, '❔ Unknown')
   end
 
-  def apk_metadata_for_comment(apk_path:)
-    metadata_path = File.join(File.dirname(apk_path), 'output-metadata.json')
-    metadata = JSON.parse(File.read(metadata_path))
-    apk_metadata = metadata.fetch('elements').find { |element| element['outputFile'] == File.basename(apk_path) }
-    UI.user_error!("No metadata for '#{File.basename(apk_path)}' in '#{metadata_path}'.") unless apk_metadata
-
-    {
-      'Build Number' => apk_metadata.fetch('versionCode'),
-      'Version' => apk_metadata.fetch('versionName'),
-      'Application ID' => metadata.fetch('applicationId')
-    }.transform_values { |value| "<code>#{CGI.escapeHTML(value.to_s)}</code>" }
-  end
 
   #####################################################################################
   # Private lanes

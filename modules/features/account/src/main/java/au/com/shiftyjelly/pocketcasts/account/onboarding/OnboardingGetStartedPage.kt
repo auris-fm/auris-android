@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.Text
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +40,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.shiftyjelly.pocketcasts.account.R
@@ -205,11 +208,23 @@ private fun Content(
                     )
                 }
 
-                HorizontalLogo(
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .height(28.dp),
-                )
+                if (flow is OnboardingFlow.InitialOnboarding) {
+                    // The intro flow shows the Auris wordmark text; the repo has no
+                    // Auris logo asset yet (the shared HorizontalLogo is the Pocket
+                    // Casts mark). Swap in the asset when design supplies it.
+                    Text(
+                        text = "Auris",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.W700,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                } else {
+                    HorizontalLogo(
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .height(28.dp),
+                    )
+                }
 
                 Spacer(Modifier.weight(1f))
             }

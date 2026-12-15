@@ -27,6 +27,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
+import au.com.shiftyjelly.pocketcasts.compose.components.TextH10
+import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
@@ -103,14 +105,23 @@ fun OnboardingMicPrivacyPage(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp),
     ) {
-        Spacer(Modifier.height(48.dp))
-        Text(stringResource(L10nR.string.onboarding_mic_privacy_title), textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        Text(stringResource(L10nR.string.onboarding_mic_privacy_on_device))
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(L10nR.string.onboarding_mic_privacy_cloud))
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(L10nR.string.onboarding_mic_privacy_earbuds))
+        Spacer(Modifier.height(64.dp))
+        // Styled like the other intro steps: H10 title in the normal text
+        // colour, body paragraphs in the normal text colour, content balanced
+        // vertically (review of the first device run).
+        TextH10(
+            text = stringResource(L10nR.string.onboarding_mic_privacy_title),
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .fillMaxWidth(),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(32.dp))
+        TextP40(stringResource(L10nR.string.onboarding_mic_privacy_on_device))
+        Spacer(Modifier.height(16.dp))
+        TextP40(stringResource(L10nR.string.onboarding_mic_privacy_cloud))
+        Spacer(Modifier.height(16.dp))
+        TextP40(stringResource(L10nR.string.onboarding_mic_privacy_earbuds))
 
         Spacer(Modifier.weight(1f))
 

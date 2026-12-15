@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
@@ -41,11 +43,14 @@ fun OnboardingLaunchPage(
     }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            HorizontalLogo(
-                modifier = Modifier.height(28.dp),
+            // Auris wordmark text: the repo has no Auris logo asset yet (the
+            // shared HorizontalLogo is the Pocket Casts mark). Swap in the asset
+            // when design supplies it.
+            Text(
+                text = "Auris",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.W700,
             )
-            Spacer(Modifier.height(16.dp))
-            Text("Auris")
         }
     }
 }

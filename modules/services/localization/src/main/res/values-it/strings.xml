@@ -2679,5 +2679,12 @@ Language: it
     <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
     <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
+    <string name="onboarding_mic_privacy_title">Microfono e privacy</string>
+    <string name="onboarding_mic_privacy_on_device">Il riconoscimento vocale avviene sul tuo telefono.</string>
+    <string name="onboarding_mic_privacy_cloud">Una domanda che richiede il cloud invia il suo testo e cosa è in riproduzione — mai l\'audio.</string>
+    <string name="onboarding_mic_privacy_earbuds">La funzione vocale funziona con cuffie o auricolari inseriti.</string>
+    <string name="onboarding_mic_privacy_continue">Continua</string>
+    <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
+    <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>
     <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
 </resources>

@@ -123,7 +123,6 @@ Language: sv_SE
     <string name="bookmark_edit_transcript_selection">Vald passage: %1$s</string>
     <string name="removed_from_playlist_feedback">Togs bort från spellista</string>
     <string name="bookmark_adding_transcript">Lägger till kopia …</string>
-    <string name="settings_app_icon_updated_message_v2">Det kan ta några minuter innan den här nya ikonen visas. Lägg till Pocket Casts igen från skärmen med alla appar om genvägen på startskärmen försvinner.</string>
     <string name="go_to_episode">Gå till avsnitt</string>
     <string name="smart_bookmarks_upsell_title">Spara de delar som är värda att behålla</string>
     <string name="smart_bookmarks_upsell_message">Ett tryck. Namnet är satt, och orden följer med.</string>
@@ -816,7 +815,6 @@ Language: sv_SE
     <string name="winback_offer_differnt_plan_description">Hitta rätt paket för dig.</string>
     <string name="winback_offer_differnt_plan_title">Letar du efter ett annat paket?</string>
     <string name="winback_offer_free_offer_button_label">Utnyttja erbjudande</string>
-    <string name="settings_app_icon_pride">Pride</string>
     <string name="manage_download_dismiss_content_description">Hantera nedladdning, banner, avfärda</string>
     <string name="dismiss_manage_download_banner">Avfärda</string>
     <string name="up_next_shuffle_enable_confirmation_message">Slumpmässig uppspelning är på. Avsnitten kommer att spelas upp i slumpmässig ordning.</string>
@@ -1178,10 +1176,6 @@ Language: sv_SE
     <string name="settings_take_me_there">Ta mig dit</string>
     <string name="settings_forums_description">Gå till Pocket Casts-forumen (%1$s), där vårt supportteam kan hjälpa dig.</string>
     <string name="settings_forums">Pocket Casts-forumen</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
     <string name="profile_upgrade_to_patron">Uppgradera till Patron</string>
     <string name="onboarding_plus_subscribe">Prenumerera på Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">Prenumerera på Pocket Casts Patron</string>
@@ -1404,7 +1398,6 @@ Language: sv_SE
     <string name="must_provide_filter_name">Spellistans namn måste anges</string>
     <string name="no_episodes_in_filter_x">Inga avsnitt i spellistan %1$s</string>
     <string name="filter_x_not_found">Spellistan %1$s hittades inte</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="end_of_year_launch_modal_summary">Se dina favoritpodcasts och -kategorier, lyssningsstatistik med mera. Dela med vänner och berätta om dina favoritkreatörer.</string>
     <string name="end_of_year_launch_modal_primary_button_title">Visa min uppspelning 2025</string>
     <string name="settings_show_played_summary">Avsnitt som du har spelat klart kommer fortfarande att visas</string>
@@ -1650,16 +1643,9 @@ Language: sv_SE
     <string name="plus_renews_automatically_yearly">Förnyas automatiskt årligen</string>
     <string name="settings_theme_classic">Klassisk</string>
     <string name="settings_theme_dark">Mörk</string>
-    <string name="settings_app_icon_default">Standard</string>
-    <string name="settings_app_icon_electric_blue">Elektrisk blå</string>
-    <string name="settings_app_icon_electric_pink">Elektrisk rosa</string>
     <string name="settings_theme_indigo">Indigo</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">Radioaktivitet</string>
-    <string name="settings_app_icon_red_velvet">Röd sammet</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon_round_dark">Rund mörk</string>
-    <string name="settings_app_icon_round_light">Rund ljus</string>
     <string name="settings_app_icon">App-ikon</string>
     <string name="settings_podcast_artwork">Podcastomslag</string>
     <string name="settings_theme">Tema</string>
@@ -1890,9 +1876,6 @@ Language: sv_SE
     <string name="settings_auto_archive_inactive">Arkivera inaktiva avsnitt</string>
     <string name="settings_auto_archive_episode_limit">Avsnittsgräns</string>
     <string name="settings_apply_group_by">Vill du ändra så att alla dina befintliga podcasts grupperas som %s?</string>
-    <string name="settings_app_icon_updated">Ikon uppdaterad</string>
-    <string name="settings_app_icon_title">Rubrik</string>
-    <string name="settings_app_icon_image">ikonbild</string>
     <string name="plus_best_value">MEST PRISVÄRT</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Uppgradera till Pocket Casts Plus</string>
     <string name="plus_trial_finished_locked">Åtkomst till Pocket Casts Plus-funktioner kommer att låsas</string>

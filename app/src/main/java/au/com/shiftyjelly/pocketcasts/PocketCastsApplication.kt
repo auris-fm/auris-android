@@ -45,7 +45,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.shared.AppLifecycleObserver
 import au.com.shiftyjelly.pocketcasts.shared.DownloadStatisticsReporter
-import au.com.shiftyjelly.pocketcasts.ui.helper.AppIcon
 import au.com.shiftyjelly.pocketcasts.utils.ChainedExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.TimberDebugTree
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
@@ -112,8 +111,6 @@ class PocketCastsApplication :
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
     @Inject lateinit var userEpisodeManager: UserEpisodeManager
-
-    @Inject lateinit var appIcon: AppIcon
 
     @Inject @ProcessLifecycle
     lateinit var processLifecycleOwner: LifecycleOwner
@@ -269,16 +266,6 @@ class PocketCastsApplication :
         )
     }
 
-    private fun applySelectedAppIconWhenBackgrounded() {
-        processLifecycleOwner.lifecycle.addObserver(
-            object : DefaultLifecycleObserver {
-                override fun onStop(owner: LifecycleOwner) {
-                    appIcon.enableSelectedAlias(appIcon.activeAppIcon)
-                }
-            },
-        )
-    }
-
     private fun setupApp() {
         LogBuffer.i("Application", "App started. ${settings.getVersion()} (${settings.getVersionCode()})")
 
@@ -295,7 +282,6 @@ class PocketCastsApplication :
         }
 
         runBlocking {
-            applySelectedAppIconWhenBackgrounded()
             refreshWhatsNewWhenForegrounded()
 
             notificationHelper.setupNotificationChannels()

@@ -123,7 +123,6 @@ Language: ca
     <string name="bookmark_edit_transcript_selection">Fragment seleccionat: %1$s</string>
     <string name="removed_from_playlist_feedback">S\'ha tret de la llista de reproducció</string>
     <string name="bookmark_adding_transcript">S\'està afegint la transcripció…</string>
-    <string name="settings_app_icon_updated_message_v2">La icona nova pot trigar uns minuts a aparèixer. Si la drecera de la pantalla d\'inici desapareix, torna a afegir Pocket Casts des de la pantalla de totes les aplicacions.</string>
     <string name="go_to_episode">Ves a l\'episodi</string>
     <string name="smart_bookmarks_upsell_message">Un sol toc. Ja té nom i inclou el text.</string>
     <string name="smart_bookmarks_upsell_title">Desa les parts que val la pena conservar</string>
@@ -816,7 +815,6 @@ Language: ca
     <string name="winback_offer_differnt_plan_description">Troba el pla que s\'adequa per a tu.</string>
     <string name="winback_offer_differnt_plan_title">Busques un pla diferent?</string>
     <string name="winback_offer_free_offer_button_label">Reclama l\'oferta</string>
-    <string name="settings_app_icon_pride">Orgull</string>
     <string name="manage_download_dismiss_content_description">Gestiona el descartament dels bàners de descàrrega</string>
     <string name="dismiss_manage_download_banner">Descarta</string>
     <string name="up_next_shuffle_enable_confirmation_message">La reproducció aleatòria està activada. Els episodis es reproduiran en un ordre aleatori.</string>
@@ -1175,10 +1173,6 @@ Language: ca
     <string name="player_effects_trim_level_down">Abaixa el nivell de retall</string>
     <string name="player_effects_trim_level_up">Apuja el nivell de retall</string>
     <string name="profile_hi">Hola, %s</string>
-    <string name="settings_app_icon_patron_chrome">Patron Cromat</string>
-    <string name="settings_app_icon_patron_dark">Patron Fosc</string>
-    <string name="settings_app_icon_patron_glow">Patron Clar</string>
-    <string name="settings_app_icon_patron_round">Patron Rodó</string>
     <string name="settings_take_me_there">Porta-m’hi</string>
     <string name="settings_forums">Fòrums de Pocket Casts</string>
     <string name="settings_forums_description">Ves als fòrums de Pocket Casts (%1$s) on el nostre equip de suport et pot ajudar.</string>
@@ -1404,7 +1398,6 @@ Language: ca
     <string name="chapter_to_skip_to_not_valid">Capítol per a saltar a %1$s no vàlid</string>
     <string name="playback_command">Ordre de reproducció</string>
     <string name="command_x_not_valid">Ordre %1$s no vàlida</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="end_of_year_launch_modal_summary">Consulta quins han estat els pòdcasts i les categories que més has escoltat, les estadístiques d\'escolta i molt més. Comparteix-ho amb els teus amics i fes que tothom sàpiga quins són els teus creadors favorits!</string>
     <string name="end_of_year_launch_modal_primary_button_title">Mostra la meva reproducció del 2025</string>
     <string name="settings_show_played_summary">Els episodis que has acabat d\'escoltar es seguiran mostrant</string>
@@ -1655,13 +1648,6 @@ Language: ca
     <string name="plus_year">any</string>
     <string name="plus_yearly">Per any</string>
     <string name="settings_app_icon">Icona de l\'aplicació</string>
-    <string name="settings_app_icon_default">Predeterminat</string>
-    <string name="settings_app_icon_electric_blue">Blau elèctric</string>
-    <string name="settings_app_icon_electric_pink">Rosat elèctric</string>
-    <string name="settings_app_icon_plus">Plus</string>
-    <string name="settings_app_icon_red_velvet">Vellut vermell</string>
-    <string name="settings_app_icon_round_dark">Arrodonit fosc</string>
-    <string name="settings_app_icon_round_light">Arrodonit clar</string>
     <string name="settings_apply_to_existing_podcasts">Ho aplico a tots els pòdcasts actuals?</string>
     <string name="settings_auto_archive_no_starred_summary">Els episodis destacats no s\'arxivaran</string>
     <string name="settings_auto_archive_starred_summary">Els episodis destacats s\'arxivaran automàticament</string>
@@ -1798,8 +1784,6 @@ Language: ca
     <string name="settings_auto_archive_limit_5">Els 5 episodis més recents</string>
     <string name="settings_auto_archive_limit_2">Els 2 episodis més recents</string>
     <string name="settings_auto_archive_limit_10">Els 10 episodis més recents</string>
-    <string name="settings_app_icon_title">Títol</string>
-    <string name="settings_app_icon_image">imatge de la icona</string>
     <string name="plus_best_value">LA MILLOR OFERTA</string>
     <string name="plus_trial_finished_locked">L\'accés a les funcions de Pocket Casts Plus estarà bloquejat</string>
     <string name="plus_trial_finished_files_removed">Els fitxers pujats al teu compte seran eliminats després d\'una setmana</string>
@@ -1844,7 +1828,6 @@ Language: ca
     <string name="settings_apply_group_by">Vols canviar tots els pòdcasts actuals i que s\'agrupin per %s?</string>
     <string name="settings_apply_archived_show">Vols canviar tots els teus pòdcasts actuals i que es mostrin els arxivats?</string>
     <string name="settings_apply_archived_hide">Vols canviar tots els teus pòdcasts actuals i que s\'amaguin els arxivats?</string>
-    <string name="settings_app_icon_updated">Icona actualitzada</string>
     <string name="settings_storage_move_message">Es mouran els fitxers de pòdcast existents a aquesta nova ubicació.</string>
     <string name="settings_storage_folder_write_failed">No es pot afegir res a aquesta carpeta ni modificar-la.</string>
     <string name="settings_storage_folder_not_found">No és possible trobar o crear la carpeta.</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Pocket Casts</string>
+    <string name="app_name" translatable="false">Auris</string>
     <string name="pocket_casts" translatable="false">@string/app_name</string>
     <string name="pocket_casts_plus" translatable="false">Pocket Casts Plus</string>
     <string name="pocket_casts_plus_short" translatable="false">Plus</string>
@@ -1563,11 +1563,6 @@
 
     <string name="settings">Settings</string>
     <string name="settings_app_icon">App Icon</string>
-    <string name="settings_app_icon_image">icon image</string>
-    <string name="settings_app_icon_ok" translatable="false">@string/ok</string>
-    <string name="settings_app_icon_title">Title</string>
-    <string name="settings_app_icon_updated">Icon updated</string>
-    <string name="settings_app_icon_updated_message_v2">This new icon may take a few minutes to appear. If your Home screen shortcut disappears, add Pocket Casts again from your all apps screen.</string>
     <string name="settings_apply_archived_hide">Would you like to change all your existing podcasts to hide archived?</string>
     <string name="settings_apply_archived_show">Would you like to change all your existing podcasts to show archived?</string>
     <string name="settings_apply_group_by">Would you like to change all your existing podcasts to be grouped by %s?</string>
@@ -1976,25 +1971,6 @@
     <string name="settings_theme_electricity">Electricity</string>
     <string name="settings_theme_classic">Classic</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
-    <string name="settings_app_icon_default">Default</string>
-    <string name="settings_app_icon_dark" translatable="false">@string/settings_theme_dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_indigo" translatable="false">@string/settings_theme_indigo</string>
-    <string name="settings_app_icon_rose" translatable="false">@string/settings_theme_rose</string>
-    <string name="settings_app_icon_pocket_cats" translatable="false">Pocket Cats</string>
-    <string name="settings_app_icon_red_velvet">Red Velvet</string>
-    <string name="settings_app_icon_pride">Pride</string>
-    <string name="settings_app_icon_plus">Plus</string>
-    <string name="settings_app_icon_classic" translatable="false">@string/settings_theme_classic</string>
-    <string name="settings_app_icon_electric_blue">Electric Blue</string>
-    <string name="settings_app_icon_electric_pink">Electric Pink</string>
-    <string name="settings_app_icon_radioactivity" translatable="false">@string/settings_theme_radioactivity</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
-    <string name="settings_app_icon_patron_chrome">Patron Chrome</string>
-    <string name="settings_app_icon_patron_round">Patron Round</string>
-    <string name="settings_app_icon_patron_glow">Patron Glow</string>
-    <string name="settings_app_icon_patron_dark">Patron Dark</string>
     <string name="settings_support_please_wait">Please wait just a moment while we collect details to help our support team</string>
     <string name="settings_no_email_app_title">Unable to email</string>
     <string name="settings_no_email_app">Please check you have an email app installed.</string>

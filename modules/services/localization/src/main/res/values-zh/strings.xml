@@ -123,7 +123,6 @@ Language: zh_CN
     <string name="bookmark_edit_transcript_selection">所选段落：%1$s</string>
     <string name="removed_from_playlist_feedback">已从播放列表中移除</string>
     <string name="bookmark_adding_transcript">正在添加文字转录稿…</string>
-    <string name="settings_app_icon_updated_message_v2">此新图标可能需要几分钟时间才能显示。 如果您的主屏幕快捷键消失，请从“所有应用程序”屏幕中重新添加 Pocket Casts。</string>
     <string name="go_to_episode">转到剧集</string>
     <string name="smart_bookmarks_upsell_message">轻点一下。 名字一经确定，相关词语便随之而来。</string>
     <string name="smart_bookmarks_upsell_title">保留值得保留的部分</string>
@@ -816,7 +815,6 @@ Language: zh_CN
     <string name="winback_offer_differnt_plan_description">找到适合您的套餐。</string>
     <string name="winback_offer_differnt_plan_title">想换个套餐？</string>
     <string name="winback_offer_free_offer_button_label">领取优惠</string>
-    <string name="settings_app_icon_pride">骄傲</string>
     <string name="manage_download_dismiss_content_description">管理下载横幅关闭</string>
     <string name="dismiss_manage_download_banner">忽略</string>
     <string name="up_next_shuffle_enable_confirmation_message">随机播放功能已启用。 剧集将按随机顺序播放。</string>
@@ -1178,10 +1176,6 @@ Language: zh_CN
     <string name="settings_take_me_there">前往</string>
     <string name="settings_forums_description">请前往 Pocket Casts 论坛 (%1$s)，在那里我们的支持团队可以帮助您。</string>
     <string name="settings_forums">Pocket Casts 论坛</string>
-    <string name="settings_app_icon_patron_dark">Patron 深色</string>
-    <string name="settings_app_icon_patron_glow">Patron 亮色</string>
-    <string name="settings_app_icon_patron_round">Patron 圆形</string>
-    <string name="settings_app_icon_patron_chrome">Patron 铬黄色</string>
     <string name="profile_upgrade_to_patron">升级至 Patron</string>
     <string name="onboarding_plus_subscribe">订阅 Pocket Casts Plus</string>
     <string name="onboarding_patron_subscribe">订阅 Pocket Casts Patron</string>
@@ -1405,7 +1399,6 @@ Language: zh_CN
     <string name="filter_x_not_found">未找到播放列表 %1$s</string>
     <string name="must_provide_filter_name">必须提供播放列表名称</string>
     <string name="end_of_year_launch_modal_summary">查看您的热门播客、分类、收听统计数据等。 分享给朋友，告诉他们您最喜欢的创作者！</string>
-    <string name="settings_app_icon_halloween">万圣节</string>
     <string name="end_of_year_launch_modal_primary_button_title">查看我的 2025 年播放记录</string>
     <string name="settings_show_played_summary">您已播放完的剧集仍会显示</string>
     <string name="settings_show_played">显示已播放的剧集</string>
@@ -1649,16 +1642,9 @@ Language: zh_CN
     <string name="plus_renews_automatically_monthly">每月自动续订</string>
     <string name="plus_renews_automatically_yearly">每年自动续订</string>
     <string name="settings_theme_classic">Classic</string>
-    <string name="settings_app_icon_default">Default</string>
-    <string name="settings_app_icon_electric_blue">Electric Blue</string>
-    <string name="settings_app_icon_electric_pink">Electric Pink</string>
     <string name="settings_theme_indigo">Indigo</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_radioactivity">Radioactivity</string>
-    <string name="settings_app_icon_red_velvet">Red Velvet</string>
     <string name="settings_theme_rose">Rosé</string>
-    <string name="settings_app_icon_round_dark">Round Dark</string>
-    <string name="settings_app_icon_round_light">Round Light</string>
     <string name="settings_app_icon">App 图标</string>
     <string name="settings_podcast_artwork">播客插图</string>
     <string name="settings_theme">主题</string>
@@ -1901,9 +1887,6 @@ Language: zh_CN
     <string name="settings_apply_group_by">是否要将所有现有播客更改为按%s分组？</string>
     <string name="settings_apply_archived_show">是否要将所有现有播客更改为显示已存档的剧集？</string>
     <string name="settings_apply_archived_hide">是否要将所有现有播客更改为隐藏已存档的剧集？</string>
-    <string name="settings_app_icon_updated">图标已更新</string>
-    <string name="settings_app_icon_title">标题</string>
-    <string name="settings_app_icon_image">图标图像</string>
     <string name="plus_best_value">最佳值</string>
     <string name="plus_upgrade_to_pocket_casts_plus">升级到 Pocket Casts Plus</string>
     <string name="plus_trial_finished_locked">对 Pocket Casts Plus 功能的访问将被锁定</string>

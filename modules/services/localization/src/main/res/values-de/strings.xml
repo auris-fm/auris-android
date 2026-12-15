@@ -123,7 +123,6 @@ Language: de
     <string name="bookmark_edit_transcript_selection">Ausgewählte Passage: %1$s</string>
     <string name="removed_from_playlist_feedback">Aus Playlist entfernt</string>
     <string name="bookmark_adding_transcript">Transkript wird hinzugefügt …</string>
-    <string name="settings_app_icon_updated_message_v2">Es kann ein paar Minuten dauern, bis dieses neue Icon angezeigt wird. Wenn die Verknüpfung auf deinem Startbildschirm ausgeblendet wird, füge Pocket Casts erneut über den Bildschirm „Alle Apps“ hinzu.</string>
     <string name="go_to_episode">Zur Folge</string>
     <string name="smart_bookmarks_upsell_message">Einmal tippen. Und es wird nach dem gesprochenen Text benannt.</string>
     <string name="smart_bookmarks_upsell_title">Wichtige Teile aufbewahren</string>
@@ -816,7 +815,6 @@ Language: de
     <string name="winback_offer_differnt_plan_description">Finde deinen passenden Tarif.</string>
     <string name="winback_offer_differnt_plan_title">Du suchst nach einem anderen Tarif?</string>
     <string name="winback_offer_free_offer_button_label">Angebot nutzen</string>
-    <string name="settings_app_icon_pride">Pride</string>
     <string name="manage_download_dismiss_content_description">Banner zum Verwalten von Downloads schließen</string>
     <string name="dismiss_manage_download_banner">Verwerfen</string>
     <string name="up_next_shuffle_enable_confirmation_message">„Mischen“ ist aktiviert. Folgen werden in zufälliger Reihenfolge wiedergegeben.</string>
@@ -1178,10 +1176,6 @@ Language: de
     <string name="settings_take_me_there">Aufrufen</string>
     <string name="settings_forums_description">Bitte besuche die Pocket Casts-Foren (%1$s), wo du Hilfe von unserem Support-Team erhalten kannst.</string>
     <string name="settings_forums">Pocket Casts-Foren</string>
-    <string name="settings_app_icon_patron_dark">Patron dunkel</string>
-    <string name="settings_app_icon_patron_glow">Patron leuchtend</string>
-    <string name="settings_app_icon_patron_round">Patron rund</string>
-    <string name="settings_app_icon_patron_chrome">Patron chromiert</string>
     <string name="profile_upgrade_to_patron">Upgrade auf Patron durchführen </string>
     <string name="onboarding_plus_subscribe">Pocket Casts Plus abonnieren</string>
     <string name="onboarding_patron_subscribe">Pocket Casts Patron abonnieren</string>
@@ -1405,7 +1399,6 @@ Language: de
     <string name="filter_x_not_found">Playlist „%1$s“ nicht gefunden</string>
     <string name="must_provide_filter_name">Playlist-Name erforderlich</string>
     <string name="end_of_year_launch_modal_summary">Schau dir deine Top-Podcasts, Kategorien, Hörstatistiken und mehr an. Teile es mit Freunden und nenne deine bevorzugten Ersteller!</string>
-    <string name="settings_app_icon_halloween">Halloween</string>
     <string name="end_of_year_launch_modal_primary_button_title">Meine Wiedergabeliste 2025 anzeigen</string>
     <string name="settings_show_played_summary">Folgen, die du bereits abgespielt hast, werden weiterhin angezeigt</string>
     <string name="settings_show_played">Abgespielte Folgen anzeigen</string>
@@ -1649,9 +1642,7 @@ Language: de
     <string name="plus_renews_automatically_monthly">Wird jeden Monat automatisch verlängert</string>
     <string name="plus_renews_automatically_yearly">Wird jedes Jahr automatisch verlängert</string>
     <string name="settings_theme_dark">Dunkel</string>
-    <string name="settings_app_icon_default">Standard</string>
     <string name="settings_theme_indigo">Indigo</string>
-    <string name="settings_app_icon_plus">Plus</string>
     <string name="settings_theme_rose">Rosé</string>
     <string name="settings_app_icon">App-Icon</string>
     <string name="settings_theme">Theme</string>
@@ -1826,9 +1817,6 @@ Language: de
     <string name="settings_auto_archive_inactive_1_week">Nach 1 Woche</string>
     <string name="settings_auto_archive_inactive">Inaktive Folgen archivieren</string>
     <string name="settings_apply_archived_hide">Sollen alle deine vorhandenen Podcasts jetzt archiviert und ausgeblendet werden?</string>
-    <string name="settings_app_icon_updated">Icon aktualisiert</string>
-    <string name="settings_app_icon_title">Titel</string>
-    <string name="settings_app_icon_image">Icon-Bild</string>
     <string name="plus_best_value">BESTES PREIS-LEISTUNGSVERHÄLTNIS</string>
     <string name="plus_upgrade_to_pocket_casts_plus">Auf Pocket Casts Plus upgraden</string>
     <string name="plus_trial_finished_locked">Der Zugriff auf Pocket Casts Plus-Funktionen wird gesperrt</string>
@@ -1862,9 +1850,6 @@ Language: de
     <string name="settings_theme_radioactivity">Radioaktivität</string>
     <string name="settings_use_android_light_dark_mode">Android Light Mode/Dark Mode verwenden</string>
     <string name="settings_theme_classic">Klassisch</string>
-    <string name="settings_app_icon_red_velvet">Roter Samt</string>
-    <string name="settings_app_icon_round_dark">Rund dunkel</string>
-    <string name="settings_app_icon_round_light">Rund hell</string>
     <string name="settings_notification_hide_on_pause">Wiedergabe-Benachrichtigung beim Pausieren ausblenden</string>
     <string name="settings_podcast_artwork">Podcast-Covers</string>
     <string name="settings_show_artwork">Podcast-Cover auf Sperrbildschirm anzeigen</string>
@@ -1915,8 +1900,6 @@ Language: de
     <string name="settings_refresh_artwork_message">Pocket Casts aktualisiert jetzt alle deine Podcast-Bilder. Das geschieht im Hintergrund und kann ein wenig dauern.</string>
     <string name="settings_stats_funny_babies">In dieser Zeit haben %1$,.0f Babys das Licht der Welt erblickt. Rabääh!</string>
     <string name="settings_playback_resumption_summary">Wenn diese Funktion aktiviert ist, springt Pocket Casts in der fortgesetzten Folge ein Stück zurück, damit du leichter den Anschluss findest.</string>
-    <string name="settings_app_icon_electric_pink">Elektrisch pink</string>
-    <string name="settings_app_icon_electric_blue">Elektrisch blau</string>
     <string name="plus_slash_month">%s/Monat</string>
     <string name="settings_notification_vibrate_never">Nie</string>
     <string name="settings_logs">Protokolle</string>

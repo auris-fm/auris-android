@@ -38,6 +38,7 @@ class ModelDownloadService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var progressRelay: DownloadProgressNotificationRelay? = null
     private lateinit var notificationManager: NotificationManager
+    @Volatile private var stopped = false
 
     override fun onCreate() {
         super.onCreate()
@@ -66,52 +67,31 @@ class ModelDownloadService : JobService() {
             notificationFor = notifications::notificationFor,
             post = { notificationManager.notify(NOTIFICATION_ID, it) },
         ).also { it.start() }
+        val work = DownloadJobWork<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend> { stopped }
         scope.launch {
-            try {
-                val backend = asrBackendSelector.select()
-                if (backend == null) {
-                    // Unsupported language: nothing to download (the spec's launch rule).
-                    finish(notificationManager, params, reschedule = false)
-                    return@launch
-                }
-                // The ASR model set first, then the LFM router model, then the translation
-                // model (where the language uses one); each file resumes where it stopped and
-                // its progress flows through [modelManager.downloadState].
-                val asrResult = modelManager.ensureModel(backend.requiredModel)
-                if (asrResult.isFailure) {
-                    controller.onFailed(asrResult.exceptionOrNull()?.message ?: "download failed")
-                    finish(notificationManager, params, reschedule = true) // exponential backoff reruns the job
-                    return@launch
-                }
-                val lfm = modelManager.ensureLfmModel()
-                if (lfm.isFailure) {
-                    controller.onFailed(lfm.exceptionOrNull()?.message ?: "LFM download failed")
-                    finish(notificationManager, params, true)
-                    return@launch
-                }
-                val warm = TranslationModelWarmup.warm(
-                    translationStage,
-                    sourceLanguage = java.util.Locale.getDefault().language,
-                )
-                if (warm.isFailure) {
-                    controller.onFailed(warm.exceptionOrNull()?.message ?: "translation model failed")
-                    finish(notificationManager, params, true)
-                    return@launch
-                }
-                // Ready only after every file is verified — the state the app may show, and
-                // the one that removes the progress notification.
-                controller.onVerifiedReady()
-                finish(notificationManager, params, false)
-            } catch (t: Throwable) {
-                controller.onFailed(t.message ?: t.javaClass.simpleName)
-                finish(notificationManager, params, true)
-            }
+            work.run(
+                selectBackend = asrBackendSelector::select,
+                ensureAsr = { modelManager.ensureModel(it.requiredModel) },
+                ensureLfm = modelManager::ensureLfmModel,
+                warmTranslation = {
+                    TranslationModelWarmup.warm(
+                        translationStage,
+                        sourceLanguage = java.util.Locale.getDefault().language,
+                    )
+                },
+                onReady = controller::onVerifiedReady,
+                onFailed = controller::onFailed,
+                finish = { reschedule -> finish(notificationManager, params, reschedule) },
+            )
         }
         return true // work continues off the main thread
     }
 
     override fun onStopJob(params: JobParameters?): Boolean {
         // Stop requested (e.g. constraints changed): reschedule, the download must survive.
+        // The in-flight work run must neither report failure nor finish: a stop is not a
+        // failure, the shade stays empty, and the rescheduled run redoes the work.
+        stopped = true
         JobEndShade.stopped(
             manager = notificationManager,
             relay = progressRelay,

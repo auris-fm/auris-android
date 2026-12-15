@@ -183,13 +183,16 @@ internal data class AccountSectionsState(
             if (email == null) {
                 remove(AccountSection.ChangeAvatar)
             }
-            if (!canChangeCredentials) {
-                remove(AccountSection.ChangeEmail)
-                remove(AccountSection.ChangePassword)
-            }
-            if (!canUpgradeAccount) {
-                remove(AccountSection.UpgradeToPatron)
-            }
+            // Pocket Casts account management is gone: the account service owns the account, and
+            // there is no password, no subscription and no email change to offer. These are not
+            // per-user conditions that a future state might flip back on -- the screens behind
+            // them no longer exist for us -- so they are removed unconditionally rather than
+            // handed a flag that could be passed in wrong.
+            remove(AccountSection.ChangeEmail)
+            remove(AccountSection.ChangePassword)
+            remove(AccountSection.UpgradeToPatron)
+            // Subscribing is retired with the rest of Pocket Casts; a cancellation only exists for
+            // an existing paid subscription, which the app can still have from a legacy account.
             if (!canCancelSubscription) {
                 remove(AccountSection.CancelSubscription)
             }

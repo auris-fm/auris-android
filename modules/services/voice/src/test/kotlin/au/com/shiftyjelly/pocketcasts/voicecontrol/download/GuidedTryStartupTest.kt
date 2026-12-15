@@ -24,7 +24,6 @@ import org.robolectric.shadows.ShadowApplication
 /**
  * The background-finish notification watches the download CONTROLLER's state —
  * the verified-Ready state that includes the translation model (review round:
- * the per-file manager state flips Ready before verification, so watching it
  * notified and spent the offer while voice was still blocked). The notification
  * also opens the guided try itself, not the app's launch screen.
  */
@@ -38,9 +37,7 @@ class GuidedTryStartupTest {
         on { state }.doReturn(controllerState as StateFlow<ModelDownloadState>)
     }
 
-    // The per-file manager state: deliberately Ready while the controller is
     // NOT — the exact bug shape from the review (manager Ready before the
-    // service warms the translation model and calls onVerifiedReady).
     private val foreground = MutableStateFlow(false)
     private val foregroundMonitor: ForegroundStateMonitor = mock {
         on { isInForeground }.doReturn(foreground as StateFlow<Boolean>)
@@ -114,6 +111,23 @@ class GuidedTryStartupTest {
         assertEquals(
             "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
             intent.component?.className,
+        )
+    }
+
+    @Test
+    fun `the notification's back stack has MainActivity under the guided try`() {
+        controllerState.value = ModelDownloadState.Ready
+        val startup = startup()
+        startup.start()
+        awaitNotification(1)
+        val posted = notifications.activeNotifications.single()
+        val intents = shadowOf(posted.notification.contentIntent).savedIntents
+        assertEquals(
+            listOf(
+                "au.com.shiftyjelly.pocketcasts.ui.MainActivity",
+                "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
+            ),
+            intents.map { it.component?.className },
         )
     }
 

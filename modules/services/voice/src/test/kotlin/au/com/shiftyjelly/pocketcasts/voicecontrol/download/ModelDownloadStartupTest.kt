@@ -30,7 +30,7 @@ import android.content.Context
 /**
  * The disk-derived state must exist BEFORE the first listening start can read it: the
  * controller hashes ~470 MB to verify, and a voice start seconds after process start must
- * WAIT for that first disk check rather than reading NotStarted and stopping (review: the
+ * WAIT for that first disk check rather than reading NotStarted and stopping (the
  * startup race in the gate). Also pinned here: a schedule refused because the app is not
  * visible is caught, not crashed on, and the next foreground start schedules.
  */

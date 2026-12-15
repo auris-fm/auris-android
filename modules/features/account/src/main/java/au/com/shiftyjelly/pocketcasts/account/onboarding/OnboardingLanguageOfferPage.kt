@@ -76,7 +76,7 @@ fun OnboardingLanguageOfferPage(
         Spacer(Modifier.height(48.dp))
         // Styled like the other onboarding screens: a TextH10 title, the
         // question in the normal text colour, and the languages as tappable
-        // rows (review: "the offer screen still has the old styling").
+        // rows ("the offer screen still has the old styling").
         TextH10(
             text = stringResource(L10nR.string.onboarding_language_offer_title),
             modifier = Modifier.fillMaxWidth(),

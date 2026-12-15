@@ -299,7 +299,7 @@ class ModelManagerLfmTest {
         val manager = ModelManager(context).apply { filesDir = tempDir.root }
         // Fresh install: no manifest, nothing downloaded. Reporting 0 here makes the
         // overall percent hit 100% the moment the ASR set finishes and stick there
-        // through the whole router download (review round 3, device evidence (b)).
+        // through the whole router download).
         assertTrue(manager.missingLfmBytes() > 0)
         assertTrue(manager.missingLfmBytes() >= 200L * 1000 * 1000)
     }

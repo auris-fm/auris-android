@@ -23,7 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowApplication
 
 /**
- * The in-app offer (review round: the "later in the app" cases had no offer at
+ * The in-app offer (the "later in the app" cases had no offer at
  * all). Whenever the app is open (including on the next open after a
  * background finish without notification permission), and
  * [GuidedTryOffer.decide] says offer, the app shows the guided try in place.
@@ -126,36 +126,71 @@ class GuidedTryInAppOfferTest {
             _flow.value = get()
         }
     }
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@Test
-fun `ready with onboarding not yet completed does not offer until the flag flips`() = kotlinx.coroutines.test.runTest {
-    val incompleteSettings: Settings = mock {
-        on { hasCompletedOnboarding() }.doReturn(false)
-        on { onboardingGuidedTryOffered }.doReturn(offered)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `ready with onboarding not yet completed does not offer until the flag flips`() = kotlinx.coroutines.test.runTest {
+        val incompleteSettings: Settings = mock {
+            on { hasCompletedOnboarding() }.doReturn(false)
+            on { onboardingGuidedTryOffered }.doReturn(offered)
+        }
+        controllerState.value = ModelDownloadState.Ready
+        val inApp = GuidedTryInAppOffer(
+            modelDownloadController = controller,
+            voiceLanguageSupport = languageSupport,
+            settings = incompleteSettings,
+            context = context,
+        )
+        val events = mutableListOf<Boolean>()
+        backgroundScope.launch { inApp.shouldOfferNowFlow().collect { events += it } }
+        testScheduler.runCurrent()
+        // The step-7 landing case: the collector starts with Ready and the flag
+        // still false — no offer yet, the download state never re-emits.
+        assertEquals(listOf(false), events)
+        assertEquals(0, offered.written.size)
+
+        inApp.markOnboardingCompleted()
+        testScheduler.runCurrent()
+        // Flipping the completed flag re-evaluates and offers exactly once.
+        assertEquals(listOf(false, true), events)
+        assertEquals(listOf(true), offered.written)
+
+        inApp.markOnboardingCompleted()
+        testScheduler.runCurrent()
+        assertEquals(listOf(false, true), events)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a flag completed elsewhere is picked up when collection restarts`() = kotlinx.coroutines.test.runTest {
+        // The StoriesActivity ending: settings gets the flag, nothing calls mark.
+        val flagSettings: Settings = mock {
+            on { hasCompletedOnboarding() }.doReturn(false)
+            on { onboardingGuidedTryOffered }.doReturn(offered)
+        }
+        controllerState.value = ModelDownloadState.Ready
+        val inApp = GuidedTryInAppOffer(
+            modelDownloadController = controller,
+            voiceLanguageSupport = languageSupport,
+            settings = flagSettings,
+            context = context,
+        )
+        val first = mutableListOf<Boolean>()
+        backgroundScope.launch { inApp.shouldOfferNowFlow().collect { first += it } }
+        testScheduler.runCurrent()
+        // Collection started while the singleton's seed still said false: no offer yet.
+        assertEquals(listOf(false), first)
+        assertEquals(0, offered.written.size)
+
+        // The flag is set elsewhere (StoriesActivity calls setHasDoneInitialOnboarding).
+        whenever(flagSettings.hasCompletedOnboarding()).doReturn(true)
+
+        // A NEW collection (the app opening again) re-seeds from settings and offers once.
+        val second = mutableListOf<Boolean>()
+        val job = launch { inApp.shouldOfferNowFlow().collect { second += it } }
+        testScheduler.runCurrent()
+        assertEquals(listOf(true), second)
+        assertEquals(listOf(true), offered.written)
+        job.cancel()
     }
-    controllerState.value = ModelDownloadState.Ready
-    val inApp = GuidedTryInAppOffer(
-        modelDownloadController = controller,
-        voiceLanguageSupport = languageSupport,
-        settings = incompleteSettings,
-        context = context,
-    )
-    val events = mutableListOf<Boolean>()
-    backgroundScope.launch { inApp.shouldOfferNowFlow().collect { events += it } }
-    testScheduler.runCurrent()
-    // The step-7 landing case: the collector starts with Ready and the flag
-    // still false — no offer yet, the download state never re-emits.
-    assertEquals(listOf(false), events)
-    assertEquals(0, offered.written.size)
 
-    inApp.markOnboardingCompleted()
-    testScheduler.runCurrent()
-    // Flipping the completed flag re-evaluates and offers exactly once.
-    assertEquals(listOf(false, true), events)
-    assertEquals(listOf(true), offered.written)
-
-    inApp.markOnboardingCompleted()
-    testScheduler.runCurrent()
-    assertEquals(listOf(false, true), events)
 }
 }

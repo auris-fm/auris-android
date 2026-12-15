@@ -866,7 +866,7 @@ class VoiceControlService : Service() {
         // THE DOWNLOAD IS NOT OURS ANYMORE (Onboarding): it runs in ModelDownloadService from
         // first launch, independent of listening. The service only consumes its verified
         // result; a listening request before the download finished is blocked, not downloaded.
-        // AWAITS the first disk check (review round 3): a listening start seconds after
+        // AWAITS the first disk check: a listening start seconds after
         // process start waits for the verification, it does not read NotStarted and stop.
         val decision = au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelReadinessGate
             .decideFor(modelDownloadController)

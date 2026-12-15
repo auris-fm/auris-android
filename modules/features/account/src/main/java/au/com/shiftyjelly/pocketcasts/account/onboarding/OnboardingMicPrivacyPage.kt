@@ -106,11 +106,11 @@ fun OnboardingMicPrivacyPage(
             .padding(horizontal = 24.dp),
     ) {
         // Weighted spacers above and below balance the content vertically
-        // like the other onboarding screens (review round 2).
+        // like the other onboarding screens.
         Spacer(Modifier.weight(1f))
         // Styled like the other intro steps: H10 title in the normal text
         // colour, body paragraphs in the normal text colour, content balanced
-        // vertically (review of the first device run).
+        // vertically.
         TextH10(
             text = stringResource(L10nR.string.onboarding_mic_privacy_title),
             modifier = Modifier

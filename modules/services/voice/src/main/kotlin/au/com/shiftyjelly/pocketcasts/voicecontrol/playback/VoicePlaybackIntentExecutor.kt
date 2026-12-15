@@ -431,7 +431,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
             // The guided first try confirms when its phrase's command ("Auris,
             // pause") ACTUALLY RUNS (spec onboarding.md): report after the sink
             // returns, not on recognition — a pause that fails or throws must
-            // not confirm the try (review round).
+            // not confirm the try.
             val response = playbackSink.pause()
             guidedTryObserver.onCommandMatched()
             response.also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }

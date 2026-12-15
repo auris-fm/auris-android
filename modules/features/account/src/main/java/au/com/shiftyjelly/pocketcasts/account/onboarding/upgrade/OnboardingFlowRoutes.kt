@@ -192,7 +192,7 @@ object OnboardingFlowRoutes {
                 onNext = {
                     // Unsupported-language phones keep the persisted step at
                     // WhatIsAuris until the offer is answered, so a resume cannot
-                    // skip the offer (review: "the saved steps don't match where
+                    // skip the offer ("the saved steps don't match where
                     // the user is"). Supported phones move to step 3.
                     if (voiceSupported) {
                         introStepTracker?.save(IntroStep.MicrophonePrivacy)
@@ -247,7 +247,7 @@ object OnboardingFlowRoutes {
             // Leaving the app mid-flow resumes at the same step on the next launch.
             // The resume decision lives in ONE place — `onNext` below — so the
             // launch page's own auto-advance can never race it and save
-            // WhatIsAuris over the resumed step (review: "resume races the launch
+            // WhatIsAuris over the resumed step ("resume races the launch
             // page"). Resume navigation replaces the launch page in the back
             // stack, so back from a resumed step exits instead of looping.
             OnboardingLaunchPage(

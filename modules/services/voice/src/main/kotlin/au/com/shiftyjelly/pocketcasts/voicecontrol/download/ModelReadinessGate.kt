@@ -56,7 +56,7 @@ object ModelReadinessGate {
 
     /** The gate's real call site (VoiceControlService): the decision AWAITS the first disk
      *  check instead of reading `state.value` once — a listening start seconds after process
-     *  start must wait for the ~470 MB hash, not stop on NotStarted (review round 3). */
+     *  start must wait for the ~470 MB hash, not stop on NotStarted. */
     suspend fun decideFor(controller: ModelDownloadController): Decision = decide(controller.awaitDiskState())
 
     fun decide(state: ModelDownloadState): Decision = when (state) {

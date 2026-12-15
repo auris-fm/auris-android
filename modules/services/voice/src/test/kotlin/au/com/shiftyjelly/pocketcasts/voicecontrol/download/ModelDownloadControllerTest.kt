@@ -205,7 +205,7 @@ class ModelDownloadControllerTest {
     }
 }
 
-/** The progress log (review round: it must be debug-level and only log when
+/** The progress log (it must be debug-level and only log when
  *  the shown percentage actually changes, not on every job callback). */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)

@@ -283,6 +283,17 @@ class MainActivity :
 
     private fun Int.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
 
+
+    /** The one place onboarding is marked finished: the setting, and the
+     *  guided-try in-app offer's completed flag (its flow re-seeds from the
+     *  setting at each collection, but MainActivity can short-circuit the
+     *  step-7 landing where the collector already ran with the flag false and
+     *  the download state never re-emits). */
+    private fun finishInitialOnboarding() {
+        settings.setHasDoneInitialOnboarding()
+        guidedTryInAppOffer.markOnboardingCompleted()
+    }
+
     companion object {
         private const val INITIAL_KEY = "initial"
         private const val SOURCE_KEY = "source"
@@ -402,11 +413,7 @@ class MainActivity :
                 // Step 7: into the app with the chosen episode ready to play.
                 lifecycleScope.launch {
                     openLandingTabAfterOnboarding()
-                    settings.setHasDoneInitialOnboarding()
-                    // The in-app offer's flow watches this flag (review round 2):
-                    // at step 7's landing the collector already ran with Ready and
-                    // the flag still false, and the download state never re-emits.
-                    guidedTryInAppOffer.markOnboardingCompleted()
+                    finishInitialOnboarding()
                     playChosenEpisodeFromStepFive()
                 }
             }
@@ -415,11 +422,11 @@ class MainActivity :
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
             }
 
             is OnboardingFinish.DoneGoToDiscover -> {
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
             }
 
@@ -428,7 +435,7 @@ class MainActivity :
                     if (!settings.hasCompletedOnboarding()) {
                         openLandingTabAfterOnboarding()
                     }
-                    settings.setHasDoneInitialOnboarding()
+                    finishInitialOnboarding()
                     OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
                 }
             }
@@ -557,7 +564,11 @@ class MainActivity :
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 guidedTryInAppOffer.shouldOfferNowFlow().collect { shouldOffer ->
-                    if (shouldOffer) {
+                    // RESUMED, not just STARTED: while the app is animating
+                    // away (HOME), the collector still runs, and a launch from
+                    // a stopping activity either pops over the launcher or is
+                    // blocked — spending the offer with nothing shown.
+                    if (shouldOffer && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                         startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
                     }
                 }
@@ -568,7 +579,7 @@ class MainActivity :
         // after the intro it sits in the app until the models are verified-ready.
         // Byte-weighted controller state, the same numbers the download
         // notification uses, so the percentage only ever rises across a file
-        // boundary (review of the first proof).
+        // boundary.
         val gettingReadyView = android.widget.TextView(this).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
@@ -583,8 +594,7 @@ class MainActivity :
                 gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
             },
         )
-        // Below the system status bar (review of the first proof: the line was
-        // drawn inside it), and pushing the app content down while visible.
+        // Below the system status bar, and pushing the app content down while visible.
         ViewCompat.setOnApplyWindowInsetsListener(gettingReadyView) { view, windowInsets ->
             view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top

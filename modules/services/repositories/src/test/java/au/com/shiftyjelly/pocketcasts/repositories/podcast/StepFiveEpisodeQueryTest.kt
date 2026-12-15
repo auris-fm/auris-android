@@ -70,7 +70,7 @@ class StepFiveEpisodeQueryTest {
 
     /** Runs the query the way production does — through
      *  EpisodeManagerImpl.findEpisodesWhereBlocking, so the test cannot drift
-     *  from the production SQL prefix (review round 2). */
+     *  from the production SQL prefix. */
     private fun query(queryAfterWhere: String?): List<PodcastEpisode> {
         val manager = EpisodeManagerImpl(
             settings = mock<Settings> {},

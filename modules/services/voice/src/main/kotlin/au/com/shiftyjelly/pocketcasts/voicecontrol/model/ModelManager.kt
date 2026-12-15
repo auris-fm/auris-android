@@ -169,7 +169,7 @@ class ModelManager @Inject constructor(
     fun missingLfmBytes(): Long {
         // Fresh install, no cached manifest yet: charge the set estimate, or the overall
         // percent would hit 100% the moment the ASR set finishes and stick there through
-        // the whole router download (review round 3, device evidence (b)).
+        // the whole router download).
         if (lfmRelease() == null) {
             return if (isLfmModelReady()) 0L else LFM_SET_ESTIMATE_BYTES
         }

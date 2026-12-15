@@ -108,8 +108,7 @@ object OnboardingImportFlow {
                 OnboardingImportOpmlUrl(
                     isImporting = isImporting,
                     onImport = {
-                        // Intro flow: imported podcasts are step-5 picks (review
-                        // round 2: "podcasts imported at step 5 are never
+                        // Intro flow: imported podcasts are step-5 picks (                        // "podcasts imported at step 5 are never
                         // recorded as picks").
                         OpmlImportTask.run(it, context.applicationContext, recordOnboardingPicks = flow is OnboardingFlow.InitialOnboarding)
                     },

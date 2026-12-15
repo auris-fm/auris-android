@@ -41,7 +41,7 @@ class GuidedTryStartup @Inject constructor(
         scope.launch {
             // The CONTROLLER's state: verified Ready, which includes the
             // translation model the service warms after the per-file manager
-            // state already reads Ready (review round). Watching the manager
+            // state already reads Ready. Watching the manager
             // state notified and spent the offer while voice was still blocked.
             modelDownloadController.state.combine(foregroundStateMonitor.isInForeground) { state, foreground ->
                 state to foreground
@@ -76,20 +76,22 @@ class GuidedTryStartup @Inject constructor(
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             // The channel reads in system settings; it names the feature, not
-            // the try (review nit).
+            // the try.
             NotificationChannel(CHANNEL_ID, context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_channel), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        // The tap opens the guided try itself (review round): the launch
-        // intent lands in the app without the try, and the offer is spent.
-        val openIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
+        // The tap opens the guided try with MainActivity beneath it: after the
+        // try is dismissed ("Not now" or finished) the user lands in the app,
+        // not on the launcher.
+        val tryIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
             .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity")
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val open = PendingIntent.getActivity(
-            context,
-            0,
-            openIntent,
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+        val appIntent = Intent(Intent.ACTION_MAIN)
+            .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.MainActivity")
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        val open = androidx.core.app.TaskStackBuilder.create(context)
+            .addNextIntent(appIntent)
+            .addNextIntent(tryIntent)
+            .getPendingIntent(0, PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(au.com.shiftyjelly.pocketcasts.images.R.drawable.notification)
             .setContentTitle(context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_guided_try_title))

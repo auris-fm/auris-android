@@ -67,7 +67,7 @@ class ModelDownloadController @Inject constructor(
                     val shown = (_state.value as ModelDownloadState.Downloading).progressPercent
                     if (overallHighWaterPercent != shown) {
                         // The number the in-app line displays: debug-level,
-                        // change-only (review round), so a file boundary shows
+                        // change-only, so a file boundary shows
                         // the set total holding or rising while a per-file
                         // counter resets.
                         timber.log.Timber.d("voice download progress: %d%% (set total)", overallHighWaterPercent)
@@ -81,7 +81,7 @@ class ModelDownloadController @Inject constructor(
 
     /** Bytes still to write when the job was scheduled (the set total); percent is measured
      *  against it, not against per-seen-file sums that hit 100% when the FIRST file finishes
-     *  and then stick there via the high-water mark (review round 3). */
+     *  and then stick there via the high-water mark. */
     private var downloadTotalBytes = 0L
 
     /** Overall percent: bytes still to write against the set total — captured at schedule
@@ -89,7 +89,7 @@ class ModelDownloadController @Inject constructor(
      *  resume path (a fresh process that never scheduled). */
     private fun overallPercent(progress: ModelDownloadController.DownloadProgress?): Int {
         if (downloadTotalBytes <= 0) {
-            // Resume path (review round 4): the process died mid-download and the job is
+            // Resume path: the process died mid-download and the job is
             // still pending, so nothing scheduled in this process. The set total is in the
             // job's extras; recompute from the missing bytes once as a last resort.
             downloadTotalBytes = jobScheduler.getPendingJob(JOB_ID)
@@ -153,7 +153,7 @@ class ModelDownloadController @Inject constructor(
             try {
                 refreshFromDisk()
                 if (_state.value is ModelDownloadState.Ready) return@launch
-                // Scheduling an already-running JOB_ID STOPS and replaces it (review round 3):
+                // Scheduling an already-running JOB_ID STOPS and replaces it:
                 // a user who switches away mid-download must not kill it by coming back.
                 if (jobScheduler.getPendingJob(JOB_ID) != null) return@launch
                 try {
@@ -216,7 +216,7 @@ class ModelDownloadController @Inject constructor(
 
     /** Progress callback from the platform job (its notification carries the same numbers). */
     fun onProgress(percent: Int, modelLabel: String = "") {
-        // Debug-level, change-only (review round): the on-device proof reads
+        // Debug-level, change-only: the on-device proof reads
         // the set-total number the in-app line displays next to the per-file
         // logs; a repeating percent logs nothing.
         if (percent != lastLoggedPercent) {

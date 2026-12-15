@@ -9,7 +9,7 @@ import org.mockito.kotlin.whenever
 object TestModelDownloadFixtures {
     fun readyController(): ModelDownloadController = mock {
         on { state }.thenReturn(MutableStateFlow(ModelDownloadState.Ready))
-        // The service gate now AWAITS the first disk check (review round 3).
+        // The service gate now AWAITS the first disk check.
         on { awaitDiskState() }.thenReturn(ModelDownloadState.Ready)
     }
 }

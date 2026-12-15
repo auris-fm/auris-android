@@ -7,7 +7,7 @@ import javax.inject.Inject
 /** Records step-5 picks for an OPML import started from the intro flow: once
  *  the import's subscriptions are in the database, every subscribed podcast is
  *  a pick, so the step-7 chosen episode comes from the import (spec's item-6
- *  ruling, review round 3: the deep-link import path must record too). */
+ *  requirement: the deep-link import path must record too). */
 class StepFivePickRecorder @Inject constructor(
     private val podcastManager: PodcastManager,
     private val settings: Settings,

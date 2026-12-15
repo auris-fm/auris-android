@@ -9,12 +9,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * The in-app offer of the guided first try (review round: the "later in the
- * app" cases — the models finishing while the app is open, a background finish
- * without notification permission, and the next open — had no offer at all).
+ * The in-app offer of the guided first try.
  * Whenever the app is open or comes to the foreground, it asks here; an answer
  * of Offer spends the one offer, so a re-emitted Ready cannot re-offer.
  */
@@ -52,6 +51,10 @@ class GuidedTryInAppOffer @Inject constructor(
      *  collection (the app opening or coming to the foreground). */
     fun shouldOfferNowFlow(): Flow<Boolean> =
         combine(modelDownloadController.state, _onboardingCompleted) { _, _ -> shouldOfferNow() }
+            // The flag can be set outside this class (any onboarding ending);
+            // each new collection re-seeds from settings so the offer never
+            // waits on a process restart.
+            .onStart { _onboardingCompleted.value = settings.hasCompletedOnboarding() }
             .distinctUntilChanged()
 
     private fun decideFor(

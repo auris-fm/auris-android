@@ -116,4 +116,72 @@ class VoiceSharingUnauthorizedCommitTest {
         )
         assertEquals("nor ask for another refresh", 0, refreshRequests.get())
     }
+
+    @Test
+    fun `a 401 whose renewal is refused clears the credential`() = runBlocking {
+        // The 401 branch where the renewal cannot replace the token: the rejection is answered,
+        // and because the credential is now known dead, local state is cleared exactly once so the
+        // user is asked to sign in rather than left in a session that cannot work.
+        var renewals = 0
+        var cleared = 0
+        val token = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+            @Volatile var value: String? = "token-a"
+            override suspend fun currentToken(): String? = value
+            override suspend fun currentTokenForFence(): String? = value
+
+            // The production wiring is `onAurisCredentialRefused = { aurisToken.refreshToken() }`,
+            // so the renewal lands here rather than in a callback the test could count. The token
+            // moving is what proves it happened, and it is also what the fence then reads.
+            // A renewal the session could not perform: the token stays put.
+            override suspend fun refreshToken() {
+                renewals++
+            }
+        }
+        val operations = VoiceSharingAccountOperations(
+            api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
+            state = VoiceSharingAccountState(),
+            currentAccountName = { "user@example.com" },
+            aurisToken = token,
+            onCredentialInvalid = { cleared++ },
+        )
+
+        server.enqueue(MockResponse().setResponseCode(401))
+        val applied = operations.refreshProjection()
+
+        assertEquals("a rejected request is not an applied refresh", false, applied)
+        assertEquals("the session renews itself once", 1, renewals)
+        // The renewal did not produce a new token, which means the session could not renew at all.
+        // That is NOT "the refresh succeeded": nothing was replaced, the stored credential is dead,
+        // and leaving the account looking healthy would strand the user in a signed-in state where
+        // every request 401s and nothing ever asks them to sign in again.
+        assertEquals("a credential that could not be renewed is cleared", 1, cleared)
+    }
+
+    @Test
+    fun `one 401 clears the credential exactly once`() = runBlocking {
+        // Bounded by the request, not by wall-clock: a single rejection must produce a single
+        // consequence. Two attempts at the same request would otherwise mean two prompts.
+        var renewals = 0
+        var cleared = 0
+        val token = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+            val value: String? = "token-a" // the renewal is refused: this token never changes
+            override suspend fun currentToken(): String? = value
+            override suspend fun currentTokenForFence(): String? = value
+            override suspend fun refreshToken() { renewals++ }
+        }
+        val operations = VoiceSharingAccountOperations(
+            api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
+            state = VoiceSharingAccountState(),
+            currentAccountName = { "user@example.com" },
+            aurisToken = token,
+            onCredentialInvalid = { cleared++ },
+        )
+
+        server.enqueue(MockResponse().setResponseCode(401))
+        operations.refreshProjection()
+
+        assertEquals("the request is not retried after a rejection", 1, server.requestCount)
+        assertEquals("one renewal attempt", 1, renewals)
+        assertEquals("one clear", 1, cleared)
+    }
 }

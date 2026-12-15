@@ -31,6 +31,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
  * Holds the intro offer's choice (a phone whose own language has no voice
  * support). The choice persists and starts that language's download once.
  */
+@HiltViewModel
 class OnboardingLanguageOfferViewModel @Inject constructor(
     private val chooser: VoiceLanguageChooser,
 ) : ViewModel() {

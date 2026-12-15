@@ -38,6 +38,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 /**
  * Holds the microphone policy state for the intro's step 3.
  */
+@HiltViewModel
 class OnboardingMicPrivacyViewModel @Inject constructor(
     private val settings: Settings,
 ) : ViewModel() {

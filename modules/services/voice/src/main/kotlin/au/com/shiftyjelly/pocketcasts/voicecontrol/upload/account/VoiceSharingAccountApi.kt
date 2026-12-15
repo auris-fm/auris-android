@@ -374,7 +374,19 @@ class VoiceSharingAccountOperations(
         val currentBearer = aurisToken.currentTokenForFence()
         val committed = "Bearer " + (currentBearer ?: "") == frozenBearer
         if (!committed) return // effects fire ONLY for a rejection that actually committed
+
+        // Ask for a renewal, then look again. A session that CAN renew replaces its token, and the
+        // rejection was then only about a credential that had expired: the user still holds a
+        // working session, so nothing permanent may follow. Clearing here would treat every
+        // ordinary expiry as a revocation and quietly discard the user's sharing consent.
         onAurisCredentialRefused() // force a re-mint from the SAME account
+        val renewed = aurisToken.currentTokenForFence()
+        val replaced = renewed != null && "Bearer " + renewed != frozenBearer
+        if (replaced) return
+
+        // The renewal did not produce a different token, so the credential is genuinely dead: the
+        // account state it authorized has to go, once, or the user is left looking at sharing that
+        // is on for a session that cannot work.
         onCredentialInvalid()
     }
 

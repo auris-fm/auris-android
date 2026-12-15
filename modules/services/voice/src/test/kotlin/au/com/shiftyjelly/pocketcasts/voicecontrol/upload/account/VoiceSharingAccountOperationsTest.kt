@@ -69,6 +69,10 @@ internal fun ownerToken(owner: TestOwner): au.com.shiftyjelly.pocketcasts.reposi
     override suspend fun currentToken(): String? = owner.token?.value
 
     override suspend fun currentTokenForFence(): String? = owner.token?.value
+
+    // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+    override suspend fun refreshToken() = Unit
 }
 
 /**
@@ -288,6 +292,10 @@ class VoiceSharingAccountOperationsTest {
             }
 
             override suspend fun currentTokenForFence(): String? = ownerA.token?.value
+
+            // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+            override suspend fun refreshToken() = Unit
         }
         val switched = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),

@@ -158,6 +158,7 @@ class OffTapLocalRecordControlTest {
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
                 override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() = Unit
             },
             onCredentialInvalid = {},
             savedSharingChoice = store,
@@ -198,6 +199,7 @@ class OffTapLocalRecordControlTest {
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
                 override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() = Unit
             },
             onCredentialInvalid = {},
             savedSharingChoice = store,

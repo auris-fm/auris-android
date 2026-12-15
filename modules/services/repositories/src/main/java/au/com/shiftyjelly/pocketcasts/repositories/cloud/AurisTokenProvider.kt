@@ -269,6 +269,18 @@ interface AurisScopedTokenProviding : CloudTokenProviding {
      */
     suspend fun currentTokenForFence(): String?
 
+    /**
+     * Obtains a replacement after a `401`, re-declared here without the default body
+     * [CloudTokenProviding] gives it.
+     *
+     * The inherited default simply re-reads [currentToken], which is a no-op for an implementation
+     * that caches. That is fine where a `401` merely means "try again", and wrong here: this fence
+     * uses the resulting token to decide whether a rejection still speaks about the session the
+     * user holds, so a provider that silently does nothing makes a dead credential look alive and
+     * every 401 commit. Requiring the override means a test double cannot observe a renewal that
+     * never happened -- the trap this interface previously set.
+     */
+    override suspend fun refreshToken()
 }
 
 /** The account session credential the app already holds at login. */

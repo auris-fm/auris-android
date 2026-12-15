@@ -146,6 +146,32 @@ open class SyncAccountManagerImpl @Inject constructor(
         }
     }
 
+    /**
+     * Removes a Pocket Casts session found on start, and reports how many it removed.
+     *
+     * Every account on a device that has not yet signed in under this build is a legacy one: its
+     * tokens came from the Server's token route, which the account service replaced, so it cannot
+     * be renewed and every call it authorizes fails. Keeping it would leave the app "signed in" to
+     * nothing, and signing it out silently on first use would look like a crash to the user.
+     *
+     * Only the account entry is removed. Podcasts, progress and downloads live on the device and
+     * are not this session's to delete.
+     */
+    override fun discardLegacySession(): Int {
+        val accounts = accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE)
+        var removed = 0
+        accounts.forEach { account ->
+            if (accountManager.removeAccountExplicitly(account)) removed++
+        }
+        if (removed > 0) {
+            LogBuffer.i(
+                LogBuffer.TAG_BACKGROUND_TASKS,
+                "Discarded $removed Pocket Casts session(s): the account service replaced them. Local data untouched.",
+            )
+        }
+        return removed
+    }
+
     override fun signOut() {
         accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).forEach { account ->
             accountManager.removeAccountExplicitly(account)

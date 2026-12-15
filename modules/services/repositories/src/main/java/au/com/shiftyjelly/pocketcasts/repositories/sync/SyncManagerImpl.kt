@@ -106,6 +106,8 @@ class SyncManagerImpl @Inject constructor(
 ) : NamedSettingsCaller,
     SyncManager {
 
+    override fun discardLegacySession(): Int = syncAccountManager.discardLegacySession()
+
     private companion object {
         const val MAX_POLL_ATTEMPTS = 20
         const val NO_REDIRECT_PATH = "none"

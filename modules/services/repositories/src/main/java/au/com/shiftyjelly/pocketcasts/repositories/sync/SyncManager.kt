@@ -54,6 +54,14 @@ import com.pocketcasts.service.api.UpNextSyncRequest as UpNextSyncRequestProtobu
 
 interface SyncManager : NamedSettingsCaller {
 
+    /**
+     * Removes a Pocket Casts session left on the device by a previous install, returning how many.
+     *
+     * Its tokens cannot be renewed under the account service, so it is discarded rather than served
+     * as a signed-in user. Device data — podcasts, progress, downloads — is not touched.
+     */
+    fun discardLegacySession(): Int
+
     // Account
     val isLoggedInObservable: BehaviorRelay<Boolean>
     fun isGoogleLogin(): Boolean

@@ -495,6 +495,10 @@ class MainActivity :
         playbackManager.setNotificationPermissionChecker(this)
 
         val hasCompletedOnboarding = settings.hasCompletedOnboarding()
+        // A Pocket Casts session left on the device cannot be renewed under the account service, so
+        // it is discarded before anything reads it. Local data stays; the user is signed out and
+        // signs in once, on the single sign-in screen.
+        syncManager.discardLegacySession()
         val isLoggedIn = syncManager.isLoggedIn()
         val isPairingDeepLink = deepLinkFactory.create(intent) is PairDeviceDeepLink
         val showOnboarding = !hasCompletedOnboarding && !isLoggedIn && !isPairingDeepLink

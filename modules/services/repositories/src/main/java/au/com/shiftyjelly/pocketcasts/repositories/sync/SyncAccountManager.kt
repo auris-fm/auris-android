@@ -29,4 +29,12 @@ interface SyncAccountManager : TokenHandler {
     fun setEmail(email: String)
     fun setRefreshToken(refreshToken: RefreshToken)
     fun signOut()
+
+    /**
+     * Removes a Pocket Casts session left on the device by a previous install, returning how many.
+     *
+     * Its tokens cannot be renewed under the account service, so it is discarded rather than served
+     * as a signed-in user. Device data — podcasts, progress, downloads — is not touched.
+     */
+    fun discardLegacySession(): Int
 }

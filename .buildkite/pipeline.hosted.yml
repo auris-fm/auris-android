@@ -7,6 +7,10 @@
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change (after a day of green mini runs).
 #
+# Upload: Buildkite's upload-from-source step runs `.buildkite/upload-pipeline.sh`,
+# which emits this file and, on `gh-readonly-queue/*` branches, routes every step to
+# the dedicated auris-android-merge agent (see that script).
+#
 # Branches: this file sets NO branch filter. The pipeline builds main, every PR branch and
 # every `gh-readonly-queue/*` merge-queue branch, and posts statuses on all of them — a
 # queued PR would hang without its status. "Skip/cancel superseded builds" is configured

@@ -58,12 +58,12 @@ class SyncAccountTokenProviding @Inject constructor(
         syncAccountManager.setAccessToken(session.accessToken)
         session.accessToken.value
     } catch (e: HttpException) {
-        if (e.code() in 400..499) {
+        if (e.code() == REFRESH_REFUSED) {
             syncAccountManager.invalidateAccessToken()
-            null
-        } else {
-            null // the service could not answer; the session is still good
         }
+        // Everything else — a 5xx, 408, 429, a parse failure — means the service did not refuse
+        // the credential; it did not answer. Fail closed by holding no token, but keep the session.
+        null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -72,6 +72,17 @@ class SyncAccountTokenProviding @Inject constructor(
 
     override suspend fun invalidate() {
         syncAccountManager.invalidateAccessToken()
+    }
+
+    private companion object {
+        /**
+         * The only answer that says the refresh token itself is no good
+         * ([Cloud API](../../../../../../../../docs/specs/cloud-api.md): `401` is "missing, invalid
+         * or expired", and never sent for a server fault). A 4xx range would also catch `408` and
+         * `429`, which say the service did not answer this time — ending the session on those
+         * would sign a user out for hitting a rate limit.
+         */
+        const val REFRESH_REFUSED = 401
     }
 }
 

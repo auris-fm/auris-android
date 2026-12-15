@@ -74,6 +74,32 @@ class SessionRenewalSurvivesOutageTest {
     }
 
     @Test
+    fun `a rate-limited renewal keeps the session`() = runBlocking {
+        val service: SyncServiceManager = mock()
+        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(429, "".toResponseBody(null))))
+        val accounts = accountManager()
+
+        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
+
+        assertNull("no token to hand out", result)
+        // 429 says "slow down", not "your credential is bad". Ending the session here would drop
+        // the user's consent and saved audio because a rate limiter fired.
+        verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
+    }
+
+    @Test
+    fun `a request timeout keeps the session`() = runBlocking {
+        val service: SyncServiceManager = mock()
+        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(408, "".toResponseBody(null))))
+        val accounts = accountManager()
+
+        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
+
+        assertNull(result)
+        verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
+    }
+
+    @Test
     fun `a refused renewal ends it`() = runBlocking {
         val service: SyncServiceManager = mock()
         whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(401, "".toResponseBody(null))))

@@ -25,8 +25,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+<<<<<<< HEAD
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 

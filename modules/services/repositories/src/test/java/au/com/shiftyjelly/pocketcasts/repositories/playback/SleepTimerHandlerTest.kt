@@ -88,7 +88,11 @@ class SleepTimerHandlerTest {
 
         advanceSeconds(1)
         verify(playbackManager).performVolumeFadeOut(5.0)
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 
         advanceSeconds(5)
         verify(playbackManager).pause(sourceView = SourceView.AUTO_PAUSE)
@@ -149,7 +153,11 @@ class SleepTimerHandlerTest {
 
         assertFalse(sleepTimer.state.isSleepTimerRunning)
         verify(playbackManager, never()).performVolumeFadeOut(any())
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Test
@@ -188,7 +196,11 @@ class SleepTimerHandlerTest {
 
         assertTrue(sleepTimer.state.isSleepTimerRunning)
         assertEquals(8.seconds, sleepTimer.state.timeLeft)
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @Test

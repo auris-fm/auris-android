@@ -31,6 +31,7 @@ class CastPlayerSwitchTest {
         assertFalse(castPlayerSwitchRequired(isCastConnected = false, isCastPlayer = false, isBoundToCurrentSession = false))
     }
 }
+<<<<<<< HEAD
 
 class CastPlayerSignedUrlErrorTest {
 
@@ -56,3 +57,5 @@ class CastPlayerSignedUrlErrorTest {
         org.junit.Assert.assertNull(CastPlayer.scrubCredential(null))
     }
 }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993

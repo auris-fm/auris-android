@@ -19,7 +19,10 @@ import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewExceptionHandler
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
+<<<<<<< HEAD
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudPrefetchObserver
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import au.com.shiftyjelly.pocketcasts.repositories.di.ProcessLifecycle
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadStatusObserver
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
@@ -161,6 +164,7 @@ class PocketCastsApplication :
 
     @Inject lateinit var appReviewExceptionHandler: AppReviewExceptionHandler
 
+<<<<<<< HEAD
     @Inject lateinit var voiceControlServiceController: VoiceControlServiceController
 
     @Inject lateinit var cloudPrefetchObserver: CloudPrefetchObserver
@@ -169,6 +173,8 @@ class PocketCastsApplication :
 
     @Inject lateinit var voiceControlGate: VoiceControlGate
 
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     @Inject lateinit var whatsNewManager: Lazy<WhatsNewManager>
 
     override fun onCreate() {
@@ -234,6 +240,7 @@ class PocketCastsApplication :
             .setJobSchedulerJobIdRange(1000, 20000)
             .build()
 
+<<<<<<< HEAD
     private fun setupCloudPrefetch() {
         // Flag-gated inside the observer, so this is a no-op until the prefetch
         // flag is on. Started here rather than from an androidx.startup
@@ -251,6 +258,8 @@ class PocketCastsApplication :
         voiceControlServiceController.startMonitoring(voiceControlGate)
     }
 
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     private fun refreshWhatsNewWhenForegrounded() {
         processLifecycleOwner.lifecycle.addObserver(
             object : DefaultLifecycleObserver {

@@ -32,7 +32,11 @@ class SyncServiceManagerWhatsNewTest {
             .addConverterFactory(ProtoConverterFactory.create())
             .build()
             .create<SyncService>()
+<<<<<<< HEAD
         manager = SyncServiceManager(service, mock(), Lazy { mock() }, mock(), AppPlatform.Phone)
+=======
+        manager = SyncServiceManager(service, mock(), Lazy { mock() }, AppPlatform.Phone)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     }
 
     @After

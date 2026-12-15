@@ -13,6 +13,7 @@ import com.google.devtools.ksp.gradle.KspExtension
 import com.google.devtools.ksp.gradle.KspGradleSubplugin
 import io.sentry.android.gradle.extensions.InstrumentationFeature
 import io.sentry.android.gradle.extensions.SentryPluginExtension
+import io.sentry.android.gradle.tasks.SentryCliExecTask
 import java.util.EnumSet
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
@@ -468,8 +469,12 @@ subprojects {
         }
 
         // Without the upload key a release build still succeeds, unsigned, and only fails once something uploads it.
+<<<<<<< HEAD
         // Prototype is deliberately unsigned (AGENTS.md): only the release packages are guarded.
         tasks.matching { it.name.matches(Regex("packageRelease(Bundle)?")) }.configureEach {
+=======
+        tasks.matching { it.name.matches(Regex("package(Release|Prototype)(Bundle)?")) }.configureEach {
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             doFirst {
                 if (!canSignRelease) {
                     throw GradleException(
@@ -547,10 +552,15 @@ data class SentryConfigState(
 }
 
 fun Project.applyCommonSentryConfiguration() {
+<<<<<<< HEAD
     val state = sentryConfigurationState(this)
+=======
+    val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull?.trim()?.ifEmpty { null }
+
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     extensions.getByType(SentryPluginExtension::class.java).apply {
-        authToken = project.findProperty("sentryAuthToken")?.toString()
-        org = project.findProperty("sentryOrg")?.toString()
+        authToken = sentryAuthToken
+        org = "a8c"
 
         val shouldUploadDebugFiles = state.uploadEnabled
         // The module warning guards must read THIS decision, not re-derive it
@@ -572,6 +582,19 @@ fun Project.applyCommonSentryConfiguration() {
         ignoredBuildTypes = setOf("debug", "debugProd", "prototype")
     }
 
+<<<<<<< HEAD
+=======
+    tasks.withType<SentryCliExecTask>().configureEach {
+        doFirst {
+            if (sentryAuthToken == null) {
+                throw GradleException(
+                    "SENTRY_AUTH_TOKEN is not set (or is blank). Export it to upload debug files to Sentry, " +
+                        "or pass -PskipSentryProguardMappingUpload=true to skip the upload.",
+                )
+            }
+        }
+    }
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 }
 
 tasks.register("aggregatedLintRelease") {

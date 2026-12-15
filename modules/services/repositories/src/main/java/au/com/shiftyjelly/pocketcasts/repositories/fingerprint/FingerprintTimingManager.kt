@@ -252,6 +252,7 @@ class FingerprintTimingManager @Inject constructor(
     private val settings: Settings,
     private val dataSourceFactory: Lazy<ExoPlayerDataSourceFactory>,
     private val pcmTap: FingerprintPcmTap,
+<<<<<<< HEAD
     private val cloudConfig: CloudConfig,
     private val cloudFetcher: CloudReferenceSource,
     private val cloudReferenceStore: CloudReferenceStore,
@@ -270,6 +271,10 @@ class FingerprintTimingManager @Inject constructor(
     private val matcherFactory: CheckpointMatcherFactory = NativeCheckpointMatcherFactory(),
     /** Where transcript references are served. Injected so a caller can point it at its own host. */
     @TranscriptReferenceBaseUrl private val transcriptBaseUrl: String = "${BuildConfig.SERVER_SHOW_NOTES_URLS}/generated_transcripts/",
+=======
+    private val decodePolicy: FingerprintDecodePolicy,
+    private val generatedChaptersAvailability: GeneratedChaptersAvailability,
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 ) {
 
     /** Who asked for preparation; decides whether streaming over a metered network is acceptable. */
@@ -881,7 +886,11 @@ class FingerprintTimingManager @Inject constructor(
         } else {
             referenceRetriever.loadCachedReference(episodeUuid)?.let { return FingerprintReferenceRetriever.FetchResult.Success(it) }
         }
+<<<<<<< HEAD
         val baseUrl = transcriptBaseUrl
+=======
+        val baseUrl = "${BuildConfig.SERVER_SHOW_NOTES_URLS}/generated_transcripts/"
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         val fetched = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid, trigger)
         if (fetched is FingerprintReferenceRetriever.FetchResult.Success) {
             if (isDownloaded) {
@@ -1222,7 +1231,11 @@ class FingerprintTimingManager @Inject constructor(
         _stateFlow.value = State.Preparing
         Timber.d("FingerprintTimingManager: fetching reference from server for $episodeUuid")
 
+<<<<<<< HEAD
         val baseUrl = transcriptBaseUrl
+=======
+        val baseUrl = "${BuildConfig.SERVER_SHOW_NOTES_URLS}/generated_transcripts/"
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         val fetchResult = referenceRetriever.fetchReferenceData(baseUrl, podcastUuid, episodeUuid, trigger.downloadTrigger)
         if (gen != generation) return
 

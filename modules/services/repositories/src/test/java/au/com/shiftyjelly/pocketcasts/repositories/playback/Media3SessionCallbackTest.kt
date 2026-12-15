@@ -32,7 +32,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+<<<<<<< HEAD
 import org.mockito.kotlin.anyOrNull
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 import org.mockito.kotlin.doCallRealMethod
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
@@ -389,7 +392,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).skipForwardSuspend(
             sourceView = any(),
             jumpAmountSeconds = eq(30),
+<<<<<<< HEAD
             expectedEpisodeUuid = anyOrNull(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -402,7 +408,11 @@ class Media3SessionCallbackTest {
         testScope.advanceUntilIdle()
 
         verify(playbackManager, never()).playQueue(any(), any())
+<<<<<<< HEAD
         verify(playbackManager, never()).pause(any(), any(), any())
+=======
+        verify(playbackManager, never()).pause(any(), any())
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         verify(playbackManager, never()).playPause(any())
     }
 
@@ -637,7 +647,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).skipForwardSuspend(
             sourceView = any(),
             jumpAmountSeconds = eq(30),
+<<<<<<< HEAD
             expectedEpisodeUuid = anyOrNull(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -651,7 +664,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).skipBackwardSuspend(
             sourceView = any(),
             jumpAmountSeconds = eq(10),
+<<<<<<< HEAD
             expectedEpisodeUuid = anyOrNull(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -665,7 +681,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).pauseSuspend(
             transientLoss = any(),
             sourceView = eq(SourceView.ANDROID_AUTO),
+<<<<<<< HEAD
             asVoiceHold = any(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -679,7 +698,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).pauseSuspend(
             transientLoss = any(),
             sourceView = eq(SourceView.MEDIA_BUTTON_BROADCAST_ACTION),
+<<<<<<< HEAD
             asVoiceHold = any(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -705,7 +727,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).pauseSuspend(
             transientLoss = any(),
             sourceView = eq(SourceView.AUTOMOTIVE),
+<<<<<<< HEAD
             asVoiceHold = any(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -724,7 +749,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).skipForwardSuspend(
             sourceView = eq(SourceView.ANDROID_AUTO),
             jumpAmountSeconds = isNull(),
+<<<<<<< HEAD
             expectedEpisodeUuid = isNull(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 
@@ -743,7 +771,10 @@ class Media3SessionCallbackTest {
         verify(playbackManager).skipBackwardSuspend(
             sourceView = eq(SourceView.UNKNOWN),
             jumpAmountSeconds = isNull(),
+<<<<<<< HEAD
             expectedEpisodeUuid = isNull(),
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         )
     }
 

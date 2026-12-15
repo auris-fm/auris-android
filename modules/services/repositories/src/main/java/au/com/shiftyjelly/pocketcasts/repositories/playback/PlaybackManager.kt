@@ -1787,6 +1787,7 @@ open class PlaybackManager @Inject constructor(
     suspend fun skipForwardSuspend(
         sourceView: SourceView = SourceView.UNKNOWN,
         jumpAmountSeconds: Int? = null,
+<<<<<<< HEAD
         expectedEpisodeUuid: String? = null,
     ): Boolean {
         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skip forward tapped")
@@ -1796,6 +1797,13 @@ open class PlaybackManager @Inject constructor(
         // A BOUND SKIP KEEPS ITS CALLER'S EXPECTATION. Reading the queue here would adopt whatever is
         // selected now as the subject, which is exactly the substitution the binding prevents.
         if (expectedEpisodeUuid != null && episode.uuid != expectedEpisodeUuid) return false
+=======
+    ) {
+        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skip forward tapped")
+
+        cancelPendingChapterSeek()
+        val episode = getCurrentEpisode() ?: return
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         val jumpAmountMs = (jumpAmountSeconds ?: settings.skipForwardInSecs.value) * 1000
 
         val currentTimeMs = getCurrentTimeMs(episode = episode)
@@ -1831,11 +1839,15 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+<<<<<<< HEAD
     suspend fun skipBackwardSuspend(
         sourceView: SourceView = SourceView.UNKNOWN,
         jumpAmountSeconds: Int? = null,
         expectedEpisodeUuid: String? = null,
     ): Boolean {
+=======
+    suspend fun skipBackwardSuspend(sourceView: SourceView = SourceView.UNKNOWN, jumpAmountSeconds: Int? = null) {
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Skip backward tapped")
 
         cancelPendingChapterSeek()
@@ -2055,6 +2067,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     fun castReconnected() {
+<<<<<<< HEAD
         // Upstream 8.26 routes the reconnect through the serialized castSessionEvents
         // channel; our lock-guarded old-player stop / fresh replacement is re-applied
         // inside it so the swap stays atomic against selectedPlayerLock readers.
@@ -2066,6 +2079,16 @@ open class PlaybackManager @Inject constructor(
                 synchronized(selectedPlayerLock) {
                     player = fresh
                 }
+=======
+        castSessionEvents.trySend {
+            withContext(Dispatchers.Main) {
+                if (player != null) {
+                    player?.stop()
+                    player = null
+                }
+
+                player = playerManager.createCastPlayer(this@PlaybackManager::onPlayerEvent)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
                 mediaSessionManager.installCastPlayer()
                 (player as? CastPlayer)?.updateFromRemoteIfRequired()
                 LogBuffer.i(LogBuffer.TAG_PLAYBACK, "Cast reconnected. Creating media player of type CastPlayer")
@@ -3223,6 +3246,10 @@ open class PlaybackManager @Inject constructor(
         lastPlaybackSource = sourceView
         playbackServiceErrorReporter.resetFailureCount()
 
+        // Set before the relay emits playing
+        lastPlaybackSource = sourceView
+        playbackServiceErrorReporter.resetFailureCount()
+
         cancelPauseTimer()
         setupBufferUpdateTimer(episode)
 
@@ -3306,6 +3333,7 @@ open class PlaybackManager @Inject constructor(
         oldPlayer?.stop()
         val castConnected = castManager.isConnected()
         withContext(Dispatchers.Main) {
+<<<<<<< HEAD
             // The third replacement site, taking the same boundary as the decision the seek path makes.
             // Only the ASSIGNMENT is inside it; everything that suspends above is not.
             synchronized(selectedPlayerLock) {
@@ -3331,6 +3359,22 @@ open class PlaybackManager @Inject constructor(
                     }
                     Timber.i("Creating media player of type SimplePlayer.")
                 }
+=======
+            player?.stop()
+            if (castManager.isConnected()) {
+                player = playerManager.createCastPlayer(this@PlaybackManager::onPlayerEvent)
+                mediaSessionManager.installCastPlayer()
+                Timber.i("Creating media player of type CastPlayer.")
+            } else {
+                player = playerManager.createSimplePlayer(this@PlaybackManager::onPlayerEvent)
+                // Start the service early so it's ready when we install the player later.
+                // The ExoPlayer doesn't exist yet — SimplePlayer creates it lazily in prepare().
+                // When the flag is on, play() starts the foreground service via the gate instead (except on Automotive).
+                if (!FeatureFlag.isEnabled(Feature.FOREGROUND_BEFORE_PLAYBACK) || Util.isAutomotive(application)) {
+                    mediaSessionManager.startServiceIfNeeded(application)
+                }
+                Timber.i("Creating media player of type SimplePlayer.")
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
             }
         }
 

@@ -12,9 +12,13 @@ import okhttp3.Response
 
 // Must be a client interceptor: a network interceptor would run on the redirect to signed storage and leak the token.
 internal class UserFileAuthInterceptor(
+<<<<<<< HEAD
     // Evaluated PER REQUEST: the gateway cutover can flip at runtime, so a URL
     // captured at construction would send post-cutover requests out tokenless (401).
     private val apiUrlProvider: () -> HttpUrl,
+=======
+    private val apiUrl: HttpUrl,
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     private val tokenHandler: TokenHandler,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -36,6 +40,7 @@ internal class UserFileAuthInterceptor(
         return chain.proceed(request.withBearer(refreshedToken))
     }
 
+<<<<<<< HEAD
     private fun Request.isUserFileRequest(): Boolean {
         val apiUrl = apiUrlProvider()
         return url.scheme == apiUrl.scheme &&
@@ -43,6 +48,12 @@ internal class UserFileAuthInterceptor(
             url.port == apiUrl.port &&
             url.encodedPath.startsWith(USER_FILE_PLAYBACK_PATH)
     }
+=======
+    private fun Request.isUserFileRequest() = url.scheme == apiUrl.scheme &&
+        url.host == apiUrl.host &&
+        url.port == apiUrl.port &&
+        url.encodedPath.startsWith(USER_FILE_PLAYBACK_PATH)
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
 
     private fun Request.withBearer(token: AccessToken) = newBuilder()
         .header("Authorization", "Bearer ${token.value}")

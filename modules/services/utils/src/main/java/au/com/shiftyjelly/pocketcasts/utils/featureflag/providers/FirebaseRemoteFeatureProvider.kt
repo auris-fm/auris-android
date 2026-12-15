@@ -33,6 +33,7 @@ class FirebaseRemoteFeatureProvider @Inject constructor(
             val versionCode = settings.getVersionCode()
             val isFirstFetchForVersion = settings.getRemoteConfigFetchedVersionCode() != versionCode
             val minimumFetchIntervalInSeconds = if (isFirstFetchForVersion) 0L else null
+<<<<<<< HEAD
             // mapCatching, NOT map: getOrThrow THROWS inside the transform, and Result.map does
             // not catch - a failed activation escaped this launch as an uncaught exception
             // (crashing the app via the default handler) instead of reaching onFailure's logged
@@ -40,6 +41,10 @@ class FirebaseRemoteFeatureProvider @Inject constructor(
             // this hard to see: the trace pointed at the mock's stub, not getOrThrow.
             firebaseRemoteConfig.fetchSuspending(minimumFetchIntervalInSeconds)
                 .mapCatching { firebaseRemoteConfig.activateSuspending().getOrThrow() }
+=======
+            firebaseRemoteConfig.fetchSuspending(minimumFetchIntervalInSeconds)
+                .map { firebaseRemoteConfig.activateSuspending().getOrThrow() }
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
                 .onSuccess {
                     Timber.i("Firebase feature flag refreshed")
                     settings.setRemoteConfigFetchedVersionCode(versionCode)

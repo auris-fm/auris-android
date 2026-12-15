@@ -280,12 +280,15 @@ jobs:
         if: steps.workflow-changes.outputs.skip != 'true'
         id: claude-review
         uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
+<<<<<<< HEAD
         env:
           # Anthropic-compatible gateway (Auris). An org VARIABLE, not a secret: it
           # says where requests go, it is not a credential, and it must be readable
           # when a run goes to the wrong endpoint.
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
           GH_TOKEN: ${{ github.token }}
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Skip Claude GitHub App install; use Actions token for GitHub API.

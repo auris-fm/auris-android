@@ -144,6 +144,7 @@ abstract class RepositoryModule {
     abstract fun provideRemoteConfigFetchSettings(settings: Settings): RemoteConfigFetchSettings
 
     @Binds
+<<<<<<< HEAD
     @Singleton
     abstract fun bindsCloudReferenceStore(impl: FileCloudReferenceStore): CloudReferenceStore
 
@@ -152,6 +153,8 @@ abstract class RepositoryModule {
     abstract fun bindsCloudReferenceSource(fetcher: CloudFingerprintReferenceFetcher): CloudReferenceSource
 
     @Binds
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     @Singleton
     abstract fun providesPodcastManager(podcastManagerImpl: PodcastManagerImpl): PodcastManager
 

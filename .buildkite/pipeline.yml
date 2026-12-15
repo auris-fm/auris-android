@@ -79,8 +79,29 @@ steps:
         artifact_paths:
           - "**/build/outputs/apk/**/*"
 
+<<<<<<< HEAD
     # Auris is MOBILE ONLY: automotive, wear and TV are never
     # built, so their release steps are removed entirely.
+=======
+      - label: "Assemble automotive release APK"
+        command: ".buildkite/commands/assemble-release-apk.sh automotive"
+        plugins: [ $CI_TOOLKIT ]
+        artifact_paths:
+          - "**/build/outputs/apk/**/*"
+
+      - label: "Assemble wear release APK"
+        command: ".buildkite/commands/assemble-release-apk.sh wear"
+        plugins: [ $CI_TOOLKIT ]
+        artifact_paths:
+          - "**/build/outputs/apk/**/*"
+
+      - label: "Assemble tv release APK"
+        command: ".buildkite/commands/assemble-release-apk.sh tv"
+        plugins: [ $CI_TOOLKIT ]
+        artifact_paths:
+          - "**/build/outputs/apk/**/*"
+
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
     ##########
     # Optional Prototype Builds
     #

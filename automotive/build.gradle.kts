@@ -54,6 +54,7 @@ android {
 
         named("release") {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+<<<<<<< HEAD
 
             // ONE decision, made once in root build.gradle.kts (see the comment in
             // app/build.gradle.kts): credentials come from secret.properties via the root
@@ -74,6 +75,8 @@ android {
                     "NOTE: Sentry mapping upload skipped ($skipReason); this is the intended behavior here.",
                 )
             }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         }
     }
 

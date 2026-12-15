@@ -34,7 +34,10 @@ dependencyResolutionManagement {
                 includeGroupByRegex("org.wordpress.*")
             }
         }
+<<<<<<< HEAD
         maven { setUrl("https://jitpack.io") }
+=======
+>>>>>>> b6aa1e604680ac6330a92d12d46e063d6f2f4993
         maven {
             // Prebuilt Pocket Casts client libraries, such as Playback (https://github.com/Automattic/pocket-casts-client-dependencies).
             // Pinned to the commit that published the version in libs.versions.toml, so the artifacts can't change underneath us.

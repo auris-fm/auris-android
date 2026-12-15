@@ -72,6 +72,13 @@ class ListRepository(
         DISCOVER_FEED_VERSION
     }
 
+    /** v4 is the first layout to carry `lists_list` rows, so it is only requested once networks are enabled. */
+    private fun discoverFeedVersion() = if (FeatureFlag.isEnabled(Feature.NETWORK_DISCOVERY)) {
+        DISCOVER_FEED_VERSION_NETWORKS
+    } else {
+        DISCOVER_FEED_VERSION
+    }
+
     companion object {
         const val PLATFORM_ANDROID = "android"
         const val PLATFORM_AUTOMOTIVE = "automotive"

@@ -105,7 +105,6 @@ android {
 dependencies {
     ksp(libs.dagger.hilt.compiler)
     ksp(libs.hilt.compiler)
-    kspTest(libs.dagger.hilt.compiler)
 
     implementation(platform(libs.compose.bom))
     implementation(platform(libs.firebase.bom))
@@ -190,7 +189,6 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
-    testImplementation(libs.dagger.hilt.android.testing)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.turbine)

@@ -42,7 +42,7 @@ class GuidedTryActivity : AppCompatActivity() {
  *  root (the notification started it while the process was dead) MainActivity
  *  is started first; otherwise the activity beneath (the page the user was on)
  *  is revealed as-is. */
-internal fun Activity.finishGuidedTryAsTaskRootIfNeeded(isTaskRoot: Boolean = this.isTaskRoot) {
+internal fun Activity.finishGuidedTryAsTaskRootIfNeeded() {
     val root = isTaskRoot
     finish()
     if (root) {

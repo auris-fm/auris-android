@@ -112,8 +112,6 @@ class PocketCastsApplication :
 
     @Inject lateinit var userEpisodeManager: UserEpisodeManager
 
-    @Inject lateinit var appIcon: AppIcon
-
     @Inject lateinit var modelDownloadLauncher: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadLauncher
 
     @Inject lateinit var guidedTryStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStartup

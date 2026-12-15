@@ -1,8 +1,16 @@
 # Android's PR-test pipeline, running NATIVELY on the Mac mini (M2, 8 cores,
-# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The step
-# labels are unchanged from the hosted pipeline this moved off of, so the
-# Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) —
-# and the merge-queue ruleset that points at them — read exactly as before.
+# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The
+# Buildkite commit status of a step (`buildkite/auris-android-hosted/<step-label>`)
+# is derived from its LABEL, so the merge-queue ruleset that requires those
+# statuses must name the labels here exactly.
+#
+# CHANGE IN THIS PR: the app-only step (`app:testDebugUnitTest`, required check
+# `app-testdebugunittest`) becomes one all-module step labelled
+# `all modules:testDebugUnitTest`, posting `all-modules-testdebugunittest`.
+# The required check in the `main` ruleset must be swapped to that context when
+# this merges: until it is, every PR — this one included — waits for a status no
+# build will post.
+#
 # The release workflows stay on the hosted queue; this pipeline is PR tests +
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change (after a day of green mini runs).

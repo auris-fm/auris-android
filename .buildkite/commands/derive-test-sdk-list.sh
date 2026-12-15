@@ -81,7 +81,15 @@ done < <(included_module_paths)
 # name is actually part of the build.
 {
   base_target_sdk="$(sed -n 's/^[[:space:]]*set("targetSdkVersion", \([0-9][0-9]*\))$/\1/p' "$ROOT/dependencies.gradle.kts" 2>/dev/null | head -1)"
-  [ -n "$base_target_sdk" ] && echo "$base_target_sdk"
+  # A missing base pin is not "no SDKs to seed": every suite without its own robolectric.properties
+  # resolves to targetSdkVersion, so the list would silently lose that jar and the step would fail
+  # later inside Robolectric, naming a missing SDK jar rather than the line that moved. Fail here,
+  # where the cause is obvious.
+  if [ -z "$base_target_sdk" ]; then
+    echo "FAIL: no targetSdkVersion in dependencies.gradle.kts (expected set(\"targetSdkVersion\", N))" >&2
+    exit 1
+  fi
+  echo "$base_target_sdk"
   sed -n 's/^[[:space:]]*set("targetSdkVersion\([A-Za-z]*\)", \([0-9][0-9]*\))$/\1 \2/p' "$ROOT/dependencies.gradle.kts" 2>/dev/null |
     while IFS= read -r variant; do
       vname="${variant%% *}"; vnum="${variant##* }"
@@ -119,7 +127,9 @@ done < <(included_module_paths)
           }
         }
         END { exit 1 if $bad; }' || exit 1
-    find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) -name '*.kt' -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
+    # Both source languages: an annotation's spelling is identical in Kotlin and Java, and a
+    # Java suite's pin is just as real a jar requirement as a Kotlin one's.
+    find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
         while (/(?<![A-Za-z_])sdk\s*=\s*\[([^\]]*)\]/g) {
           print "$_\n" for split /\s*,\s*/, $1;

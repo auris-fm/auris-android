@@ -171,7 +171,6 @@ object PredictedIntentName {
 
         is VoiceIntent.StatsQuery.DownloadStats -> "stats_query.download_stats"
 
-
         is VoiceIntent.StatsQuery.NewEpisodes -> "stats_query.new_episodes"
 
         is VoiceIntent.StatsQuery.TimeSinceLastListen -> "stats_query.time_since_last_listen"

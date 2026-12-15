@@ -101,6 +101,10 @@ jobs:
         run: bash .buildkite/scripts/trigger-release.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Merge-queue routing control
+        run: bash .buildkite/scripts/merge-queue-routing.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Keystore-decode control
         run: bash .buildkite/scripts/keystore-decode.test.sh
 

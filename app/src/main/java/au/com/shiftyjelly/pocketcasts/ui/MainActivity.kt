@@ -1547,10 +1547,12 @@ class MainActivity :
      *  podcasts chosen in onboarding) loaded into the player, PAUSED — pressing
      *  play is the user's choice. */
     private suspend fun playChosenEpisodeFromStepFive() {
-        val episode = episodeManager.findEpisodesWhereBlocking(
-            queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
-            forSubscribedPodcastsOnly = true,
-        ).firstOrNull() ?: return
+        val episode = withContext(Dispatchers.IO) {
+            episodeManager.findEpisodesWhereBlocking(
+                queryAfterWhere = "GROUP BY episodes.uuid HAVING MAX(episodes.published_date) ORDER BY episodes.published_date DESC LIMIT 1",
+                forSubscribedPodcastsOnly = true,
+            ).firstOrNull()
+        } ?: return
         // The chosen episode becomes the current one, paused, at the top of the
         // queue — whatever a synced queue from another device holds.
         playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)

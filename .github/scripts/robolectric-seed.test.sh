@@ -618,5 +618,75 @@ if [ "$ELAPSED" -lt 120 ]; then ok "the stall is bounded by the speed floor (${E
 grep -q "attempt 1/" "$WORK/stall.out" && ok "the stalled fetch is reported as a named attempt" || bad "the stall failure is not reported as a fetch attempt"
 kill "$STALL_SERVER" 2>/dev/null || true
 
+# 10. A TIMED-OUT ATTEMPT RESUMES. A slow proxy cannot deliver a large jar inside one --max-time; the
+#     attempts must add up, not each restart at zero (BK 454: 130 of 220 MB downloaded, thrown away,
+#     four times). The server here serves the first request only half the jar and then stalls, with the
+#     max time set low so attempt 1 dies mid-transfer; attempt 2 must send a Range request and finish.
+RESUME_PORT_FILE="$WORK/resume.port"
+RESUME_PAYLOAD="$WORK/resume.payload"
+head -c 300000 /dev/urandom > "$RESUME_PAYLOAD"
+python3 - "$WORK" "$RESUME_PAYLOAD" <<'PY' &
+import http.server, os, re, socketserver, sys, threading, time
+work, payload_path = sys.argv[1], sys.argv[2]
+payload = open(payload_path, 'rb').read()
+state = {"hits": 0}
+lock = threading.Lock()
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path.endswith('.sha512'):
+            body = __import__('hashlib').sha512(payload).hexdigest().encode() + b"\n"
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body); return
+        rng = self.headers.get('Range')
+        with lock:
+            state["hits"] += 1
+            first = state["hits"] == 1
+        start = 0
+        if rng:
+            m = re.match(r'bytes=(\d+)-', rng)
+            if m: start = int(m.group(1))
+        body = payload[start:]
+        if rng:
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, len(payload)-1, len(payload)))
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if first and not rng:
+            self.wfile.write(body[:len(body)//2]); self.wfile.flush()
+            time.sleep(30)          # die mid-transfer: attempt 1 times out with a partial file
+            return
+        self.wfile.write(body)
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/resume.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+RESUME_SERVER=$!
+for i in $(seq 1 50); do [ -s "$RESUME_PORT_FILE" ] && break; sleep 0.2; done
+RESUME_PORT="$(cat "$RESUME_PORT_FILE")"
+M2="$WORK/m2-resume"
+SUMDIR="$WORK/resume-repo"
+mkdir -p "$SUMDIR/$(dirname "$REL")"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$RESUME_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=3 ROBOLECTRIC_SEED_MAX_TIME=4 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=0 ROBOLECTRIC_SEED_SPEED_TIME=0 \
+  bash "$SEED" > "$WORK/resume.out" 2>&1
+cat "$WORK/resume.out" | tail -5 > "$WORK/resume.tail"
+cp "$WORK/resume.out" /tmp/resume-last.out
+check_zero "a transfer that times out mid-way completes on a later attempt" $?
+grep -q "\.jar: attempt 1/3" "$WORK/resume.out" \
+  && ok "the first attempt really did fail and retry" \
+  || bad "no failed first attempt: the case did not exercise resumption"
+cmp -s "$RESUME_PAYLOAD" "$M2/$REL.jar" \
+  && ok "the resumed download is byte-identical to what the server holds" \
+  || bad "the resumed download is corrupt (resumption restarted or overlapped)"
+kill "$RESUME_SERVER" 2>/dev/null || true
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

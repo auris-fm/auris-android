@@ -20,11 +20,18 @@ ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
 # step for the full timeout on a connection that stays open but stops sending bytes (seen live
 # on the runner: 31 minutes at 0 bytes through a flaky proxy). --speed-limit/--speed-time abort
 # a transfer that averages below the floor for that many seconds, so a stalled download fails
-# in minutes, not in max-time. All three are overridable so the controls can exercise the
-# bounding with small values.
+# in minutes, not in max-time.
+#
+# The two bounds answer different failures, and BOTH are needed. A healthy but slow transfer is
+# what the mini's proxy gives (~150 KB/s measured in BK 454): the 220 MB jar needs about 25 minutes,
+# so --max-time 900 cut every attempt off at ~130 MB. That is why --max-time is sized for the
+# largest jar at the measured speed (30 min, ~2x the ~15.5 min a 220 MB jar takes at 150 KB/s fits
+# with margin) AND why attempts resume: a slow proxy that drops a connection mid-transfer would
+# otherwise restart at zero each time. All three are overridable so the controls can exercise the
+# bounding and the resumption with small values.
 SPEED_LIMIT="${ROBOLECTRIC_SEED_SPEED_LIMIT:-1024}"
 SPEED_TIME="${ROBOLECTRIC_SEED_SPEED_TIME:-60}"
-MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-900}"
+MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-1800}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -69,9 +76,14 @@ fetch() {
   local rel="$1" stem="$2" dest="$3" ext="${4:-jar}" attempt=1
   mkdir -p "$dest" || return 1
   while [ "$attempt" -le "$ATTEMPTS" ]; do
+    # -C - resumes the partial file a timed-out attempt left behind, so the attempts add up instead
+    # of each restarting at zero. --max-time alone is not enough on a slow proxy: a 220 MB jar at
+    # ~150 KB/s (measured on the mini's proxy, BK 454) needs about 25 minutes, so every attempt hit
+    # the 900 s limit having downloaded 130 MB and threw it away.
+    echo "--- ${stem}.${ext}: attempt $attempt/$ATTEMPTS" >&2
     if curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
          --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
-         -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
+         -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
        && curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
          -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
       local want got
@@ -83,7 +95,9 @@ fetch() {
       echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt" >&2
     fi
     echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
-    rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+    # The digest is re-fetched every attempt; the artifact is NOT deleted, so the next attempt can
+    # resume it. A corrupt digest on a resumed file still fails closed below, after verification.
+    rm -f "$dest/$stem.$ext.sha512"
     attempt=$((attempt + 1))
     sleep $((attempt * 3))
   done

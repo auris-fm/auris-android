@@ -6,38 +6,85 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 
 /**
- * The app-referential name was renamed to Auris (#core:#153). Where "Pocket Casts"
- * names this app, no locale's string may say the old name any more; the only values
- * that may still carry it are the explicitly held keys (Plus/Patron/paywall/
- * referrals/winback/Champion/testimonial strings, and the held legal/service text).
+ * The app-referential name was renamed to Auris. Where "Pocket Casts" names
+ * this app, no user-visible resource value may say the old name any more; the
+ * only values that may still carry it are the explicitly held keys
+ * (Plus/Patron/paywall/referrals/winback/Champion/testimonial strings, and
+ * the held legal/service text).
  *
- * The sweep runs over EVERY locale file so a future upstream merge that
- * reintroduces the old name under a renamed key goes red. The match is
- * NBSP/narrow-no-break-space aware and case-insensitive.
+ * The sweep runs over EVERY res/values* XML of every module the settings file
+ * includes, so a future upstream merge that reintroduces the old name under a
+ * renamed key goes red. The match is NBSP/narrow-no-break-space aware and
+ * case-insensitive, and covers strings, plurals items and string-array items.
+ *
+ * Until the tv/automotive/wear sources leave the tree entirely, those modules
+ * are exempt: they are not built and their sources are kept only so upstream
+ * merges stay clean.
  */
 class AppNameRenameTest {
 
     companion object {
         private val OLD_NAME = Regex("Pocket[\\s\u00A0\u202F]Casts", RegexOption.IGNORE_CASE)
 
+        /** Modules kept in the tree but not built; exempt until their sources go. */
+        private val exemptModules = setOf("wear", "automotive", "tv")
+
+        private val ENTRY = Regex(
+            """<(string|item)[^>]*name="([^"]+)"[^>]*>(.*?)</\1>""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+
+        /** Parses `include(":path")` entries from a settings.gradle.kts body. */
+        fun includedModules(settingsText: String): List<String> =
+            Regex("""include\(":(.+?)"\)""").findAll(settingsText)
+                .map { it.groupValues[1] }
+                .filter { it != "buildSrc" }
+                .toList()
+
+        /**
+         * Sweeps every res/values* XML of the given modules under [repoRoot].
+         * Returns "module/path: name" for every non-held value carrying the old name.
+         */
+        fun sweep(repoRoot: File, modules: List<String>): List<String> {
+            val offenders = mutableListOf<String>()
+            for (module in modules) {
+                if (module.substringAfterLast(':') in exemptModules) continue
+                val moduleDir = File(repoRoot, module.replace(':', '/'))
+                val resDirs = moduleDir.walkTopDown()
+                    .filter { it.isDirectory && it.name.startsWith("values") && it.parentFile?.name == "res" }
+                    .toList()
+                for (dir in resDirs) {
+                    dir.listFiles { f -> f.isFile && f.extension == "xml" }.orEmpty().forEach { file ->
+                        val text = file.readText()
+                        for (match in ENTRY.findAll(text)) {
+                            val key = match.groupValues[2]
+                            val value = match.groupValues[3]
+                            if (key in heldKeys) continue
+                            if (OLD_NAME.containsMatchIn(value)) {
+                                offenders += "${module}/${file.relativeTo(repoRoot)}: $key"
+                            }
+                        }
+                    }
+                }
+            }
+            return offenders
+        }
+
         /** Resolves the repo root whether the test runs from app/ or the root. */
         private fun repoRoot(): File {
             val cwd = File(System.getProperty("user.dir") ?: ".")
-            return if (File(cwd, "modules/services/localization/src/main/res/values/strings.xml").exists()) {
+            return if (File(cwd, "settings.gradle.kts").exists() && File(cwd, "modules/services/localization").exists()) {
                 cwd
             } else {
-                val parent = requireNotNull(cwd.parentFile) { "cannot locate the localization module from $cwd" }
-                require(File(parent, "modules/services/localization/src/main/res/values/strings.xml").exists()) {
-                    "cannot locate the localization module from $cwd"
-                }
+                val parent = requireNotNull(cwd.parentFile) { "cannot locate the repo root from $cwd" }
+                require(File(parent, "settings.gradle.kts").exists()) { "cannot locate the repo root from $cwd" }
                 parent
             }
         }
 
-        private val localizationRes: File = File(
-        repoRoot(),
-        "modules/services/localization/src/main/res",
-    )
+        private val root: File = repoRoot()
+
+        private val settingsText: String = File(root, "settings.gradle.kts").readText()
 
         /** Keys whose value may still say the old name, per the rename ruling. */
         val heldKeys: Set<String> = setOf(
@@ -73,43 +120,52 @@ class AppNameRenameTest {
         )
     }
 
-    private val stringFiles: List<File> =
-        localizationRes.listFiles { f -> f.isDirectory && f.name.startsWith("values") }
-            .orEmpty()
-            .map { File(it, "strings.xml") }
-            .filter { it.exists() }
-
-    private fun parseEntries(file: File): List<Pair<String, String>> {
-        val text = file.readText()
-        val regex = Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
-        return regex.findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toList()
-    }
-
     @Test
-    fun renamedKeys_doNotSayPocketCasts_inAnyLocale() {
-        assertTrue("no localization string files found", stringFiles.isNotEmpty())
-        val offenders = mutableListOf<String>()
-        for (file in stringFiles) {
-            val locale = requireNotNull(file.parentFile) { "string file has no parent: $file" }.name
-            for ((key, value) in parseEntries(file)) {
-                if (key in heldKeys) continue
-                if (OLD_NAME.containsMatchIn(value)) offenders += "$locale/$key"
-            }
-        }
+    fun renamedKeys_doNotSayPocketCasts_inAnyIncludedModule() {
+        val modules = includedModules(settingsText)
+        assertTrue("no included modules parsed from settings", modules.size > 10)
+        val offenders = sweep(root, modules)
         assertTrue(
-            "renamed keys still say the old name: $offenders",
+            "renamed values still say the old name: $offenders",
             offenders.isEmpty(),
         )
     }
 
     @Test
     fun heldKeys_stillSayPocketCasts() {
-        val default = File(localizationRes, "values/strings.xml")
-        val entries = parseEntries(default).toMap()
+        val default = File(root, "modules/services/localization/src/main/res/values/strings.xml")
+        val entries = ENTRY.findAll(default.readText())
+            .map { it.groupValues[2] to it.groupValues[3] }
+            .toMap()
         val missing = heldKeys.filter { it !in entries }
         val notSaying = heldKeys.filter { key -> entries[key]?.let { !OLD_NAME.containsMatchIn(it) } == true }
         assertTrue("held keys missing from default locale: $missing", missing.isEmpty())
         assertTrue("held keys no longer say the old name: $notSaying", notSaying.isEmpty())
+    }
+
+    @Test
+    fun aFixtureModuleCarryingTheName_failsTheSweep() {
+        val fixtureRoot = kotlin.io.path.createTempDirectory("fixturemod").toFile()
+        val fixture = File(fixtureRoot, "fixturemod/src/main/res/values/strings.xml")
+        requireNotNull(fixture.parentFile).mkdirs()
+        fixture.writeText(
+            """
+            <resources>
+                <string name="app_name">Pocket Casts</string>
+                <plurals name="clean_items">
+                    <item quantity="one">One Auris item</item>
+                </plurals>
+            </resources>
+            """.trimIndent(),
+        )
+        val modules = listOf(":fixturemod")
+        val offenders = sweep(fixtureRoot, modules)
+        assertTrue(
+            "the fixture carrying the old name must fail: $offenders",
+            offenders.any { it.endsWith(": app_name") },
+        )
+        // The plurals item with the new name must not be flagged.
+        assertTrue(offenders.none { it.contains("clean_items") })
     }
 
     @Test

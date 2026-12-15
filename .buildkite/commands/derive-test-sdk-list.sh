@@ -132,8 +132,8 @@ done < <(included_module_paths)
     # Java suite's pin is just as real a jar requirement as a Kotlin one's.
     find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
-        while (/(?<![A-Za-z_])sdk\s*=\s*[\[{]([^\]}]*)[\]}]/g) {
-          print "$_\n" for split /\s*,\s*/, $1;
+        while (/(?<![A-Za-z_])sdk\s*=\s*(?:\[([^\]]*)\]|\{([^}]*)\})/g) {
+          print "$_\n" for split /\s*,\s*/, (defined $1 ? $1 : $2);
         }' |
       while IFS= read -r t; do emit "$t"; done
   fi

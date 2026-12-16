@@ -35,6 +35,9 @@ jobs:
       # The Robolectric seed list the all-module step depends on: a missing base pin or an
       # unparsed @Config form makes that step fail, so its derivation gates like the others.
       - run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
+      # The tests-ran guard is wired into the hosted test steps; a pipeline change
+      # that drops it must gate the release like the other controls.
+      - run: bash .buildkite/scripts/assert-tests-ran.test.sh
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin

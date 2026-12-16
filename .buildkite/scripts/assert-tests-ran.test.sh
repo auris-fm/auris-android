@@ -9,7 +9,7 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$DIR/.buildkite/commands/assert-tests-ran.sh"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+:
 
 check_passes() { if [ "$1" -eq 0 ]; then ok; else bad "$2 (exit $1)"; fi; }
 check_fails()  { if [ "$1" -ne 0 ]; then ok; else bad "$2 (exit 0, expected failure)"; fi; }
@@ -111,8 +111,7 @@ STUB
 chmod +x "$SD/cmds/hosted-gradle.sh"
 STEP="$WORK/step.sh"
 sed "s|\.buildkite/commands/hosted-gradle.sh|$SD/cmds/hosted-gradle.sh|;
-     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|;
-     s|/modules/services/repositories|/modules/services/repositories|" \
+     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|" \
   "$(dirname "$SCRIPT")/../commands/hosted-cloud-transport-tests.sh" > "$STEP"
 (cd "$SD" && bash "$STEP") > /dev/null 2>&1
 check_fails $? "a failing test makes the guarded step red"
@@ -127,6 +126,24 @@ exit 0
 STUB
 (cd "$SD" && bash "$STEP") > /dev/null 2>&1
 check_passes $? "a passing suite keeps the guarded step green"
+
+# 10. THE REAL RED: a --tests filter that matches nothing. Gradle exits 0 having written no
+#     report at all, and the guard must fail the step naming what is missing. A fresh tree, so
+#     no report from the case above can race the new sentinel.
+SD2="$WORK/step-empty"; mkdir -p "$SD2/cmds" "$SD2/modules/services/repositories/build/test-results/testDebugUnitTest"
+cat > "$SD2/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+exit 0
+STUB
+STEP2="$WORK/step-empty.sh"
+sed "s|\.buildkite/commands/hosted-gradle.sh|$SD2/cmds/hosted-gradle.sh|;
+     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|" \
+  "$(dirname "$SCRIPT")/../commands/hosted-cloud-transport-tests.sh" > "$STEP2"
+(cd "$SD2" && bash "$STEP2" > "$SD2/step.out" 2>&1)
+check_fails $? "an empty --tests filter fails the step"
+grep -q "ran 0 tests" "$SD2/step.out" \
+  && ok "and the guard names the empty result" \
+  || bad "the guard's failure line is missing from the step output"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

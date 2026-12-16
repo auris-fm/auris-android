@@ -29,7 +29,8 @@
 #
 # Caches: la-ci's persistent agent keeps the Gradle and Maven stores on local disk
 # (ci-mon's /home/buildkite/.gradle-cache and /home/buildkite/.m2-cache), mounted into
-# every container at /root/.gradle and /root/.m2. Egress from la-ci is direct and fast
+# every container at /gradle-home and /m2 — user-neutral paths, because the container
+# runs as the agent's uid with no home directory (HOME=/tmp/home, GRADLE_USER_HOME=/gradle-home). Egress from la-ci is direct and fast
 # (no proxy), and the mirror init script (hosted-gradle.sh) stays as defence in depth
 # for Maven Central rate limits; the Robolectric seed writes under ~/.m2 and lands in
 # the mounted store like it did on the hosted cache volume.
@@ -61,9 +62,15 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+            # propagate-uid-gid runs as the agent's user, which has no home: HOME=/ means
+            # Gradle would try /.gradle for locks and Robolectric $HOME/.m2 for its jars
+            # (BK 536). Point everything at the user-neutral mount paths instead.
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/root/.gradle"
-            - "/home/buildkite/.m2-cache:/root/.m2"
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"
@@ -88,9 +95,15 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+            # propagate-uid-gid runs as the agent's user, which has no home: HOME=/ means
+            # Gradle would try /.gradle for locks and Robolectric $HOME/.m2 for its jars
+            # (BK 536). Point everything at the user-neutral mount paths instead.
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/root/.gradle"
-            - "/home/buildkite/.m2-cache:/root/.m2"
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
@@ -113,9 +126,15 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+            # propagate-uid-gid runs as the agent's user, which has no home: HOME=/ means
+            # Gradle would try /.gradle for locks and Robolectric $HOME/.m2 for its jars
+            # (BK 536). Point everything at the user-neutral mount paths instead.
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/root/.gradle"
-            - "/home/buildkite/.m2-cache:/root/.m2"
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the
     # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
     # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
@@ -144,9 +163,15 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+            # propagate-uid-gid runs as the agent's user, which has no home: HOME=/ means
+            # Gradle would try /.gradle for locks and Robolectric $HOME/.m2 for its jars
+            # (BK 536). Point everything at the user-neutral mount paths instead.
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/root/.gradle"
-            - "/home/buildkite/.m2-cache:/root/.m2"
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
 
@@ -170,6 +195,12 @@ steps:
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
             - "ANDROID_HOME=/opt/android-sdk-linux"
+            # propagate-uid-gid runs as the agent's user, which has no home: HOME=/ means
+            # Gradle would try /.gradle for locks and Robolectric $HOME/.m2 for its jars
+            # (BK 536). Point everything at the user-neutral mount paths instead.
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/root/.gradle"
-            - "/home/buildkite/.m2-cache:/root/.m2"
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"

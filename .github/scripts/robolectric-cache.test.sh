@@ -150,7 +150,7 @@ for need in 'PINNED BY DIGEST'; do
     FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/root/.gradle' 'm2-cache:/root/.m2'; do
+for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/gradle-home' 'm2-cache:/m2'; do
   if grep -qF "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else
@@ -172,6 +172,20 @@ if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$uid_lines" ]; then
   PASS=$((PASS+1)); echo "ok: every container runs as the agent's user (propagate-uid-gid)"
 else
   FAIL=$((FAIL+1)); echo "FAIL: $uid_lines of $docker_blocks containers propagate uid/gid (root-owned outputs break git clean)"
+fi
+# And with a real uid comes no home directory: caches must mount at user-neutral paths with
+# GRADLE_USER_HOME pointed at them, or Gradle looks for locks under / and Robolectric's seed
+# writes somewhere nothing persists (BK 536: AccessDeniedException on /.gradle).
+if grep -qE ':/root/\.' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  FAIL=$((FAIL+1)); echo "FAIL: a volume mounts under /root, which the uid-mapped container user neither uses nor owns"
+else
+  PASS=$((PASS+1)); echo "ok: no container mounts under /root"
+fi
+gradle_home_lines="$(grep -c '"GRADLE_USER_HOME=/gradle-home"' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$gradle_home_lines" ]; then
+  PASS=$((PASS+1)); echo "ok: every container sets GRADLE_USER_HOME to the mounted store"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: $gradle_home_lines of $docker_blocks containers set GRADLE_USER_HOME (a home-less container defaults to /)"
 fi
 if grep -qE 'image: "ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
   PASS=$((PASS+1)); echo "ok: the image is digest-pinned"

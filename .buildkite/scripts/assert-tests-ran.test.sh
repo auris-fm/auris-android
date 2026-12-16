@@ -200,8 +200,11 @@ check_fails $? "a failing suite stays red when its report is on disk"
 #     checkout, so a test task's outputs are up to date -- or restored from the build cache, which
 #     looks the same from outside: fresh XML, no test executed. The init script must make every test
 #     task uncacheable and never up to date, so a second run in the same project executes it.
-GRADLEW="$DIR/gradlew"
-if [ -x "$GRADLEW" ]; then
+# The repo always ships gradlew; its absence here is a broken checkout, not a reason to skip.
+if [ ! -x "$DIR/gradlew" ]; then
+  bad "gradlew is missing or not executable, so the warm-retry control cannot run"
+else
+  GRADLEW="$DIR/gradlew"
   GDIR="$WORK/gradle"; mkdir -p "$GDIR/src/test/java"
   printf '%s\n' 'rootProject.name = "t"' > "$GDIR/settings.gradle.kts"
   cat > "$GDIR/build.gradle.kts" <<'EOF'
@@ -215,13 +218,27 @@ public class TrivialTest {
 }
 EOF
   # --info so the outcome line (EXECUTED / UP-TO-DATE / FROM-CACHE) is in the log.
+  # A failed Gradle run must fail this control, never SKIP: a broken JDK or a failed download
+  # leaves no up-to-date line in the log either, and letting that reach SKIP would be the same
+  # silent green this control exists to refuse.
   (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run1.log" 2>&1
+  rc1=$?
   (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run2.log" 2>&1
+  rc2=$?
+  if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
+    bad "a warm-up Gradle run failed (run1=$rc1 run2=$rc2); the control cannot judge a broken build"
   # Only the test task's reuse matters: compile tasks are allowed to be incremental.
-  if grep -q "^> Task :test\( FROM-CACHE\| UP-TO-DATE\)" "$GDIR/run2.log"; then
-    # The warm retry reproduced: the second run reused its predecessor's work.
+  elif grep -q "^> Task :test\( FROM-CACHE\| UP-TO-DATE\)" "$GDIR/run2.log"; then
+    # The warm retry reproduced: the second run reused its predecessor's work. Drop run 1's
+    # report first -- otherwise a failed forced run leaves run 1's XML on disk and the
+    # report check below passes on it.
+    rm -rf "$GDIR/build/test-results"
     (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain \
       --init-script "$DIR/.buildkite/commands/hosted-tests-always-run-init.gradle") > "$GDIR/run3.log" 2>&1
+    rc3=$?
+    [ "$rc3" -eq 0 ] \
+      && ok \
+      || bad "the forced Gradle run exited $rc3"
     grep -q "^> Task :test\( FROM-CACHE\| UP-TO-DATE\)" "$GDIR/run3.log" \
       && bad "the init script left the warm test task reused instead of executed" \
       || ok
@@ -234,6 +251,31 @@ EOF
     echo "SKIP: the warm-retry condition did not reproduce in this environment" >&2
   fi
 fi
+
+# 15. THE WIRING: every guarded step must call the guard with a sentinel. The release workflow's
+#     comment promises all three steps are guarded; only this can keep the promise true.
+for step in hosted-voice-tests.sh hosted-all-module-tests.sh hosted-cloud-transport-tests.sh; do
+  # The call spans lines (continuation backslashes), so join them before matching.
+  if awk '/\\$/{sub(/\\$/,"");printf "%s", $0; next}{print}' "$DIR/.buildkite/commands/$step" \
+      | grep -q "assert-tests-ran.sh .*--not-before"; then
+    ok
+  else
+    bad "$step calls the guard without --not-before (stale XML is admissible there)"
+  fi
+done
+
+# 16. SKIPPED IS NOT RUN. A <testcase> whose only content is <skipped/> ran nothing; a suite
+#     where every test is skipped must go red, not certify itself.
+D="$WORK/skipped"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="2"><testcase name="a"><skipped/></testcase><testcase name="b"><skipped/></testcase></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_fails $? "a fully skipped suite passes"
+# ...but a skipped test beside a run one still counts the run.
+printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="2"><testcase name="a"><skipped/></testcase><testcase name="b"/></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_passes $? "a skipped test beside a run one still counts the run"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -82,9 +82,11 @@ fi
 # not lines: -o prints each match on its own line.
 count_cases() {
   local file="$1" n
-  # grep exits 1 when a file holds no match. Under pipefail that would end the script before the
-  # failure message, so the count is captured with the status discarded -- zero IS the answer here.
-  n="$(grep -o '<testcase[ >]' "$file" 2>/dev/null | wc -l | tr -d ' ')" || n=0
+  # A <testcase> whose only content is <skipped/> ran nothing; it must not count as evidence,
+  # or a fully skipped suite certifies itself. Strip those (and only those -- a testcase that
+  # carries a failure beside the skip still counts), then count what remains.
+  n="$(sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' "$file" 2>/dev/null \
+      | grep -o '<testcase[ >]' | wc -l | tr -d ' ')" || n=0
   echo "${n:-0}"
 }
 

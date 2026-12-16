@@ -35,13 +35,15 @@ jobs:
       # The Robolectric seed list the all-module step depends on: a missing base pin or an
       # unparsed @Config form makes that step fail, so its derivation gates like the others.
       - run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
-      # The tests-ran guard is wired into the hosted test steps; a pipeline change
-      # that drops it must gate the release like the other controls.
-      - run: bash .buildkite/scripts/assert-tests-ran.test.sh
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
+      # The tests-ran guard is wired into the hosted test steps; a pipeline change
+      # that drops it must gate the release like the other controls. Below setup-java:
+      # its warm-retry control runs a real Gradle build, which needs the pinned JDK,
+      # not whatever the runner image ships.
+      - run: bash .buildkite/scripts/assert-tests-ran.test.sh
       - run: bash .buildkite/scripts/keystore-decode.test.sh
       # The interpreter gate needs ruby on PATH; ubuntu runners carry one. It reads the
       # pins from the checkout, so no version is repeated here.

@@ -171,7 +171,8 @@ CASES = {
   # are the ones that still hold if that claim is wrong.
   'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],
   # THE POSTING STEP, after the token filter was removed. These are what remains of its contract:
-  # the summary is posted, from the file the step was handed, and the inline re-read fails closed.
+  # the summary is posted from the file the step was handed; a prompt must not offer a write the
+  # scope denies; and the inline re-read must not come back without the filter that read it.
   'a posting step that posts a literal path instead of the file is refused' => [job(reviewed_step(posts: POSTS.sub('--body-file "$body"', '--body-file /tmp/other.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not post the summary file by variable/],
   'a posting step that fetches inline comments nothing reads is refused' => [job(reviewed_step(posts: POSTS + "          NEW_INLINE=\"$RUNNER_TEMP/claude-review-inline.json\"\n") + INLINE, perms: ['contents: read', 'statuses: write']), 1, /still fetches inline comments/],
   'a prompt that offers a write under the temp dir is refused' => [job(reviewed_step(prompt: PROMPT + ' Use Write only for files under ${{ runner.temp }}.') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /tells the model to write under the temp dir/],

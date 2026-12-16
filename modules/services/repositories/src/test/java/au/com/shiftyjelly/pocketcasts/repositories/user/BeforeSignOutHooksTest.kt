@@ -68,14 +68,19 @@ class BeforeSignOutHooksTest {
     }
 
     @Test
-    fun `cancelling the sign-out propagates out of the fence`() = runTest {
+    fun `cancelling the sign-out stops the fence instead of running the next hook`() = runTest {
         val hooks = BeforeSignOutHooks()
+        val reached = mutableListOf<String>()
         hooks.register { awaitCancellation() }
+        hooks.register { reached += "after" }
 
         val signingOut = launch(start = CoroutineStart.UNDISPATCHED) {
             hooks.runAll()
         }
         signingOut.cancel()
-        assertTrue("cancelling the sign-out cancels runAll", signingOut.isCancelled)
+        signingOut.join()
+
+        assertTrue("cancellation propagates: the later hook never runs", reached.isEmpty())
+        assertTrue("and the job is cancelled", signingOut.isCancelled)
     }
 }

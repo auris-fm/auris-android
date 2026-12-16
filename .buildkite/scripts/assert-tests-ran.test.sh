@@ -9,7 +9,7 @@ bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$DIR/.buildkite/commands/assert-tests-ran.sh"
 WORK="$(mktemp -d)"
-:
+trap 'rm -rf "$WORK"' EXIT
 
 check_passes() { if [ "$1" -eq 0 ]; then ok; else bad "$2 (exit $1)"; fi; }
 check_fails()  { if [ "$1" -ne 0 ]; then ok; else bad "$2 (exit 0, expected failure)"; fi; }

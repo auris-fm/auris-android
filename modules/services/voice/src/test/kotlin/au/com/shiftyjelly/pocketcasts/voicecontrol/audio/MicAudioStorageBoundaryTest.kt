@@ -21,6 +21,9 @@ class MicAudioStorageBoundaryTest {
     /** APIs that reach storage the app does not own, and where a recording must never land. */
     private val forbidden = listOf(
         "getExternalStoragePublicDirectory",
+        "getExternalStorageDirectory",
+        // A raw path bypasses the Environment API entirely.
+        "/storage/emulated/",
         // Bare names, not the qualified `Environment.DIRECTORY_…`: a static import would
         // otherwise slip past this list.
         "DIRECTORY_DOWNLOADS",

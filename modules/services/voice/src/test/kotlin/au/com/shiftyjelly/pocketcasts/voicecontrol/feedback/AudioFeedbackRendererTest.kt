@@ -1829,21 +1829,12 @@ class AudioFeedbackRendererTest {
         .apply { isAccessible = true }
         .get(player) as android.media.AudioTrack?
 
-    /** Deadline-bounded wait for a captured diagnostics line, so the assertion cannot pass vacuously. */
+    /** Delegates to the capture, so this wait carries the queue-loss check and a readable failure. */
     private fun awaitLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
         predicate: (String) -> Boolean,
         description: String,
-    ): String = kotlinx.coroutines.runBlocking {
-        kotlinx.coroutines.withTimeout(5_000) {
-            var found: String? = null
-            while (found == null) {
-                found = capture.lines().firstOrNull(predicate)
-                if (found == null) kotlinx.coroutines.delay(10)
-            }
-            found
-        }
-    }
+    ): String = capture.awaitLine(predicate, description)
 
     private val turnRequestId = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 

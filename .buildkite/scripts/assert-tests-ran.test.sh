@@ -266,14 +266,56 @@ done
 
 # 16. SKIPPED IS NOT RUN. A <testcase> whose only content is <skipped/> ran nothing; a suite
 #     where every test is skipped must go red, not certify itself.
+#
+#     IN GRADLE'S OWN LAYOUT. Gradle writes a skipped case across three lines. The fixture here
+#     used to be one line, so this control passed against a shape Gradle never writes: the
+#     per-line sed matched the fixture and nothing else.
 D="$WORK/skipped"; mkdir -p "$D/build/test-results/testDebugUnitTest"
-printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="2"><testcase name="a"><skipped/></testcase><testcase name="b"><skipped/></testcase></testsuite>' \
-  > "$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+SKIPPED_XML="$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+cat > "$SKIPPED_XML" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="au.C" tests="2" skipped="2" failures="0" errors="0">
+  <testcase name="a" classname="au.C" time="0.0">
+    <skipped/>
+  </testcase>
+  <testcase name="b" classname="au.C" time="0.0">
+    <skipped/>
+  </testcase>
+</testsuite>
+XML
 bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
 check_fails $? "a fully skipped suite passes"
+
+# THE RED CHECK FOR THAT FIXTURE. The same file through the OLD per-line strip must still count
+# both cases: if it counted zero too, this control would be discriminating on something other
+# than the multi-line shape, and the fix would be untested.
+old_count="$(sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' "$SKIPPED_XML" 2>/dev/null \
+  | grep -o '<testcase[ >]' | wc -l | tr -d ' ')"
+if [ "$old_count" = "2" ]; then
+  ok
+else
+  bad "the per-line strip no longer miscounts a Gradle multi-line skip (counted $old_count, expected 2)"
+fi
+
+# ...and the shipped counter must read zero for the same file, so control 16 is passing for the
+# reason it claims rather than because the whole file failed to parse.
+new_count="$(bash .buildkite/commands/assert-tests-ran.sh --print-count "$SKIPPED_XML" 2>/dev/null)"
+if [ "${new_count:-x}" = "0" ]; then
+  ok
+else
+  bad "the joined strip did not remove the skipped cases (counted ${new_count:-nothing}, expected 0)"
+fi
+
 # ...but a skipped test beside a run one still counts the run.
-printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="2"><testcase name="a"><skipped/></testcase><testcase name="b"/></testsuite>' \
-  > "$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+cat > "$SKIPPED_XML" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="au.C" tests="2" skipped="1" failures="0" errors="0">
+  <testcase name="a" classname="au.C" time="0.0">
+    <skipped/>
+  </testcase>
+  <testcase name="b" classname="au.C" time="0.1"/>
+</testsuite>
+XML
 bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
 check_passes $? "a skipped test beside a run one still counts the run"
 

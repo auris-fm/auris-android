@@ -21,6 +21,29 @@
 # A missing report directory is zero tests, never a pass: silence is the failure this catches.
 set -euo pipefail
 
+count_cases() {
+  local file="$1" n
+  # A <testcase> whose only content is <skipped/> ran nothing; it must not count as evidence,
+  # or a fully skipped suite certifies itself. Strip those (and only those -- a testcase that
+  # carries a failure beside the skip still counts), then count what remains.
+  #
+  # THE FILE IS JOINED FIRST. sed works a line at a time, and Gradle writes a skipped case across
+  # three lines (<testcase>, then <skipped/>, then </testcase>), so a per-line sed matches nothing
+  # and a fully skipped suite still certifies itself. Joining also keeps the strip and the count
+  # on the same joined text. Only newlines go -- tag-adjacent whitespace is handled by the class.
+  n="$(tr '\n' ' ' < "$file" 2>/dev/null \
+      | sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' 2>/dev/null \
+      | grep -o '<testcase[ >]' | wc -l | tr -d ' ')" || n=0
+  echo "${n:-0}"
+}
+
+# --print-count reports how many test cases one results file contributes, and exits. It exists so
+# the test suite can assert on the counter the pipeline actually runs, rather than a copy of it
+# that can drift. It reads one file and judges nothing.
+if [ "${1:-}" = "--print-count" ]; then
+  count_cases "${2:?--print-count needs a file}"
+  exit 0
+fi
 ROOT="${1:?report root required}"
 DESC="${2:?description required}"
 shift 2
@@ -80,15 +103,7 @@ fi
 # Count testcase open tags. grep counts matching LINES, and an XML file can hold several
 # <testcase> elements on one line (and <testcase .../> self-closing ones), so count occurrences,
 # not lines: -o prints each match on its own line.
-count_cases() {
-  local file="$1" n
-  # A <testcase> whose only content is <skipped/> ran nothing; it must not count as evidence,
-  # or a fully skipped suite certifies itself. Strip those (and only those -- a testcase that
-  # carries a failure beside the skip still counts), then count what remains.
-  n="$(sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' "$file" 2>/dev/null \
-      | grep -o '<testcase[ >]' | wc -l | tr -d ' ')" || n=0
-  echo "${n:-0}"
-}
+
 
 total=0
 files=0

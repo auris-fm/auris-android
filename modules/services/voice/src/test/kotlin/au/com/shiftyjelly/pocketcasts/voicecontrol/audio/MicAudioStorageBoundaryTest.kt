@@ -10,7 +10,8 @@ import org.junit.Test
  * failing as soon as any main-source file reaches for shared storage on the audio path.
  *
  * Cheap by design (a source scan, no Robolectric): the point is that the access cannot come back
- * unnoticed, not that a particular call shape is exercised.
+ * unnoticed, not that a particular call shape is exercised. A restored copy is caught here because
+ * it would call one of the APIs below, so no filename check is needed.
  */
 class MicAudioStorageBoundaryTest {
 
@@ -20,9 +21,11 @@ class MicAudioStorageBoundaryTest {
     /** APIs that reach storage the app does not own, and where a recording must never land. */
     private val forbidden = listOf(
         "getExternalStoragePublicDirectory",
-        "Environment.DIRECTORY_DOWNLOADS",
-        "Environment.DIRECTORY_MUSIC",
-        "Environment.DIRECTORY_RECORDINGS",
+        // Bare names, not the qualified `Environment.DIRECTORY_…`: a static import would
+        // otherwise slip past this list.
+        "DIRECTORY_DOWNLOADS",
+        "DIRECTORY_MUSIC",
+        "DIRECTORY_RECORDINGS",
         "MediaStore.Audio",
         "MediaStore.Downloads",
         "ACTION_CREATE_DOCUMENT",
@@ -43,17 +46,6 @@ class MicAudioStorageBoundaryTest {
 
         if (offenders.isNotEmpty()) {
             fail("microphone audio must never be written to shared storage, found: $offenders")
-        }
-    }
-
-    @Test
-    fun `the saves-to-Downloads helper stays deleted`() {
-        val helper = File(
-            voiceMainSources,
-            "audio/VoiceClipSaver.kt",
-        )
-        if (helper.exists()) {
-            fail("VoiceClipSaver wrote raw microphone audio to the public Downloads folder (core issue 337)")
         }
     }
 }

@@ -20,12 +20,14 @@ class SharedPreferencesGatewayUrlProvider @Inject constructor(
  * Shared resolution logic; construct directly in unit tests with an in-memory
  * [SharedPreferences] and explicit build default.
  *
- * The live Railway gateway still proxies unknown routes to a **single** upstream
- * (`POCKET_CASTS_BASE_URL` → api.pocketcasts.com). Remapping static/refresh/search
- * onto that host turns public CDN/refresh 200s into 401s (verified: discover on
- * static.pocketcasts.com is 200; same path on api.pocketcasts.com / api.auris.fm
- * is 401 with or without Bearer). Until the gateway routes by Pocket Casts host,
- * only [serverApiUrl] cutover goes through the gateway; other hosts stay direct.
+ * NO POCKET CASTS HOST IS ROUTED THROUGH THE GATEWAY. The gateway used to relay
+ * unknown routes to a single upstream (api.pocketcasts.com), which is why [serverApiUrl]
+ * was remapped while the cutover was active. It no longer relays: it strips client
+ * credentials and answers unknown routes itself, so a remapped sync call gets a local
+ * 404 instead of reaching Pocket Casts. The symptom is quiet -- a signed-in app that
+ * never syncs -- and a staging build hits it on every sync, because its gateway URL has
+ * a real default. Every accessor below therefore returns its upstream URL.
+ *
  * Auris-owned `/api/v1/...` routes still use [configuredGatewayUrl] via CloudConfig.
  */
 internal class GatewayUrlResolver(
@@ -46,7 +48,19 @@ internal class GatewayUrlResolver(
 
     override fun serverMainUrl(): String = Settings.SERVER_MAIN_URL
 
-    override fun serverApiUrl(): String = resolveApi(Settings.SERVER_API_URL)
+    /**
+     * The Pocket Casts API host, never the gateway.
+     *
+     * This used to be remapped to the gateway while the cutover was active, because the gateway
+     * relayed unknown routes to a single upstream. That relay is gone: the gateway now strips
+     * client credentials and answers unknown routes itself, so a remapped sync call is a local
+     * 404 rather than a relayed request. On a staging build -- where the gateway URL has a real
+     * default -- that is a signed-in app that silently never syncs.
+     *
+     * Auris-owned `/api/v1/...` calls still go through [configuredGatewayUrl] via CloudConfig;
+     * only the Pocket Casts host is pinned here.
+     */
+    override fun serverApiUrl(): String = Settings.SERVER_API_URL
 
     override fun serverCacheUrl(): String = Settings.SERVER_CACHE_URL
 
@@ -60,7 +74,6 @@ internal class GatewayUrlResolver(
 
     override fun webFeedsApiUrl(): String = Settings.WEB_FEEDS_API_URL
 
-    private fun resolveApi(upstreamUrl: String): String = if (isCutoverActive()) configuredGatewayUrl().trimEnd('/') else upstreamUrl
 }
 
 /**

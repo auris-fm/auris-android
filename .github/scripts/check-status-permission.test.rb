@@ -57,6 +57,38 @@ BLOCK_TRAILING_COMMENT = "      - name: Record\n        run: |\n          set -e
 INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; then\n            # gh api \"repos/\${REPOSITORY}/statuses/\${HEAD_SHA}\"\n            echo skipped\n          fi\n"
 
 # Two jobs: one really writes a status, one writes nothing. The writing job must be checked
+# THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
+# what keeps the model from reading a token out of a path the token-free checkout does not cover,
+# so it is asserted by the check itself rather than left to review.
+ALLOW = 'Write(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
+def review_step(allow: ALLOW, denies: DENIES)
+  args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
+  args << "          claude_args: |\n"
+  args << "            --model x\n"
+  args << "            --allowedTools \"#{allow}\"\n" unless allow.nil?
+  args << "            --disallowedTools \"#{denies}\"\n" unless denies.nil?
+  args
+end
+TEMP = '${{ runner.temp }}'
+PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
+         "Write the summary to #{TEMP}/review-out/claude-review-summary.md."
+POSTS = <<~SH.gsub(/^/, '          ').sub(/^\s+/, "      - name: Post the review summary\n        run: |\n          ")
+set -euo pipefail
+body="$RUNNER_TEMP/review-out/claude-review-summary.md"
+if [ ! -s "$body" ]; then exit 0; fi
+gh pr comment "$PR_NUMBER" --repo "$R" --body-file "$body"
+SH
+
+HISTORY = "      - name: Save the review history\n        run: |\n" \
+          "          out=\"$RUNNER_TEMP/claude-review-history.json\"\n" \
+          "          gh api \"repos/$R/pulls/$PR/comments\" --paginate >> \"$out\" || true\n"
+HISTORY_OK = HISTORY.sub('|| true', '|| printf \'{"fetch_failed": "x"}\\n\' >> "$out"')
+def reviewed_step(allow: ALLOW, denies: DENIES, prompt: PROMPT, posts: POSTS, history: HISTORY_OK)
+  review_step(allow: allow, denies: denies).sub("        with:\n", "        with:\n          prompt: \"#{prompt}\"\n") + history + posts
+end
+REVIEWED = ->(allow, denies) { job(reviewed_step(allow: allow, denies: denies) + INLINE, perms: ['contents: read', 'statuses: write']) }
+
 # and the silent job must NOT be reported — otherwise the control becomes noise and gets muted.
 MIXED = <<~YML
   jobs:
@@ -65,17 +97,18 @@ MIXED = <<~YML
         contents: read
         statuses: write
       steps:
-  #{INLINE.gsub(/^/, '  ')}  lint:
+  #{reviewed_step.gsub(/^/, '  ')}#{INLINE.gsub(/^/, '  ')}  lint:
       permissions:
         contents: read
       steps:
   #{NOTHING.gsub(/^/, '  ')}
 YML
 
+
 CASES = {
-  'inline + permission declared' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 0, /OK/],
-  'inline + permission ABSENT (the shipped defect)' => [job(INLINE, perms: ['contents: read']), 1, /does not declare statuses: write/],
-  'inline + NO permissions block' => [job(INLINE, perms: []), 1, /declares no permissions block/],
+  'inline + permission declared' => [REVIEWED.call(ALLOW, DENIES), 0, /OK/],
+  'inline + permission ABSENT (the shipped defect)' => [job(review_step + INLINE, perms: ['contents: read']), 1, /does not declare statuses: write/],
+  'inline + NO permissions block' => [job(review_step + INLINE, perms: []), 1, /declares no permissions block/],
   'a silent job alongside a writer is NOT reported (negative control)' => [MIXED, 0, /OK: 1 status-writing job/],
   # THE FIX'S OWN FALSIFIER, from the merged file: a call that has been COMMENTED OUT is not an
   # active one. The naive text match read it as a writer and demanded the permission for disabled
@@ -99,7 +132,53 @@ CASES = {
   # THE SCOPE CLAIM, AS A CASE. If a future editor narrows the detector, or widens the scope
   # note without widening the detector, this pair stops producing two DIFFERENT messages.
   'script-invoked + permission ABSENT -> REFUSED, not certified' => [job(SCRIPT, perms: ['contents: read']), 1, /detector did not match/],
-  'script-invoked + permission declared -> still REFUSED (scope, not a pass)' => [job(SCRIPT, perms: ['contents: read', 'statuses: write']), 1, /detector did not match/]
+  'script-invoked + permission declared -> still REFUSED (scope, not a pass)' => [job(SCRIPT, perms: ['contents: read', 'statuses: write']), 1, /detector did not match/],
+
+  # THE TOOL SURFACE. Each of these is the mutation a future editor would plausibly make; each
+  # must fail, or the deny list is decoration.
+  'a MISSING deny list is refused' => [REVIEWED.call(ALLOW, nil), 1, /declares no --disallowedTools/],
+  'a deny list missing ONE path is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Bash(cat:*)'), 1, /missing Read\(\/\/proc/],
+  'a deny list missing the cat deny is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Read(//proc/**)'), 1, /missing Bash\(cat:\*\)/],
+  'an open Read allow re-opens arbitrary paths and is refused' => [REVIEWED.call('Read,Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
+  'a wildcard Read allow is refused' => [REVIEWED.call('Read(**),Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
+  'a cat allow is refused' => [REVIEWED.call('Bash(cat:*),Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
+  'a MISSING allow line is refused (nothing to read, so no claim)' => [REVIEWED.call(nil, DENIES), 1, /no --allowedTools/],
+  # THE PUBLISHING READERS. These take a file argument, so each is a way to post a token.
+  'a gh pr comment allow is refused (--body-file posts any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh pr comment:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh pr comment takes --body-file/],
+  'a gh api graphql allow is refused (-F body=@path, and GraphQL mutates)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api graphql:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh api takes --input/],
+  'a gh api GET allow is refused (-F x=@path reads files)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api --method GET:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh api takes --input/],
+  'a git diff allow is refused (--no-index reads any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(git diff:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /git diff --no-index/],
+  # THE HANDOFF. A prompt that sends the model back to the API, or has it post its own summary,
+  # reintroduces the reader the allow list just closed.
+  'a prompt that does not name the saved diff is refused' => [job(reviewed_step(prompt: 'Post $RUNNER_TEMP/claude-review-history.json and $RUNNER_TEMP/claude-review-summary.md') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not name the saved change set/],
+  'a prompt that does not name the saved history is refused' => [job(reviewed_step(prompt: 'Read $RUNNER_TEMP/claude-review.diff, post $RUNNER_TEMP/claude-review-summary.md') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not name the saved review history/],
+  'a prompt that does not direct the summary into a file is refused' => [job(reviewed_step(prompt: 'Read $RUNNER_TEMP/claude-review.diff and $RUNNER_TEMP/claude-review-history.json') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not direct the summary into a file/],
+  'a prompt that posts its own summary is refused' => [job(reviewed_step(prompt: PROMPT + ' Then gh pr comment it.') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /still tells the model to post its own summary/],
+  'no step posting the summary file is refused (the summary would be lost)' => [job(reviewed_step(posts: '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /no step outside the model posts the summary file/],
+  # THE MODEL CANNOT EXPAND A SHELL VARIABLE. `$RUNNER_TEMP/...` in a prompt is a literal
+  # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
+  'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/review-out/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  # WRITE: planting an executable in .git is code execution on the next git command.
+  'a deny list missing Write(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Write(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Write\(\.git/],
+  'a deny list missing Edit(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Edit(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Edit\(\.git/],
+  'an unscoped Write allow is refused (a review could edit the tree it reads)' => [job(reviewed_step(allow: 'Write,Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /grants Write unscoped/],
+  'a Write scoped outside the runner temp dir is refused' => [job(reviewed_step(allow: 'Write(${{ github.workspace }}/**),Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scopes Write to/],
+  # THE WIDENING. A write anywhere in the temp dir is code execution the moment a later step runs
+  # a script from there — which core's workflow does. The scope must name a subdirectory.
+  'a Write scoped to the whole temp dir is refused' => [job(reviewed_step(allow: 'Write(/${{ runner.temp }}/**),Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /is the whole temp dir/],
+  # THE BACKSTOP. Every other assertion is a claim that the model cannot read a credential; these
+  # are the ones that still hold if that claim is wrong.
+  'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],
+  # THE POSTING STEP, after the token filter was removed. These are what remains of its contract:
+  # the summary is posted from the file the step was handed; a prompt must not offer a write the
+  # scope denies; and the inline re-read must not come back without the filter that read it.
+  'a posting step that posts a literal path instead of the file is refused' => [job(reviewed_step(posts: POSTS.sub('--body-file "$body"', '--body-file /tmp/other.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not post the summary file by variable/],
+  'a posting step that fetches inline comments nothing reads is refused' => [job(reviewed_step(posts: POSTS + "          NEW_INLINE=\"$RUNNER_TEMP/claude-review-inline.json\"\n") + INLINE, perms: ['contents: read', 'statuses: write']), 1, /still fetches inline comments/],
+  'a prompt that offers a write under the temp dir is refused' => [job(reviewed_step(prompt: PROMPT + ' Use Write only for files under ${{ runner.temp }}.') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /tells the model to write under the temp dir/],
+  # The detector's own positive control: no review step means it verified nothing, and must say so
+  # rather than pass on a workflow that no longer has the step it is describing.
+  'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]
 }.freeze
 
 failures = []

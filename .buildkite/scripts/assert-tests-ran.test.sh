@@ -272,52 +272,64 @@ done
 #     per-line sed matched the fixture and nothing else.
 D="$WORK/skipped"; mkdir -p "$D/build/test-results/testDebugUnitTest"
 SKIPPED_XML="$D/build/test-results/testDebugUnitTest/TEST-skip.xml"
+
+# GRADLE'S OWN OUTPUT, not a hand-written copy. This is what
+# `:modules:services:voice:testDebugUnitTest` wrote for a probe class with one @Ignore'd test and
+# one real one -- the previous fixture here was hand-written and one line, which is a shape Gradle
+# never writes, and that is why control 16 passed against code that could not work.
 cat > "$SKIPPED_XML" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="au.C" tests="2" skipped="2" failures="0" errors="0">
-  <testcase name="a" classname="au.C" time="0.0">
+<testsuite name="tmpignored.IgnoredProbeTest" tests="2" skipped="1" failures="0" errors="0" timestamp="2026-12-16T18:45:07.642Z" hostname="runner" time="0.003">
+  <properties/>
+  <testcase name="aRunTest" classname="tmpignored.IgnoredProbeTest" time="0.001"/>
+  <testcase name="anIgnoredTest" classname="tmpignored.IgnoredProbeTest" time="0.0">
     <skipped/>
   </testcase>
-  <testcase name="b" classname="au.C" time="0.0">
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
+XML
+# ONE RUN, ONE SKIPPED: the run counts and the skip does not, so this file contributes exactly 1.
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_passes $? "a suite of one run and one skipped test fails"
+
+# EVERY TEST SKIPPED, SAME LAYOUT: the suite must go red rather than certify itself.
+cat > "$SKIPPED_XML" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="tmpignored.IgnoredProbeTest" tests="2" skipped="2" failures="0" errors="0" timestamp="2026-12-16T18:45:07.642Z" hostname="runner" time="0.003">
+  <properties/>
+  <testcase name="anIgnoredTest" classname="tmpignored.IgnoredProbeTest" time="0.0">
     <skipped/>
   </testcase>
+  <testcase name="anotherIgnoredTest" classname="tmpignored.IgnoredProbeTest" time="0.0">
+    <skipped/>
+  </testcase>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
 </testsuite>
 XML
 bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
 check_fails $? "a fully skipped suite passes"
 
-# THE RED CHECK FOR THAT FIXTURE. The same file through the OLD per-line strip must still count
-# both cases: if it counted zero too, this control would be discriminating on something other
-# than the multi-line shape, and the fix would be untested.
+# THE RED CHECK FOR THE FIX, on the real-layout file. The old per-line strip must still count both
+# skipped cases: if it counted zero too, control 16 would be discriminating on something other than
+# the multi-line shape, and the fix would be untested.
 old_count="$(sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' "$SKIPPED_XML" 2>/dev/null \
   | grep -o '<testcase[ >]' | wc -l | tr -d ' ')"
 if [ "$old_count" = "2" ]; then
   ok
 else
-  bad "the per-line strip no longer miscounts a Gradle multi-line skip (counted $old_count, expected 2)"
+  bad "the per-line strip no longer miscounts Gradle's multi-line skip (counted $old_count, expected 2)"
 fi
 
-# ...and the shipped counter must read zero for the same file, so control 16 is passing for the
-# reason it claims rather than because the whole file failed to parse.
-new_count="$(bash .buildkite/commands/assert-tests-ran.sh --print-count "$SKIPPED_XML" 2>/dev/null)"
+# ...and the shipped counter must read zero for the same file, so control 16 passes for the reason
+# it claims rather than because the whole file failed to parse.
+new_count="$(bash "$SCRIPT" --print-count "$SKIPPED_XML" 2>/dev/null)"
 if [ "${new_count:-x}" = "0" ]; then
   ok
 else
   bad "the joined strip did not remove the skipped cases (counted ${new_count:-nothing}, expected 0)"
 fi
-
-# ...but a skipped test beside a run one still counts the run.
-cat > "$SKIPPED_XML" <<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="au.C" tests="2" skipped="1" failures="0" errors="0">
-  <testcase name="a" classname="au.C" time="0.0">
-    <skipped/>
-  </testcase>
-  <testcase name="b" classname="au.C" time="0.1"/>
-</testsuite>
-XML
-bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
-check_passes $? "a skipped test beside a run one still counts the run"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -35,19 +35,6 @@ M2="${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
 ensure_robolectric_home() {
   [ -n "${ROBOLECTRIC_M2_DIR:-}" ] || return 0
   local want="$ROBOLECTRIC_M2_DIR" home_m2="$HOME/.m2" got
-  # ALREADY THE SAME PLACE: nothing to arrange, and nothing to require. A caller that points HOME
-  # at the cache (or a machine where .m2 is the mount) must not need `ln` at all, and a stubbed
-  # PATH in a test harness may not have it.
-  if [ -d "$home_m2/repository" ] && [ ! -L "$home_m2/repository" ] \
-     && [ "$(cd "$home_m2/repository" && pwd -P)" = "$(cd "$want" && pwd -P)" ]; then
-    got="$(cd "$home_m2/repository" && pwd -P)"
-    echo "--- robolectric resolution ---"
-    echo "user.home=$HOME"
-    echo "seed cache=$want"
-    echo "$home_m2/repository is already $got"
-    ls -1 "$home_m2/repository/org/robolectric" 2>/dev/null | head -10 || echo "  (nothing under org/robolectric yet)"
-    return 0
-  fi
   mkdir -p "$home_m2"
   if [ -e "$home_m2/repository" ] && [ ! -L "$home_m2/repository" ]; then
     # A real directory here is either the same place (a machine that made .m2 the mount) or a

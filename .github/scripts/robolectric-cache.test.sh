@@ -58,7 +58,7 @@ fi
 #    before the suite IS the cache claim there; a step that reorders (suite first) would
 #    turn a Maven outage into a red suite instead of a red seed.
 cat > /tmp/rc-bk.rb <<'BK'
-  pipe = YAML.load_file(ARGV[0])
+  pipe = YAML.load_file(ARGV[0], aliases: true)
   steps = pipe.is_a?(Hash) && pipe["steps"] ? pipe["steps"] : pipe
   voices = []
   plains = []
@@ -124,10 +124,18 @@ for pipe in $BK; do
     else
       FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
     fi
-    if grep -E 'image:' "$pipe" | grep -vE '"sha256:[0-9a-f]{64}"|@sha256:[0-9a-f]{64}' | grep -q .; then
-      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an unpinned image"
+    # RESOLVED, not literal: the plugin block is a YAML anchor on the first step, so only one
+    # `image:` line exists in the file while all five steps run that image. Grepping lines would
+    # pass an unpinned image hidden behind an alias.
+    if ruby -ryaml -e '
+         d = YAML.load_file(ARGV[0], aliases: true)
+         imgs = (d["steps"] || []).flat_map { |s| (s["plugins"] || []).flat_map { |p| p.is_a?(Hash) ? p.values.map { |v| v.is_a?(Hash) ? v["image"] : nil } : [] } }.compact
+         bad = imgs.reject { |i| i.match?(/\Asha256:[0-9a-f]{64}\z/) || i.match?(/@sha256:[0-9a-f]{64}\z/) }
+         abort(bad.join(",")) unless bad.empty?
+       ' "$pipe" >/dev/null 2>&1; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no unpinned image (resolved through aliases)"
     else
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no unpinned image"
+      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an unpinned image"
     fi
   else
     PASS=$((PASS+1)); echo "ok: $(basename "$pipe") declares no container image (native execution)"
@@ -144,7 +152,8 @@ done
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
 # The first is prose (comment-anchored); the rest are the YAML itself, so their presence
 # is checked literally — a comment that merely mentions them is not what runs.
-for need in 'PINNED BY DIGEST'; do
+# The derived image is la-ci-local, so the honest anchor is its IMAGE ID, not a registry digest.
+for need in 'IMAGE ID' 'la-ci-local'; do
   if grep -qE "^#[[:space:]]+.*$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else
@@ -158,12 +167,18 @@ for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/gradle-home' 'm
     FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-steps_total="$(grep -c '^    command: ' "$DIR/.buildkite/pipeline.hosted.yml")"
-steps_docker="$(grep -c '^      - docker#' "$DIR/.buildkite/pipeline.hosted.yml")"
-if [ "$steps_total" -gt 0 ] && [ "$steps_total" = "$steps_docker" ]; then
+# Counted from RESOLVED YAML: with the plugin block as an anchor, only one step carries a literal
+# `- docker#` line while all five actually run in the container.
+read -r steps_total steps_docker <<< "$(ruby -ryaml -e '
+  d = YAML.load_file(ARGV[0], aliases: true)
+  steps = (d["steps"] || [])
+  docker = steps.count { |s| (s["plugins"] || []).any? { |p| p.is_a?(Hash) && p.keys.any? { |k| k.start_with?("docker#") } } }
+  puts "#{steps.size} #{docker}"
+' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "${steps_total:-0}" -gt 0 ] && [ "$steps_total" = "$steps_docker" ]; then
   PASS=$((PASS+1)); echo "ok: every step ($steps_total) declares the docker plugin"
 else
-  FAIL=$((FAIL+1)); echo "FAIL: $steps_docker of $steps_total steps declare the docker plugin (a native step runs on the bare agent)"
+  FAIL=$((FAIL+1)); echo "FAIL: ${steps_docker:-0} of ${steps_total:-0} steps declare the docker plugin (a native step runs on the bare agent)"
 fi
 # As the agent's user, not root: the checkout outlives the job on a persistent agent, and
 # root-owned build outputs make the next checkout's `git clean` exit 128 (BK 535).

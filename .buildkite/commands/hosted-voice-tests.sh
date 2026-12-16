@@ -10,7 +10,6 @@ set -euo pipefail
 export ROBOLECTRIC_MAVEN_REPO="https://maven-central.storage-download.googleapis.com/maven2"
 bash .github/scripts/robolectric-seed.sh
 
-
 # Preserve the suite's failure status, but print the resolver evidence FIRST:
 # under set -e the failing pipeline would exit the script before the grep/find
 # blocks, and a red build without its evidence teaches nothing (#19 vs #21 took

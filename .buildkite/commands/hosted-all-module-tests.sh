@@ -19,14 +19,12 @@ set -euo pipefail
 # Same mirror as the voice step: Maven Central direct egress is the rate-limited endpoint.
 export ROBOLECTRIC_MAVEN_REPO="https://maven-central.storage-download.googleapis.com/maven2"
 
-
 SDKS="$(bash .buildkite/commands/derive-test-sdk-list.sh .)"
 [ -n "$SDKS" ] || { echo "FAIL: derived an empty SDK set" >&2; exit 1; }
 echo "--- seeding android-all for SDKs: $(echo "$SDKS" | tr '\n' ' ')"
 for sdk in $SDKS; do
   ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
 done
-
 
 # Preserve the suite's failure status, but keep the full output as an artifact first:
 # the report upload only has meaning alongside the log that explains it.

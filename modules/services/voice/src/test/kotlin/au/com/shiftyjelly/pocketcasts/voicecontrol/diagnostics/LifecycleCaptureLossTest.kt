@@ -27,6 +27,18 @@ class LifecycleCaptureLossTest {
     }
 
     @Test
+    fun aTailNoLineHasReportedYet_alsoFails() {
+        val message = captureFailureFor(
+            listOf("I 16/12 event=Turn reason=TurnFeedbackRendered dropped_before=0"),
+            pending = 3,
+        ).orEmpty()
+        assertTrue(
+            "losses not yet on a line must count too: $message",
+            message.contains("lost 3 record") && message.contains("not yet reported"),
+        )
+    }
+
+    @Test
     fun aCleanCapture_passes() {
         assertEquals(
             "a capture with nothing lost must not fail",
@@ -35,7 +47,30 @@ class LifecycleCaptureLossTest {
         )
     }
 
+    @Test
+    fun theWait_checksForLoss_beforeItGivesUpOnTheLine() {
+        // Real loss, not an injected sentinel: fill the bounded queue so records are evicted, then
+        // wait for a line that was never recorded. The right answer names the loss; the wrong one
+        // reports a missing line and sends the reader after a timing bug.
+        LifecycleLogCapture().use { capture ->
+            repeat(400) { i ->
+                VoiceLifecycleDiagnostics.record(
+                    VoiceLifecycleDiagnostics.Event(
+                        kind = VoiceLifecycleDiagnostics.Kind.Turn,
+                        reason = VoiceLifecycleDiagnostics.Reason.TurnEnded,
+                        source = VoiceLifecycleDiagnostics.Source.Cloud,
+                        owner = i.toLong(),
+                    ),
+                )
+            }
+            val message = runCatching {
+                capture.awaitLine({ it.contains("a line that was never recorded") }, "an absent line")
+            }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("the wait must blame the queue, not the missing line: $message", message.contains("lost"))
+        }
+    }
+
     /** Runs the capture's own accounting over a line list, without touching the shared log. */
-    private fun captureFailureFor(lines: List<String>): String? =
-        runCatching { LifecycleLogCapture.checkNothingWasLost(lines) }.exceptionOrNull()?.message
+    private fun captureFailureFor(lines: List<String>, pending: Long = 0): String? =
+        runCatching { LifecycleLogCapture.checkNothingWasLost(lines, pending) }.exceptionOrNull()?.message
 }

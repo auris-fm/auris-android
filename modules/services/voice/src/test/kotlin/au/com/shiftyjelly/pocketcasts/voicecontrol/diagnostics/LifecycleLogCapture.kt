@@ -3,7 +3,9 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
 
 /** Reads the production writer's support-bundle buffer, without replacing its producer or sink. */
@@ -26,7 +28,36 @@ class LifecycleLogCapture : AutoCloseable {
      * awaited line simply never appears, and the wait, not the loss, takes the blame.
      */
     fun assertNothingWasLost() {
-        checkNothingWasLost(lines())
+        checkNothingWasLost(lines(), VoiceLifecycleDiagnostics.unreportedDropsForTest())
+    }
+
+    /**
+     * Waits for a captured line, and fails saying what was seen if it never arrives.
+     *
+     * Every wait on a capture must go through here. The loop is needed because some awaited
+     * records are written by a coroutine the test releases mid-test, so no single flush after the
+     * call under test can guarantee them; each iteration passes through the write barrier, so it
+     * is not blind spinning. The loss check runs first, because an awaited line that was EVICTED
+     * would otherwise look exactly like a line that was never recorded, and the wait would take
+     * the blame for it. The deadline guards against waiting forever, not against a slow machine.
+     */
+    fun awaitLine(predicate: (String) -> Boolean, description: String): String = runBlocking {
+        val found: String? = withTimeoutOrNull(AWAIT_GUARD_MS) {
+            var found: String? = null
+            while (found == null) {
+                assertNothingWasLost()
+                found = lines().firstOrNull(predicate)
+                if (found == null) delay(100)
+            }
+            found
+        }
+        if (found == null) {
+            // The lines are read again so the failure shows what did arrive; that read can itself
+            // trip the loss check, and if it does, that is the diagnosis and it wins.
+            val seen = lines().joinToString("\n")
+            throw AssertionError("$description not seen within the wait; captured:\n$seen")
+        }
+        found
     }
 
     override fun close() {
@@ -36,6 +67,8 @@ class LifecycleLogCapture : AutoCloseable {
     private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
 
     companion object {
+        private const val AWAIT_GUARD_MS = 120_000L
+
         val DROPPED_BEFORE = Regex("""dropped_before=(\d+)""")
 
         /**
@@ -47,10 +80,8 @@ class LifecycleLogCapture : AutoCloseable {
          * records: the line it is waiting for may be one of them, and that reads as "the event
          * never happened".
          */
-        fun checkNothingWasLost(lines: List<String>) {
+        fun checkNothingWasLost(lines: List<String>, pending: Long) {
             val lost = lines.sumOf { DROPPED_BEFORE.find(it)?.groupValues?.get(1)?.toLongOrNull() ?: 0L }
-            // The tail no line reports yet: losses with no record written after them.
-            val pending = VoiceLifecycleDiagnostics.unreportedDropsForTest()
             if (lost == 0L && pending == 0L) return
             check(false) {
                 "the diagnostics queue lost ${lost + pending} record(s) before they could be read" +

@@ -1829,40 +1829,12 @@ class AudioFeedbackRendererTest {
         .apply { isAccessible = true }
         .get(player) as android.media.AudioTrack?
 
-    /**
-     * Waits for a captured diagnostics line, so no assertion here can pass vacuously.
-     *
-     * Two kinds of awaited event live in this file, and only one of them is guaranteed by the
-     * time the call under test returns: a synchronous record (the cancellation drop at the cancel
-     * site) is queued before the barrier flush can run, while an asynchronous one (a gated render
-     * body's submission) is recorded by a coroutine the test releases mid-test, so only waiting
-     * can produce it. Hence the loop. Each iteration passes through the write barrier, so it is
-     * never blind spinning, and a failure names the missing line together with everything the
-     * capture did see.
-     *
-     * The deadline is a guard against waiting forever on a line that will never arrive, not a
-     * measure of the machine; loss itself is caught where it happens, in the capture's flush.
-     */
+    /** Delegates to the capture, so this wait carries the queue-loss check and a readable failure. */
     private fun awaitLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
         predicate: (String) -> Boolean,
         description: String,
-    ): String = kotlinx.coroutines.runBlocking {
-        val found = kotlinx.coroutines.withTimeoutOrNull(120_000) {
-            var found: String? = null
-            while (found == null) {
-                capture.assertNothingWasLost()
-                found = capture.lines().firstOrNull(predicate)
-                if (found == null) kotlinx.coroutines.delay(100)
-            }
-            found
-        }
-        if (found == null) {
-            val seen = capture.lines().joinToString("\n")
-            org.junit.Assert.fail("$description not seen within the wait; captured:\n$seen")
-        }
-        found!!
-    }
+    ): String = capture.awaitLine(predicate, description)
 
     private val turnRequestId = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
 

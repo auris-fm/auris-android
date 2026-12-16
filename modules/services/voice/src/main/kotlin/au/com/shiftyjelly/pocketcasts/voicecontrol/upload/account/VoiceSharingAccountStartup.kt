@@ -15,6 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The production STARTUP CONSUMER for the voice-sharing account boundary: reads the signed-in
@@ -178,7 +180,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             if (after != lastSeenAccount) {
                 // Sign-out sends a pending off FIRST, while the credential may still work
                 // (core PR 335); if it cannot, the flag persists for the account's next sign-in.
-                if (after == null) resendPendingOffIfDue(lastSeenAccount)
+                if (after == null) resendPendingOffIfDue(lastSeenAccount, awaitMillis = SIGN_OUT_RESEND_WAIT_MS)
                 lastSeenAccount = after
                 sessionGenerationCounter.incrementAndGet()
                 // The old session's projection must not survive into the next account: the row
@@ -199,6 +201,12 @@ class VoiceSharingAccountStartup @Inject constructor(
     fun reconcileAndNotifySessionEnd() {
         val after = currentAccountName()
         if (after != lastSeenAccount) {
+            // SIGN-OUT PATH (@spec 906fdff8): the pending off is attempted BEFORE the session is
+            // dropped — one attempt, bounded to a few seconds — so the credential that took the
+            // recordings is the one that deletes them. The account listener below holds the same
+            // order for the OS-account path; whichever fires first clears the flag, and the other
+            // finds nothing pending.
+            if (after == null) resendPendingOffIfDue(lastSeenAccount, awaitMillis = SIGN_OUT_RESEND_WAIT_MS)
             lastSeenAccount = after
             sessionGenerationCounter.incrementAndGet()
             state.clear() // session-end projection dies here; see the account listener above
@@ -225,13 +233,17 @@ class VoiceSharingAccountStartup @Inject constructor(
      * a failed attempt leaves the flag in place for the next wake. The flag is cleared by the
      * withdrawal's own `204` effects (the saved-choice write), never here.
      */
-    private fun resendPendingOffIfDue(account: String?) {
+    private fun resendPendingOffIfDue(account: String?, awaitMillis: Long? = null) {
         if (account == null) return
         if (!savedSharingChoice.hasPendingOff(account)) return
+        // ONE in-flight resend per account: the OS account listener and the reconcile path can both
+        // observe the same sign-out; a second DELETE under the same unsettled flag could eat the
+        // single `204` and race the store write. Whoever launches second joins the first.
+        val inFlight = resendsInFlight.putIfAbsent(account, pendingMarker) ?: return
         // BOUND TO ITS ACCOUNT (reviewer B3): the request is issued for this identity or refused, so
         // a switch that lands before it runs can never withdraw someone else's membership.
         val sessionAtLaunch = sessionGenerationCounter.get()
-        resendScope.launch {
+        val work = resendScope.launch {
             val result = operations.resendOff(
                 account = account,
                 admittedSession = sessionAtLaunch,
@@ -243,9 +255,22 @@ class VoiceSharingAccountStartup @Inject constructor(
                 result is VoiceSharingMutationResult.OffApplied,
             )
         }
+        // SIGN-OUT PATH (@spec 906fdff8): try the off BEFORE the session is dropped — one attempt,
+        // bounded to a few seconds — then sign out whatever the answer. An unconfirmed off waits
+        // for the account's next sign-in via the ordinary resend.
+        if (awaitMillis != null) runBlocking { withTimeoutOrNull(awaitMillis) { work.join() } }
+        resendsInFlight.remove(account)
     }
 
+    private val resendsInFlight = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val pendingMarker = Any()
+
     private val resendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private companion object {
+        /** Bounded sign-out wait for the pending-off attempt (@spec: "a few seconds"). */
+        const val SIGN_OUT_RESEND_WAIT_MS = 4_000L
+    }
 
     private fun refreshOrdinaryChoiceIfUnsaved(account: String) {
         if (savedSharingChoice.read(account) != null) return // a saved known choice never needs a fetch

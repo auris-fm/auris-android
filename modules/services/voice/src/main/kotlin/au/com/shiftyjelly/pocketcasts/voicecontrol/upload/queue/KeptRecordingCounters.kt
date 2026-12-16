@@ -7,7 +7,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.time.LocalDate
-import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
@@ -28,7 +27,6 @@ interface KeptRecordingCounters {
     fun recordKeep(account: String)
 }
 
-@Singleton
 class SharedPreferencesKeptCounters(
     @ApplicationContext context: Context,
     /** Today's date; the system clock in production, frozen in tests. */

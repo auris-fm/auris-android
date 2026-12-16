@@ -209,7 +209,7 @@ class WakeOnlyDiscardTest {
     }
 }
 
-class FakeDailyKeptCounters(private val account: String = "a@b.c") : KeptRecordingCounters {
+class FakeDailyKeptCounters() : KeptRecordingCounters {
     private var day = 0
     private val keptPerDay = mutableMapOf<Int, Int>()
 

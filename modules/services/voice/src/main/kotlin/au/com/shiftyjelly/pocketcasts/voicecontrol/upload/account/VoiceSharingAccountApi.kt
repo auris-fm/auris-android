@@ -111,8 +111,12 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
-        // A stale admission is refused at the boundary, before anything goes on the wire.
-        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+        // A stale admission is refused at the boundary, before anything goes on the wire. The ONE
+        // exception is the sign-out send (@spec 906fdff8): the account has already left the device
+        // (currentAccountName() is null) but this is the departure itself, and the Auris bearer is
+        // the leaving account's own. If anyone else had signed in, currentAccountName() would be
+        // non-null and different — refused, per reviewer B3.
+        if (admittedAccount != null && currentAccountName()?.takeIf { it != admittedAccount } != null) {
             return VoiceSharingMutationResult.Failure
         }
         val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null, admittedAccount, admittedSession)
@@ -155,13 +159,16 @@ class VoiceSharingAccountOperations(
     ): VoiceSharingMutationResult {
         // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
         // account must never put another account's credential on the wire — deleting their data.
-        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: run { println("DEBUGWD issue-null"); return VoiceSharingMutationResult.Failure }
         val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
         if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
-        val account = request.issued.accountName
+        // On the sign-out send the device account can already be gone, so the issued snapshot is
+        // null; the request still belongs to `admittedAccount` (the departing identity it was
+        // bound to). Remove the debug prints once the control test is green.
+        val account = request.issued.accountName ?: admittedAccount
         if (account.isNullOrBlank()) return VoiceSharingMutationResult.Failure
         val store = savedSharingChoice ?: return VoiceSharingMutationResult.Failure
-        val applied = applyUnderGuard { store.recordWithdrawn(account) }
+        val applied = applyUnderGuard { store.recordWithdrawn(account, clearPendingOff = true) }
         return if (applied == true) VoiceSharingMutationResult.OffApplied else VoiceSharingMutationResult.Failure
     }
 
@@ -295,8 +302,11 @@ class VoiceSharingAccountOperations(
         // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
         // live after the acquisition suspension — otherwise a switch in the gap would put another
         // account's credential on the wire for this account's request.
+        // `admittedAccount` with a NULL device account is the sign-out send (@spec 906fdff8): the
+        // account has already left the device and this is the departure itself. Any NON-NULL and
+        // different device account is another identity — refused (reviewer B3).
         fun stale(snapshotAccount: String?): Boolean =
-            (admittedAccount != null && snapshotAccount != admittedAccount) ||
+            (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
                 (admittedSession != null && admittedSession != currentSession())
 
         val accountName = currentAccountName()

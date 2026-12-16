@@ -269,6 +269,40 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
+    fun `a refresh answering not enrolled keeps a pending off until the off's own 204`() = runTest {
+        // Reviewer should-fix: a GET that echoes the server's state must not erase the marker —
+        // only the off's own `204` clears it. Losing it would silently drop the DELETE.
+        val account = owner.accountName!!
+        assertTrue("PREMISE: an off is pending", savedChoice.recordPendingOff(account))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
+        assertTrue(operations.refreshProjection())
+
+        assertEquals(
+            "the refresh applied the server's not-enrolled state",
+            WithdrawalState.NOT_ENROLLED,
+            state.projection.value!!.withdrawalState,
+        )
+        assertTrue("the pending off SURVIVES the refresh", savedChoice.hasPendingOff(account))
+
+        // And the resend still lands and clears it.
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertEquals(VoiceSharingMutationResult.OffApplied, operations.resendOff(account))
+        server.takeRequest(5, TimeUnit.SECONDS)!! // drain the refresh GET
+        server.takeRequest(5, TimeUnit.SECONDS)!! // drain the DELETE
+        assertFalse("only the off's own 204 clears the flag", savedChoice.hasPendingOff(account))
+    }
+
+    @Test
+    fun `a refresh answering withdrawn keeps a pending off too`() = runTest {
+        val account = owner.accountName!!
+        savedChoice.recordPendingOff(account)
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(withdrawal = "withdrawn")))
+        assertTrue(operations.refreshProjection())
+        assertTrue("withdrawn-but-unanswered is still pending", savedChoice.hasPendingOff(account))
+    }
+
+    @Test
     fun `a resent off never sends under another account's credential`() = runTest {
         // Reviewer B3: the resend is bound to its account. If the session moved before it ran, it
         // must refuse rather than withdraw and delete the replacement account's data.

@@ -114,6 +114,79 @@ class Bot5f2dd8e55bFoldControlTest {
         server.shutdown()
     }
 
+    // ---- Sign-out sends a pending off BEFORE the session drops (@spec 906fdff8) ---------------
+
+    @Test
+    fun `a pending off is attempted under the signing-out account and a 204 clears the flag`() {
+        val auth = realAuth()
+        val account = "leaving@example.com"
+        addAccount(auth, account)
+        val server = MockWebServer().apply { start() }
+        // The sign-out attempt is the ONLY request this test expects.
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        assertTrue("PREMISE: an off is pending for the signing-out account", store.recordPendingOff(account))
+        val retrofit = Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient()).build()
+        val startup = VoiceSharingAccountStartup(
+            syncAccountManager = auth,
+            context = context,
+            retrofit = Lazy { retrofit },
+            aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+                override suspend fun currentToken(): String? = "auris-token"
+                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+            },
+            savedSharingChoice = store,
+        )
+        startup.initializeOnAppStart()
+
+        auth.signOut()
+        startup.reconcileAndNotifySessionEnd()
+
+        val deleted = server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals("the DELETE left the device during sign-out, under that account", "DELETE", deleted?.method)
+        assertTrue(deleted!!.path!!.startsWith("/api/v1/account/voice-sharing/data"))
+        assertTrue(
+            "the confirmed 204 cleared the flag while the credential was still held",
+            store.read(account)?.pendingOff != true,
+        )
+        assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
+        server.shutdown()
+    }
+
+    @Test
+    fun `a pending off the server does not confirm during sign-out stays pending for the next sign-in`() {
+        val auth = realAuth()
+        val account = "staying@example.com"
+        addAccount(auth, account)
+        val server = MockWebServer().apply { start() }
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        store.recordPendingOff(account)
+        val retrofit = Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient()).build()
+        val startup = VoiceSharingAccountStartup(
+            syncAccountManager = auth,
+            context = context,
+            retrofit = Lazy { retrofit },
+            aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+                override suspend fun currentToken(): String? = "auris-token"
+                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+            },
+            savedSharingChoice = store,
+        )
+        startup.initializeOnAppStart()
+
+        auth.signOut()
+        startup.reconcileAndNotifySessionEnd()
+
+        val deleted = server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals("one attempt was made", "DELETE", deleted?.method)
+        assertTrue(
+            "an unconfirmed off stays pending for the account's next sign-in",
+            store.read(account)?.pendingOff == true,
+        )
+        server.shutdown()
+    }
+
     // ---- Control 2: session end clears the projection -----------------------------------------
 
     @Test

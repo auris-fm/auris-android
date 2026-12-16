@@ -463,12 +463,13 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   end
   # Buildkite steps are enumerated from the PIPELINES, not from the commands directory: a script
   # that no pipeline invokes cannot clone anything, and demanding the helper there would be a
-  # guard against a build that never happens. Only pipelines running on OUR queue are in scope --
+  # guard against a build that never happens. Only pipelines running on OUR queues are in scope --
   # the inherited upstream pipeline targets Automattic's agents and secrets, not this runner.
+  # linux-la is the PR-test pipeline's queue (docker on la-ci); auris-android the mini's.
   Dir.glob(File.join(root, ".buildkite/*.yml")).sort.each do |pl|
     y0 = YAML.load_file(pl)
     queue = (y0["agents"] || {})["queue"].to_s
-    next unless queue == "auris-android"
+    next unless %w[auris-android linux-la].include?(queue)
     y = YAML.load_file(pl)
     steps = (y["steps"] || []).flat_map { |s| s.is_a?(Hash) ? [s, *(s["group"] && s["steps"] || [])] : [] }
     steps.each do |s|

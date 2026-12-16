@@ -1,19 +1,11 @@
-# Android's PR-test pipeline, running NATIVELY on the Mac mini (M2, 8 cores,
-# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The
-# Buildkite commit status of a step (`buildkite/auris-android-hosted/<step-label>`)
-# is derived from its LABEL, so the merge-queue ruleset that requires those
-# statuses must name the labels here exactly.
+# Android's PR-test pipeline, running in Docker on la-ci (self-hosted VPS, 4 CPUs /
+# 8 GB RAM; queue: linux-la, one job at a time). The Buildkite commit status of a step
+# (`buildkite/auris-android-hosted/<step-label>`) is derived from its LABEL, so the
+# merge-queue ruleset that requires those statuses must name the labels here exactly.
 #
-# CHANGE IN THIS PR: the app-only step (`app:testDebugUnitTest`, required check
-# `app-testdebugunittest`) becomes one all-module step labelled
-# `all modules:testDebugUnitTest`, posting `all-modules-testdebugunittest`.
-# The required check in the `main` ruleset must be swapped to that context when
-# this merges: until it is, every PR — this one included — waits for a status no
-# build will post.
-#
-# The release workflows stay on the hosted queue; this pipeline is PR tests +
+# The release workflows stay on the hosted queues; this pipeline is PR tests +
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
-# separate change (after a day of green mini runs).
+# separate change.
 #
 # Upload: Buildkite's upload-from-source step runs `.buildkite/upload-pipeline.sh`,
 # which emits this file and, on `gh-readonly-queue/*` branches, routes every step to
@@ -25,28 +17,28 @@
 # on the pipeline (Buildkite, not here), is pipeline-level so the queue change cannot
 # touch it, and MUST exclude queue branches, per spec.
 #
-# Native toolchain: the agent environment hook provides it, and THIS FILE DEPENDS ON THE
-# HOOK providing exactly these — the memory control reads the queue, the seed writes
-# under HOME, and a hook that misses any of them fails the suite in ways nothing else
-# explains (54 Robolectric failures came from user.home pointing at an NFS volume):
-#   HOME=/opt/homebrew/var/buildkite-agent          (local disk, NOT the account's NFS home)
-#   JAVA_TOOL_OPTIONS=-Duser.home=$HOME             (test JVMs read user.home from the account
-#                                                    record, not $HOME)
-#   ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-#                (complete SDK: platforms android-36 + android-37.0 — compileSdk 37 covered;
-#                 build-tools 36/37; cmdline-tools; accepted licenses)
-#   JAVA_HOME -> Temurin OpenJDK 21; GRADLE_USER_HOME=/opt/homebrew/var/buildkite-agent/gradle-home
-#                (persistent 11 GB, warm caches) and persistent ~/.m2 — so unlike the hosted
-#                pipeline there is NO cache volume and NO docker plugin: no per-job image, no
-#                mounts, nothing to re-download. Proxy env and SSL_CERT_FILE come from the same
-#                hook; the mirror init script (hosted-gradle.sh) stays as defence in depth for
-#                Maven Central rate limits.
+# Container: every step runs in the SAME pinned image the hosted Linux queue used
+# (ghcr.io/cirruslabs/android-sdk:36, PINNED BY DIGEST — a floating tag would move the
+# CI environment under us): Ubuntu 24.04, OpenJDK 21, platform 36 + build-tools 36,
+# licenses pre-accepted, unzip/curl present. compileSdk 37 is not preinstalled: AGP
+# installs it on first use because the image's licenses are accepted — inside the
+# container, so every job pays that install until it lands in the image (watch the
+# first-run timings; if it dominates, ask ci-mon to bake platform 37 into a fork).
+# The docker plugin does not inherit the pipeline env block, so ANDROID_HOME is passed
+# per container; nothing else is needed from the host (no env hook, no host JDK).
+#
+# Caches: la-ci's persistent agent keeps the Gradle and Maven stores on local disk
+# (ci-mon's /home/buildkite/.gradle-cache and /home/buildkite/.m2-cache), mounted into
+# every container at /root/.gradle and /root/.m2. Egress from la-ci is direct and fast
+# (no proxy), and the mirror init script (hosted-gradle.sh) stays as defence in depth
+# for Maven Central rate limits; the Robolectric seed writes under ~/.m2 and lands in
+# the mounted store like it did on the hosted cache volume.
 #
 # Memory: the sizing in hosted-gradle.sh (Gradle 4g + 1g metaspace, Kotlin 1.5g + 512m,
-# 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and the mini is
-# 8 GB running one job at a time (agent spawn=1).
+# 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and la-ci is 8 GB
+# running one job at a time.
 agents:
-  queue: auris-android
+  queue: linux-la
 
 steps:
   - label: "voice:testDebugUnitTest"
@@ -57,6 +49,17 @@ steps:
     # run adds the full Robolectric seed and a from-scratch compile. 75 leaves room for both.
     timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-voice-tests.sh"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/root/.gradle"
+            - "/home/buildkite/.m2-cache:/root/.m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"
@@ -69,6 +72,17 @@ steps:
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
     timeout_in_minutes: 45
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/root/.gradle"
+            - "/home/buildkite/.m2-cache:/root/.m2"
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
@@ -79,6 +93,17 @@ steps:
     # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
     # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/root/.gradle"
+            - "/home/buildkite/.m2-cache:/root/.m2"
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the
     # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
     # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
@@ -95,6 +120,17 @@ steps:
     # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
     timeout_in_minutes: 60
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/root/.gradle"
+            - "/home/buildkite/.m2-cache:/root/.m2"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
 
@@ -106,3 +142,14 @@ steps:
     # BK 475's warm run was 37s and the step needs no seed; 30 bounds a wedged Gradle.
     timeout_in_minutes: 30
     command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
+    plugins:
+      - docker#v5.12.0:
+          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          workdir: /app
+          # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
+          # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/root/.gradle"
+            - "/home/buildkite/.m2-cache:/root/.m2"

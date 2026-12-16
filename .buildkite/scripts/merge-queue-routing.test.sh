@@ -4,7 +4,7 @@
 # The generated pipeline must give each of the five PR-test steps (the app-only step is now
 # one all-module step, key all-module-tests) the right queue for
 # the branch being built: on a PR (or main) branch the file passes through unchanged
-# with the top-level auris-android default; on a gh-readonly-queue/* branch every step
+# with the top-level linux-la default; on a gh-readonly-queue/* branch every step
 # is overridden onto auris-android-merge. Labels and commands must be identical in
 # both — the commit statuses the ruleset points at cannot differ per queue.
 
@@ -59,8 +59,8 @@ check "every hosted step has a timeout_in_minutes" $?
 # override on a queue branch: every step on the merge queue
 [ "$(grep "queue: auris-android-merge" $Q_OUT | grep -vc "^[[:space:]]*#")" = 5 ]
 check "queue branch: all five steps on auris-android-merge" $?
-[ "$(grep -c "queue: auris-android$" $Q_OUT)" = 1 ]
-check "queue branch: only the top-level default remains on auris-android" $?
+[ "$(grep -c "queue: linux-la$" $Q_OUT)" = 1 ]
+check "queue branch: only the top-level default remains on linux-la" $?
 for key in $KEYS; do
   [ "$(grep -c "key: $key\$" $Q_OUT)" = 1 ]; check "queue branch: $key appears exactly once" $?
   # the injected block lands between the step's label and its key line, so track

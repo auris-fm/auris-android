@@ -133,26 +133,41 @@ for pipe in $BK; do
   fi
 done
 
-# 5b. THE PIPELINE NAMES ITS MACHINE DEPENDENCIES. On the mini the environment comes from
-#     the agent hook, not the repo; the pipeline header must say what the hook has to
-#     provide (HOME on local disk, JAVA_TOOL_OPTIONS pinning user.home to it, ANDROID_HOME
-#     on the complete SDK), because the 54-failure run proved a hook that misses one of
-#     them fails the suite in a way no CI red elsewhere explains. No step may use the
-#     docker plugin: the mini has no Docker and native execution is the point.
+# 5b. THE PIPELINE NAMES ITS MACHINE DEPENDENCIES, AND RUNS WHERE IT SAYS. On la-ci the
+#     environment comes from the container image, not the repo or an agent hook; the
+#     pipeline header must say what the image is (digest-pinned — a floating tag moves the
+#     CI environment under us), that ANDROID_HOME is passed per container (the docker
+#     plugin does not inherit the pipeline env block; hosted-gradle.sh's set -u would
+#     abort without it), and where the persistent caches mount. Every step must declare
+#     the docker plugin: a step left native would run on whatever the bare agent has.
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
-# Anchored to a comment line: a bare substring also matches GRADLE_USER_HOME=/opt/homebrew/...
-# and would pass without the HOME line ever being present.
-for need in 'HOME=/opt/homebrew/var/buildkite-agent([[:space:]]|$)' 'JAVA_TOOL_OPTIONS' 'ANDROID_HOME=/opt/homebrew/share/android-commandlinetools'; do
-  if grep -qE "^#[[:space:]]+$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
-    PASS=$((PASS+1)); echo "ok: the pipeline header names $(echo "$need" | cut -d'(' -f1)"
+# The first is prose (comment-anchored); the rest are the YAML itself, so their presence
+# is checked literally — a comment that merely mentions them is not what runs.
+for need in 'PINNED BY DIGEST'; do
+  if grep -qE "^#[[:space:]]+.*$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else
-    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name the hook requirement $need"
+    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-if grep -qE '^ *- docker#' "$DIR/.buildkite/pipeline.hosted.yml"; then
-  FAIL=$((FAIL+1)); echo "FAIL: a step still declares the docker plugin (the mini has no Docker)"
+for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/root/.gradle' 'm2-cache:/root/.m2'; do
+  if grep -qF "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
+  fi
+done
+steps_total="$(grep -c '^    command: ' "$DIR/.buildkite/pipeline.hosted.yml")"
+steps_docker="$(grep -c '^      - docker#' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "$steps_total" -gt 0 ] && [ "$steps_total" = "$steps_docker" ]; then
+  PASS=$((PASS+1)); echo "ok: every step ($steps_total) declares the docker plugin"
 else
-  PASS=$((PASS+1)); echo "ok: no step declares the docker plugin"
+  FAIL=$((FAIL+1)); echo "FAIL: $steps_docker of $steps_total steps declare the docker plugin (a native step runs on the bare agent)"
+fi
+if grep -qE 'image: "ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  PASS=$((PASS+1)); echo "ok: the image is digest-pinned"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: the image is not digest-pinned"
 fi
 # 5c. THE HOSTED MIRROR INIT SCRIPT IS PASSED. Hosted egress IPs get 429s from Maven Central
 #     (nativeruntime-dist-compat in builds #19-#21); hosted-gradle.sh must pass the init script
@@ -186,7 +201,7 @@ check "the hosted voice step points the seed at the mirror" 0 $rc_seed_mirror
 
 # 6. THE MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The CI queues have hard caps (the mini's
-#    auris-android = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
+#    auris-android = 8 GB RAM, linux-la = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
 #    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
 #    heaps and the worker count so the total stays under the queue's memory; laptops keep
 #    their gradle.properties untouched. An unknown queue name must fail the control.
@@ -194,6 +209,7 @@ PIPE="$DIR/.buildkite/pipeline.hosted.yml"
 QUEUE_GB=0
 case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
   *auris-android*) QUEUE_GB=8 ;;  # the mini: 8 GB RAM, spawn=1
+  *linux-la*) QUEUE_GB=8 ;;  # la-ci: 8 GB RAM, one job at a time
   *linux-small*) QUEUE_GB=4 ;;
   *linux-medium*) QUEUE_GB=8 ;;
   *linux-large*) QUEUE_GB=16 ;;

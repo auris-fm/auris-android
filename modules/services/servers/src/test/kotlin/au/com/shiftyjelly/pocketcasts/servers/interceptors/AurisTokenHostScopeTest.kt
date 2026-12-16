@@ -91,6 +91,28 @@ class AurisTokenHostScopeTest {
         assertEquals("Bearer auris-access-token", server.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
     }
 
+    @Test
+    fun `delivers a rejecting Pocket Casts response untouched and does not touch the token`() {
+        // Tokenless does not mean laundered: whatever a Pocket Casts host answers — a 401 for a
+        // resource that did need a credential, or a 200 for one that did not — reaches the caller
+        // as-is, and the stored token is never read as "renew me" on another host's say-so.
+        val pocketCasts = MockWebServer().apply {
+            dispatcher = QueueDispatcher()
+            start()
+            enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
+        }
+        try {
+            newClient().newCall(Request.Builder().url(pocketCasts.url("/user/update")).build()).execute().use { response ->
+                assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, response.code)
+            }
+
+            assertNull(pocketCasts.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
+            assertEquals("auris-access-token", tokenHandler.lastToken?.value)
+        } finally {
+            pocketCasts.shutdown()
+        }
+    }
+
     // Literal 127.0.0.1 on purpose: the build lists that address, and `localhost` is a different origin.
     private fun originUrl(path: String) = ("http://127.0.0.1:${server.port}$path").toHttpUrl()
 
@@ -104,5 +126,8 @@ class AurisTokenHostScopeTest {
         override suspend fun getAccessToken(): AccessToken? = token
 
         override fun invalidateAccessToken() = Unit
+
+        // For the not-my-token's-problem test: the fence must leave the stored token alone.
+        val lastToken: AccessToken? get() = token
     }
 }

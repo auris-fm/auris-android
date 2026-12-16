@@ -3,6 +3,8 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * The capture must fail loudly when the queue behind the writer discarded a record, otherwise a
@@ -10,7 +12,13 @@ import org.junit.Test
  *
  * The check reads what the writer already writes down — `dropped_before=N` on the next line — so
  * these need no injection and leave nothing behind: line lists in, verdict out.
+ *
+ * Robolectric, not plain JUnit: a plain class leaves `SystemClock.elapsedRealtime()` and
+ * `Process.myPid()` unmocked, so `record()` throws while building its line and every call lands in
+ * the catch. Loss would then count exceptions rather than evictions, and the flood control below
+ * would pass without ever filling the queue.
  */
+@RunWith(RobolectricTestRunner::class)
 class LifecycleCaptureLossTest {
     @Test
     fun aReportedLoss_failsTheCapture_andNamesTheCount() {
@@ -49,12 +57,12 @@ class LifecycleCaptureLossTest {
 
     @Test
     fun theWait_checksForLoss_beforeItGivesUpOnTheLine() {
-        // Real loss, not an injected sentinel: fill the bounded queue so records are evicted, then
-        // wait for a line that was never recorded. The right answer names the loss; the wrong one
-        // reports a missing line and sends the reader after a timing bug.
         LifecycleLogCapture().use { capture ->
-            // 400 sends against 128 slots: eviction is certain, so the failure below is fast rather
-            // than a slow crawl to the wait's guard.
+            // PROOF THAT THE QUEUE FILLED, not that record() threw: the writer must have written
+            // lines carrying dropped_before, which only happens when records are really enqueued
+            // and really evicted. Under plain JUnit every call throws instead and no line is ever
+            // written, so this assertion is what separates the two, and it is why this class is
+            // Robolectric.
             repeat(400) { i ->
                 VoiceLifecycleDiagnostics.record(
                     VoiceLifecycleDiagnostics.Event(
@@ -65,10 +73,12 @@ class LifecycleCaptureLossTest {
                     ),
                 )
             }
-            // The loss must be visible BEFORE the wait can run out of time: assert that first, so a
-            // regression here is a fast, readable failure rather than a 120-second death.
-            val lossNow = runCatching { capture.assertNothingWasLost() }.exceptionOrNull()?.message.orEmpty()
-            assertTrue("the flood must have evicted records: $lossNow", lossNow.contains("lost"))
+            val written = capture.lines()
+            assertTrue(
+                "the queue must actually fill and evict: no line reported a loss\n" +
+                    written.joinToString("\n"),
+                written.any { Regex("dropped_before=([1-9][0-9]*)").containsMatchIn(it) },
+            )
             val message = runCatching {
                 capture.awaitLine({ it.contains("a line that was never recorded") }, "an absent line")
             }.exceptionOrNull()?.message.orEmpty()

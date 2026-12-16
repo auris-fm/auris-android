@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.user
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -51,19 +53,29 @@ class BeforeSignOutHooksTest {
     }
 
     @Test
-    fun `a hook's cancellation propagates instead of looking like a settled hook`() = runTest {
-        // The fence catches Exception but must rethrow CancellationException, so a cancelled
-        // sign-out is not reported as "the hook answered".
+    fun `a hook's own cancellation counts as a failed hook while sign-out runs`() = runTest {
+        // A stray withTimeout inside a future hook must not leave the account signed in: with the
+        // sign-out itself still active, that CancellationException is a failed hook, and the next
+        // hook runs.
         val hooks = BeforeSignOutHooks()
-        hooks.register { throw CancellationException("cancelled") }
+        val reached = mutableListOf<String>()
+        hooks.register { throw CancellationException("a hook's own timeout") }
+        hooks.register { reached += "after" }
 
-        var propagated = false
-        try {
+        hooks.runAll()
+
+        assertEquals(listOf("after"), reached)
+    }
+
+    @Test
+    fun `cancelling the sign-out propagates out of the fence`() = runTest {
+        val hooks = BeforeSignOutHooks()
+        hooks.register { awaitCancellation() }
+
+        val signingOut = launch(start = CoroutineStart.UNDISPATCHED) {
             hooks.runAll()
-        } catch (_: CancellationException) {
-            propagated = true
         }
-
-        assertTrue("cancellation propagates out of the fence", propagated)
+        signingOut.cancel()
+        assertTrue("cancelling the sign-out cancels runAll", signingOut.isCancelled)
     }
 }

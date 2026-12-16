@@ -3,6 +3,8 @@ package au.com.shiftyjelly.pocketcasts.repositories.user
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -29,16 +31,20 @@ class BeforeSignOutHooks @Inject constructor() {
 
     /**
      * Runs every registered hook, in registration order, each in its own fence: BOUNDED by
-     * [HOOK_TIMEOUT_MS] so no hook can stall sign-out, and catching [Exception] (never
-     * `runCatching`, which would swallow [CancellationException] and let a cancelled sign-out
-     * carry on).
+     * [HOOK_TIMEOUT_MS] so no hook can stall sign-out, and fenced so a failing hook never stops it.
+     *
+     * A [CancellationException] is rethrown ONLY when the sign-out itself is cancelled
+     * ([ensureActive]); one thrown by a hook while sign-out still runs (a stray `withTimeout`
+     * inside it) is treated as a failed hook, so a broken hook can never leave the account
+     * signed in.
      */
     suspend fun runAll() {
         hooks.forEach { hook ->
             try {
                 withTimeoutOrNull(HOOK_TIMEOUT_MS) { hook.beforeSignOut() }
             } catch (e: CancellationException) {
-                throw e
+                // Rethrow only a REAL sign-out cancellation, never a hook's own.
+                currentCoroutineContext().ensureActive()
             } catch (_: Exception) {
                 // A failing hook must never block sign-out; the next hook still runs.
             }

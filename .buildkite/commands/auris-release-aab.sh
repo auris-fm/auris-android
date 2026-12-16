@@ -142,7 +142,7 @@ printf 'signingKeyStoreFile=%s\nsigningKeyStorePassword=%s\nsigningKeyAlias=%s\n
 # Automattic's internal 10.0.2.214 node is gone.
 printf '\ndevelocity { buildScan { publishing.onlyIf { false } } }\n' >> settings.gradle.kts
 echo "--- effective Auris CI overrides in settings.gradle.kts"
-tail -n 2 settings.gradle.kts
+tail -n 1 settings.gradle.kts
 
 # Native dependencies BEFORE gradle: CMake would otherwise clone llama.cpp and oboe once per ABI
 # at configure time, from inside the checkout, with no cache and no bound on a stalled transfer.

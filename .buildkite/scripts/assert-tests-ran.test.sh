@@ -85,15 +85,48 @@ check_fails $? "a report older than the step's start satisfies the guard"
 # 7. AND A REPORT WRITTEN DURING THIS STEP DOES COUNT, so the guard is not merely disabled.
 D="$WORK/fresh"; mkdir -p "$D/build/test-results/testDebugUnitTest"
 SENTINEL="$WORK/fresh.sentinel"; : > "$SENTINEL"
+# -newer is strictly newer: on a coarse-clock filesystem the report can land on the sentinel's
+# own timestamp if written in the same tick, so give the ordering real distance.
+sleep 1
 printf '%s\n' '<testsuite><testcase name="new"/></testsuite>' \
   > "$D/build/test-results/testDebugUnitTest/TEST-new.xml"
 bash "$SCRIPT" "$D" "the suite" --not-before "$SENTINEL" > /dev/null 2>&1
-check_passes $? "a report written during the step is rejected"
+check_passes $? "a report written during the step counts"
 
 # 8. A MISSING SENTINEL IS A FAILURE, not silently "judge everything": a typo in the caller would
 #    otherwise turn the guard back into the stale-tolerant version it replaced.
 bash "$SCRIPT" "$D" "the suite" --not-before "$WORK/no-such-sentinel" > /dev/null 2>&1
 check_fails $? "a missing sentinel passes"
+
+# 9. A FAILING TEST MAKES THE STEP RED, even though the guard counts the failure's own XML as
+#    tests that ran: the step script must remember Gradle's exit code and fail the step.
+#    Run the real step script against a stub Gradle that fails and a report the guard accepts.
+SD="$WORK/step"; mkdir -p "$SD/cmds" "$SD/modules/services/repositories/build/test-results/testDebugUnitTest"
+cat > "$SD/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+printf '%s\n' '<testsuite><testcase name="ran-then-failed"/></testsuite>' \
+  > modules/services/repositories/build/test-results/testDebugUnitTest/TEST-fail.xml
+exit 1
+STUB
+chmod +x "$SD/cmds/hosted-gradle.sh"
+STEP="$WORK/step.sh"
+sed "s|\.buildkite/commands/hosted-gradle.sh|$SD/cmds/hosted-gradle.sh|;
+     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|;
+     s|/modules/services/repositories|/modules/services/repositories|" \
+  "$(dirname "$SCRIPT")/../commands/hosted-cloud-transport-tests.sh" > "$STEP"
+(cd "$SD" && bash "$STEP") > /dev/null 2>&1
+check_fails $? "a failing test makes the guarded step red"
+# And a passing stub that wrote its report must leave it green, so the red above is the
+# exit code, not the report. Sleep first so the report is strictly newer than the sentinel.
+cat > "$SD/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+sleep 1
+printf '%s\n' '<testsuite><testcase name="passed"/></testsuite>' \
+  > modules/services/repositories/build/test-results/testDebugUnitTest/TEST-pass.xml
+exit 0
+STUB
+(cd "$SD" && bash "$STEP") > /dev/null 2>&1
+check_passes $? "a passing suite keeps the guarded step green"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

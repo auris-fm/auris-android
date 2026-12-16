@@ -5,8 +5,13 @@
 #
 # The --tests filters are the risk here: a filter that matches nothing still exits 0, so
 # the step is only green if the JUnit XML shows the tests actually ran.
+# Same shape as the voice and all-module steps: remember whether the suite failed, run the
+# guard either way, and fail the step if either did. A test failure must not be laundered into
+# a green step by the guard counting the failure's own XML.
 set -uo pipefail
 TESTS_RAN_SENTINEL="$(mktemp)"
 trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
-.buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'
-.buildkite/commands/assert-tests-ran.sh . "the cloud transport tests" /modules/services/repositories --not-before "$TESTS_RAN_SENTINEL"
+suite_rc=0
+.buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*' || suite_rc=1
+.buildkite/commands/assert-tests-ran.sh . "the cloud transport tests" /modules/services/repositories --not-before "$TESTS_RAN_SENTINEL" || suite_rc=1
+exit "$suite_rc"

@@ -75,7 +75,7 @@ end
 #
 # The allow list is checked separately, and read from the allow line ONLY: the deny list
 # legitimately names `cat`, so a naive "no cat anywhere" would fail on the very fix it requires.
-REQUIRED_DENIES = ['Read(.git/**)', 'Read(/proc/**)', 'Bash(cat:*)'].freeze
+REQUIRED_DENIES = ['Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)'].freeze
 
 def claude_args_lines(text)
   text.to_s.lines.map(&:strip)

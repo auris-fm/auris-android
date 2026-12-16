@@ -61,7 +61,7 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # what keeps the model from reading a token out of a path the token-free checkout does not cover,
 # so it is asserted by the check itself rather than left to review.
 ALLOW = 'Bash(gh pr diff:*),Bash(gh pr view:*)'
-DENIES = 'Read(.git/**),Read(/proc/**),Bash(cat:*)'
+DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
   args << "          claude_args: |\n"
@@ -120,8 +120,8 @@ CASES = {
   # THE TOOL SURFACE. Each of these is the mutation a future editor would plausibly make; each
   # must fail, or the deny list is decoration.
   'a MISSING deny list is refused' => [REVIEWED.call(ALLOW, nil), 1, /declares no --disallowedTools/],
-  'a deny list missing ONE path is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Bash(cat:*)'), 1, /missing Read\(\/proc/],
-  'a deny list missing the cat deny is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Read(/proc/**)'), 1, /missing Bash\(cat:\*\)/],
+  'a deny list missing ONE path is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Bash(cat:*)'), 1, /missing Read\(\/\/proc/],
+  'a deny list missing the cat deny is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Read(//proc/**)'), 1, /missing Bash\(cat:\*\)/],
   'an open Read allow re-opens arbitrary paths and is refused' => [REVIEWED.call('Read,Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],
   'a wildcard Read allow is refused' => [REVIEWED.call('Read(**),Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],
   'a cat allow is refused' => [REVIEWED.call('Bash(cat:*),Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],

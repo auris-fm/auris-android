@@ -276,6 +276,22 @@ jobs:
           echo "Review model: ${CONFIGURED_MODEL}"
           echo "model=${CONFIGURED_MODEL}" >> "$GITHUB_OUTPUT"
 
+      - name: Save the change set for the review
+        if: steps.workflow-changes.outputs.skip != 'true'
+        # THE DIFF IS A FILE, NOT A COMMAND. The review model gets no shell tool that can be
+        # pointed at a path, so it cannot run `git diff` for itself; it reads this file instead.
+        # Written before the review step, so a review that finds nothing to read fails here.
+        env:
+          BASE_REF: ${{ needs.resolve-target.outputs.base-ref }}
+        run: |
+          set -euo pipefail
+          git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/claude-review.diff"
+          if [ ! -s "$RUNNER_TEMP/claude-review.diff" ]; then
+            echo "::error::the change set is empty, so a review would judge nothing. Refusing to run."
+            exit 1
+          fi
+          echo "change set: $(wc -l < "$RUNNER_TEMP/claude-review.diff") lines"
+
       - name: Run Claude Code Review
         if: steps.workflow-changes.outputs.skip != 'true'
         id: claude-review
@@ -299,11 +315,10 @@ jobs:
             REVIEWED HEAD: ${{ needs.resolve-target.outputs.head-sha }}
             BASE BRANCH: ${{ needs.resolve-target.outputs.base-ref }}
 
-            The checkout carries FULL git history and the base branch, so the PR's whole
-            diff against its base is available locally as:
-              git diff "origin/${{ needs.resolve-target.outputs.base-ref }}...HEAD"
-            Prefer this for the change set and for inspecting a file's patch; fall back to
-            the GitHub files API only if the diff is too large to read at once.
+            The PR's whole change set against its base has already been written for you at
+            $RUNNER_TEMP/claude-review.diff - read that file rather than running git diff.
+            For a file's surrounding context read the checked-out file; fall back to the GitHub
+            files API only if the diff is too large to read at once.
 
             Read AGENTS.md first - it carries this repo's conventions.
 
@@ -398,14 +413,24 @@ jobs:
           claude_args: |
             --model ${{ steps.resolve-model.outputs.model }}
             --allowedTools "Write,mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api --method GET:*),Bash(gh api graphql:*),Bash(gh pr comment:*)"
-            # THE MODEL READS NOTHING THE JOB'S TOKEN COULD BE FOUND IN. `persist-credentials: false`
-            # above keeps the token out of this checkout, and these denies close the paths that would
-            # read one from outside it: `.git/config` and `.git/` internals, `/proc/<pid>/environ`,
-            # and `cat` — which can address any path, including a token file that appears later.
-            # Reads that a review needs go through `git show <head>:<path>` at the pinned head, which
-            # shows committed content only. The guard in check-status-permission.rb asserts this
-            # list, so removing a deny fails the build rather than quietly widening the surface.
-            --disallowedTools "Read(.git/**),Read(/proc/**),Bash(cat:*)"
+            # THESE DENY RULES ARE THE CONTROL on what the model can read. `persist-credentials:
+            # false` above keeps the job token out of this checkout, and an allow list alone would
+            # not: agent mode permits Read, Grep and Glob by default, whichever tools are allowed,
+            # so a model could have read around the token-free tree. Denying the paths that can
+            # carry a token turns "the token is not here" into "the token cannot be reached" for
+            # the tools that take a path.
+            #
+            # BEST EFFORT for Grep and Glob: those are narrowed by the denies but not eliminated by
+            # them, so this is not a claim that the model has no reader — only that the path-taking
+            # tools it does have cannot be aimed at a credential file. The diff lives in
+            # $RUNNER_TEMP/claude-review.diff, outside the checkout, because the model has no shell
+            # tool to run git diff itself.
+            #
+            # `Read(//proc/**)` carries the DOUBLE slash deliberately: a Claude Code Read pattern is
+            # anchored at the project root, so `/proc/**` would read as a path INSIDE the checkout.
+            # The guard in check-status-permission.rb asserts this list, so dropping a deny fails
+            # the build rather than quietly widening the surface.
+            --disallowedTools "Read(.git/**),Read(//proc/**),Bash(cat:*)"
 
       - name: Report a review that did not complete
         # The third state GitHub cannot express: the action ran, the step succeeded, but the MODEL

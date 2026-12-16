@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnswerTableTest {
@@ -22,6 +23,17 @@ class AnswerTableTest {
         for (status in listOf(400, 403, 404, 409, 410, 413, 415, 422, 429, 451, 499)) {
             assertEquals("status $status", Answer.Delete, AnswerTable.classify(status))
         }
+    }
+
+    @Test
+    fun `410 enrollment retired deletes the recording and is never retried`() {
+        // The spec's answers table (@spec 2ac8e233, core PR 343 `410 enrollment_retired`): the
+        // account's enrollment is gone, so this recording is deleted and never sent again — which
+        // is the same decision as every other final refusal. Pinned by name so a future reordering
+        // of the 4xx rule cannot start retrying it.
+        assertEquals(Answer.Delete, AnswerTable.classify(410))
+        assertTrue("a retry of 410 would re-upload a recording the server retired", AnswerTable.classify(410) != Answer.Retry)
+        assertEquals("a 5xx is the retry case, by contrast", Answer.Retry, AnswerTable.classify(503))
     }
 
     @Test

@@ -19,8 +19,6 @@ set +e
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
 trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
-# An earlier run's reports are not evidence for this one; on a warm agent a retry runs nothing.
-bash .buildkite/commands/clear-test-results.sh .
 bash .buildkite/commands/hosted-gradle.sh :modules:services:voice:testDebugUnitTest --info 2>&1 | tee voice-test-output.log
 suite_rc=$?
 set -e

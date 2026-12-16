@@ -57,6 +57,21 @@ BLOCK_TRAILING_COMMENT = "      - name: Record\n        run: |\n          set -e
 INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; then\n            # gh api \"repos/\${REPOSITORY}/statuses/\${HEAD_SHA}\"\n            echo skipped\n          fi\n"
 
 # Two jobs: one really writes a status, one writes nothing. The writing job must be checked
+# THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
+# what keeps the model from reading a token out of a path the token-free checkout does not cover,
+# so it is asserted by the check itself rather than left to review.
+ALLOW = 'Bash(gh pr diff:*),Bash(gh pr view:*)'
+DENIES = 'Read(.git/**),Read(/proc/**),Bash(cat:*)'
+def review_step(allow: ALLOW, denies: DENIES)
+  args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
+  args << "          claude_args: |\n"
+  args << "            --model x\n"
+  args << "            --allowedTools \"Write,#{allow}\"\n" unless allow.nil?
+  args << "            --disallowedTools \"#{denies}\"\n" unless denies.nil?
+  args
+end
+REVIEWED = ->(allow, denies) { job(review_step(allow: allow, denies: denies) + INLINE, perms: ['contents: read', 'statuses: write']) }
+
 # and the silent job must NOT be reported — otherwise the control becomes noise and gets muted.
 MIXED = <<~YML
   jobs:
@@ -65,17 +80,18 @@ MIXED = <<~YML
         contents: read
         statuses: write
       steps:
-  #{INLINE.gsub(/^/, '  ')}  lint:
+  #{review_step.gsub(/^/, '  ')}#{INLINE.gsub(/^/, '  ')}  lint:
       permissions:
         contents: read
       steps:
   #{NOTHING.gsub(/^/, '  ')}
 YML
 
+
 CASES = {
-  'inline + permission declared' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 0, /OK/],
-  'inline + permission ABSENT (the shipped defect)' => [job(INLINE, perms: ['contents: read']), 1, /does not declare statuses: write/],
-  'inline + NO permissions block' => [job(INLINE, perms: []), 1, /declares no permissions block/],
+  'inline + permission declared' => [REVIEWED.call(ALLOW, DENIES), 0, /OK/],
+  'inline + permission ABSENT (the shipped defect)' => [job(review_step + INLINE, perms: ['contents: read']), 1, /does not declare statuses: write/],
+  'inline + NO permissions block' => [job(review_step + INLINE, perms: []), 1, /declares no permissions block/],
   'a silent job alongside a writer is NOT reported (negative control)' => [MIXED, 0, /OK: 1 status-writing job/],
   # THE FIX'S OWN FALSIFIER, from the merged file: a call that has been COMMENTED OUT is not an
   # active one. The naive text match read it as a writer and demanded the permission for disabled
@@ -99,7 +115,20 @@ CASES = {
   # THE SCOPE CLAIM, AS A CASE. If a future editor narrows the detector, or widens the scope
   # note without widening the detector, this pair stops producing two DIFFERENT messages.
   'script-invoked + permission ABSENT -> REFUSED, not certified' => [job(SCRIPT, perms: ['contents: read']), 1, /detector did not match/],
-  'script-invoked + permission declared -> still REFUSED (scope, not a pass)' => [job(SCRIPT, perms: ['contents: read', 'statuses: write']), 1, /detector did not match/]
+  'script-invoked + permission declared -> still REFUSED (scope, not a pass)' => [job(SCRIPT, perms: ['contents: read', 'statuses: write']), 1, /detector did not match/],
+
+  # THE TOOL SURFACE. Each of these is the mutation a future editor would plausibly make; each
+  # must fail, or the deny list is decoration.
+  'a MISSING deny list is refused' => [REVIEWED.call(ALLOW, nil), 1, /declares no --disallowedTools/],
+  'a deny list missing ONE path is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Bash(cat:*)'), 1, /missing Read\(\/proc/],
+  'a deny list missing the cat deny is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Read(/proc/**)'), 1, /missing Bash\(cat:\*\)/],
+  'an open Read allow re-opens arbitrary paths and is refused' => [REVIEWED.call('Read,Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],
+  'a wildcard Read allow is refused' => [REVIEWED.call('Read(**),Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],
+  'a cat allow is refused' => [REVIEWED.call('Bash(cat:*),Bash(gh pr view:*)', DENIES), 1, /allow list still permits reads/],
+  'a MISSING allow line is refused (nothing to read, so no claim)' => [REVIEWED.call(nil, DENIES), 1, /no --allowedTools/],
+  # The detector's own positive control: no review step means it verified nothing, and must say so
+  # rather than pass on a workflow that no longer has the step it is describing.
+  'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]
 }.freeze
 
 failures = []

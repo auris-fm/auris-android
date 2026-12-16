@@ -65,8 +65,59 @@ if matched.zero?
   exit 1
 end
 
+# THE REVIEW MODEL'S TOOL SURFACE, asserted from outside the workflow it guards.
+#
+# The reviewed-head checkout runs with `persist-credentials: false`, so the job token is not in
+# this tree. That flag alone is defence by absence: anything that can read a path can read a
+# token from somewhere else — `.git/config` of another checkout, `/proc/<pid>/environ`, or a
+# file `cat` is pointed at. The workflow therefore denies those paths outright, and this check
+# asserts the deny list is there.
+#
+# The allow list is checked separately, and read from the allow line ONLY: the deny list
+# legitimately names `cat`, so a naive "no cat anywhere" would fail on the very fix it requires.
+REQUIRED_DENIES = ['Read(.git/**)', 'Read(/proc/**)', 'Bash(cat:*)'].freeze
+
+def claude_args_lines(text)
+  text.to_s.lines.map(&:strip)
+end
+
+review_job = (d['jobs'] || {}).find do |_, job|
+  (job['steps'] || []).any? { |st| st['name'].to_s.include?('Claude Code') || st['uses'].to_s.include?('claude-code-action') }
+end
+
+if review_job.nil?
+  fails << 'no review step using claude-code-action was found — the tool-surface detector matched nothing'
+else
+  steps = review_job[1]['steps'] || []
+  args = steps.map { |st| st['with'].is_a?(Hash) ? st['with']['claude_args'] : nil }.compact.join("\n")
+  if args.empty?
+    fails << 'the review step declares no claude_args, so its tool surface is unrestricted by this file'
+  else
+    allow_line = claude_args_lines(args).find { |l| l.start_with?('--allowedTools') }
+    deny_line = claude_args_lines(args).find { |l| l.start_with?('--disallowedTools') }
+
+    if allow_line.nil?
+      fails << 'the review step declares no --allowedTools line, so the allow list cannot be read'
+    else
+      # A `Read` allow (of any shape) re-opens arbitrary paths; a `cat` allow does too.
+      # `Read` bare, `Read(...)` of any shape, or `Bash(cat...`: each re-opens a path the denies
+      # above cannot cover, because an allow beats a deny for the same tool.
+      fails << "the allow list still permits reads: #{allow_line}" if allow_line.match?(/\bRead\b|Bash\(cat/)
+    end
+
+    if deny_line.nil?
+      fails << 'the review step declares no --disallowedTools line, so the model may read any path'
+    else
+      REQUIRED_DENIES.each do |deny|
+        fails << "the deny list is missing #{deny}" unless deny_line.include?(deny)
+      end
+    end
+  end
+end
+
 if fails.empty?
-  puts "OK: #{matched} status-writing job(s) found, and all declare statuses: write"
+  puts "OK: #{matched} status-writing job(s) found, and all declare statuses: write; " \
+       "the review model denies #{REQUIRED_DENIES.join(', ')}"
   exit 0
 else
   fails.each { |f| puts "FAIL: #{f}" }

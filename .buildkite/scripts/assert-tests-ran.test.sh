@@ -145,5 +145,61 @@ grep -q "ran 0 tests" "$SD2/step.out" \
   && ok "and the guard names the empty result" \
   || bad "the guard's failure line is missing from the step output"
 
+# 11. A RETRY ON A WARM AGENT: the previous run's reports are still on disk and the retried Gradle
+#     invocation runs nothing (every task up to date). The guard must fail the step, because no test
+#     ran this time -- BK 517's all-module step went red for exactly this, on a legitimate retry.
+SD3="$WORK/step-warm"; mkdir -p "$SD3/cmds" "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testcase name="from-the-previous-run"/>' \
+  > "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest/TEST-old.xml"
+sleep 1
+cat > "$SD3/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+# Up to date: exits 0 and writes nothing. The old XML stays exactly where it was.
+exit 0
+STUB
+STEP3="$WORK/step-warm.sh"
+sed "s|\.buildkite/commands/hosted-gradle.sh|$SD3/cmds/hosted-gradle.sh|;
+     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|;
+     s|\.buildkite/commands/clear-test-results.sh|$DIR/.buildkite/commands/clear-test-results.sh|" \
+  "$(dirname "$SCRIPT")/../commands/hosted-cloud-transport-tests.sh" > "$STEP3"
+(cd "$SD3" && bash "$STEP3" > "$SD3/step.out" 2>&1)
+check_fails $? "a retry that ran nothing passes on the previous run's reports"
+grep -q "ran 0 tests" "$SD3/step.out" \
+  && ok "and the failure names zero tests rather than a missing directory" \
+  || bad "the retry failure line is missing from the step output"
+
+# 12. THE SAME WARM TREE, WITH THE STEP'S CLEANUP: the stale reports are gone before Gradle runs, so
+#     the identical retry is judged on the same (empty) evidence and still fails -- and a run that
+#     does write fresh reports passes even though the tree was warm.
+cat > "$SD3/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+printf '%s\n' '<testsuite><testcase name="fresh"/></testsuite>' \
+  > modules/services/repositories/build/test-results/testDebugUnitTest/TEST-fresh.xml
+exit 0
+STUB
+# Case 11's cleanup emptied the result directory. Put the directory back (as a warm checkout has
+# it) with a stale report, and a stub that refreshes the existing file in place -- the shape a
+# retried Gradle run has when it does write, since it never creates the directory itself.
+rm -rf "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest"
+mkdir -p "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest"
+printf '%s\n' '<testcase name="from-the-previous-run"/>' \
+  > "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest/TEST-fresh.xml"
+cat > "$SD3/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+printf '%s\n' '<testsuite><testcase name="fresh"/></testsuite>' \
+  > modules/services/repositories/build/test-results/testDebugUnitTest/TEST-fresh.xml
+exit 0
+STUB
+# Rewriting the stub clears its executable bit; without this the step would fail for the wrong reason.
+chmod +x "$SD3/cmds/hosted-gradle.sh"
+(cd "$SD3" && bash "$STEP3" > "$SD3/step2.out" 2>&1)
+check_passes $? "a warm tree whose run did write reports passes"
+grep -q 'testcase name="fresh"' "$SD3/modules/services/repositories/build/test-results/testDebugUnitTest/TEST-fresh.xml" \
+  && ok \
+  || bad "the fresh report is not the one on disk after the run"
+grep -q 'from-the-previous-run' "$SD3/step2.out" \
+  && bad "the previous run's test name still appears in this run's evidence" \
+  || ok
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -33,6 +33,11 @@ set +e
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
 trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
+# Results from an earlier run are not evidence for this one. On a warm agent, a retry of the same
+# head makes every test task up to date, and a task that is up to date runs nothing: the last run's
+# XML would be the newest thing on disk and the guard would be reading someone else's work. Delete
+# them first, so the only reports the guard can count are ones this run wrote.
+clear_test_results .
 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
   -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
 suite_rc=$?

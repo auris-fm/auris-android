@@ -189,9 +189,9 @@ else
           fails << "the credential scan does not cover #{shape.gsub("''", '')} tokens"
         end
         # A SHAPE, NOT A BARE WORD: a review of this PR discusses the credential URL, and a bare
-        # `x-access-token` would fail every such review.
+        # the bare user name would fail every such review.
         unless shapes.match?(/x-access-''token:\[\^@/)
-          fails << 'the x-access-token shape is bare, so it matches ordinary prose about credentials'
+          fails << 'the credential-URL shape is bare, so it matches ordinary prose about credentials'
         end
       end
 

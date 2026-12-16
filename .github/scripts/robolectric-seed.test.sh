@@ -748,12 +748,27 @@ kill "$RESUME_SERVER" 2>/dev/null || true
 DIGEST_PORT_FILE="$WORK/digest.port"
 DIGEST_PAYLOAD="$WORK/digest.payload"
 head -c 200000 /dev/urandom > "$DIGEST_PAYLOAD"
-python3 - "$WORK" "$DIGEST_PAYLOAD" <<'PY' &
-import hashlib, http.server, socketserver, sys, threading
-work, payload_path = sys.argv[1], sys.argv[2]
+python3 - "$WORK" "$DIGEST_PAYLOAD" "$REPO" <<'PY' &
+import hashlib, http.server, os, socketserver, sys, threading
+work, payload_path, repo = sys.argv[1], sys.argv[2], sys.argv[3]
 payload = open(payload_path, 'rb').read()
+artifact = os.path.join(repo, 'org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7/android-all-instrumented-15-robolectric-14663667-2-i7')
 state = {"jar_hits": 0, "digest_hits": 0, "served_full": 0}
 lock = threading.Lock()
+def serve_file(self, path):
+    # Truthful bytes per artifact: the pom side comes from the real repo, so this case tests
+    # only the jar's digest failure.
+    name = path.lstrip('/')
+    if name.endswith('.jar.sha512'):
+        body = hashlib.sha512(payload).hexdigest().encode() + b"\n"
+    elif name.endswith('.pom.sha512'):
+        with open(artifact + '.pom', 'rb') as f: body = hashlib.sha512(f.read()).hexdigest().encode() + b"\n"
+    elif name.endswith('.jar'):
+        body = payload
+    else:
+        with open(artifact + '.pom', 'rb') as f: body = f.read()
+    self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+    self.wfile.write(body)
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     def log_message(self, *a): pass
@@ -768,9 +783,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 # The digest fetch itself fails once, after the jar is already complete on disk.
                 self.send_response(500); self.send_header("Content-Length", "0"); self.end_headers()
                 return
-            body = hashlib.sha512(payload).hexdigest().encode() + b"\n"
-            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
-            self.wfile.write(body); return
+            serve_file(self, self.path); return
         rng = self.headers.get('Range')
         with lock:
             state["jar_hits"] += 1
@@ -788,9 +801,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(416)
             self.send_header("Content-Range", "bytes */%d" % len(payload))
             self.send_header("Content-Length", "0"); self.end_headers(); return
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(payload))); self.end_headers()
-        self.wfile.write(payload)
+        serve_file(self, self.path)
 class S(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
 srv = S(('127.0.0.1', 0), H)

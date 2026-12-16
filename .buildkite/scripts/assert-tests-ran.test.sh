@@ -322,6 +322,33 @@ else
   bad "the per-line strip no longer miscounts Gradle's multi-line skip (counted $old_count, expected 2)"
 fi
 
+# A SKIP THAT CARRIES ATTRIBUTES is still a test that ran nothing: an assumption failure writes
+# <skipped message="…" type="…"/>. Matched to its />, not as the bare literal, or this common case
+# counts as evidence.
+cat > "$SKIPPED_XML" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="au.C" tests="2" skipped="2" failures="0" errors="0">
+  <properties/>
+  <testcase name="needsDevice" classname="au.C" time="0.0">
+    <skipped message="org.junit.AssumptionViolatedException: no device" type="org.junit.AssumptionViolatedException"/>
+  </testcase>
+  <testcase name="needsNetwork" classname="au.C" time="0.0">
+    <skipped message="org.junit.AssumptionViolatedException: offline" type="org.junit.AssumptionViolatedException"/>
+  </testcase>
+</testsuite>
+XML
+bash "$SCRIPT" "$D" "the suite" > /dev/null 2>&1
+check_fails $? "a suite skipped entirely by assumptions passes"
+# THE RED CHECK FOR THAT: the bare <skipped/> match must still count both, or the fixture is not
+# exercising the attribute and the widening is untested.
+bare_count="$(sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' "$SKIPPED_XML" 2>/dev/null \
+  | grep -o '<testcase[ >]' | wc -l | tr -d ' ')"
+if [ "$bare_count" = "2" ]; then
+  ok
+else
+  bad "the bare-skip match no longer miscounts attributed skips (counted $bare_count, expected 2)"
+fi
+
 # ...and the shipped counter must read zero for the same file, so control 16 passes for the reason
 # it claims rather than because the whole file failed to parse.
 new_count="$(bash "$SCRIPT" --print-count "$SKIPPED_XML" 2>/dev/null)"

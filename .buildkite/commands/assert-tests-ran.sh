@@ -27,12 +27,16 @@ count_cases() {
   # or a fully skipped suite certifies itself. Strip those (and only those -- a testcase that
   # carries a failure beside the skip still counts), then count what remains.
   #
+  # THE SKIP MAY CARRY ATTRIBUTES. An assumption failure writes <skipped message="…" type="…"/>,
+  # which is still a test that ran nothing, so the element is matched to its /> with [^>]* rather
+  # than as the bare literal.
+  #
   # THE FILE IS JOINED FIRST. sed works a line at a time, and Gradle writes a skipped case across
   # three lines (<testcase>, then <skipped/>, then </testcase>), so a per-line sed matches nothing
   # and a fully skipped suite still certifies itself. Joining also keeps the strip and the count
   # on the same joined text. Only newlines go -- tag-adjacent whitespace is handled by the class.
   n="$(tr '\n' ' ' < "$file" 2>/dev/null \
-      | sed 's|<testcase[^>]*>[[:space:]]*<skipped/>[[:space:]]*</testcase>||g' 2>/dev/null \
+      | sed 's|<testcase[^>]*>[[:space:]]*<skipped[^>]*/>[[:space:]]*</testcase>||g' 2>/dev/null \
       | grep -o '<testcase[ >]' | wc -l | tr -d ' ')" || n=0
   echo "${n:-0}"
 }
@@ -99,11 +103,6 @@ if [ ! -d "$ROOT" ]; then
   echo "FAIL: no build output at $ROOT, so $DESC cannot have run" >&2
   exit 1
 fi
-
-# Count testcase open tags. grep counts matching LINES, and an XML file can hold several
-# <testcase> elements on one line (and <testcase .../> self-closing ones), so count occurrences,
-# not lines: -o prints each match on its own line.
-
 
 total=0
 files=0

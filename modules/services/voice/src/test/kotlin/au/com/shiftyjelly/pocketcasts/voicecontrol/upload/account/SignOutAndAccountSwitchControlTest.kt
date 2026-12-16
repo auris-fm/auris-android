@@ -31,18 +31,20 @@ import org.robolectric.annotation.Config
 import retrofit2.Retrofit
 
 /**
- * Controls for the bot review of `5f2dd8e55b` (fold commit):
+ * Controls for the account boundary's session effects:
  *
- * 1. ONE account read per answer (blocking finding, `apply`): the admission check and the
- *    persist must use the SAME account snapshot, so an account switch landing between the two
- *    reads cannot persist the old account's ENROLLED answer under the new account's name.
- * 2. Session end clears the projection (blocking finding, `VoiceSharingAccountStartup`): the
- *    row and "Delete shared data" read the projection, so it must die with the session instead
- *    of rendering the previous account's enrollment for the next one.
+ * 1. ONE account read per answer (`apply`): the admission check and the persist must use the
+ *    SAME account snapshot, so an account switch landing between the two reads cannot persist
+ *    the old account's ENROLLED answer under the new account's name.
+ * 2. Session end clears the projection (`VoiceSharingAccountStartup`): the row reads the
+ *    projection, so it must die with the session instead of rendering the previous account's
+ *    enrollment for the next one.
+ * 3. The pending off is sent from the app's own sign-out, before the account is removed
+ *    (@spec 1282b162), and never from the removal-listener path.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class Bot5f2dd8e55bFoldControlTest {
+class SignOutAndAccountSwitchControlTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 

@@ -77,10 +77,16 @@ end
 # legitimately names `cat`, so a naive "no cat anywhere" would fail on the very fix it requires.
 #
 # `persist-credentials: false` is NOT the control and is not asserted here: at this action's pin,
-# agent mode runs `git remote set-url origin https://x-access-token:${token}@...` after checkout,
+# agent mode runs `git remote set-url` with a token-bearing credential URL after checkout,
 # so the token is in `.git/config` while the model runs. What the model is allowed to READ is what
 # this check governs.
-REQUIRED_DENIES = ['Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)'].freeze
+#
+# The WRITE denies are here for a different reason from the read ones: writing `.git/config` or
+# `.git/hooks/*` plants code that the next git command in this checkout executes, with the job token
+# and the Anthropic key in its environment.
+REQUIRED_DENIES = [
+  'Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)', 'Write(.git/**)', 'Edit(.git/**)'
+].freeze
 
 # EVERY ONE OF THESE TAKES A FILE ARGUMENT, which means it can be pointed at a token. Three of them
 # can also PUBLISH what they read: `gh pr comment --body-file .git/config` posts the file as a
@@ -130,11 +136,71 @@ else
     fails << 'the review prompt does not direct the summary into a file' unless prompt.include?('claude-review-summary.md')
     fails << 'the prompt still tells the model to post its own summary' if prompt.match?(/gh pr comment/)
 
-    posts_summary = steps.any? do |st|
+    # THE PATHS MUST BE RESOLVED FOR THE MODEL. The prompt is plain text and the model has no shell
+    # to expand a variable in, so `$RUNNER_TEMP/...` names a literal directory that does not exist:
+    # its Read and Write fail, or land somewhere unintended. `${{ runner.temp }}` is interpolated by
+    # Actions before the model ever sees it.
+    if prompt.match?(/\$RUNNER_TEMP/)
+      fails << 'the review prompt hands the model an unexpanded $RUNNER_TEMP, which it cannot resolve'
+    end
+    %w[claude-review.diff claude-review-history.json claude-review-summary.md].each do |name|
+      next if prompt.match?(/\$\{\{\s*runner\.temp\s*\}\}\/#{Regexp.escape(name)}/)
+
+      fails << "the review prompt does not give the model a resolved path for #{name}"
+    end
+
+    # WRITE MUST BE SCOPED. An unscoped Write lets a review edit the checkout it is reviewing, and
+    # `acceptEdits` in tag mode auto-allows that; the scope is what keeps it to the summary file.
+    write_allow = allow_line.to_s[/Write\(([^)]*)\)/, 1] if allow_line
+    if allow_line && allow_line.match?(/Write(?:,|"|$)/) && write_allow.nil?
+      fails << 'the allow list grants Write unscoped, so a review can edit the checkout it is reading'
+    elsif write_allow && !write_allow.include?('runner.temp')
+      fails << "the allow list scopes Write to #{write_allow}, which is not the runner temp dir"
+    end
+
+    posting = steps.find do |st|
       run = st['run'].to_s
       run.include?('claude-review-summary.md') && run.include?('--body-file')
     end
-    fails << 'no step outside the model posts the summary file' unless posts_summary
+    if posting.nil?
+      fails << 'no step outside the model posts the summary file'
+    else
+      # THE BACKSTOP. Everything above is a claim that the model cannot read a credential. This is
+      # the one assertion that still holds if that claim is wrong: text the model wrote is scanned
+      # for credential shapes before it becomes a public comment. It must greet before it posts, and
+      # it must fail rather than warn — a warning leaves the comment up.
+      run = posting['run'].to_s
+      # ANCHORED ON THE ASSIGNMENT LINE, not on the word: the explanatory comment above it names
+      # `PATTERNS=` too, so a plain index() found the comment and every ordering looked correct.
+      # Found by mutating a post ABOVE the scan and watching this pass — the guard was reading a
+      # position in its own prose.
+      scan_at = run.lines.index { |l| l.match?(/^\s*PATTERNS=/) }
+      scan_at = run.lines[0...scan_at].sum(&:length) if scan_at
+      post_at = run.rindex(/^\s*gh pr comment/)
+      if scan_at.nil?
+        fails << 'the posting step does not scan the summary for credential shapes'
+      elsif post_at && scan_at > post_at
+        fails << 'the posting step scans AFTER it posts, which cannot prevent anything'
+      end
+      %w[github_pat_ x-access-].each do |shape|
+        # The shape must appear in the pattern, in its split form, somewhere in the scan line.
+        next if run.lines.any? { |l| l.include?('PATTERNS=') && l.gsub("''", '').include?(shape) }
+
+        fails << "the credential scan does not cover #{shape.sub(/_?$/, '')} tokens"
+      end
+      fails << 'the posting step warns instead of failing when a credential is found' unless run.include?('exit 1')
+      # Inline comments are posted by the model through the MCP tool, so a step cannot filter them
+      # on the way out. They must at least be re-read, or the only route left is unexamined.
+      fails << 'the posting step does not re-read the run\'s inline comments' unless run.include?('claude-review-inline.json')
+    end
+
+    # A HISTORY FETCH THAT FAILS MUST SAY SO IN THE FILE. `|| true` leaves a partial file that
+    # looks complete, and a review then reports full coverage over a truncated history.
+    history = steps.find { |st| st['run'].to_s.include?('claude-review-history.json') && st['run'].to_s.include?('gh api') }
+    if history
+      hrun = history['run'].to_s
+      fails << 'a failed history fetch is swallowed, so a partial file looks complete' unless hrun.include?('fetch_failed')
+    end
 
     if deny_line.nil?
       fails << 'the review step declares no --disallowedTools line, so the model may read any path'

@@ -60,22 +60,34 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
 # what keeps the model from reading a token out of a path the token-free checkout does not cover,
 # so it is asserted by the check itself rather than left to review.
-ALLOW = 'Bash(gh pr diff:*),Bash(gh pr view:*)'
-DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*)'
+ALLOW = 'Write(${{ runner.temp }}/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
   args << "          claude_args: |\n"
   args << "            --model x\n"
-  args << "            --allowedTools \"Write,#{allow}\"\n" unless allow.nil?
+  args << "            --allowedTools \"#{allow}\"\n" unless allow.nil?
   args << "            --disallowedTools \"#{denies}\"\n" unless denies.nil?
   args
 end
-PROMPT = "Read $RUNNER_TEMP/claude-review.diff and $RUNNER_TEMP/claude-review-history.json. " \
-         "Write the summary to $RUNNER_TEMP/claude-review-summary.md."
-POSTS = "      - name: Post the review summary\n"
-POSTS << "        run: |\n          gh pr comment \"$PR\" --repo \"$R\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n"
-def reviewed_step(allow: ALLOW, denies: DENIES, prompt: PROMPT, posts: POSTS)
-  review_step(allow: allow, denies: denies).sub("        with:\n", "        with:\n          prompt: \"#{prompt}\"\n") + posts
+TEMP = '${{ runner.temp }}'
+PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
+         "Write the summary to #{TEMP}/claude-review-summary.md."
+SCAN = "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|github''_pat_[A-Za-z0-9_]{16,}|x-access-''token'\n" \
+       "          if grep -Eq \"$PATTERNS\" \"$body\"; then exit 1; fi\n" \
+       "          gh api \"repos/$R/pulls/$PR/comments\" > \"$RUNNER_TEMP/claude-review-inline.json\"\n"
+def posts_step(scan: SCAN)
+  "      - name: Post the review summary\n        run: |\n" +
+    "          body=\"$RUNNER_TEMP/claude-review-summary.md\"\n#{scan}" +
+    "          gh pr comment \"$PR\" --repo \"$R\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n"
+end
+POSTS = posts_step
+HISTORY = "      - name: Save the review history\n        run: |\n" \
+          "          out=\"$RUNNER_TEMP/claude-review-history.json\"\n" \
+          "          gh api \"repos/$R/pulls/$PR/comments\" --paginate >> \"$out\" || true\n"
+HISTORY_OK = HISTORY.sub('|| true', '|| printf \'{"fetch_failed": "x"}\\n\' >> "$out"')
+def reviewed_step(allow: ALLOW, denies: DENIES, prompt: PROMPT, posts: POSTS, history: HISTORY_OK)
+  review_step(allow: allow, denies: denies).sub("        with:\n", "        with:\n          prompt: \"#{prompt}\"\n") + history + posts
 end
 REVIEWED = ->(allow, denies) { job(reviewed_step(allow: allow, denies: denies) + INLINE, perms: ['contents: read', 'statuses: write']) }
 
@@ -145,6 +157,24 @@ CASES = {
   'a prompt that does not direct the summary into a file is refused' => [job(reviewed_step(prompt: 'Read $RUNNER_TEMP/claude-review.diff and $RUNNER_TEMP/claude-review-history.json') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not direct the summary into a file/],
   'a prompt that posts its own summary is refused' => [job(reviewed_step(prompt: PROMPT + ' Then gh pr comment it.') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /still tells the model to post its own summary/],
   'no step posting the summary file is refused (the summary would be lost)' => [job(reviewed_step(posts: '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /no step outside the model posts the summary file/],
+  # THE MODEL CANNOT EXPAND A SHELL VARIABLE. `$RUNNER_TEMP/...` in a prompt is a literal
+  # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
+  'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  # WRITE: planting an executable in .git is code execution on the next git command.
+  'a deny list missing Write(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Write(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Write\(\.git/],
+  'a deny list missing Edit(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Edit(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Edit\(\.git/],
+  'an unscoped Write allow is refused (a review could edit the tree it reads)' => [job(reviewed_step(allow: 'Write,Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /grants Write unscoped/],
+  'a Write scoped outside the runner temp dir is refused' => [job(reviewed_step(allow: 'Write(${{ github.workspace }}/**),Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scopes Write to/],
+  # THE BACKSTOP. Every other assertion is a claim that the model cannot read a credential; these
+  # are the ones that still hold if that claim is wrong.
+  'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],
+  'a posting step with no credential scan is refused' => [job(reviewed_step(posts: posts_step(scan: '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not scan the summary/],
+  'a scan placed AFTER the post is refused (it prevents nothing)' => [job(reviewed_step(posts: "      - name: Post the review summary\n        run: |\n          body=x\n          gh pr comment \"$PR\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n" + SCAN) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scans AFTER it posts/],
+  'a scan that omits the fine-grained token shape is refused' => [job(reviewed_step(posts: posts_step(scan: "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|x-access-''token'\n" + "          grep -Eq \"$PATTERNS\" \"$body\" || true\n          gh api x > \"$RUNNER_TEMP/claude-review-inline.json\"\n")) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover github_pat/],
+  'a scan that omits the credential URL literal is refused' => [job(reviewed_step(posts: posts_step(scan: "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|github''_pat_[A-Za-z0-9_]{16,}'\n" + "          exit 1\n          gh api x > \"$RUNNER_TEMP/claude-review-inline.json\"\n")) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover x-access-/],
+  'a scan that only warns is refused (the comment stays up)' => [job(reviewed_step(posts: posts_step(scan: SCAN.sub('exit 1', 'echo warn'))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /warns instead of failing/],
+  'a posting step that never re-reads inline comments is refused' => [job(reviewed_step(posts: posts_step(scan: SCAN.sub("          gh api \"repos/$R/pulls/$PR/comments\" > \"$RUNNER_TEMP/claude-review-inline.json\"\n", ''))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not re-read the run's inline comments/],
   # The detector's own positive control: no review step means it verified nothing, and must say so
   # rather than pass on a workflow that no longer has the step it is describing.
   'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]

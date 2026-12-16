@@ -48,6 +48,12 @@ sealed interface VoiceSharingMutationResult {
         val projection: VoiceSharingAccountProjection,
     ) : VoiceSharingMutationResult
 
+    /**
+     * The off answered `204` (core PR 335): `DELETE /data` has no body, so there is no projection
+     * to publish — the durable withdrawn choice and the cleared pending-off marker are the record.
+     */
+    data object OffApplied : VoiceSharingMutationResult
+
     data object Failure : VoiceSharingMutationResult
 }
 
@@ -136,11 +142,26 @@ class VoiceSharingAccountOperations(
      * issue time and checked again at apply time, so an account switch after the tap can never send
      * or persist a withdrawal for the replacement account.
      */
+    /**
+     * Turning sharing OFF is `DELETE /api/v1/account/voice-sharing/data` (core PR 335): the same
+     * request withdraws membership AND deletes the accepted recordings. There is no body, so the
+     * durable effects are the saved-choice write (withdrawn, pending-off cleared) run under the
+     * caller's guard. `PUT` never carries `enrolled: false` — the server refuses it `400`.
+     */
     suspend fun withdraw(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
         admittedAccount: String? = null,
         admittedSession: Long? = null,
-    ): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount, admittedSession = admittedSession)
+    ): VoiceSharingMutationResult {
+        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
+        if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
+        val account = request.issued.accountName
+        if (account.isNullOrBlank()) return VoiceSharingMutationResult.Failure
+        val store = savedSharingChoice ?: return VoiceSharingMutationResult.Failure
+        val applied = applyUnderGuard { store.recordWithdrawn(account) }
+        return if (applied == true) VoiceSharingMutationResult.OffApplied else VoiceSharingMutationResult.Failure
+    }
 
     private fun appliedOrFailure(
         json: String,

@@ -38,17 +38,4 @@ object VoiceSharingSettingsRowCopy {
             FailedOperation.NONE -> benefits
         }
     }
-
-    /**
-     * The delete row's secondary copy. Two honest states: the REQUEST in
-     * flight and a visible failure — none means deleted. Deletion completes synchronously on 204.
-     */
-    fun deleteSecondary(
-        state: VoiceSharingSettingsUiState,
-        strings: (Int) -> String,
-    ): String = when {
-        state.deletionRequested -> strings(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_delete_pending)
-        state.deletionFailed -> strings(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_delete_failed)
-        else -> ""
-    }
 }

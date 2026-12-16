@@ -112,7 +112,10 @@ class VoiceSharingAccountStartup @Inject constructor(
             if (tappedAccount.isNullOrBlank() || currentAccountName() != tappedAccount) {
                 false
             } else {
-                savedSharingChoice.recordWithdrawn(tappedAccount)
+                // THE OFF STILL TO BE SENT (core PR 335): the durable stop is written BEFORE the
+                // request, with the pending marker, so a failed request leaves an off the app
+                // resends until the server answers `204`.
+                savedSharingChoice.recordPendingOff(tappedAccount)
             }
         }
     }
@@ -136,10 +139,9 @@ class VoiceSharingAccountStartup @Inject constructor(
             // apply.
             operations.withdraw(applyUnderGuard, admittedAccount, admittedSession)
         },
-        deleteOperation = {
-            operations.deleteData()
-        },
         clearLocalPending = clearLocalPending,
+        // A later on is refused while this account's off is unanswered (core PR 335).
+        pendingOffExists = { account -> account != null && savedSharingChoice.hasPendingOff(account) },
         recordLocalWithdrawal = localWithdrawalWriter(),
         liveAccount = ::currentAccountName,
         // Results are fenced to the account they were issued under, so an account switch
@@ -165,21 +167,30 @@ class VoiceSharingAccountStartup @Inject constructor(
         // once here so any readiness observer gets the same trigger a later transition would give.
         lastSeenAccount = currentAccountName()
         val initial = lastSeenAccount
-        if (initial != null) refreshOrdinaryChoiceIfUnsaved(initial)
+        if (initial != null) {
+            refreshOrdinaryChoiceIfUnsaved(initial)
+            // An off that never got its `204` (restart, network failure) is resent (core PR 335).
+            resendPendingOffIfDue(initial)
+        }
         AccountManager.get(context).addOnAccountsUpdatedListener({
             val after = currentAccountName()
             if (after != lastSeenAccount) {
+                // Sign-out sends a pending off FIRST, while the credential may still work
+                // (core PR 335); if it cannot, the flag persists for the account's next sign-in.
+                if (after == null) resendPendingOffIfDue(lastSeenAccount)
                 lastSeenAccount = after
                 sessionGenerationCounter.incrementAndGet()
-                // The old session's projection must not survive into the next account: the row and
-                // "Delete shared data" read this projection, so it dies with the session (bot
-                // review 5f2dd8e55b; the deleted session coordinator used to own this clear()).
+                // The old session's projection must not survive into the next account: the row
+                // reads this projection, so it dies with the session (bot review 5f2dd8e55b).
                 state.clear()
                 sessionEndedListener?.invoke()
             }
             authorityMovedListener?.invoke()
             // Same acquisition on a REAL account transition to the new identity (guard is per account).
-            after?.let { refreshOrdinaryChoiceIfUnsaved(it) }
+            after?.let {
+                refreshOrdinaryChoiceIfUnsaved(it)
+                resendPendingOffIfDue(it)
+            }
         }, null, false)
     }
 
@@ -206,6 +217,23 @@ class VoiceSharingAccountStartup @Inject constructor(
      */
     private val refreshAttemptedAccounts = java.util.Collections.synchronizedSet(HashSet<String>())
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Resends this account's pending off (`DELETE /data`) until it is answered `204` (core PR
+     * 335). Called on app start and on every account transition, so the off survives restarts;
+     * a failed attempt leaves the flag in place for the next wake. The flag is cleared by the
+     * withdrawal's own `204` effects (the saved-choice write), never here.
+     */
+    private fun resendPendingOffIfDue(account: String?) {
+        if (account == null) return
+        if (!savedSharingChoice.hasPendingOff(account)) return
+        resendScope.launch {
+            val sent = operations.deleteData()
+            timber.log.Timber.i("voice-sharing pending-off resend: account=%s answered204=%s", account.hashCode(), sent)
+        }
+    }
+
+    private val resendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun refreshOrdinaryChoiceIfUnsaved(account: String) {
         if (savedSharingChoice.read(account) != null) return // a saved known choice never needs a fetch

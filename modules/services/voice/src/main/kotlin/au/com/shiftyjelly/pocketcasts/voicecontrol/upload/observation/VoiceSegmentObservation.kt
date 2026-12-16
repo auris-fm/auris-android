@@ -13,6 +13,12 @@ data class CaptureContext(
     val captureSession: Long,
     val routeClass: String,
     /**
+     * THE SHARING ROUTE IDENTIFICATION FROZEN AT SEGMENT START (core PR 335): true only when the
+     * platform positively identified the capture input as headphones or a headset. Fail-closed
+     * default: a context that never carried the identification is never kept for sharing.
+     */
+    val routeShareable: Boolean = false,
+    /**
      * Authority FROZEN at start (account/session/credential + enrollment epoch/disclosure).
      * The completion handoff revalidates THIS value inside the owner transaction; nothing here
      * is ever refreshed from a newer projection or a later account.

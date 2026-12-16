@@ -259,6 +259,8 @@ class VoiceAsrEngine @Inject constructor(
     /** Route CLASS frozen into each capture context; set synchronously at start()/stop(). */
     @Volatile
     private var currentRouteClass: String = AudioRoute.Unknown::class.simpleName!!
+    /** The sharing route identification frozen at attach (core PR 335); fail-closed false. */
+    private var currentRouteShareable: Boolean = false
 
     /** Capture-session incarnation: bumped synchronously at every pipeline start. */
     @Volatile
@@ -300,6 +302,12 @@ class VoiceAsrEngine @Inject constructor(
         playbackBufferProvider: () -> PlaybackReference,
         onsetReferenceProvider: OnsetReferenceProvider? = null,
         micExposureProvider: () -> MicExposure,
+        /**
+         * Whether the platform positively identified the capture input as headphones or a headset
+         * (core PR 335); frozen at attach, consumed by the sharing record's route stage. Defaults
+         * to false so a caller that cannot identify the input keeps recordings out of sharing.
+         */
+        routeShareable: Boolean = false,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
         // The admitted request id rides along so the executor can mark the utterance's timing table.
@@ -323,6 +331,7 @@ class VoiceAsrEngine @Inject constructor(
         // hand the caller a null token (found by the overlapping-dispatch control).
         this.onIntent = onIntent
         this.currentRouteClass = audioRoute::class.simpleName ?: AudioRoute.Unknown::class.simpleName!!
+        this.currentRouteShareable = routeShareable
         captureSessionIncarnation += 1
         this.playbackBufferProvider = playbackBufferProvider
         // Only an explicitly supplied rendered provider overrides the constructor binding; a
@@ -473,6 +482,7 @@ class VoiceAsrEngine @Inject constructor(
                             val admission = segmentObserver.speechStartedAdmitting(
                                 captureSessionIncarnation,
                                 currentRouteClass,
+                                routeShareable = currentRouteShareable,
                                 // Empty-prefix admission: ZERO stays legal and the deltas from the
                                 // segment at SpeechEnded grow the clip.
                                 0,

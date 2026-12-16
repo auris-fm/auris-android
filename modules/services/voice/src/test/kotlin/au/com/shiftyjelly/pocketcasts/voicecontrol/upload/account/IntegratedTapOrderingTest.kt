@@ -97,7 +97,6 @@ class IntegratedTapOrderingTest {
         controller = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
             withdrawOperation = { mayApply, account, session -> operations.withdraw(mayApply, account, session) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },
         )
@@ -135,12 +134,9 @@ class IntegratedTapOrderingTest {
         val enrollPut = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("PUT", enrollPut.method) // the enroll PUT reached the server and is parked
 
-        // The withdrawal runs and applies NOW, while the enroll answer is still parked.
-        gated.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                projectionJson(withdrawal = "withdrawn", enrolled = false, epoch = "epoch-tap"),
-            ),
-        )
+        // The withdrawal runs and applies NOW, while the enroll answer is still parked. The off
+        // is the DELETE /data and answers 204 with no body (core PR 335).
+        gated.enqueue(MockResponse().setResponseCode(204))
         val outcome = controller.withdraw()
         assertTrue("PREMISE: the withdrawal applied", outcome is EnrollmentOutcome.Applied)
         val account = owner.accountName!!
@@ -149,12 +145,6 @@ class IntegratedTapOrderingTest {
             SharingChoiceState.WITHDRAWN,
             saved.read(account)?.state,
         )
-        assertEquals(
-            "PREMISE: the projection is withdrawn",
-            WithdrawalState.WITHDRAWN,
-            state.projection.value!!.withdrawalState,
-        )
-
         enrollGate.countDown() // the superseded enrollment's answer is released
         enroll.await()
 
@@ -206,7 +196,6 @@ class IntegratedTapOrderingTest {
         val boundController = EnrollmentController(
             enrollOperation = { version, mayApply -> ops.enroll(version, mayApply) },
             withdrawOperation = { mayApply, admittedAccount, admittedSession -> ops.withdraw(mayApply, admittedAccount, admittedSession) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { session },
             recordLocalWithdrawal = { tapped -> if (tapped == "a@example.com") savedStore.recordWithdrawn(tapped) else false },
@@ -364,7 +353,6 @@ class IntegratedTapOrderingTest {
         val tapController = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
             withdrawOperation = { mayApply, admitted, session -> operations.withdraw(mayApply, admitted, session) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },
             recordLocalWithdrawal = { tapped ->
@@ -422,14 +410,11 @@ class IntegratedTapOrderingTest {
         // The withdraw PUT is PARKED AT A LATCH; the enroll will be issued and complete while it is
         // in flight. The gate — not a sleep — holds the withdraw answer in flight.
         val withdrawGate = CountDownLatch(1)
-        gated.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody(projectionJson(withdrawal = "withdrawn", enrolled = false, epoch = "epoch-off")),
-            gate = withdrawGate,
-        )
+        // Off is the DELETE /data, answered 204 with no body (core PR 335).
+        gated.enqueue(MockResponse().setResponseCode(204), gate = withdrawGate)
         val withdraw = async(Dispatchers.IO) { controller.withdraw() }
-        val withdrawPut = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("PUT", withdrawPut.method) // the withdraw PUT reached the server and is parked
+        val withdrawDelete = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", withdrawDelete.method) // the off reached the server and is parked
 
         // The enroll runs and applies NOW, while the withdraw answer is still parked.
         gated.enqueue(

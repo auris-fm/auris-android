@@ -50,8 +50,10 @@ class WakeOnlyDiscardTest {
                 captureId = id,
                 captureSession = 3,
                 routeClass = "ordinary",
+                // The fixture input is positively identified as headphones (core PR 335).
+                routeShareable = true,
                 wakeRequired = wakeRequired,
-                issuedAuthority = IssuedAuthority("a@b.c", "epoch-1", "voice-sharing-v1"),
+                issuedAuthority = IssuedAuthority("a@b.c", "epoch-1", "voice-sharing-v2"),
             ),
             pcm = pcm,
             sampleRateHz = 16_000,
@@ -169,13 +171,16 @@ class WakeOnlyDiscardTest {
     }
 
     @Test
-    fun `a segment on a route identified as a car is not kept`() {
+    fun `a segment whose route is not identified as headphones is not kept`() {
+        // Core PR 335: only an input POSITIVELY identified as headphones or a headset is kept.
+        // False (car kit, speaker, built-in mic, unknown) is discarded; the identification is
+        // frozen on the context, and the mapping itself is RouteShareRule's (real constants).
         val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         val s = sealed().let {
             SealedCapture(
                 captureId = it.captureId,
-                context = it.context.copy(routeClass = "Car"),
+                context = it.context.copy(routeShareable = false),
                 pcm = it.pcm,
                 sampleRateHz = it.sampleRateHz,
                 wakeState = it.wakeState,

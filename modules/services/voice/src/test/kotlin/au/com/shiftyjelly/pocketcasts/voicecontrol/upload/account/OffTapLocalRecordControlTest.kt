@@ -44,7 +44,6 @@ class OffTapLocalRecordControlTest {
             withdrawInvoked.complete(Unit)
             withdrawAnswer.await()
         },
-        deleteOperation = { false },
         clearLocalPending = {},
         // The writer honours the account it is handed (production semantics: the legacy path
         // passes the CURRENT account; a bound admission passes the tapped account; null writes
@@ -115,7 +114,6 @@ class OffTapLocalRecordControlTest {
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
             clearLocalPending = {},
             recordLocalWithdrawal = { store.recordWithdrawn(account) },
             ownerSession = { 1L },

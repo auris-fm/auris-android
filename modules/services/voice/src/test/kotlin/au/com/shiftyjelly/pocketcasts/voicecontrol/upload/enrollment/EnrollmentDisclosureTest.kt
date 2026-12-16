@@ -69,8 +69,8 @@ class EnrollmentDisclosureTest {
 
     @Test
     fun `the disclosure states the wake-only bounds and the filter caveat`() {
-        // Core PR 331's prescribed wording: the bounds, what a recording may contain, the
-        // retention window, and that deletion stays available.
+        // Core PR 335's prescribed wording: the bounds, what a recording may contain, the
+        // retention window, the headphone requirement, and that turning sharing off deletes.
         val rendered = (
             stringResource("voice_sharing_disclosure_supporting") + " " +
                 stringResource("voice_sharing_disclosure_detail")
@@ -80,7 +80,14 @@ class EnrollmentDisclosureTest {
         assertTrue(rendered.contains("podcast audio"))
         assertTrue(rendered.contains("nearby voice"))
         assertTrue(rendered.contains("365 days"))
-        assertTrue(rendered.contains("delete them at any time"))
+        assertTrue(rendered.contains("spoken through headphones"))
+        assertTrue(rendered.contains("turning sharing off deletes them"))
+    }
+
+    @Test
+    fun `the shipped disclosure version is v2`() {
+        // Core PR 335 changes the copy, so the consent version moves with it in the same commit.
+        assertEquals("voice-sharing-v2", EnrollmentDisclosure.VERSION)
     }
 
     @Test

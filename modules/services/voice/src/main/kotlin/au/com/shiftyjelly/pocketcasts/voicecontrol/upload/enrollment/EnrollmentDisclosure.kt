@@ -22,7 +22,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment
  * the invariant and the presence of both resources rather than trusting the comment.
  */
 object EnrollmentDisclosure {
-    const val VERSION: String = "voice-sharing-v1"
+    const val VERSION: String = "voice-sharing-v2"
 
     /** The facts this disclosure must communicate, in the spec's terms. */
     const val TITLE: String = "Help improve voice control"
@@ -31,10 +31,10 @@ object EnrollmentDisclosure {
         "Automatically share short recordings of your commands to Auris, with the recognized " +
             "text and what Auris did, to train Auris' voice recognition."
     const val DETAIL: String =
-        "Only commands that start with \u201CAuris\u201D are shared, at most 5 seconds each and " +
-            "at most 20 a day. A recording can include podcast audio or a nearby voice heard " +
-            "during the command. Recordings are kept for up to 365 days; you can delete them " +
-            "at any time."
+        "Only commands that start with \u201CAuris\u201D, spoken through headphones, are " +
+            "shared, at most 5 seconds each and at most 20 a day. A recording can include " +
+            "podcast audio or a nearby voice heard during the command. Recordings are kept for " +
+            "up to 365 days; turning sharing off deletes them."
 
     /** Facts the spec requires to be disclosed; used by the control to catch silent copy drift. */
     val REQUIRED_FACTS: List<String> = listOf(
@@ -48,6 +48,7 @@ object EnrollmentDisclosure {
         "podcast audio",
         "nearby voice",
         "365 days",
-        "delete them at any time",
+        "spoken through headphones",
+        "turning sharing off deletes them",
     )
 }

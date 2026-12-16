@@ -46,8 +46,9 @@ class RecordingPublisher(
         if (!wakeDetected(sealed)) return false
         // The signal filter's recorded overlap refusal discards echo-contaminated segments.
         if (filterRefused(sealed)) return false
-        // The route check is one predicate (see [RouteShareRule]); Android identifies no car.
-        if (!RouteShareRule.isShareable(sealed.context.routeClass)) return false
+        // The route stage (core PR 335): kept only from an input positively identified as
+        // headphones or a headset; the identification is frozen at segment start.
+        if (!sealed.context.routeShareable) return false
         // The record keeps only audio from speech onset; the pre-speech prefix is dropped here.
         val onset = sealed.speechOnsetSample.coerceIn(0, pcm.size)
         val speech = pcm.copyOfRange(onset, pcm.size)

@@ -182,7 +182,7 @@ steps:
     # job to fail on a Maven outage that previously left it green.
     # BK 475's warm run was 37s and the step needs no seed; 30 bounds a wedged Gradle.
     timeout_in_minutes: 30
-    command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
+    command: ".buildkite/commands/hosted-cloud-transport-tests.sh"
     plugins:
       - docker#v5.12.0:
           image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
@@ -204,3 +204,4 @@ steps:
           volumes:
             - "/home/buildkite/.gradle-cache:/gradle-home"
             - "/home/buildkite/.m2-cache:/m2"
+

@@ -121,6 +121,12 @@ jobs:
         name: Robolectric cache control
         run: bash .github/scripts/robolectric-cache.test.sh
 
+      # The guard is wired into the hosted test steps, so a pipeline change
+      # that drops it must be caught here.
+      - if: steps.scope.outputs.run == 'true'
+        name: Tests-ran guard control
+        run: bash .buildkite/scripts/assert-tests-ran.test.sh
+
       - if: steps.scope.outputs.run == 'true'
         name: Lint gate control
         run: bash .github/scripts/lint-gate.test.sh

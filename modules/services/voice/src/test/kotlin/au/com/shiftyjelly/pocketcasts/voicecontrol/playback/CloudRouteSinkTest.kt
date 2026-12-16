@@ -7187,9 +7187,10 @@ class CloudRouteSinkTest {
                     kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
                     // Parked inside the fake seek: the call boundary must be in the log, and the
                     // dispatch line must NOT be -- the owner has not answered.
-                    kotlinx.coroutines.withTimeout(5_000) {
-                        while (capture.lines().none { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") }) kotlinx.coroutines.delay(10)
-                    }
+                    capture.awaitLine(
+                        { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") },
+                        "ActionCalling line for the suspended owner call",
+                    )
                     assertTrue(
                         "a suspended owner call must not carry a dispatch line",
                         capture.lines().none { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") },
@@ -7334,12 +7335,10 @@ class CloudRouteSinkTest {
                     // The owner call is ENTERED (the fake signalled), so a missing marker now is a
                     // real defect rather than a race the assertion could win early.
                     kotlinx.coroutines.withTimeout(5_000) { deps.playback.seekEntered?.await() }
-                    kotlinx.coroutines.withTimeout(5_000) {
-                        while (capture.lines().none {
-                                it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") && it.contains("call/seek_to/reference")
-                            }
-                        ) kotlinx.coroutines.delay(10)
-                    }
+                    capture.awaitLine(
+                        { it.contains("reason=ActionCalling") && it.contains("request_id=$testWireId") && it.contains("call/seek_to/reference") },
+                        "ActionCalling line carrying the seek reference",
+                    )
                     assertTrue(
                         "a suspended owner call must not carry a dispatch line",
                         capture.lines().none { it.contains("reason=ActionDispatched") && it.contains("request_id=$testWireId") },
@@ -7392,22 +7391,21 @@ class CloudRouteSinkTest {
         }
     }
 
-    /** Deadline-bounded persisted-line lookup by reason and request ID, with an optional extra token. */
-    private suspend fun awaitCaptureLine(
+    /**
+     * Persisted-line lookup by reason and request ID, with an optional extra token.
+     *
+     * Delegates to the capture so every wait in this file gets the queue-loss check and a failure
+     * that says what was captured; a copied loop here would lose both.
+     */
+    private fun awaitCaptureLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
         reasonToken: String,
         requestId: String,
         alsoContains: String? = null,
-    ): String = kotlinx.coroutines.withTimeout(5_000) {
-        var found: String? = null
-        while (found == null) {
-            found = capture.lines().firstOrNull {
-                it.contains(reasonToken) && it.contains("request_id=$requestId") && (alsoContains == null || it.contains(alsoContains))
-            }
-            if (found == null) delay(10)
-        }
-        found
-    }
+    ): String = capture.awaitLine(
+        { it.contains(reasonToken) && it.contains("request_id=$requestId") && (alsoContains == null || it.contains(alsoContains)) },
+        "line $reasonToken for request $requestId${alsoContains?.let { " containing $it" } ?: ""}",
+    )
 
     /** okhttp client whose newWebSocket captures the listener the REAL transport installs. */
     private class CapturingWebSocketClient : okhttp3.OkHttpClient() {

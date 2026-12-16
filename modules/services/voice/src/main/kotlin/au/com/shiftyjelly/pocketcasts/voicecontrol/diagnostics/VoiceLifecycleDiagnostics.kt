@@ -151,6 +151,9 @@ object VoiceLifecycleDiagnostics {
         }
     }
 
+    /** Losses no written line reports yet, so a capture can include them in its accounting. */
+    internal fun unreportedDropsForTest(): Long = dropped.get()
+
     // A barrier through the actual writer, so tests inspect LogBuffer rather than a substitute callback.
     internal suspend fun flushForTest() {
         val done = CompletableDeferred<Unit>()

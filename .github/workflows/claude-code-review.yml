@@ -275,8 +275,6 @@ jobs:
           # attributable to the model that produced it.
           echo "Review model: ${CONFIGURED_MODEL}"
           echo "model=${CONFIGURED_MODEL}" >> "$GITHUB_OUTPUT"
-          # The boundary for "comments this run created", used by the posting step's scan.
-          echo "started-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Save the change set for the review
         if: steps.workflow-changes.outputs.skip != 'true'
@@ -376,8 +374,8 @@ jobs:
               GitHub. Anything a review needs to read is already a file under
               `${{ runner.temp }}`, and anything it needs to say goes into the one
               directory you may write to, `${{ runner.temp }}/review-out`.
-            - Use Write only for temporary review files under `${{ runner.temp }}`.
-              Do not modify repository files, configuration, credentials or other files.
+            - Use Write only under `${{ runner.temp }}/review-out`. Do not modify repository
+              files, configuration, credentials or other files.
 
             Retrieve review context in small, targeted requests:
             - Use `gh pr view` for metadata and changed paths, then inspect the relevant
@@ -495,9 +493,10 @@ jobs:
             # WRITES ARE DENIED IN THE SAME PLACES, for a different reason: writing `.git/config`
             # (a `core.fsmonitor` or `core.hooksPath` entry) or `.git/hooks/*` plants code that the
             # NEXT git command in this checkout runs, with the job token and the Anthropic key in
-            # its environment. The allow list also scopes Write to the runner temp dir, so a review
-            # writes its summary and nothing else; tag mode auto-allows edits inside the workspace,
-            # which is why the denies are needed as well as the scope.
+            # its environment. The allow list also scopes Write to the `review-out` subdirectory of
+            # the runner temp dir, so a review writes its summary and nothing else — and cannot
+            # reach the temp dir itself, where a later step may run a script. Tag mode auto-allows
+            # edits inside the workspace, which is why the denies are needed as well as the scope.
             #
             # `Read(//proc/**)` carries the DOUBLE slash deliberately: a Claude Code Read pattern is
             # anchored at the project root, so `/proc/**` would read as a path INSIDE the checkout.
@@ -511,14 +510,12 @@ jobs:
         # whose token the action writes back — on a public repo. So the model writes its summary
         # to a file and this step posts THAT file, which is the only thing that leaves here.
         #
-        # The body file is only ever the one written below the runner temp dir, and its size is
-        # capped so a runaway summary cannot silently post a megabyte.
+        # The body file is only ever the summary in `review-out`, and its size is capped so a
+        # runaway summary cannot silently post a megabyte.
         env:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ needs.resolve-target.outputs.pr-number }}
           GH_TOKEN: ${{ github.token }}
-          # Comments created before the review started are not this run's.
-          CUTOFF: ${{ steps.resolve-model.outputs.started-at }}
         run: |
           set -euo pipefail
           body="$RUNNER_TEMP/review-out/claude-review-summary.md"
@@ -537,17 +534,6 @@ jobs:
           # because it sat in YAML. A filter belongs in the redesign, as a script with tests that
           # run it. What remains here is the part that never had a bug: the summary is a file, and
           # only this step may post it.
-
-          # INLINE COMMENTS ARE POSTED BY THE MODEL, so nothing here sees them on the way out.
-          # They are re-read afterwards so a head is not recorded as reviewed on the strength of a
-          # review the job could not account for. FAIL CLOSED: `|| true` here would leave an empty
-          # file that reads as "no comments", which is the one outcome that must not be silent.
-          NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"
-          if ! gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --paginate \
-               --jq '.[] | select(.created_at > env.CUTOFF) | {id, body}' > "$NEW_INLINE"; then
-            echo "::error::could not re-read this run's inline comments. Refusing to record a reviewed head."
-            exit 1
-          fi
 
           gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file "$body"
 

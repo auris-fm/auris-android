@@ -149,6 +149,17 @@ else
       'claude-review-history.json' => %r{\$\{\{\s*runner\.temp\s*\}\}/claude-review-history\.json},
       'claude-review-summary.md' => %r{\$\{\{\s*runner\.temp\s*\}\}/review-out/claude-review-summary\.md}
     }
+    # THE PROMPT MUST NOT OFFER A WRITE THE RULE DENIES. `Use Write ... under ${{ runner.temp }}`
+    # contradicts the scoped Write rule, so the model may attempt a write that is refused. Scoped to
+    # the Write instruction itself: the same path appears legitimately where the prompt says where
+    # the INPUTS are, and those are reads.
+    prompt.scan(/Use Write[^.]*?\$\{\{\s*runner\.temp\s*\}\}(.)/m).each do |(following)|
+      next if following == '/'
+
+      fails << 'the review prompt tells the model to write under the temp dir, which the Write scope denies'
+      break
+    end
+
     expected_paths.each do |name, pattern|
       next if prompt.match?(pattern)
 
@@ -196,12 +207,13 @@ else
       unless run.match?(/--body-file\s+"\$body"/)
         fails << 'the posting step does not post the summary file by variable'
       end
-      # FAIL CLOSED on the inline re-read: `|| true` would leave an empty file that reads as
-      # "no comments", the one outcome that must not be silent.
-      if run.match?(/>\s*"\$NEW_INLINE"\s*\|\|\s*true/)
-        fails << 'a failed inline-comment fetch is swallowed, so the job cannot account for them'
+      # NOTHING DEAD IN HERE. The inline re-read, its CUTOFF and the started-at output existed only
+      # to feed the token filter; when the filter went, they became a fetch nobody reads, whose one
+      # remaining effect was to fail the job on a GitHub API hiccup. A guard that still demanded
+      # them would demand dead code.
+      if run.include?('NEW_INLINE')
+        fails << 'the posting step still fetches inline comments nothing reads'
       end
-      fails << 'the posting step does not re-read the run\'s inline comments' unless run.include?('claude-review-inline.json')
     end
 
     # A HISTORY FETCH THAT FAILS MUST SAY SO IN THE FILE. `|| true` leaves a partial file that

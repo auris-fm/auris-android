@@ -75,12 +75,8 @@ PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json
          "Write the summary to #{TEMP}/review-out/claude-review-summary.md."
 POSTS = <<~SH.gsub(/^/, '          ').sub(/^\s+/, "      - name: Post the review summary\n        run: |\n          ")
 set -euo pipefail
-body="$RUNNER_TEMP/claude-review-summary.md"
+body="$RUNNER_TEMP/review-out/claude-review-summary.md"
 if [ ! -s "$body" ]; then exit 0; fi
-NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"
-if ! gh api "repos/$R/pulls/$PR/comments" --paginate > "$NEW_INLINE"; then
-  echo "::error::could not re-read inline comments"; exit 1
-fi
 gh pr comment "$PR_NUMBER" --repo "$R" --body-file "$body"
 SH
 
@@ -177,7 +173,8 @@ CASES = {
   # THE POSTING STEP, after the token filter was removed. These are what remains of its contract:
   # the summary is posted, from the file the step was handed, and the inline re-read fails closed.
   'a posting step that posts a literal path instead of the file is refused' => [job(reviewed_step(posts: POSTS.sub('--body-file "$body"', '--body-file /tmp/other.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not post the summary file by variable/],
-  'a posting step that swallows a failed inline fetch is refused' => [job(reviewed_step(posts: POSTS.sub('> "$NEW_INLINE"; then', '> "$NEW_INLINE" || true; then')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /swallowed/],
+  'a posting step that fetches inline comments nothing reads is refused' => [job(reviewed_step(posts: POSTS + "          NEW_INLINE=\"$RUNNER_TEMP/claude-review-inline.json\"\n") + INLINE, perms: ['contents: read', 'statuses: write']), 1, /still fetches inline comments/],
+  'a prompt that offers a write under the temp dir is refused' => [job(reviewed_step(prompt: PROMPT + ' Use Write only for files under ${{ runner.temp }}.') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /tells the model to write under the temp dir/],
   # The detector's own positive control: no review step means it verified nothing, and must say so
   # rather than pass on a workflow that no longer has the step it is describing.
   'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]

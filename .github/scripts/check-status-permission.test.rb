@@ -60,7 +60,7 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
 # what keeps the model from reading a token out of a path the token-free checkout does not cover,
 # so it is asserted by the check itself rather than left to review.
-ALLOW = 'Write(${{ runner.temp }}/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+ALLOW = 'Write(/${{ runner.temp }}/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
 DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
@@ -73,9 +73,24 @@ end
 TEMP = '${{ runner.temp }}'
 PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
          "Write the summary to #{TEMP}/claude-review-summary.md."
-SCAN = "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|github''_pat_[A-Za-z0-9_]{16,}|x-access-''token'\n" \
-       "          if grep -Eq \"$PATTERNS\" \"$body\"; then exit 1; fi\n" \
-       "          gh api \"repos/$R/pulls/$PR/comments\" > \"$RUNNER_TEMP/claude-review-inline.json\"\n"
+SCAN = [
+  "SHAPES=(",
+  "  'app token:gh''s_[A-Za-z0-9]{16,}'",
+  "  'user token:gh''p_[A-Za-z0-9]{16,}'",
+  "  'oauth token:gh''o_[A-Za-z0-9]{16,}'",
+  "  'fine-grained token:github''_pat_[A-Za-z0-9_]{16,}'",
+  "  'credential url:x-access-''token:[^@[:space:]]{8,}@'",
+  ")",
+  'for shape in "${SHAPES[@]}"; do',
+  '  count=$(grep -Eo "$pattern" "$file" | wc -l | tr -d \' \')',
+  "done",
+  'NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"',
+  'if grep -Eq "x" "$NEW_INLINE"; then exit 1; fi',
+].map { |l| "          #{l}\n" }.join
+# The same scan with one shape dropped: the mutation that proves each shape is asserted for itself.
+def scan_without(shape)
+  SCAN.lines.reject { |l| l.strip.start_with?("'") && l.include?(shape) }.join
+end
 def posts_step(scan: SCAN)
   "      - name: Post the review summary\n        run: |\n" +
     "          body=\"$RUNNER_TEMP/claude-review-summary.md\"\n#{scan}" +
@@ -171,10 +186,10 @@ CASES = {
   'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],
   'a posting step with no credential scan is refused' => [job(reviewed_step(posts: posts_step(scan: '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not scan the summary/],
   'a scan placed AFTER the post is refused (it prevents nothing)' => [job(reviewed_step(posts: "      - name: Post the review summary\n        run: |\n          body=x\n          gh pr comment \"$PR\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n" + SCAN) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scans AFTER it posts/],
-  'a scan that omits the fine-grained token shape is refused' => [job(reviewed_step(posts: posts_step(scan: "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|x-access-''token'\n" + "          grep -Eq \"$PATTERNS\" \"$body\" || true\n          gh api x > \"$RUNNER_TEMP/claude-review-inline.json\"\n")) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover github_pat/],
-  'a scan that omits the credential URL literal is refused' => [job(reviewed_step(posts: posts_step(scan: "          PATTERNS='gh''s_[A-Za-z0-9]{16,}|github''_pat_[A-Za-z0-9_]{16,}'\n" + "          exit 1\n          gh api x > \"$RUNNER_TEMP/claude-review-inline.json\"\n")) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover x-access-/],
+  'a scan that omits the fine-grained token shape is refused' => [job(reviewed_step(posts: posts_step(scan: scan_without("github''_pat_"))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover github_pat/],
+  'a scan that omits the credential URL shape is refused' => [job(reviewed_step(posts: posts_step(scan: scan_without("x-access-''token:"))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /x-access-token shape is bare|does not cover x-access/],
   'a scan that only warns is refused (the comment stays up)' => [job(reviewed_step(posts: posts_step(scan: SCAN.sub('exit 1', 'echo warn'))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /warns instead of failing/],
-  'a posting step that never re-reads inline comments is refused' => [job(reviewed_step(posts: posts_step(scan: SCAN.sub("          gh api \"repos/$R/pulls/$PR/comments\" > \"$RUNNER_TEMP/claude-review-inline.json\"\n", ''))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not re-read the run's inline comments/],
+  'a posting step that never re-reads inline comments is refused' => [job(reviewed_step(posts: posts_step(scan: SCAN.gsub(/^.*claude-review-inline\.json.*\n/, ''))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not re-read the run's inline comments/],
   # The detector's own positive control: no review step means it verified nothing, and must say so
   # rather than pass on a workflow that no longer has the step it is describing.
   'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]

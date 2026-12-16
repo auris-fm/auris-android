@@ -156,6 +156,13 @@ else
       fails << 'the allow list grants Write unscoped, so a review can edit the checkout it is reading'
     elsif write_allow && !write_allow.include?('runner.temp')
       fails << "the allow list scopes Write to #{write_allow}, which is not the runner temp dir"
+    elsif write_allow && !write_allow.start_with?('/', '//')
+      # A RULE STARTING WITH ONE SLASH IS RELATIVE TO THE SETTINGS FILE. `runner.temp` is already
+      # absolute, so `Write(${{ runner.temp }}/**)` expands to a single-slash path that is read as
+      # relative and matches nothing: the summary write falls through to "ask", and headless mode
+      # denies that, so the model cannot write its summary at all. `//` is the filesystem root —
+      # the same reason Read(//proc/**) is spelled that way.
+      fails << "the Write scope #{write_allow} has no filesystem-root slash, so it matches nothing"
     end
 
     posting = steps.find do |st|
@@ -167,27 +174,52 @@ else
     else
       # THE BACKSTOP. Everything above is a claim that the model cannot read a credential. This is
       # the one assertion that still holds if that claim is wrong: text the model wrote is scanned
-      # for credential shapes before it becomes a public comment. It must greet before it posts, and
+      # for credential shapes before it becomes a public comment. It must grep before it posts, and
       # it must fail rather than warn — a warning leaves the comment up.
       run = posting['run'].to_s
-      # ANCHORED ON THE ASSIGNMENT LINE, not on the word: the explanatory comment above it names
-      # `PATTERNS=` too, so a plain index() found the comment and every ordering looked correct.
-      # Found by mutating a post ABOVE the scan and watching this pass — the guard was reading a
-      # position in its own prose.
-      scan_at = run.lines.index { |l| l.match?(/^\s*PATTERNS=/) }
-      scan_at = run.lines[0...scan_at].sum(&:length) if scan_at
-      post_at = run.rindex(/^\s*gh pr comment/)
-      if scan_at.nil?
+      shapes = run[/SHAPES=\(([\s\S]*?)\n\s*\)/, 1]
+      if shapes.nil?
         fails << 'the posting step does not scan the summary for credential shapes'
-      elsif post_at && scan_at > post_at
+      else
+        # THE PATTERNS IT MUST COVER, in their split spelling (the halves keep this file out of its
+        # own scan).
+        %w[gh''s_ gh''p_ gh''o_ github''_pat_].each do |shape|
+          next if shapes.include?(shape)
+
+          fails << "the credential scan does not cover #{shape.gsub("''", '')} tokens"
+        end
+        # A SHAPE, NOT A BARE WORD: a review of this PR discusses the credential URL, and a bare
+        # `x-access-token` would fail every such review.
+        unless shapes.match?(/x-access-''token:\[\^@/)
+          fails << 'the x-access-token shape is bare, so it matches ordinary prose about credentials'
+        end
+      end
+
+      # LABELS, NEVER MATCHED TEXT. Actions logs are public, so echoing what matched publishes the
+      # credential the step just refused to post — the first version did exactly that under a
+      # comment claiming "named, not valued".
+      if run.match?(/grep\s+-Eo\s+"?\$\{?(PATTERNS|pattern)\b/) && !run.include?('wc -l')
+        fails << 'the credential scan echoes the matched text, which publishes it in a public log'
+      end
+      fails << 'the credential scan prints matched values instead of labels' if run.include?('sort -u | sed')
+
+      # FAIL CLOSED: a failed fetch leaves an empty file that passes the scan, so the one path this
+      # step cannot otherwise cover was silently unexamined.
+      if run.match?(/>\s*"\$NEW_INLINE"\s*\|\|\s*true/)
+        fails << 'a failed inline-comment fetch is swallowed, so the scan silently examines nothing'
+      end
+
+      # A REAL COMMAND, not the word in a comment: the step's own prose mentions `gh pr comment`.
+      fails << 'the posting step posts nothing, so the summary never reaches the PR' unless run.match?(/^\s*gh pr comment\s+"\$/)
+
+      # ORDER: the grep that decides must come before the post. Anchored on the grep, not on the
+      # word PATTERNS — an earlier version read its position in its own explanatory comment.
+      scan_at = run.index(/grep\s+-Eo\s+"?\$pattern/)
+      post_at = run.rindex(/^\s*gh pr comment/)
+      if scan_at && post_at && scan_at > post_at
         fails << 'the posting step scans AFTER it posts, which cannot prevent anything'
       end
-      %w[github_pat_ x-access-].each do |shape|
-        # The shape must appear in the pattern, in its split form, somewhere in the scan line.
-        next if run.lines.any? { |l| l.include?('PATTERNS=') && l.gsub("''", '').include?(shape) }
 
-        fails << "the credential scan does not cover #{shape.sub(/_?$/, '')} tokens"
-      end
       fails << 'the posting step warns instead of failing when a credential is found' unless run.include?('exit 1')
       # Inline comments are posted by the model through the MCP tool, so a step cannot filter them
       # on the way out. They must at least be re-read, or the only route left is unexamined.

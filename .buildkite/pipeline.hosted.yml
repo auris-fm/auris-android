@@ -7,11 +7,11 @@
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change.
 #
-# Upload: Buildkite's upload-from-source step runs `.buildkite/upload-pipeline.sh`, which
-# simply emits this file. It routes nothing: merge-queue builds run on exactly the same
-# agent with exactly the same container as PR builds, because a queue that tests a
-# different environment is not testing the PR. The script is kept as the seam (and tested)
-# so a per-branch routing change has to be made deliberately and show up in that test.
+# Upload: the Buildkite upload step runs `buildkite-agent pipeline upload .buildkite/pipeline.hosted.yml`
+# directly (console setting). It used to run a wrapper that injected a per-branch queue override,
+# which would send merge-queue builds to the Mac mini -- where no step's image or mounts exist.
+# Merge-queue builds run on la-ci like everything else; `merge-queue-routing.test.sh` asserts no
+# step can diverge again.
 #
 # Branches: this file sets NO branch filter. The pipeline builds main, every PR branch and
 # every `gh-readonly-queue/*` merge-queue branch, and posts statuses on all of them — a

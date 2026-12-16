@@ -51,6 +51,11 @@ agents:
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    # Sized against the cold-cache time, not the warm one: BK 475's warm run was 2m, and a cold
+    # run adds the full Robolectric seed and a from-scratch compile. 75 leaves room for both.
+    timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-voice-tests.sh"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
@@ -59,6 +64,10 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
+    timeout_in_minutes: 45
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
   - label: "all modules:testDebugUnitTest"
@@ -70,6 +79,10 @@ steps:
     # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
     # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
+    # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the
+    # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
+    # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
+    timeout_in_minutes: 180
     artifact_paths:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"
@@ -79,6 +92,8 @@ steps:
     key: lint
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
+    # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
+    timeout_in_minutes: 60
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
@@ -88,4 +103,6 @@ steps:
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.
+    # BK 475's warm run was 37s and the step needs no seed; 30 bounds a wedged Gradle.
+    timeout_in_minutes: 30
     command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"

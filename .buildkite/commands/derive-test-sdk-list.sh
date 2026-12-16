@@ -114,25 +114,26 @@ done < <(included_module_paths)
     COUNT="$(find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' 2>/dev/null | wc -l | tr -d ' ')"
   fi
   if [ "$COUNT" -gt 0 ]; then
-    # A @Config pin in a form this derivation does not parse (Java-style scalar `sdk = 28`,
+    # A @Config pin in a form this derivation does not parse (a scalar `sdk = 28`,
     # intArrayOf(...), a different spelling) would silently miss its jar, so it must fail the
-    # step: every @Config group whose arguments set sdk must assign it a bracket group.
+    # step: every @Config group whose arguments set sdk must assign it an array -- `[..]` in
+    # Kotlin, `{..}` in Java, since an annotation's array spelling follows the source language.
     find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
         while (/@Config\s*(\((?:[^()]|(?1))*\))/g) {
           my $g = $1;
-          if ($g =~ /(?<![A-Za-z_])sdk\s*=/ && $g !~ /(?<![A-Za-z_])sdk\s*=\s*\[/) {
-            print STDERR "FAIL: unparsed \@Config sdk form (need sdk = [..]) in $ARGV: $g\n";
+          if ($g =~ /(?<![A-Za-z_])sdk\s*=/ && $g !~ /(?<![A-Za-z_])sdk\s*=\s*[\[{]/) {
+            print STDERR "FAIL: unparsed \@Config sdk form (need sdk = [..] or {..}) in $ARGV: $g\n";
             $bad = 1;
           }
         }
         END { exit 1 if $bad; }' || exit 1
-    # Both source languages: an annotation's spelling is identical in Kotlin and Java, and a
+    # Both source languages: an annotation's array spelling follows the source language, so a
     # Java suite's pin is just as real a jar requirement as a Kotlin one's.
     find "$ROOT" \( "${PRED_ARGS[@]}" \) \( -path '*/src/test/*' -o -path '*/src/sharedTest/*' \) \( -name '*.kt' -o -name '*.java' \) -not -path '*/.git/*' -not -path '*/build/*' -print0 2>/dev/null |
       xargs -0 perl -0777 -ne '
-        while (/(?<![A-Za-z_])sdk\s*=\s*\[([^\]]*)\]/g) {
-          print "$_\n" for split /\s*,\s*/, $1;
+        while (/(?<![A-Za-z_])sdk\s*=\s*(?:\[([^\]]*)\]|\{([^}]*)\})/g) {
+          print "$_\n" for split /\s*,\s*/, (defined $1 ? $1 : $2);
         }' |
       while IFS= read -r t; do emit "$t"; done
   fi

@@ -30,7 +30,9 @@ class EnrollmentDisclosureTest {
     private fun stringResource(name: String): String {
         val text = stringsXml().readText()
         val match = Regex("""<string name="$name">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL).find(text)
-        return checkNotNull(match) { "missing string resource $name" }.groupValues[1]
+        // Android's resource escapes (a literal apostrophe) resolve before the copy is rendered;
+        // the disclosed text is the RESOLVED string, so compare against the same.
+        return checkNotNull(match) { "missing string resource $name" }.groupValues[1].replace("\\'", "'")
     }
 
     @Test

@@ -44,7 +44,8 @@ class RecordingPublisher(
         // Wake-only sharing (core PR 331): every discard below happens on the phone, before
         // anything is written. A discard is silent to the queue; only the log records it.
         if (!wakeDetected(sealed)) return false
-        if (rejectedBySignalFilter(sealed)) return false
+        // The signal filter's recorded overlap refusal discards echo-contaminated segments.
+        if (filterRefused(sealed)) return false
         // The route check is one predicate (see [RouteShareRule]); Android identifies no car.
         if (!RouteShareRule.isShareable(sealed.context.routeClass)) return false
         // The record keeps only audio from speech onset; the pre-speech prefix is dropped here.
@@ -52,14 +53,15 @@ class RecordingPublisher(
         val speech = pcm.copyOfRange(onset, pcm.size)
         // A segment whose spoken part exceeds 5 seconds is not kept; it is never truncated.
         if (speech.size > MAX_SAMPLES) return false
-        // The daily limit bounds the queue; the 21st recording of the day is discarded.
-        if (keptCounters.keptToday() >= DAILY_KEEP_LIMIT) return false
         // The account and epoch are required record fields, and they are what makes a recording
         // attributable: a capture without them cannot be sent, and certainly cannot be owned.
         val authority = sealed.context.issuedAuthority ?: return false
         val epoch = authority.enrollmentEpoch ?: return false
         val account = authority.accountName ?: return false
         if (epoch.isBlank() || account.isBlank()) return false
+        // The daily limit bounds the queue; the 21st keep of the day for THIS account is
+        // discarded, and no other account inherits its count.
+        if (keptCounters.keptToday(account) >= DAILY_KEEP_LIMIT) return false
 
         // The server refuses any rate but 16 kHz, and a refusal means the recording is deleted.
         // The capture pipeline is 16 kHz mono; a capture that somehow is not cannot be described
@@ -107,7 +109,7 @@ class RecordingPublisher(
         if (queued) onPublished()
         // A queued recording is a kept recording: it charges today's count. A drop above never
         // reaches this line, so discards are never counted as keeps.
-        if (queued) keptCounters.recordKeep()
+        if (queued) keptCounters.recordKeep(account)
         return queued
     }
 
@@ -122,8 +124,12 @@ class RecordingPublisher(
             measurement.score != null
     }
 
-    /** The signal filter's recorded overlap refusal discards echo-contaminated segments. */
-    private fun rejectedBySignalFilter(sealed: SealedCapture): Boolean =
+    /**
+     * The ONE source of the bleed fact: whether the engine recorded its filter refusal for this
+     * capture. Both the discard gate and the record's `bleed` stage read it, so the recording
+     * kept and the recording described can never disagree about the filter.
+     */
+    private fun filterRefused(sealed: SealedCapture): Boolean =
         (sealed.stageHistory + listOfNotNull(sealed.outcome))
             .filterIsInstance<CollectionOutcome.NotCollected>()
             .any { it.reason == REASON_BLEED }
@@ -172,10 +178,7 @@ class RecordingPublisher(
         // The engine records ONE filter fact: that it refused the segment. That is an overlap
         // decision and is kept. A segment that passed leaves no recorded decision, so its decision
         // stays unknown rather than being asserted as no overlap.
-        val refusedByFilter = (sealed.stageHistory + listOfNotNull(sealed.outcome))
-            .filterIsInstance<CollectionOutcome.NotCollected>()
-            .any { it.reason == REASON_BLEED }
-        return if (refusedByFilter) {
+        return if (filterRefused(sealed)) {
             StageObservation.completed("decision" to "overlap")
         } else {
             StageObservation("unknown", reason = OBSERVATION_UNAVAILABLE)

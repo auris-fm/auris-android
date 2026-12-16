@@ -29,7 +29,7 @@ object EnrollmentDisclosure {
     const val SETTING: String = "Share voice recordings"
     const val SUPPORTING: String =
         "Automatically share short recordings of your commands to Auris, with the recognized " +
-            "text and what Auris did, to train Auris’s voice recognition."
+            "text and what Auris did, to train Auris' voice recognition."
     const val DETAIL: String =
         "Only commands that start with \u201CAuris\u201D are shared, at most 5 seconds each and " +
             "at most 20 a day. A recording can include podcast audio or a nearby voice heard " +

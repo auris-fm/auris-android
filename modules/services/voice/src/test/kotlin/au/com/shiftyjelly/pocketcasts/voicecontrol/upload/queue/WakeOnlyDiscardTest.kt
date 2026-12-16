@@ -204,7 +204,7 @@ class WakeOnlyDiscardTest {
     }
 }
 
-class FakeDailyKeptCounters : KeptRecordingCounters {
+class FakeDailyKeptCounters(private val account: String = "a@b.c") : KeptRecordingCounters {
     private var day = 0
     private val keptPerDay = mutableMapOf<Int, Int>()
 
@@ -216,9 +216,9 @@ class FakeDailyKeptCounters : KeptRecordingCounters {
         day += 1
     }
 
-    override fun keptToday(): Int = keptPerDay.getOrDefault(day, 0)
+    override fun keptToday(account: String): Int = keptPerDay.getOrDefault(day, 0)
 
-    override fun recordKeep() {
+    override fun recordKeep(account: String) {
         keptPerDay[day] = keptPerDay.getOrDefault(day, 0) + 1
     }
 }

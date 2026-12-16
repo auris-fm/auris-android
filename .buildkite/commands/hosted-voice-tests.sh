@@ -7,26 +7,9 @@ set -euo pipefail
 # The seed fetches its jars from Maven Central directly; on the shared hosted
 # egress that is the rate-limited endpoint (#19-#21), so point it at the same
 # Google mirror the init script gives Gradle. Laptops keep the script default.
-# ROBOLECTRIC MUST LOOK WHERE THE SEED WROTE. The container runs as the agent's uid with no home,
-# so HOME=/tmp/home, and the seed puts the jars at $ROBOLECTRIC_M2_DIR (/m2/repository, the mounted
-# cache). Robolectric does not read that variable: it resolves $HOME/.m2/repository. Two different
-# directories, so the seeded jars were never found, and the resolver silently fell back to a Maven
-# fetch that linux-la's egress blocks -- BK 577, where every Robolectric class failed at classMethod
-# while the compile step passed.
-#
-# Link rather than set a property: robolectric.offline=true reads only the flat dependency.dir, not
-# a Maven-layout store, so it would fail every class a different way. This keeps the seed's layout.
-if [ -n "${ROBOLECTRIC_M2_DIR:-}" ]; then
-  mkdir -p "$(dirname "$HOME/.m2")"
-  [ -e "$HOME/.m2" ] || ln -s "$(dirname "$ROBOLECTRIC_M2_DIR")" "$HOME/.m2"
-fi
 export ROBOLECTRIC_MAVEN_REPO="https://maven-central.storage-download.googleapis.com/maven2"
 bash .github/scripts/robolectric-seed.sh
 
-echo "--- robolectric resolution ---"
-echo "user.home=$HOME"
-echo "seed cache=${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
-ls -1 "$HOME/.m2/repository/org/robolectric" 2>/dev/null | head -10 || echo "(no robolectric dir under \$HOME/.m2)"
 
 # Preserve the suite's failure status, but print the resolver evidence FIRST:
 # under set -e the failing pipeline would exit the script before the grep/find

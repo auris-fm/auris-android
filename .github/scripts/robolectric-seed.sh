@@ -15,6 +15,49 @@ set -uo pipefail
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="${ROBOLECTRIC_MAVEN_REPO:-https://repo1.maven.org/maven2}"
 M2="${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
+
+# ROBOLECTRIC MUST LOOK WHERE THE SEED WROTE, AND THE STEP MUST FAIL IF IT DOESN'T.
+#
+# The container runs as the agent's uid with no home, so HOME=/tmp/home, while this script writes
+# to $ROBOLECTRIC_M2_DIR (/m2/repository, the mounted cache). Robolectric reads neither: it
+# resolves $HOME/.m2/repository. Two directories that never met, so the seeded jars were invisible,
+# Robolectric found an empty repository and fell back to a ~200 MB Maven download, and that failed
+# -- BK 577, where every Robolectric class died at classMethod while the compile step passed.
+#
+# The link is made here, once, because this script is what owns $ROBOLECTRIC_M2_DIR. It points at
+# the repository directory itself, not its parent: the parent is only the mount while the variable
+# happens to end in /repository.
+#
+# AND IT IS CHECKED. A link that silently does not happen leaves the build to fail later in a class
+# that names nothing useful, which is the diagnosis BK 577 cost two rounds to reach. If
+# $HOME/.m2/repository exists and is not already the same directory, this is a misconfiguration:
+# say so and fail.
+ensure_robolectric_home() {
+  [ -n "${ROBOLECTRIC_M2_DIR:-}" ] || return 0
+  local want="$ROBOLECTRIC_M2_DIR" home_m2="$HOME/.m2" got
+  mkdir -p "$home_m2"
+  if [ -e "$home_m2/repository" ] && [ ! -L "$home_m2/repository" ]; then
+    # A real directory here is either the same place (a machine that made .m2 the mount) or a
+    # local cache the seed did not write. Only the first is usable.
+    if [ "$(cd "$home_m2/repository" && pwd -P)" = "$(cd "$want" && pwd -P)" ]; then
+      got="$(cd "$home_m2/repository" && pwd -P)"
+    else
+      fail "$HOME/.m2/repository is a real directory, not a link to $want, so Robolectric would read the wrong jars"
+    fi
+  else
+    [ -L "$home_m2/repository" ] && rm -f "$home_m2/repository"
+    ln -s "$want" "$home_m2/repository" || fail "cannot link $home_m2/repository to $want"
+    got="$(cd "$home_m2/repository" && pwd -P)"
+  fi
+  [ "$got" = "$(cd "$want" && pwd -P)" ] \
+    || fail "Robolectric would read $got but the seed wrote $want"
+  echo "--- robolectric resolution ---"
+  echo "user.home=$HOME"
+  echo "seed cache=$want"
+  echo "linked $home_m2/repository -> $got"
+  ls -1 "$home_m2/repository/org/robolectric" 2>/dev/null | head -10 || echo "  (nothing under org/robolectric yet)"
+}
+mkdir -p "$M2"
 ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
 # Transfer bounds. The speed floor is the important one: a curl with only --max-time holds the
 # step for the full timeout on a connection that stays open but stops sending bytes (seen live
@@ -45,6 +88,9 @@ fail() {
 if ! command -v shasum >/dev/null 2>&1 && ! command -v sha512sum >/dev/null 2>&1; then
   fail "no SHA-512 digest tool available: install either 'shasum' or 'sha512sum'"
 fi
+
+# After fail() exists, and before anything is downloaded: a wrong $HOME is not worth a fetch.
+ensure_robolectric_home
 
 # The digest tool is NOT assumed: macOS ships Perl's `shasum`, Ubuntu-based Linux images ship
 # coreutils' `sha512sum` and often not the former (the hosted Linux image is the case in point).

@@ -23,6 +23,7 @@ command -v ruby >/dev/null 2>&1 || { echo "FAIL: ruby required"; exit 1; }
 [ -x "$SEED" ] || { echo "FAIL: $SEED missing or not executable"; exit 1; }
 
 WORK="$(mktemp -d)"
+mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
 # The coordinate the repo's own pins select, computed independently of the script under test.
@@ -695,6 +696,8 @@ class H(http.server.BaseHTTPRequestHandler):
             m = re.match(r'bytes=(\d+)-', rng)
             if m: start = int(m.group(1))
         body = payload[start:]
+        with open(work + '/resume.server.log', 'a') as fh:
+            fh.write(("206" if rng else "200") + " " + str(start) + "\n")
         if rng:
             self.send_response(206)
             self.send_header("Content-Range", "bytes %d-%d/%d" % (start, len(payload)-1, len(payload)))
@@ -702,9 +705,12 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if first and not rng:
+        if not rng:
+            # Every un-ranged request stalls half way. curl --retry must not be able to finish it
+            # within one invocation, or the loop never gets to make its own resuming attempt and
+            # the case would pass without our -C - ever being used.
             self.wfile.write(body[:len(body)//2]); self.wfile.flush()
-            time.sleep(30)          # die mid-transfer: attempt 1 times out with a partial file
+            time.sleep(30)          # die mid-transfer: the attempt times out with a partial file
             return
         self.wfile.write(body)
 class S(socketserver.ThreadingTCPServer):
@@ -724,16 +730,99 @@ GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
   ROBOLECTRIC_SEED_ATTEMPTS=3 ROBOLECTRIC_SEED_MAX_TIME=4 \
   ROBOLECTRIC_SEED_SPEED_LIMIT=0 ROBOLECTRIC_SEED_SPEED_TIME=0 \
   bash "$SEED" > "$WORK/resume.out" 2>&1
-cat "$WORK/resume.out" | tail -5 > "$WORK/resume.tail"
-cp "$WORK/resume.out" /tmp/resume-last.out
 check_zero "a transfer that times out mid-way completes on a later attempt" $?
-grep -q "\.jar: attempt 1/3" "$WORK/resume.out" \
-  && ok "the first attempt really did fail and retry" \
-  || bad "no failed first attempt: the case did not exercise resumption"
+# Assert on what the server saw, not on the attempt counter. `curl --retry N` retries inside a
+# single invocation, so the loop's own "attempt 2" line only appears when curl itself gives up --
+# asserting on it would test curl's retry policy, not our resume. What matters is that a Range
+# request reached the server (proof that a partial file was there to resume from) and that the
+# installed jar is byte-identical to the payload.
+grep -q "^206 " "$WORK/resume.server.log" \
+  && ok "a resumed request reached the server with a Range header" \
+  || bad "no Range request: the partial file was discarded instead of resumed"
+# And the jar on disk must be whole. curl can exit 0 having written fewer bytes than promised, so
+# the digest check in the script is what makes this true; assert it separately from the exit code.
+[ "$(wc -c < "$M2/$REL.jar" | tr -d ' ')" = "300000" ] \
+  && ok "the resumed jar is the full size" \
+  || bad "the jar is $(wc -c < "$M2/$REL.jar") bytes, not the full 300000"
 cmp -s "$RESUME_PAYLOAD" "$M2/$REL.jar" \
   && ok "the resumed download is byte-identical to what the server holds" \
   || bad "the resumed download is corrupt (resumption restarted or overlapped)"
 kill "$RESUME_SERVER" 2>/dev/null || true
+
+# 11. A COMPLETE JAR MUST SURVIVE A DIGEST FETCH THAT FAILS. The jar arrives in full, then the .sha512
+#     request fails once. If that failure is treated as a failed *transfer*, the complete jar is kept
+#     and the next attempt's `-C -` asks for bytes past the end, gets a 416, and curl -f makes that an
+#     error -- so every later attempt fails the same way and the seed never recovers. The digest has to
+#     be fetched in its own step, so only a failed jar transfer keeps a partial file.
+DIGEST_PORT_FILE="$WORK/digest.port"
+DIGEST_PAYLOAD="$WORK/digest.payload"
+head -c 200000 /dev/urandom > "$DIGEST_PAYLOAD"
+python3 - "$WORK" "$DIGEST_PAYLOAD" <<'PY' &
+import hashlib, http.server, socketserver, sys, threading
+work, payload_path = sys.argv[1], sys.argv[2]
+payload = open(payload_path, 'rb').read()
+state = {"jar_hits": 0, "digest_hits": 0}
+lock = threading.Lock()
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path.endswith('.sha512'):
+            # Only the JAR's digest fails, once. The POM's digest is a separate artifact and must
+            # succeed, or the run would fail for a reason unrelated to what this case tests.
+            is_jar_digest = 'android-all' in self.path
+            with lock:
+                state["digest_hits"] += 1
+                # Fail every jar digest until the first SUCCESSFUL jar-digest request would follow.
+                # curl --retry retries inside one invocation, so a single failure never reaches our
+                # loop; two consecutive failures make curl's own retries exhaust too.
+                first = is_jar_digest and state["digest_hits"] <= 4
+            if first:
+                # The digest fetch itself fails once, after the jar is already complete on disk.
+                self.send_response(500); self.send_header("Content-Length", "0"); self.end_headers()
+                return
+            body = hashlib.sha512(payload).hexdigest().encode() + b"\n"
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body); return
+        with lock:
+            state["jar_hits"] += 1
+        rng = self.headers.get('Range')
+        if rng:
+            # A resumed request against a complete file is the 416 that used to doom every retry.
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % len(payload))
+            self.send_header("Content-Length", "0"); self.end_headers(); return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(payload))); self.end_headers()
+        self.wfile.write(payload)
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/digest.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+DIGEST_SERVER=$!
+for i in $(seq 1 50); do [ -s "$DIGEST_PORT_FILE" ] && break; sleep 0.2; done
+DIGEST_PORT="$(cat "$DIGEST_PORT_FILE")"
+M3="$WORK/m3-digest"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M3" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$DIGEST_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=3 ROBOLECTRIC_SEED_MAX_TIME=120 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=0 ROBOLECTRIC_SEED_SPEED_TIME=0 \
+  bash "$SEED" > "$WORK/digest.out" 2>&1
+check_zero "a digest fetch that fails once does not doom the seed" $?
+cmp -s "$DIGEST_PAYLOAD" "$M3/$REL.jar" \
+  && ok "the jar from that run is intact" \
+  || bad "the jar is wrong after a digest failure"
+grep -q "could not fetch the SHA-512" "$WORK/digest.out" \
+  && ok "the digest failure is reported as its own kind of failure" \
+  || bad "a digest failure was not distinguished from a failed transfer"
+# The failure must not have been taken as "the transfer failed": that branch is what kept the jar for
+# resuming and made every retry a 416.
+grep -q "attempt 1/3 for .* failed; retrying" "$WORK/digest.out" \
+  && bad "the digest failure was reported as a failed jar transfer" \
+  || ok "the digest failure was not mistaken for a jar transfer failure"
+kill "$DIGEST_SERVER" 2>/dev/null || true
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

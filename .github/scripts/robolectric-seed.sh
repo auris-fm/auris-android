@@ -81,30 +81,39 @@ fetch() {
     # ~150 KB/s (measured on the mini's proxy, BK 454) needs about 25 minutes, so every attempt hit
     # the 900 s limit having downloaded 130 MB and threw it away.
     echo "--- ${stem}.${ext}: attempt $attempt/$ATTEMPTS" >&2
-    if curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
+    if ! curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
          --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
-         -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
-       && curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
-         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
-      local want got
-      want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
-      got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
-      if [ "$want" = "$got" ]; then
-        return 0
-      fi
-      # A mismatched file is complete-length but wrong, so resuming it gets nowhere: the next
-      # attempt would append nothing (or answer 416) and fail the same way forever. Delete it and
-      # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
-      echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
-      rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+         -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext"; then
+      # The jar transfer did not finish, so the file on disk is a partial prefix: keep it for -C -
+      # to resume from. Only this branch may keep a partial file.
+      echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+      rm -f "$dest/$stem.$ext.sha512"
       attempt=$((attempt + 1))
       sleep $((attempt * 3))
       continue
     fi
-    echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
-    # The transfer itself failed, so the file on disk is a partial prefix: keep it for -C - to
-    # resume from, and drop the digest, which is re-fetched every attempt anyway.
-    rm -f "$dest/$stem.$ext.sha512"
+    # The jar is complete. Fetch the digest in its own step: a digest failure here must NOT look
+    # like a failed jar transfer, or the complete jar would be kept for -C -, the next attempt
+    # would ask for bytes past the end, get a 416, and fail the same way forever.
+    if ! curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
+         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
+      echo "--- could not fetch the SHA-512 for $stem.$ext on attempt $attempt; keeping the jar" >&2
+      # Keep the complete jar (nothing to resume) and try again; the digest is re-fetched next time.
+      attempt=$((attempt + 1))
+      sleep $((attempt * 3))
+      continue
+    fi
+    local want got
+    want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
+    got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
+    if [ "$want" = "$got" ]; then
+      return 0
+    fi
+    # A mismatched file is complete-length but wrong, so resuming it gets nowhere: the next
+    # attempt would append nothing (or answer 416) and fail the same way forever. Delete it and
+    # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
+    echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
+    rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
     attempt=$((attempt + 1))
     sleep $((attempt * 3))
   done

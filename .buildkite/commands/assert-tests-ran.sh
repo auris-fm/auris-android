@@ -34,28 +34,27 @@ shift 2
 # only result files newer than it count. A sentinel rather than the script's own start time,
 # because the steps run Gradle through a wrapper: the honest question is "written after this step
 # began", and only the caller knows when that was.
+# A step that covers everything BUT one module needs the complement of a filter, so an excluded
+# path wins over any include -- otherwise "all modules except voice" would be satisfied by voice.
+# Options are parsed in one loop, in any order: an earlier version read --not-before only straight
+# after the description, so a step that wrote "--exclude X --not-before S" turned the sentinel into
+# an include filter (BK 529's all-module step: green Gradle, zero tests counted), and a step that
+# wrote "--exclude X --not-before S" -- or "<path> --not-before S" -- silently dropped the sentinel,
+# leaving stale XML admissible exactly where the sentinel exists to refuse it.
+includes=()
+excludes=()
 NOT_BEFORE=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --exclude) excludes+=("${2:?--exclude needs a path}"); shift 2 ;;
     --not-before) NOT_BEFORE=(-newer "${2:?--not-before needs a file}"); shift 2 ;;
-    *) break ;;
+    *) includes+=("$1"); shift ;;
   esac
 done
 if [ "${#NOT_BEFORE[@]}" -gt 0 ] && [ ! -e "${NOT_BEFORE[1]}" ]; then
   echo "FAIL: --not-before sentinel ${NOT_BEFORE[1]} does not exist, so $DESC cannot be judged" >&2
   exit 1
 fi
-
-# A step that covers everything BUT one module needs the complement of a filter, so an excluded
-# path wins over any include -- otherwise "all modules except voice" would be satisfied by voice.
-includes=()
-excludes=()
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --exclude) excludes+=("${2:?--exclude needs a path}"); shift 2 ;;
-    *) includes+=("$1"); shift ;;
-  esac
-done
 
 matches_filters() {
   local xml="$1" f

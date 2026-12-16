@@ -145,6 +145,27 @@ grep -q "ran 0 tests" "$SD2/step.out" \
   && ok "and the guard names the empty result" \
   || bad "the guard's failure line is missing from the step output"
 
+# 13. OPTIONS IN ANY ORDER. The real steps pass --exclude before --not-before, or a path filter
+#     before it; an earlier version parsed --not-before only straight after the description, so the
+#     sentinel became an include filter and its existence check never ran. The discriminator is the
+#     MISSING-sentinel check with other options present: only a parser that actually reads
+#     --not-before can produce the "does not exist" failure, whatever precedes it.
+mk_missing_case() {
+  local D="$WORK/order-$1"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+  printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="1"><testcase name="ran"/></testsuite>' \
+    > "$D/build/test-results/testDebugUnitTest/TEST-x.xml"
+  local out
+  out="$(bash "$SCRIPT" "$D" "the suite" "${@:2}" --not-before "$D/no-such-sentinel" 2>&1)"
+  case "$out" in
+    *"does not exist"*) return 0 ;;
+    *) echo "wrong failure: $out" >&2; return 1 ;;
+  esac
+}
+mk_missing_case exclude-first --exclude /nowhere
+check_passes $? "--exclude before --not-before: the sentinel is still parsed and checked"
+mk_missing_case filter-first /modules/services/repositories
+check_passes $? "a path filter before --not-before: the sentinel is still parsed and checked"
+
 # 11. A FAILING TEST IS STILL RED. The warm-retry fix (see 12) forces test tasks to execute; that
 #     must not turn a red suite green. A stub step whose test failed, with its report on disk, has to
 #     exit non-zero.
@@ -181,7 +202,6 @@ public class TrivialTest {
     @org.junit.Test public void runs() { org.junit.Assert.assertTrue(true); }
 }
 EOF
-  run_tests() { (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache -q test --console=plain "$@" 2>&1); }
   # --info so the outcome line (EXECUTED / UP-TO-DATE / FROM-CACHE) is in the log.
   (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run1.log" 2>&1
   (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run2.log" 2>&1

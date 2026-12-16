@@ -67,11 +67,10 @@ end
 
 # THE REVIEW MODEL'S TOOL SURFACE, asserted from outside the workflow it guards.
 #
-# The reviewed-head checkout runs with `persist-credentials: false`, so the job token is not in
-# this tree. That flag alone is defence by absence: anything that can read a path can read a
-# token from somewhere else — `.git/config` of another checkout, `/proc/<pid>/environ`, or a
-# file `cat` is pointed at. The workflow therefore denies those paths outright, and this check
-# asserts the deny list is there.
+# The job token IS in this tree while the model runs, and no checkout flag changes that: see the
+# paragraph below. Because it is there, anything that can read a path can reach it — `.git/config`
+# of this checkout or another, `/proc/<pid>/environ`, or a file `cat` is pointed at. The workflow
+# therefore denies those paths outright, and this check asserts the deny list is there.
 #
 # The allow list is checked separately, and read from the allow line ONLY: the deny list
 # legitimately names `cat`, so a naive "no cat anywhere" would fail on the very fix it requires.

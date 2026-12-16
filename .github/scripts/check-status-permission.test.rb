@@ -60,7 +60,7 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
 # what keeps the model from reading a token out of a path the token-free checkout does not cover,
 # so it is asserted by the check itself rather than left to review.
-ALLOW = 'Write(/${{ runner.temp }}/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+ALLOW = 'Write(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
 DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
@@ -72,7 +72,7 @@ def review_step(allow: ALLOW, denies: DENIES)
 end
 TEMP = '${{ runner.temp }}'
 PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
-         "Write the summary to #{TEMP}/claude-review-summary.md."
+         "Write the summary to #{TEMP}/review-out/claude-review-summary.md."
 POSTS = <<~SH.gsub(/^/, '          ').sub(/^\s+/, "      - name: Post the review summary\n        run: |\n          ")
 set -euo pipefail
 body="$RUNNER_TEMP/claude-review-summary.md"
@@ -162,12 +162,15 @@ CASES = {
   # THE MODEL CANNOT EXPAND A SHELL VARIABLE. `$RUNNER_TEMP/...` in a prompt is a literal
   # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
   'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
-  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/review-out/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
   # WRITE: planting an executable in .git is code execution on the next git command.
   'a deny list missing Write(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Write(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Write\(\.git/],
   'a deny list missing Edit(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Edit(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Edit\(\.git/],
   'an unscoped Write allow is refused (a review could edit the tree it reads)' => [job(reviewed_step(allow: 'Write,Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /grants Write unscoped/],
   'a Write scoped outside the runner temp dir is refused' => [job(reviewed_step(allow: 'Write(${{ github.workspace }}/**),Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scopes Write to/],
+  # THE WIDENING. A write anywhere in the temp dir is code execution the moment a later step runs
+  # a script from there — which core's workflow does. The scope must name a subdirectory.
+  'a Write scoped to the whole temp dir is refused' => [job(reviewed_step(allow: 'Write(/${{ runner.temp }}/**),Bash(gh pr view:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /is the whole temp dir/],
   # THE BACKSTOP. Every other assertion is a claim that the model cannot read a credential; these
   # are the ones that still hold if that claim is wrong.
   'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],

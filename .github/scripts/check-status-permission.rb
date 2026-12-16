@@ -143,8 +143,14 @@ else
     if prompt.match?(/\$RUNNER_TEMP/)
       fails << 'the review prompt hands the model an unexpanded $RUNNER_TEMP, which it cannot resolve'
     end
-    %w[claude-review.diff claude-review-history.json claude-review-summary.md].each do |name|
-      next if prompt.match?(/\$\{\{\s*runner\.temp\s*\}\}\/#{Regexp.escape(name)}/)
+    # The summary lives in the writable subdirectory; the inputs sit directly under the temp dir.
+    expected_paths = {
+      'claude-review.diff' => %r{\$\{\{\s*runner\.temp\s*\}\}/claude-review\.diff},
+      'claude-review-history.json' => %r{\$\{\{\s*runner\.temp\s*\}\}/claude-review-history\.json},
+      'claude-review-summary.md' => %r{\$\{\{\s*runner\.temp\s*\}\}/review-out/claude-review-summary\.md}
+    }
+    expected_paths.each do |name, pattern|
+      next if prompt.match?(pattern)
 
       fails << "the review prompt does not give the model a resolved path for #{name}"
     end
@@ -160,9 +166,15 @@ else
       # A RULE STARTING WITH ONE SLASH IS RELATIVE TO THE SETTINGS FILE. `runner.temp` is already
       # absolute, so `Write(${{ runner.temp }}/**)` expands to a single-slash path that is read as
       # relative and matches nothing: the summary write falls through to "ask", and headless mode
-      # denies that, so the model cannot write its summary at all. `//` is the filesystem root —
-      # the same reason Read(//proc/**) is spelled that way.
+      # denies that, so the model cannot write its summary at all. `//` is the filesystem root.
       fails << "the Write scope #{write_allow} has no filesystem-root slash, so it matches nothing"
+    elsif write_allow && !write_allow.match?(%r{\A//?\$\{\{\s*runner\.temp\s*\}\}/[^/*][^/]*})
+      # A WRITE INTO THE TEMP DIR ROOT IS CODE EXECUTION LATER. Core's workflow copies a script to
+      # `$RUNNER_TEMP` and runs it after the review; a model that can write anywhere in that
+      # directory can overwrite it and run its own code with the job token. Android happens to run
+      # nothing from there today, so the scope is the thing that keeps that true when someone adds
+      # a step. It must name a SUBDIRECTORY.
+      fails << "the Write scope #{write_allow} is the whole temp dir, where a later step may run a script"
     end
 
     posting = steps.find do |st|

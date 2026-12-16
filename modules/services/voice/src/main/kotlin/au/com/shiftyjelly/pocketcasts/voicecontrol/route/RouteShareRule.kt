@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.route
 
-import android.bluetooth.BluetoothClass
 import android.media.AudioDeviceInfo
 
 /**
@@ -9,20 +8,21 @@ import android.media.AudioDeviceInfo
  * a car kit, a speaker, and any route that cannot be identified. The rule applies to sharing only;
  * listening and voice control on other routes are unchanged.
  *
- * Android's mapping (docs/specs/arch/android.md, Voice Recording Uploads): wired and USB headsets
- * are identified by their AudioDeviceInfo type; a Bluetooth route (SCO or BLE headset) is
- * identified by the connected device's Bluetooth class, headphones or wearable headset. Hands-free
- * is discarded (it also serves car kits), and a Bluetooth route whose class cannot be read is
- * discarded rather than guessed.
+ * Android's mapping (docs/specs/arch/android.md, Voice Recording Uploads, as ruled on #core:#161):
+ * wired and USB headsets are identified by their AudioDeviceInfo type. Every Bluetooth input is
+ * discarded — the app declares and requests no Bluetooth permission, so the class that would
+ * distinguish headphones from hands-free is unreadable; enabling Bluetooth sharing needs a
+ * deliberate permission PR.
  */
 object RouteShareRule {
 
-    /** True when the input device is identified as headphones or a headset for sharing. */
-    fun isShareable(deviceType: Int, bluetoothDeviceClass: Int?): Boolean = when (deviceType) {
+    /**
+     * True when the input device is identified as headphones or a headset for sharing. The
+     * [bluetoothDeviceClass] parameter is kept for a future permission PR; today no Bluetooth
+     * input is shareable, so it is deliberately ignored.
+     */
+    fun isShareable(deviceType: Int, @Suppress("UNUSED_PARAMETER") bluetoothDeviceClass: Int?): Boolean = when (deviceType) {
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> true
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET ->
-            bluetoothDeviceClass == BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES ||
-                bluetoothDeviceClass == BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET
         else -> false
     }
 }

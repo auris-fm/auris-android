@@ -153,6 +153,8 @@ class VoiceSharingAccountOperations(
         admittedAccount: String? = null,
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
+        // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
+        // account must never put another account's credential on the wire — deleting their data.
         val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
         val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
         if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
@@ -264,11 +266,17 @@ class VoiceSharingAccountOperations(
         }
     }
 
-    suspend fun deleteData(): Boolean {
-        val request = issue(Route.DELETION, null) ?: return false
-        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
-        return outcome is Outcome.Done
-    }
+    /**
+     * Sends [account]'s OFF (`DELETE /data`) and, on `204`, applies the same durable effects as the
+     * tap: the withdrawn record, so the pending-off flag is cleared (reviewer B2). This is the ONE
+     * path a resend uses — a Boolean-only send would leave the flag set forever and lock the
+     * account out of turning sharing back on.
+     */
+    suspend fun resendOff(
+        account: String,
+        applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedSession: Long? = null,
+    ): VoiceSharingMutationResult = withdraw(applyUnderGuard, admittedAccount = account, admittedSession = admittedSession)
 
     private suspend fun aurisBearer(): String? = aurisToken.currentToken()?.takeIf { it.isNotBlank() }
 

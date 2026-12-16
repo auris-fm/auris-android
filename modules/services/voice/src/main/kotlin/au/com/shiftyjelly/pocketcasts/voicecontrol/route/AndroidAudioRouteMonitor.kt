@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.route
 
 import android.content.BroadcastReceiver
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -294,42 +293,19 @@ class AndroidAudioRouteMonitor @Inject constructor(
     }
 
     /**
-     * True when the LIVE capture input is positively identified as headphones or a headset
-     * (core PR 335): the selected input device is resolved from the real platform enumeration,
-     * and its Bluetooth device class is read from the platform when the route is Bluetooth.
-     * Anything that cannot be resolved — no observed capture device, unknown type, unreadable
-     * class — is NOT identified, so the answer is false: the route rule fails closed.
+     * True when the LIVE capture input is positively identified as a wired or USB headset
+     * (core PR 335, as ruled on #core:#161): the selected input device is resolved from the real
+     * platform enumeration and handed to the route rule. Every Bluetooth input is discarded — the
+     * app declares and requests no Bluetooth permission, so the class that would distinguish
+     * headphones from hands-free is unreadable, and the spec says an unreadable class is not
+     * identified. Anything that cannot be resolved — no observed capture device, unknown type,
+     * unreadable class — is NOT identified, so the answer is false: the rule fails closed.
      */
     fun identifiesShareableInput(): Boolean {
         val deviceId = captureRoutedDeviceId?.invoke() ?: return false
         val device = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.id == deviceId } ?: return false
-        val bluetoothClass = if (device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-            device.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-        ) {
-            // Reading a remote device's class needs BLUETOOTH_CONNECT (S+). Without the grant —
-            // or when anything else refuses — the class is simply not identified, and the route
-            // rule fails closed (the capture is discarded, not guessed).
-            if (androidx.core.content.ContextCompat.checkSelfPermission(
-                    appContext,
-                    android.Manifest.permission.BLUETOOTH_CONNECT,
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                return false
-            }
-            val adapter = appContext.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
-            try {
-                @SuppressLint("MissingPermission") // guarded immediately above
-                val remoteClass = device.address.takeIf { it.isNotBlank() }
-                    ?.let { adapter?.getRemoteDevice(it)?.bluetoothClass?.deviceClass }
-                remoteClass
-            } catch (_: SecurityException) {
-                null
-            }
-        } else {
-            null
-        }
-        return RouteShareRule.isShareable(device.type, bluetoothClass)
+        return RouteShareRule.isShareable(device.type, bluetoothDeviceClass = null)
     }
 
     /** The injected enumeration when present, otherwise the platform's. */

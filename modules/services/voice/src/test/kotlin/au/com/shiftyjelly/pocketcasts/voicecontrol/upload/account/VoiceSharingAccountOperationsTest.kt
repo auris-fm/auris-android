@@ -238,12 +238,61 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `a second off is answered 204 and leaves the projection untouched`() = runTest {
+    fun `a resent off answered 204 clears the pending flag, so sharing can be turned on again`() = runTest {
+        // Reviewer B2: the resend must run the OFF path, not a Boolean-only send, or the flag
+        // stays set forever and the account can never turn sharing back on.
+        val account = owner.accountName!!
+        assertTrue("PREMISE: an off is pending", savedChoice.recordPendingOff(account))
+        assertTrue("PREMISE: the marker is set", savedChoice.hasPendingOff(account))
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertEquals(
+            "the resend takes the off path",
+            VoiceSharingMutationResult.OffApplied,
+            operations.resendOff(account),
+        )
+        server.takeRequest(5, TimeUnit.SECONDS)!! // drain the seeding request
+        assertFalse("a landed off clears the flag", savedChoice.hasPendingOff(account))
+        assertEquals(
+            "and the durable choice stays withdrawn",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState.WITHDRAWN,
+            savedChoice.read(account)?.state,
+        )
+
+        // With the flag gone, the ordinary opt-in path is no longer refused locally.
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                projectionJson(withdrawal = "active", enrolled = true, epoch = "epoch-on", disclosure = "voice-sharing-v2"),
+            ),
+        )
+        assertTrue(operations.enroll("voice-sharing-v2") is VoiceSharingMutationResult.Applied)
+    }
+
+    @Test
+    fun `a resent off never sends under another account's credential`() = runTest {
+        // Reviewer B3: the resend is bound to its account. If the session moved before it ran, it
+        // must refuse rather than withdraw and delete the replacement account's data.
+        val account = owner.accountName!!
+        savedChoice.recordPendingOff(account)
+        owner.accountName = "someone-else@example.com"
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        assertEquals(
+            "a mismatched account refuses the off",
+            VoiceSharingMutationResult.Failure,
+            operations.resendOff(account),
+        )
+        assertEquals("nothing reached the server under the wrong credential", null, server.takeRequest(1, TimeUnit.SECONDS))
+        assertTrue("the original account's off is still pending", savedChoice.hasPendingOff(account))
+    }
+
+    @Test
+    fun `the off is one synchronous DELETE, no body, and never touches the projection`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
         server.enqueue(MockResponse().setResponseCode(204))
         assertTrue(operations.refreshProjection())
 
-        assertTrue("a confirmed 204 means the off landed", operations.deleteData())
+        assertTrue("a confirmed 204 means the off landed", operations.withdraw() is VoiceSharingMutationResult.OffApplied)
 
         server.takeRequest(5, TimeUnit.SECONDS)!! // the seeding GET
         val deleted = server.takeRequest(5, TimeUnit.SECONDS)!!
@@ -256,17 +305,17 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `a deletion the server did not confirm is reported as failure, not assumed`() = runTest {
+    fun `an off the server did not confirm is reported as failure, not assumed`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
         server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
         assertTrue(operations.refreshProjection())
-        assertFalse("an unconfirmed deletion must not be reported as done", operations.deleteData())
+        assertEquals(VoiceSharingMutationResult.Failure, operations.withdraw())
     }
 
     @Test
-    fun `deletion requires a bearer and never sends without one`() = runTest {
+    fun `the off requires a bearer and never sends without one`() = runTest {
         owner.logout()
-        assertFalse(operations.deleteData())
+        assertEquals(VoiceSharingMutationResult.Failure, operations.withdraw())
     }
 
     @Test

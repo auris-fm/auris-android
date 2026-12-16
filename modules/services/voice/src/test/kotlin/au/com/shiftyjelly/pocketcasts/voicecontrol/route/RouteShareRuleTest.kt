@@ -22,29 +22,24 @@ class RouteShareRuleTest {
     }
 
     @Test
-    fun `bluetooth headphones and wearable headsets are shareable by class`() {
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES))
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET))
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLE_HEADSET, BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES))
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLE_HEADSET, BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET))
-    }
-
-    @Test
-    fun `hands-free is discarded even over bluetooth`() {
-        // Hands-free profile serves many headsets but also many car kits; the spec discards it.
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE))
-    }
-
-    @Test
-    fun `car audio is discarded`() {
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO))
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO))
-    }
-
-    @Test
-    fun `a bluetooth route with an unreadable class is discarded`() {
+    fun `every bluetooth input is discarded - the app declares and requests no bluetooth permission`() {
+        // Ruled on #core:#161 (spec PR 335 at 68088966/78…): without BLUETOOTH_CONNECT the
+        // headphones-vs-hands-free class is unreadable, so no Bluetooth route is shareable and a
+        // future one needs a deliberate permission PR.
         assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, null))
         assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLE_HEADSET, null))
+        // Even a hypothetically known class changes nothing while the route type itself is out.
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES))
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET))
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLE_HEADSET, BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES))
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE))
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, null))
+    }
+
+    @Test
+    fun `hands-free profile inputs are discarded`() {
+        // Hands-free profile serves many headsets but also many car kits; the spec discards it.
+        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE))
     }
 
     @Test

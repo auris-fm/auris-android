@@ -4,6 +4,7 @@ import android.accounts.AccountManager
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import au.com.shiftyjelly.pocketcasts.servers.di.SyncServiceRetrofit
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingMutationResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentController
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -227,9 +228,20 @@ class VoiceSharingAccountStartup @Inject constructor(
     private fun resendPendingOffIfDue(account: String?) {
         if (account == null) return
         if (!savedSharingChoice.hasPendingOff(account)) return
+        // BOUND TO ITS ACCOUNT (reviewer B3): the request is issued for this identity or refused, so
+        // a switch that lands before it runs can never withdraw someone else's membership.
+        val sessionAtLaunch = sessionGenerationCounter.get()
         resendScope.launch {
-            val sent = operations.deleteData()
-            timber.log.Timber.i("voice-sharing pending-off resend: account=%s answered204=%s", account.hashCode(), sent)
+            val result = operations.resendOff(
+                account = account,
+                admittedSession = sessionAtLaunch,
+                applyUnderGuard = { effect -> state.underPublicationLock { effect() } },
+            )
+            timber.log.Timber.i(
+                "voice-sharing pending-off resend: account=%s answered204=%s",
+                account.hashCode(),
+                result is VoiceSharingMutationResult.OffApplied,
+            )
         }
     }
 

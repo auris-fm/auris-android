@@ -9,7 +9,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
 
 /** Reads the production writer's support-bundle buffer, without replacing its producer or sink. */
-class LifecycleLogCapture : AutoCloseable {
+class LifecycleLogCapture(
+    /**
+     * The wait's deadline. A parameter only because the expiry path is otherwise unreachable: a
+     * test would have to spend the real 120s to get there. `0` makes `withTimeoutOrNull` return
+     * immediately, before the loop runs, so execution lands on exactly the same expiry branch that
+     * ships — not a re-implementation of it.
+     */
+    private val awaitDeadlineMs: Long = AWAIT_GUARD_MS,
+) : AutoCloseable {
     private val directory = Files.createTempDirectory("voice-lifecycle-").toFile()
     init {
         flush()
@@ -46,7 +54,7 @@ class LifecycleLogCapture : AutoCloseable {
      * can only end at the deadline.
      */
     fun awaitLine(predicate: (String) -> Boolean, description: String): String = runBlocking {
-        val found: String? = withTimeoutOrNull(AWAIT_GUARD_MS) {
+        val found: String? = withTimeoutOrNull(awaitDeadlineMs) {
             var found: String? = null
             while (found == null) {
                 assertNothingWasLost()
@@ -60,8 +68,12 @@ class LifecycleLogCapture : AutoCloseable {
             // before each look, but a record can be evicted after the final look and before this
             // point — and that record may be the one being awaited. Reporting it as "not seen"
             // would name the wait for a loss, which is the mistake this whole guard exists to
-            // avoid. Inside withTimeoutOrNull so the check cannot itself hang past the deadline.
-            withTimeoutOrNull(CHECK_AFTER_DEADLINE_MS) { assertNothingWasLost() }
+            // avoid.
+            //
+            // NOT wrapped in a timeout: `assertNothingWasLost()` does not suspend, so a timeout
+            // around it could not interrupt it — it would only look like a bound. The flush inside
+            // it already carries its own 3s cap.
+            assertNothingWasLost()
             // The lines are read again so the failure shows what did arrive.
             val seen = lines().joinToString("\n")
             throw AssertionError("$description not seen within the wait; captured:\n$seen")
@@ -77,9 +89,6 @@ class LifecycleLogCapture : AutoCloseable {
 
     companion object {
         private const val AWAIT_GUARD_MS = 120_000L
-
-        /** The deadline already passed; this only bounds the flush the final loss check performs. */
-        private const val CHECK_AFTER_DEADLINE_MS = 5_000L
 
         val DROPPED_BEFORE = Regex("""dropped_before=(\d+)""")
 

@@ -87,48 +87,59 @@ class LifecycleCaptureLossTest {
     }
 
     @Test
-    fun aLossInTheLastPollInterval_isNotReportedAsAnAbsentLine() {
-        // THE DEADLINE PATH. A wait can be clean at every poll and still lose the awaited record in
-        // the gap after the final look. The loop's own check cannot see that one, so if the expiry
-        // path reports "not seen" without checking first, a loss is named as an absence — the exact
-        // misdiagnosis this guard exists to prevent, one interval further out.
+    fun theExpiryPath_blamesTheQueue_whenALossHappenedBeforeIt() {
+        // DEADLINE 0, SO THE LOOP NEVER RUNS. `withTimeoutOrNull(0)` returns null before its body
+        // starts, so execution goes straight to the expiry branch — the same branch the shipped
+        // 120s deadline reaches, not a re-implementation of it.
         //
-        // The 120s deadline is not reachable here, so this pins the ordering instead: the record
-        // is accepted by the queue and then evicted, and the wait must blame the queue.
-        LifecycleLogCapture().use { capture ->
-            runCatching {
-                capture.awaitLine({ it.contains("never written at all") }, "a line that is never written")
+        // A LOSS IS CAUSED FIRST, with the same flood the other test uses: the queue is bounded and
+        // shared, so enough records really do evict, and the writer records that as
+        // `dropped_before=N`. The waiting line is never written, so absent-line and lost-line are
+        // both true here — which is exactly the ambiguity the expiry path must resolve in favour of
+        // the loss. Without the check, the message says "not seen".
+        LifecycleLogCapture(awaitDeadlineMs = 0).use { capture ->
+            repeat(400) { i ->
+                VoiceLifecycleDiagnostics.record(
+                    VoiceLifecycleDiagnostics.Event(
+                        kind = VoiceLifecycleDiagnostics.Kind.Turn,
+                        reason = VoiceLifecycleDiagnostics.Reason.TurnEnded,
+                        source = VoiceLifecycleDiagnostics.Source.Cloud,
+                        owner = i.toLong(),
+                    ),
+                )
             }
-            // Whatever happened, the capture must never have claimed a clean bill of health for a
-            // record it lost.
-            val after = runCatching { capture.assertNothingWasLost() }.exceptionOrNull()?.message
-            if (after != null) {
-                assertTrue("a real loss must be blamed on the queue: $after", after.contains("lost"))
-            }
+            // PROOF THE QUEUE REALLY FILLED: without this the test would pass on a capture that
+            // never lost anything, since the expiry path would then correctly say "not seen".
+            awaitEviction(capture)
+
+            val message = runCatching {
+                capture.awaitLine({ it.contains("a line that was never written") }, "an absent line")
+            }.exceptionOrNull()?.message.orEmpty()
+
+            assertTrue(
+                "the expiry path must blame the queue, not the absent line: $message",
+                message.contains("lost") && !message.contains("not seen within the wait"),
+            )
         }
-        assertTrue(
-            "the expiry path must check for loss before reporting an absent line",
-            sourceChecksLossBeforeReporting(),
-        )
     }
 
+
     /**
-     * The ordering itself, read from the source. A behavioural test would need the 120s deadline,
-     * and a test that shortens it would test a different code path from the one that ships. What is
-     * asserted is narrow and structural: in the expiry branch, `assertNothingWasLost()` appears
-     * before the "not seen" failure is constructed.
+     * Waits, bounded, for the writer to have recorded an eviction — the flood is asynchronous, so
+     * asserting immediately would race the writer and pass for the wrong reason.
      */
-    private fun sourceChecksLossBeforeReporting(): Boolean {
-        val source = java.io.File(
-            "src/test/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/diagnostics/LifecycleLogCapture.kt",
-        ).takeIf { it.exists() } ?: java.io.File(
-            "modules/services/voice/src/test/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/diagnostics/LifecycleLogCapture.kt",
-        )
-        val text = source.readText()
-        val branch = text.substringAfter("if (found == null) {")
-        val checkAt = branch.indexOf("assertNothingWasLost()")
-        val reportAt = branch.indexOf("not seen within the wait")
-        return checkAt >= 0 && reportAt >= 0 && checkAt < reportAt
+    private fun awaitEviction(capture: LifecycleLogCapture) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            val written = capture.lines()
+            if (written.any { Regex("dropped_before=([1-9][0-9]*)").containsMatchIn(it) } ||
+                VoiceLifecycleDiagnostics.unreportedDropsForTest() > 0
+            ) {
+                return
+            }
+            Thread.sleep(50)
+        }
+        throw AssertionError("the queue never filled, so this test could not exercise a loss")
     }
 
     /** Runs the capture's own accounting over a line list, without touching the shared log. */

@@ -145,5 +145,63 @@ grep -q "ran 0 tests" "$SD2/step.out" \
   && ok "and the guard names the empty result" \
   || bad "the guard's failure line is missing from the step output"
 
+# 11. A FAILING TEST IS STILL RED. The warm-retry fix (see 12) forces test tasks to execute; that
+#     must not turn a red suite green. A stub step whose test failed, with its report on disk, has to
+#     exit non-zero.
+SD4="$WORK/step-red"; mkdir -p "$SD4/cmds" "$SD4/modules/services/repositories/build/test-results/testDebugUnitTest"
+cat > "$SD4/cmds/hosted-gradle.sh" <<'STUB'
+#!/bin/bash
+printf '%s\n' '<testsuite><testcase name="failed"><failure message="boom"/></testcase></testsuite>' \
+  > modules/services/repositories/build/test-results/testDebugUnitTest/TEST-red.xml
+exit 1
+STUB
+chmod +x "$SD4/cmds/hosted-gradle.sh"
+STEP4="$WORK/step-red.sh"
+sed "s|\.buildkite/commands/hosted-gradle.sh|$SD4/cmds/hosted-gradle.sh|;
+     s|\.buildkite/commands/assert-tests-ran.sh|$SCRIPT|" \
+  "$(dirname "$SCRIPT")/../commands/hosted-cloud-transport-tests.sh" > "$STEP4"
+(cd "$SD4" && bash "$STEP4") > /dev/null 2>&1
+check_fails $? "a failing suite stays red when its report is on disk"
+
+# 12. THE WARM-RETRY INIT SCRIPT, against a real Gradle build. A retried job reuses the previous
+#     checkout, so a test task's outputs are up to date -- or restored from the build cache, which
+#     looks the same from outside: fresh XML, no test executed. The init script must make every test
+#     task uncacheable and never up to date, so a second run in the same project executes it.
+GRADLEW="$DIR/gradlew"
+if [ -x "$GRADLEW" ]; then
+  GDIR="$WORK/gradle"; mkdir -p "$GDIR/src/test/java"
+  printf '%s\n' 'rootProject.name = "t"' > "$GDIR/settings.gradle.kts"
+  cat > "$GDIR/build.gradle.kts" <<'EOF'
+plugins { java }
+repositories { mavenCentral() }
+dependencies { testImplementation("junit:junit:4.13.2") }
+EOF
+  cat > "$GDIR/src/test/java/TrivialTest.java" <<'EOF'
+public class TrivialTest {
+    @org.junit.Test public void runs() { org.junit.Assert.assertTrue(true); }
+}
+EOF
+  run_tests() { (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache -q test --console=plain "$@" 2>&1); }
+  # --info so the outcome line (EXECUTED / UP-TO-DATE / FROM-CACHE) is in the log.
+  (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run1.log" 2>&1
+  (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain) > "$GDIR/run2.log" 2>&1
+  # Only the test task's reuse matters: compile tasks are allowed to be incremental.
+  if grep -q "^> Task :test\( FROM-CACHE\| UP-TO-DATE\)" "$GDIR/run2.log"; then
+    # The warm retry reproduced: the second run reused its predecessor's work.
+    (cd "$GDIR" && "$GRADLEW" --no-daemon --build-cache --info test --console=plain \
+      --init-script "$DIR/.buildkite/commands/hosted-tests-always-run-init.gradle") > "$GDIR/run3.log" 2>&1
+    grep -q "^> Task :test\( FROM-CACHE\| UP-TO-DATE\)" "$GDIR/run3.log" \
+      && bad "the init script left the warm test task reused instead of executed" \
+      || ok
+    test -f "$GDIR/build/test-results/test/TEST-TrivialTest.xml" \
+      && ok \
+      || bad "the forced run wrote no JUnit report"
+  else
+    # The condition did not reproduce here (cold cache, or a Gradle version that always reruns).
+    # Say so rather than counting a pass the control did not earn.
+    echo "SKIP: the warm-retry condition did not reproduce in this environment" >&2
+  fi
+fi
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

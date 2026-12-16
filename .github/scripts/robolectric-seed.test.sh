@@ -761,7 +761,7 @@ python3 - "$WORK" "$DIGEST_PAYLOAD" <<'PY' &
 import hashlib, http.server, socketserver, sys, threading
 work, payload_path = sys.argv[1], sys.argv[2]
 payload = open(payload_path, 'rb').read()
-state = {"jar_hits": 0, "digest_hits": 0}
+state = {"jar_hits": 0, "digest_hits": 0, "served_full": 0}
 lock = threading.Lock()
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
@@ -784,11 +784,20 @@ class H(http.server.BaseHTTPRequestHandler):
             body = hashlib.sha512(payload).hexdigest().encode() + b"\n"
             self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
             self.wfile.write(body); return
+        rng = self.headers.get('Range')
         with lock:
             state["jar_hits"] += 1
-        rng = self.headers.get('Range')
+            already_complete = state["served_full"] == 1
+            if not rng:
+                state["served_full"] = 1
+        if rng and already_complete:
+            # The jar was already served in full, so nothing is left to resume: a ranged request here
+            # is the bug this control exists for. Record it and keep answering, so the assertion is
+            # on what the server saw rather than on the seed's exit code (which varies by curl
+            # version: 8.7.1 swallows a 416 under -f, older builds fail on it).
+            with open(work + '/digest.ranged-after-complete', 'a') as fh:
+                fh.write(self.headers.get('Range') + "\n")
         if rng:
-            # A resumed request against a complete file is the 416 that used to doom every retry.
             self.send_response(416)
             self.send_header("Content-Range", "bytes */%d" % len(payload))
             self.send_header("Content-Length", "0"); self.end_headers(); return
@@ -822,6 +831,12 @@ grep -q "could not fetch the SHA-512" "$WORK/digest.out" \
 grep -q "attempt 1/3 for .* failed; retrying" "$WORK/digest.out" \
   && bad "the digest failure was reported as a failed jar transfer" \
   || ok "the digest failure was not mistaken for a jar transfer failure"
+# Independent of the curl version: once the jar has been served in full, no ranged request may be
+# made at all. A 416 is only an error under -f for curl before 8.6, so an exit-code assertion would
+# pass on a newer local curl while the seed still fails on CI.
+[ ! -s "$WORK/digest.ranged-after-complete" ] \
+  && ok "the complete jar was never requested again" \
+  || bad "a ranged request followed the complete jar: $(cat "$WORK/digest.ranged-after-complete" | tr '\n' ' ')"
 kill "$DIGEST_SERVER" 2>/dev/null || true
 
 echo "$PASS passed, $FAIL failed"

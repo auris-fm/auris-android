@@ -75,30 +75,38 @@ report_present() { # report_present <yes|no>
 fetch() {
   local rel="$1" stem="$2" dest="$3" ext="${4:-jar}" attempt=1
   mkdir -p "$dest" || return 1
+  # Whether the artifact transfer has already finished. This has to be remembered, not inferred from
+  # the file being non-empty: once the jar is complete, requesting it again with -C - asks for
+  # bytes=<size>-, and a server answers that with 416. Curl builds before 8.6 treat that as an error
+  # under -f, so the loop would fail every attempt even though the jar on disk was already right.
+  local have_artifact=0
   while [ "$attempt" -le "$ATTEMPTS" ]; do
     # -C - resumes the partial file a timed-out attempt left behind, so the attempts add up instead
     # of each restarting at zero. --max-time alone is not enough on a slow proxy: a 220 MB jar at
     # ~150 KB/s (measured on the mini's proxy, BK 454) needs about 25 minutes, so every attempt hit
     # the 900 s limit having downloaded 130 MB and threw it away.
     echo "--- ${stem}.${ext}: attempt $attempt/$ATTEMPTS" >&2
-    if ! curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
-         --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
-         -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext"; then
-      # The jar transfer did not finish, so the file on disk is a partial prefix: keep it for -C -
-      # to resume from. Only this branch may keep a partial file.
-      echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
-      rm -f "$dest/$stem.$ext.sha512"
-      attempt=$((attempt + 1))
-      sleep $((attempt * 3))
-      continue
+    if [ "$have_artifact" = 0 ]; then
+      if ! curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
+           --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
+           -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext"; then
+        # The transfer did not finish, so the file on disk is a partial prefix: keep it for -C - to
+        # resume from. Only this branch may keep a partial file.
+        echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+        rm -f "$dest/$stem.$ext.sha512"
+        attempt=$((attempt + 1))
+        sleep $((attempt * 3))
+        continue
+      fi
+      have_artifact=1
     fi
-    # The jar is complete. Fetch the digest in its own step: a digest failure here must NOT look
-    # like a failed jar transfer, or the complete jar would be kept for -C -, the next attempt
-    # would ask for bytes past the end, get a 416, and fail the same way forever.
+    # The artifact is complete, so it is not requested again this pass or the next. Fetch the digest
+    # in its own step: a digest failure must NOT look like a failed transfer, which would send the
+    # loop back to -C - against a complete file and 416 forever.
     if ! curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
          -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
       echo "--- could not fetch the SHA-512 for $stem.$ext on attempt $attempt; keeping the jar" >&2
-      # Keep the complete jar (nothing to resume) and try again; the digest is re-fetched next time.
+      # The complete artifact stays; only the digest is fetched again next attempt.
       attempt=$((attempt + 1))
       sleep $((attempt * 3))
       continue
@@ -114,6 +122,8 @@ fetch() {
     # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
     echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
     rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+    # The artifact is gone, so the next attempt must transfer it again.
+    have_artifact=0
     attempt=$((attempt + 1))
     sleep $((attempt * 3))
   done

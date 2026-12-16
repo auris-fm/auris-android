@@ -53,6 +53,8 @@ class LifecycleCaptureLossTest {
         // wait for a line that was never recorded. The right answer names the loss; the wrong one
         // reports a missing line and sends the reader after a timing bug.
         LifecycleLogCapture().use { capture ->
+            // 400 sends against 128 slots: eviction is certain, so the failure below is fast rather
+            // than a slow crawl to the wait's guard.
             repeat(400) { i ->
                 VoiceLifecycleDiagnostics.record(
                     VoiceLifecycleDiagnostics.Event(
@@ -63,6 +65,10 @@ class LifecycleCaptureLossTest {
                     ),
                 )
             }
+            // The loss must be visible BEFORE the wait can run out of time: assert that first, so a
+            // regression here is a fast, readable failure rather than a 120-second death.
+            val lossNow = runCatching { capture.assertNothingWasLost() }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("the flood must have evicted records: $lossNow", lossNow.contains("lost"))
             val message = runCatching {
                 capture.awaitLine({ it.contains("a line that was never recorded") }, "an absent line")
             }.exceptionOrNull()?.message.orEmpty()

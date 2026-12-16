@@ -40,6 +40,10 @@ class LifecycleLogCapture : AutoCloseable {
      * is not blind spinning. The loss check runs first, because an awaited line that was EVICTED
      * would otherwise look exactly like a line that was never recorded, and the wait would take
      * the blame for it. The deadline guards against waiting forever, not against a slow machine.
+     *
+     * BLOCKS the calling thread. Do not call it from a test-dispatcher coroutine that is itself
+     * supposed to produce the line: the blocked thread is the one that would run it, so the wait
+     * can only end at the deadline.
      */
     fun awaitLine(predicate: (String) -> Boolean, description: String): String = runBlocking {
         val found: String? = withTimeoutOrNull(AWAIT_GUARD_MS) {

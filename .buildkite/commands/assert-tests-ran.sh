@@ -39,8 +39,9 @@ shift 2
 # Options are parsed in one loop, in any order: an earlier version read --not-before only straight
 # after the description, so a step that wrote "--exclude X --not-before S" turned the sentinel into
 # an include filter (BK 529's all-module step: green Gradle, zero tests counted), and a step that
-# wrote "--exclude X --not-before S" -- or "<path> --not-before S" -- silently dropped the sentinel,
-# leaving stale XML admissible exactly where the sentinel exists to refuse it.
+# wrote "<path> --not-before S" it silently dropped the sentinel, leaving stale XML admissible
+# exactly where the sentinel exists to refuse it. An unrecognised --* argument is a loud failure,
+# not a path filter: BK 529's silent zero was a misplaced option that no one was told about.
 includes=()
 excludes=()
 NOT_BEFORE=()
@@ -48,6 +49,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --exclude) excludes+=("${2:?--exclude needs a path}"); shift 2 ;;
     --not-before) NOT_BEFORE=(-newer "${2:?--not-before needs a file}"); shift 2 ;;
+    --*) echo "FAIL: unknown option $1" >&2; exit 1 ;;
     *) includes+=("$1"); shift ;;
   esac
 done

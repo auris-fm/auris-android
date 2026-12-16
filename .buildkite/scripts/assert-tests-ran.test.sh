@@ -166,6 +166,18 @@ check_passes $? "--exclude before --not-before: the sentinel is still parsed and
 mk_missing_case filter-first /modules/services/repositories
 check_passes $? "a path filter before --not-before: the sentinel is still parsed and checked"
 
+# 14. AN UNRECOGNISED OPTION IS A LOUD FAILURE, not a path filter: BK 529's silent zero came from a
+#     misplaced option that fell through to the filter loop and matched nothing. The step must name it.
+D="$WORK/unknown-opt"; mkdir -p "$D/build/test-results/testDebugUnitTest"
+printf '%s\n' '<?xml version="1.0"?><testsuite name="x" tests="1"><testcase name="ran"/></testsuite>' \
+  > "$D/build/test-results/testDebugUnitTest/TEST-x.xml"
+out="$(bash "$SCRIPT" "$D" "the suite" --nope 2>&1)"
+check_fails $? "an unknown option passes"
+case "$out" in
+  *"--nope"*) ok ;;
+  *) bad "the unknown option is not named in the failure: $out" ;;
+esac
+
 # 11. A FAILING TEST IS STILL RED. The warm-retry fix (see 12) forces test tasks to execute; that
 #     must not turn a red suite green. A stub step whose test failed, with its report on disk, has to
 #     exit non-zero.

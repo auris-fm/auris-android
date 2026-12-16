@@ -52,7 +52,7 @@ steps:
     command: ".buildkite/commands/hosted-voice-tests.sh"
     plugins:
       - docker#v5.12.0:
-          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`
@@ -85,7 +85,7 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
     plugins:
       - docker#v5.12.0:
-          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`
@@ -116,7 +116,7 @@ steps:
     command: ".buildkite/commands/hosted-all-module-tests.sh"
     plugins:
       - docker#v5.12.0:
-          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`
@@ -153,7 +153,7 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
     plugins:
       - docker#v5.12.0:
-          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`
@@ -185,7 +185,7 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"
     plugins:
       - docker#v5.12.0:
-          image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
+          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`

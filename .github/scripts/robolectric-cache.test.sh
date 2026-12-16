@@ -115,18 +115,19 @@ else
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
 for pipe in $BK; do
-  # The mini runs natively: no container images anywhere in the pipeline. If a plugin
-  # (and with it an image) ever comes back, these fail until it is digest-pinned again.
+  # The pipelines run container images where they run containers at all; every image must
+  # be pinned by sha256 — a repo digest for pushed images, the local IMAGE ID for the
+  # derived build — never a floating tag.
   if grep -E 'image:' "$pipe" | grep -q .; then
-    if grep -E 'image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by digest"
+    if grep -E 'image:.*"sha256:[0-9a-f]{64}"|image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by sha256"
     else
       FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
     fi
-    if grep -E 'image:' "$pipe" | grep -v '@sha256:' | grep -q .; then
-      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an image without a digest"
+    if grep -E 'image:' "$pipe" | grep -vE '"sha256:[0-9a-f]{64}"|@sha256:[0-9a-f]{64}' | grep -q .; then
+      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an unpinned image"
     else
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no digest-less image"
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no unpinned image"
     fi
   else
     PASS=$((PASS+1)); echo "ok: $(basename "$pipe") declares no container image (native execution)"
@@ -187,10 +188,23 @@ if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$gradle_home_lines" ]; th
 else
   FAIL=$((FAIL+1)); echo "FAIL: $gradle_home_lines of $docker_blocks containers set GRADLE_USER_HOME (a home-less container defaults to /)"
 fi
-if grep -qE 'image: "ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
-  PASS=$((PASS+1)); echo "ok: the image is digest-pinned"
+# The image must be pinned by sha256 — the local build's IMAGE ID, since an unpushed
+# image has no repo digest — and never the base image: the derived image carries the
+# SDK parts a non-root container user cannot install (BK 537).
+if grep -qE 'image: "sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  PASS=$((PASS+1)); echo "ok: the image is pinned by sha256"
 else
-  FAIL=$((FAIL+1)); echo "FAIL: the image is not digest-pinned"
+  FAIL=$((FAIL+1)); echo "FAIL: the image is not pinned by sha256"
+fi
+if grep -qE 'image: "ghcr.io/cirruslabs' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  FAIL=$((FAIL+1)); echo "FAIL: a step uses the base image directly (the derived image carries the SDK parts a non-root user cannot install)"
+else
+  PASS=$((PASS+1)); echo "ok: no step uses the base image directly"
+fi
+if [ -f "$DIR/docker/android-sdk.Dockerfile" ] && grep -qE '^FROM ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}' "$DIR/docker/android-sdk.Dockerfile"; then
+  PASS=$((PASS+1)); echo "ok: the Dockerfile derives from the digest-pinned base"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: docker/android-sdk.Dockerfile is missing or its FROM is not digest-pinned"
 fi
 # 5c. THE HOSTED MIRROR INIT SCRIPT IS PASSED. Hosted egress IPs get 429s from Maven Central
 #     (nativeruntime-dist-compat in builds #19-#21); hosted-gradle.sh must pass the init script

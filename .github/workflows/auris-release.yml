@@ -39,6 +39,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # The tests-ran guard is wired into the hosted test steps; a pipeline change
+      # that drops it must gate the release like the other controls. Below setup-java:
+      # its warm-retry control runs a real Gradle build, which needs the pinned JDK,
+      # not whatever the runner image ships.
+      - run: bash .buildkite/scripts/assert-tests-ran.test.sh
       - run: bash .buildkite/scripts/keystore-decode.test.sh
       # The interpreter gate needs ruby on PATH; ubuntu runners carry one. It reads the
       # pins from the checkout, so no version is repeated here.

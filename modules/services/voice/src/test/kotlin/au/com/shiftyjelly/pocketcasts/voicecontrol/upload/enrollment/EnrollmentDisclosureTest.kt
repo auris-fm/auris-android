@@ -66,14 +66,19 @@ class EnrollmentDisclosureTest {
     }
 
     @Test
-    fun `the disclosure states withdrawal does not delete and deletion is separate`() {
+    fun `the disclosure states the wake-only bounds and the filter caveat`() {
+        // Core PR 331's prescribed wording: the bounds, what a recording may contain, the
+        // retention window, and that deletion stays available.
         val rendered = (
             stringResource("voice_sharing_disclosure_supporting") + " " +
                 stringResource("voice_sharing_disclosure_detail")
             ).lowercase()
-        assertTrue(rendered.contains("withdraw"))
-        assertTrue(rendered.contains("one year"))
-        assertTrue(rendered.contains("does not delete"))
+        assertTrue(rendered.contains("5 seconds"))
+        assertTrue(rendered.contains("20 a day"))
+        assertTrue(rendered.contains("podcast audio"))
+        assertTrue(rendered.contains("nearby voice"))
+        assertTrue(rendered.contains("365 days"))
+        assertTrue(rendered.contains("delete them at any time"))
     }
 
     @Test

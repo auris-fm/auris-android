@@ -28,23 +28,26 @@ object EnrollmentDisclosure {
     const val TITLE: String = "Help improve voice control"
     const val SETTING: String = "Share voice recordings"
     const val SUPPORTING: String =
-        "Send your voice recordings, recognized text and command results to help improve Auris."
+        "Automatically share short recordings of your commands to Auris, with the recognized " +
+            "text and what Auris did, to train Auris’s voice recognition."
     const val DETAIL: String =
-        "Recordings may include background speech and speech that did not activate Auris. " +
-            "Your audio, the text Auris recognized, and the actions it took leave your device " +
-            "so the models can be improved. Recordings are kept for one year, then deleted. " +
-            "Withdrawing from this program stops new uploads but does not delete stored " +
-            "recordings; deleting them is a separate action."
+        "Only commands that start with \u201CAuris\u201D are shared, at most 5 seconds each and " +
+            "at most 20 a day. A recording can include podcast audio or a nearby voice heard " +
+            "during the command. Recordings are kept for up to 365 days; you can delete them " +
+            "at any time."
 
     /** Facts the spec requires to be disclosed; used by the control to catch silent copy drift. */
     val REQUIRED_FACTS: List<String> = listOf(
-        "voice recordings",
+        "short recordings",
         "recognized text",
-        "command results",
-        "background speech",
-        "did not activate",
-        "one year",
-        "withdraw",
-        "deleting them is a separate action",
+        "what auris did",
+        "start with",
+        "auris",
+        "5 seconds",
+        "20 a day",
+        "podcast audio",
+        "nearby voice",
+        "365 days",
+        "delete them at any time",
     )
 }

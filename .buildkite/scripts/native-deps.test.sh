@@ -454,7 +454,7 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   native_tasks = /bundleRelease|assembleRelease|externalNativeBuild|configureCMake|assembleDebug/
   offenders = []
   Dir.glob(File.join(root, ".github/workflows/*.yml")).sort.each do |wf|
-    y = YAML.load_file(wf)
+    y = YAML.load_file(wf, aliases: true)
     (y["jobs"] || {}).each do |job, spec|
       runs = (spec["steps"] || []).map { |s| s["run"].to_s }.join("\n")
       next unless runs.match?(native_tasks)
@@ -463,13 +463,14 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   end
   # Buildkite steps are enumerated from the PIPELINES, not from the commands directory: a script
   # that no pipeline invokes cannot clone anything, and demanding the helper there would be a
-  # guard against a build that never happens. Only pipelines running on OUR queue are in scope --
+  # guard against a build that never happens. Only pipelines running on OUR queues are in scope --
   # the inherited upstream pipeline targets Automattic's agents and secrets, not this runner.
+  # linux-la is the PR-test pipeline's queue (docker on la-ci); auris-android the mini's.
   Dir.glob(File.join(root, ".buildkite/*.yml")).sort.each do |pl|
-    y0 = YAML.load_file(pl)
+    y0 = YAML.load_file(pl, aliases: true)
     queue = (y0["agents"] || {})["queue"].to_s
-    next unless queue == "auris-android"
-    y = YAML.load_file(pl)
+    next unless %w[auris-android linux-la].include?(queue)
+    y = YAML.load_file(pl, aliases: true)
     steps = (y["steps"] || []).flat_map { |s| s.is_a?(Hash) ? [s, *(s["group"] && s["steps"] || [])] : [] }
     steps.each do |s|
       cmd = s["command"].to_s

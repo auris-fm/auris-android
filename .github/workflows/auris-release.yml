@@ -44,6 +44,10 @@ jobs:
       # its warm-retry control runs a real Gradle build, which needs the pinned JDK,
       # not whatever the runner image ships.
       - run: bash .buildkite/scripts/assert-tests-ran.test.sh
+      # BK 577: the seed and Robolectric were pointed at different directories, so Robolectric
+      # found an empty repository and fell back to a ~200 MB download that failed. The seed owns
+      # the link, so a regression there breaks the test steps and gates the release.
+      - run: bash .buildkite/scripts/robolectric-home-link.test.sh
       - run: bash .buildkite/scripts/keystore-decode.test.sh
       # The interpreter gate needs ruby on PATH; ubuntu runners carry one. It reads the
       # pins from the checkout, so no version is repeated here.

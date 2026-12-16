@@ -127,6 +127,13 @@ jobs:
         name: Tests-ran guard control
         run: bash .buildkite/scripts/assert-tests-ran.test.sh
 
+      # BK 577: the seed wrote to ROBOLECTRIC_M2_DIR and Robolectric read $HOME/.m2, so it saw
+      # an empty repository and fell back to a download that failed. This runs the link logic
+      # out of the real seed script.
+      - if: steps.scope.outputs.run == 'true'
+        name: Robolectric home-link control
+        run: bash .buildkite/scripts/robolectric-home-link.test.sh
+
       - if: steps.scope.outputs.run == 'true'
         name: Lint gate control
         run: bash .github/scripts/lint-gate.test.sh

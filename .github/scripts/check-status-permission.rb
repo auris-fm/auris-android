@@ -75,7 +75,24 @@ end
 #
 # The allow list is checked separately, and read from the allow line ONLY: the deny list
 # legitimately names `cat`, so a naive "no cat anywhere" would fail on the very fix it requires.
+#
+# `persist-credentials: false` is NOT the control and is not asserted here: at this action's pin,
+# agent mode runs `git remote set-url origin https://x-access-token:${token}@...` after checkout,
+# so the token is in `.git/config` while the model runs. What the model is allowed to READ is what
+# this check governs.
 REQUIRED_DENIES = ['Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)'].freeze
+
+# EVERY ONE OF THESE TAKES A FILE ARGUMENT, which means it can be pointed at a token. Three of them
+# can also PUBLISH what they read: `gh pr comment --body-file .git/config` posts the file as a
+# comment on a public repo, and `gh api graphql -F body=@.git/config` reads a file into a variable
+# where GraphQL mutations can post it. `gh pr view` and `gh pr diff` take no file input and stay.
+FORBIDDEN_ALLOWS = {
+  /Bash\(gh pr comment/ => 'gh pr comment takes --body-file, so it can post any readable file',
+  /Bash\(gh api/ => 'gh api takes --input/-F key=@path, so it can read any file (and GraphQL can post it)',
+  /Bash\(git diff/ => 'git diff --no-index reads any file, and a prefix deny is bypassed by reordering flags',
+  /\bRead\b/ => 'a Read allow re-opens the paths the deny list exists to close',
+  /\(cat\b/ => 'cat can address any path'
+}.freeze
 
 def claude_args_lines(text)
   text.to_s.lines.map(&:strip)
@@ -100,10 +117,24 @@ else
       fails << 'the review step declares no --allowedTools line, so the allow list cannot be read'
     else
       # A `Read` allow (of any shape) re-opens arbitrary paths; a `cat` allow does too.
-      # `Read` bare, `Read(...)` of any shape, or `Bash(cat...`: each re-opens a path the denies
-      # above cannot cover, because an allow beats a deny for the same tool.
-      fails << "the allow list still permits reads: #{allow_line}" if allow_line.match?(/\bRead\b|Bash\(cat/)
+      FORBIDDEN_ALLOWS.each do |pattern, why|
+        fails << "the allow list still permits a file reader — #{why}: #{allow_line}" if allow_line.match?(pattern)
+      end
     end
+
+    # THE FILES ARE THE HANDOFF. A prompt that tells the model to fetch the history itself, or to
+    # post its own summary, reintroduces the reader the allow list just closed.
+    prompt = steps.map { |st| st['with'].is_a?(Hash) ? st['with']['prompt'] : nil }.compact.join("\n")
+    fails << 'the review prompt does not name the saved change set' unless prompt.include?('claude-review.diff')
+    fails << 'the review prompt does not name the saved review history' unless prompt.include?('claude-review-history.json')
+    fails << 'the review prompt does not direct the summary into a file' unless prompt.include?('claude-review-summary.md')
+    fails << 'the prompt still tells the model to post its own summary' if prompt.match?(/gh pr comment/)
+
+    posts_summary = steps.any? do |st|
+      run = st['run'].to_s
+      run.include?('claude-review-summary.md') && run.include?('--body-file')
+    end
+    fails << 'no step outside the model posts the summary file' unless posts_summary
 
     if deny_line.nil?
       fails << 'the review step declares no --disallowedTools line, so the model may read any path'
@@ -117,7 +148,8 @@ end
 
 if fails.empty?
   puts "OK: #{matched} status-writing job(s) found, and all declare statuses: write; " \
-       "the review model denies #{REQUIRED_DENIES.join(', ')}"
+       "the review model takes no file argument, is handed the change set and history as " \
+       "files, and denies #{REQUIRED_DENIES.join(', ')}"
   exit 0
 else
   fails.each { |f| puts "FAIL: #{f}" }

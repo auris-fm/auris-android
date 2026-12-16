@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -178,15 +177,21 @@ class VoiceSharingAccountStartup @Inject constructor(
         AccountManager.get(context).addOnAccountsUpdatedListener({
             val after = currentAccountName()
             if (after != lastSeenAccount) {
-                // Sign-out sends a pending off FIRST, while the credential may still work
-                // (core PR 335); if it cannot, the flag persists for the account's next sign-in.
-                if (after == null) resendPendingOffIfDue(lastSeenAccount, awaitMillis = SIGN_OUT_RESEND_WAIT_MS)
-                lastSeenAccount = after
-                sessionGenerationCounter.incrementAndGet()
-                // The old session's projection must not survive into the next account: the row
-                // reads this projection, so it dies with the session (bot review 5f2dd8e55b).
-                state.clear()
-                sessionEndedListener?.invoke()
+                if (after == null) {
+                    // The OS listener delivers on the MAIN looper (reviewer delta ab87bc815e B2):
+                    // the sign-out ordering must never block this thread, so handleSignOut does the
+                    // bounded send and the session drop on its own dispatcher and returns at once.
+                    handleSignOut(lastSeenAccount)
+                } else {
+                    sessionEndOnce.set(false)
+                    signOutHandling.set(false)
+                    lastSeenAccount = after
+                    sessionGenerationCounter.incrementAndGet()
+                    // The old session's projection must not survive into the next account: the row
+                    // reads this projection, so it dies with the session (bot review 5f2dd8e55b).
+                    state.clear()
+                    sessionEndedListener?.invoke()
+                }
             }
             authorityMovedListener?.invoke()
             // Same acquisition on a REAL account transition to the new identity (guard is per account).
@@ -201,12 +206,15 @@ class VoiceSharingAccountStartup @Inject constructor(
     fun reconcileAndNotifySessionEnd() {
         val after = currentAccountName()
         if (after != lastSeenAccount) {
-            // SIGN-OUT PATH (@spec 906fdff8): the pending off is attempted BEFORE the session is
-            // dropped — one attempt, bounded to a few seconds — so the credential that took the
-            // recordings is the one that deletes them. The account listener below holds the same
-            // order for the OS-account path; whichever fires first clears the flag, and the other
-            // finds nothing pending.
-            if (after == null) resendPendingOffIfDue(lastSeenAccount, awaitMillis = SIGN_OUT_RESEND_WAIT_MS)
+            if (after == null) {
+                // Same non-blocking sign-out ordering as the OS listener above: whoever observes
+                // the sign-out first owns the bounded send + session drop; the other call is a no-op.
+                handleSignOut(lastSeenAccount)
+                authorityMovedListener?.invoke()
+                return
+            }
+            sessionEndOnce.set(false)
+            signOutHandling.set(false)
             lastSeenAccount = after
             sessionGenerationCounter.incrementAndGet()
             state.clear() // session-end projection dies here; see the account listener above
@@ -214,6 +222,48 @@ class VoiceSharingAccountStartup @Inject constructor(
         }
         after?.let { refreshOrdinaryChoiceIfUnsaved(it) }
     }
+
+    /**
+     * The sign-out path (@spec 906fdff8), NON-BLOCKING (reviewer B2): with a pending off, one
+     * bounded attempt is made BEFORE the session is dropped, on [resendScope]; the session bump,
+     * projection clear and loss notification follow it (or run at once when there is nothing
+     * pending). The two booleans make concurrent observers (OS listener + reconcile) idempotent:
+     * whoever runs first owns the whole sequence.
+     *
+     * HONEST LIMIT (reviewer's credential question): by the time this runs the account has usually
+     * already left the device, and the Auris bearer is minted from that account's session refresh
+     * token — so the attempt will normally have no credential and the off waits for the account's
+     * next sign-in, which the spec allows. The attempt exists for the window where the token is
+     * still mintable; it must never be described as guaranteed at sign-out.
+     */
+    private fun handleSignOut(signingOutAccount: String?) {
+        if (!signOutHandling.compareAndSet(false, true)) return
+        if (signingOutAccount != null && savedSharingChoice.hasPendingOff(signingOutAccount)) {
+            resendScope.launch {
+                try {
+                    resendPendingOffIfDue(signingOutAccount)?.let {
+                        withTimeoutOrNull(SIGN_OUT_RESEND_WAIT_MS) { it.join() }
+                    }
+                } finally {
+                    finishSessionEndOnce()
+                }
+            }
+        } else {
+            finishSessionEndOnce()
+        }
+    }
+
+    private fun finishSessionEndOnce() {
+        if (sessionEndOnce.compareAndSet(false, true)) {
+            lastSeenAccount = null
+            sessionGenerationCounter.incrementAndGet()
+            state.clear()
+            sessionEndedListener?.invoke()
+        }
+    }
+
+    private val sessionEndOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val signOutHandling = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * ONE ordinary account refresh per process per account, ONLY while that account has no saved
@@ -233,33 +283,33 @@ class VoiceSharingAccountStartup @Inject constructor(
      * a failed attempt leaves the flag in place for the next wake. The flag is cleared by the
      * withdrawal's own `204` effects (the saved-choice write), never here.
      */
-    private fun resendPendingOffIfDue(account: String?, awaitMillis: Long? = null) {
-        if (account == null) return
-        if (!savedSharingChoice.hasPendingOff(account)) return
-        // ONE in-flight resend per account: the OS account listener and the reconcile path can both
-        // observe the same sign-out; a second DELETE under the same unsettled flag could eat the
-        // single `204` and race the store write. Whoever launches second joins the first.
-        val inFlight = resendsInFlight.putIfAbsent(account, pendingMarker) ?: return
+    private fun resendPendingOffIfDue(account: String?): kotlinx.coroutines.Job? {
+        if (account == null) return null
+        if (!savedSharingChoice.hasPendingOff(account)) return null
+        // ONE in-flight resend per account (reviewer delta B1): putIfAbsent returning null means WE
+        // inserted, so WE own the send; a non-null marker means someone else is sending and we
+        // return nothing. The marker is removed in the job's finally, so it covers the running
+        // send, not just the launch.
+        if (resendsInFlight.putIfAbsent(account, pendingMarker) != null) return null
         // BOUND TO ITS ACCOUNT (reviewer B3): the request is issued for this identity or refused, so
         // a switch that lands before it runs can never withdraw someone else's membership.
         val sessionAtLaunch = sessionGenerationCounter.get()
-        val work = resendScope.launch {
-            val result = operations.resendOff(
-                account = account,
-                admittedSession = sessionAtLaunch,
-                applyUnderGuard = { effect -> state.underPublicationLock { effect() } },
-            )
-            timber.log.Timber.i(
-                "voice-sharing pending-off resend: account=%s answered204=%s",
-                account.hashCode(),
-                result is VoiceSharingMutationResult.OffApplied,
-            )
+        return resendScope.launch {
+            try {
+                val result = operations.resendOff(
+                    account = account,
+                    admittedSession = sessionAtLaunch,
+                    applyUnderGuard = { effect -> state.underPublicationLock { effect() } },
+                )
+                timber.log.Timber.i(
+                    "voice-sharing pending-off resend: account=%s answered204=%s",
+                    account.hashCode(),
+                    result is VoiceSharingMutationResult.OffApplied,
+                )
+            } finally {
+                resendsInFlight.remove(account)
+            }
         }
-        // SIGN-OUT PATH (@spec 906fdff8): try the off BEFORE the session is dropped — one attempt,
-        // bounded to a few seconds — then sign out whatever the answer. An unconfirmed off waits
-        // for the account's next sign-in via the ordinary resend.
-        if (awaitMillis != null) runBlocking { withTimeoutOrNull(awaitMillis) { work.join() } }
-        resendsInFlight.remove(account)
     }
 
     private val resendsInFlight = java.util.concurrent.ConcurrentHashMap<String, Any>()

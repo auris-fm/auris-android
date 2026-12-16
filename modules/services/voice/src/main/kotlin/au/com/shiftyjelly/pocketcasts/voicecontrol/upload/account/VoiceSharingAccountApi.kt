@@ -159,12 +159,12 @@ class VoiceSharingAccountOperations(
     ): VoiceSharingMutationResult {
         // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
         // account must never put another account's credential on the wire — deleting their data.
-        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: run { println("DEBUGWD issue-null"); return VoiceSharingMutationResult.Failure }
+        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
         val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
         if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
         // On the sign-out send the device account can already be gone, so the issued snapshot is
         // null; the request still belongs to `admittedAccount` (the departing identity it was
-        // bound to). Remove the debug prints once the control test is green.
+        // bound to).
         val account = request.issued.accountName ?: admittedAccount
         if (account.isNullOrBlank()) return VoiceSharingMutationResult.Failure
         val store = savedSharingChoice ?: return VoiceSharingMutationResult.Failure

@@ -21,8 +21,16 @@ class LifecycleLogCapture : AutoCloseable {
         flush()
         directory.deleteRecursively()
     }
-    private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
-
-    /** Barrier through the writer with a runaway guard, for tests that must observe a drain. */
-    fun awaitDrained() = runBlocking { withTimeout(30_000) { VoiceLifecycleDiagnostics.flushForTest() } }
+    private fun flush() = runBlocking {
+        withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() }
+        // THE QUEUE CAN LOSE RECORDS. Its buffer is bounded (DROP_OLDEST), so under a backlog from
+        // earlier suites — a cold, loaded agent — a line a test is waiting for can be evicted
+        // before the writer ever sees it, and the wait then fails for evidence that was recorded
+        // and discarded. Anything reading this capture must not have to guess which happened.
+        val lost = VoiceLifecycleDiagnostics.droppedForTest()
+        check(lost == 0L) {
+            "diagnostics queue lost $lost record(s) before they reached LogBuffer; " +
+                "any line this test was waiting for may have been evicted"
+        }
+    }
 }

@@ -1830,27 +1830,25 @@ class AudioFeedbackRendererTest {
         .get(player) as android.media.AudioTrack?
 
     /**
-     * Waits for a captured diagnostics line: flush-barrier poll under a generous guard.
+     * Waits for a captured diagnostics line, so no assertion here can pass vacuously.
      *
-     * Two kinds of awaited event live here, and neither is served by a tight wall clock:
-     * - Synchronously recorded ones (the cancellation drop at the cancel site) are in the
-     *   queue before the call under test returns; the capture's flush is a barrier through
-     *   the actual writer (entries processed in order), so ONE flush makes them readable.
-     * - Asynchronously produced ones (a gated render body's submission) are recorded by a
-     *   coroutine the test releases mid-test, so no flush after the call can guarantee them;
-     *   only waiting can. That is why the poll loop stays: each iteration passes through the
-     *   flush barrier, so it is never blind spinning, and a slow box only stretches the wait —
-     *   BK 541's voice step timed out on five seconds of evidence that was never late.
+     * Two kinds of awaited event live in this file, and only one of them is guaranteed by the
+     * time the call under test returns: a synchronous record (the cancellation drop at the cancel
+     * site) is queued before the barrier flush can run, while an asynchronous one (a gated render
+     * body's submission) is recorded by a coroutine the test releases mid-test, so only waiting
+     * can produce it. Hence the loop. Each iteration passes through the write barrier, so it is
+     * never blind spinning, and a failure names the missing line together with everything the
+     * capture did see.
      *
-     * The deadline is a runaway guard for an event that was genuinely never recorded, not the
-     * mechanism; if it fires, the assertion names the missing line and what was captured.
+     * The deadline is a guard against waiting forever on a line that will never arrive, not a
+     * measure of the machine; loss itself is caught where it happens, in the capture's flush.
      */
     private fun awaitLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
         predicate: (String) -> Boolean,
         description: String,
     ): String = kotlinx.coroutines.runBlocking {
-        kotlinx.coroutines.withTimeout(120_000) {
+        val found = kotlinx.coroutines.withTimeoutOrNull(120_000) {
             var found: String? = null
             while (found == null) {
                 found = capture.lines().firstOrNull(predicate)
@@ -1858,6 +1856,11 @@ class AudioFeedbackRendererTest {
             }
             found
         }
+        if (found == null) {
+            val seen = capture.lines().joinToString("\n")
+            org.junit.Assert.fail("$description not seen within the wait; captured:\n$seen")
+        }
+        found!!
     }
 
     private val turnRequestId = "6f9619ff-8b86-d011-b42d-00c04fc964ff"

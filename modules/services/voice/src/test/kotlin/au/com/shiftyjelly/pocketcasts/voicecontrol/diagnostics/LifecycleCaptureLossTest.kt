@@ -1,37 +1,41 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The capture must fail loudly when the bounded queue discarded a record, otherwise a test that
- * waits for that record fails as "missing" and sends whoever reads it hunting a timing bug.
+ * The capture must fail loudly when the queue behind the writer discarded a record, otherwise a
+ * test waiting for that record fails as "missing" and sends whoever reads it hunting a timing bug.
  *
- * Overflow is injected through the loss counter rather than by flooding the real queue: the queue
- * and counter are process-global, so flooding would bleed into every later test in the JVM.
+ * The check reads what the writer already writes down — `dropped_before=N` on the next line — so
+ * these need no injection and leave nothing behind: line lists in, verdict out.
  */
 class LifecycleCaptureLossTest {
     @Test
-    fun aDiscardedRecord_isReportedAsLoss_notAsAnAbsentLine() {
-        VoiceLifecycleDiagnostics.recordLossForTest(3)
-        val reported = runCatching { LifecycleLogCapture().use { it.lines() } }
-            .exceptionOrNull()
-            ?.message
-            .orEmpty()
-        assertTrue(
-            "the capture must blame the queue, not the event: $reported",
-            reported.contains("lost") && reported.contains("evicted"),
-        )
-        // The count is process-global and the capture read without claiming it, so clear it:
-        // every later test in this JVM would otherwise fail on this test's injected loss.
-        VoiceLifecycleDiagnostics.record(
-            VoiceLifecycleDiagnostics.Event(
-                kind = VoiceLifecycleDiagnostics.Kind.Turn,
-                reason = VoiceLifecycleDiagnostics.Reason.TurnFeedbackDropped,
-                source = VoiceLifecycleDiagnostics.Source.Cloud,
-                feedbackKind = "clear-injected-loss",
+    fun aReportedLoss_failsTheCapture_andNamesTheCount() {
+        val message = captureFailureFor(
+            listOf(
+                "I 16/12 event=Turn reason=TurnFeedbackDropped request_id=- dropped_before=2",
+                "I 16/12 event=Turn reason=TurnFeedbackRendered request_id=- dropped_before=0",
             ),
+        ).orEmpty()
+        assertTrue(
+            "the capture must blame the queue, not the event: $message",
+            message.contains("lost 2 record") && message.contains("may predate this capture"),
         )
-        kotlinx.coroutines.runBlocking { VoiceLifecycleDiagnostics.awaitClaimedForTest() }
     }
+
+    @Test
+    fun aCleanCapture_passes() {
+        assertEquals(
+            "a capture with nothing lost must not fail",
+            null,
+            captureFailureFor(listOf("I 16/12 event=Turn reason=TurnFeedbackRendered dropped_before=0")),
+        )
+    }
+
+    /** Runs the capture's own accounting over a line list, without touching the shared log. */
+    private fun captureFailureFor(lines: List<String>): String? =
+        runCatching { LifecycleLogCapture.checkNothingWasLost(lines) }.exceptionOrNull()?.message
 }

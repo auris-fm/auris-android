@@ -151,20 +151,8 @@ object VoiceLifecycleDiagnostics {
         }
     }
 
-    /** Waits until the writer has claimed the loss count, so a test's injection does not leak. */
-    internal suspend fun awaitClaimedForTest() {
-        val done = CompletableDeferred<Unit>()
-        queue.send(Entry.Flush(done))
-        done.await()
-    }
-
-    /** Injects loss so a test can prove the capture reports it rather than an absent line. */
-    internal fun recordLossForTest(count: Long) {
-        dropped.addAndGet(count)
-    }
-
-    /** Records the bounded queue discarded, reachable so tests can tell loss from absence. */
-    internal fun droppedForTest(): Long = dropped.get()
+    /** Losses no written line reports yet, so a capture can include them in its accounting. */
+    internal fun unreportedDropsForTest(): Long = dropped.get()
 
     // A barrier through the actual writer, so tests inspect LogBuffer rather than a substitute callback.
     internal suspend fun flushForTest() {

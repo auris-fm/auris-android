@@ -1851,6 +1851,7 @@ class AudioFeedbackRendererTest {
         val found = kotlinx.coroutines.withTimeoutOrNull(120_000) {
             var found: String? = null
             while (found == null) {
+                capture.assertNothingWasLost()
                 found = capture.lines().firstOrNull(predicate)
                 if (found == null) kotlinx.coroutines.delay(100)
             }

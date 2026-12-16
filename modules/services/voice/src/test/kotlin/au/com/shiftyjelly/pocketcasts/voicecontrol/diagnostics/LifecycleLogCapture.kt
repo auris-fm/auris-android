@@ -15,22 +15,50 @@ class LifecycleLogCapture : AutoCloseable {
     }
     fun lines(): List<String> {
         flush()
-        return ByteArrayOutputStream().also(LogBuffer::output).toString(Charsets.UTF_8).lines().filter { it.contains("event=") }
+        return ByteArrayOutputStream().also(LogBuffer::output).toString(Charsets.UTF_8)
+            .lines().filter { it.contains("event=") }
     }
+    /**
+     * Fails when the queue discarded a record, for tests that WAIT for a specific line.
+     *
+     * A test that reads the capture to assert on losses itself must not call this: overflow is
+     * exactly what it is examining. Waiting is the case where a lost record is invisible — the
+     * awaited line simply never appears, and the wait, not the loss, takes the blame.
+     */
+    fun assertNothingWasLost() {
+        checkNothingWasLost(lines())
+    }
+
     override fun close() {
         flush()
         directory.deleteRecursively()
     }
-    private fun flush() = runBlocking {
-        withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() }
-        // THE QUEUE CAN LOSE RECORDS. Its buffer is bounded (DROP_OLDEST), so under a backlog from
-        // earlier suites — a cold, loaded agent — a line a test is waiting for can be evicted
-        // before the writer ever sees it, and the wait then fails for evidence that was recorded
-        // and discarded. Anything reading this capture must not have to guess which happened.
-        val lost = VoiceLifecycleDiagnostics.droppedForTest()
-        check(lost == 0L) {
-            "diagnostics queue lost $lost record(s) before they reached LogBuffer; " +
-                "any line this test was waiting for may have been evicted"
+    private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
+
+    companion object {
+        val DROPPED_BEFORE = Regex("""dropped_before=(\d+)""")
+
+        /**
+         * The queue behind the writer is bounded (DROP_OLDEST) and shared by the whole test JVM, so
+         * a backlog from earlier suites — a cold, loaded agent — can evict a record before the
+         * writer ever sees it. The writer reports every such loss as `dropped_before=N` on the next
+         * line it does write, and zeroes the counter as it does, so the written line is the only
+         * place that loss survives. A caller must never be handed a capture that silently lost
+         * records: the line it is waiting for may be one of them, and that reads as "the event
+         * never happened".
+         */
+        fun checkNothingWasLost(lines: List<String>) {
+            val lost = lines.sumOf { DROPPED_BEFORE.find(it)?.groupValues?.get(1)?.toLongOrNull() ?: 0L }
+            // The tail no line reports yet: losses with no record written after them.
+            val pending = VoiceLifecycleDiagnostics.unreportedDropsForTest()
+            if (lost == 0L && pending == 0L) return
+            check(false) {
+                "the diagnostics queue lost ${lost + pending} record(s) before they could be read" +
+                    (if (pending > 0) " ($pending not yet reported on a line)" else "") +
+                    "; a line this test is waiting for may be among them. The loss may predate " +
+                    "this capture — the queue is shared by the whole test JVM, so an earlier " +
+                    "suite can be the source."
+            }
         }
     }
 }

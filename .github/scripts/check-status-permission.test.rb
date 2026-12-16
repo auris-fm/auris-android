@@ -73,30 +73,17 @@ end
 TEMP = '${{ runner.temp }}'
 PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
          "Write the summary to #{TEMP}/claude-review-summary.md."
-SCAN = [
-  "SHAPES=(",
-  "  'app token:gh''s_[A-Za-z0-9]{16,}'",
-  "  'user token:gh''p_[A-Za-z0-9]{16,}'",
-  "  'oauth token:gh''o_[A-Za-z0-9]{16,}'",
-  "  'fine-grained token:github''_pat_[A-Za-z0-9_]{16,}'",
-  "  'credential url:x-access-''token:[^@[:space:]]{8,}@'",
-  ")",
-  'for shape in "${SHAPES[@]}"; do',
-  '  count=$(grep -Eo "$pattern" "$file" | wc -l | tr -d \' \')',
-  "done",
-  'NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"',
-  'if grep -Eq "x" "$NEW_INLINE"; then exit 1; fi',
-].map { |l| "          #{l}\n" }.join
-# The same scan with one shape dropped: the mutation that proves each shape is asserted for itself.
-def scan_without(shape)
-  SCAN.lines.reject { |l| l.strip.start_with?("'") && l.include?(shape) }.join
-end
-def posts_step(scan: SCAN)
-  "      - name: Post the review summary\n        run: |\n" +
-    "          body=\"$RUNNER_TEMP/claude-review-summary.md\"\n#{scan}" +
-    "          gh pr comment \"$PR\" --repo \"$R\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n"
-end
-POSTS = posts_step
+POSTS = <<~SH.gsub(/^/, '          ').sub(/^\s+/, "      - name: Post the review summary\n        run: |\n          ")
+set -euo pipefail
+body="$RUNNER_TEMP/claude-review-summary.md"
+if [ ! -s "$body" ]; then exit 0; fi
+NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"
+if ! gh api "repos/$R/pulls/$PR/comments" --paginate > "$NEW_INLINE"; then
+  echo "::error::could not re-read inline comments"; exit 1
+fi
+gh pr comment "$PR_NUMBER" --repo "$R" --body-file "$body"
+SH
+
 HISTORY = "      - name: Save the review history\n        run: |\n" \
           "          out=\"$RUNNER_TEMP/claude-review-history.json\"\n" \
           "          gh api \"repos/$R/pulls/$PR/comments\" --paginate >> \"$out\" || true\n"
@@ -184,12 +171,10 @@ CASES = {
   # THE BACKSTOP. Every other assertion is a claim that the model cannot read a credential; these
   # are the ones that still hold if that claim is wrong.
   'a history fetch that swallows failure is refused (a partial file looks complete)' => [job(reviewed_step(history: HISTORY) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /failed history fetch is swallowed/],
-  'a posting step with no credential scan is refused' => [job(reviewed_step(posts: posts_step(scan: '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not scan the summary/],
-  'a scan placed AFTER the post is refused (it prevents nothing)' => [job(reviewed_step(posts: "      - name: Post the review summary\n        run: |\n          body=x\n          gh pr comment \"$PR\" --body-file \"$RUNNER_TEMP/claude-review-summary.md\"\n" + SCAN) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scans AFTER it posts/],
-  'a scan that omits the fine-grained token shape is refused' => [job(reviewed_step(posts: posts_step(scan: scan_without("github''_pat_"))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not cover github_pat/],
-  'a scan that omits the credential URL shape is refused' => [job(reviewed_step(posts: posts_step(scan: scan_without("x-access-''token:"))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /credential-URL shape is bare|does not cover x-access/],
-  'a scan that only warns is refused (the comment stays up)' => [job(reviewed_step(posts: posts_step(scan: SCAN.sub('exit 1', 'echo warn'))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /warns instead of failing/],
-  'a posting step that never re-reads inline comments is refused' => [job(reviewed_step(posts: posts_step(scan: SCAN.gsub(/^.*claude-review-inline\.json.*\n/, ''))) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not re-read the run's inline comments/],
+  # THE POSTING STEP, after the token filter was removed. These are what remains of its contract:
+  # the summary is posted, from the file the step was handed, and the inline re-read fails closed.
+  'a posting step that posts a literal path instead of the file is refused' => [job(reviewed_step(posts: POSTS.sub('--body-file "$body"', '--body-file /tmp/other.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not post the summary file by variable/],
+  'a posting step that swallows a failed inline fetch is refused' => [job(reviewed_step(posts: POSTS.sub('> "$NEW_INLINE"; then', '> "$NEW_INLINE" || true; then')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /swallowed/],
   # The detector's own positive control: no review step means it verified nothing, and must say so
   # rather than pass on a workflow that no longer has the step it is describing.
   'no review step at all is refused (detector matched nothing)' => [job(INLINE, perms: ['contents: read', 'statuses: write']), 1, /tool-surface detector matched nothing/]

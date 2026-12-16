@@ -172,57 +172,23 @@ else
     if posting.nil?
       fails << 'no step outside the model posts the summary file'
     else
-      # THE BACKSTOP. Everything above is a claim that the model cannot read a credential. This is
-      # the one assertion that still holds if that claim is wrong: text the model wrote is scanned
-      # for credential shapes before it becomes a public comment. It must grep before it posts, and
-      # it must fail rather than warn — a warning leaves the comment up.
+      # WHAT THIS STEP MUST DO NOW THAT THE TOKEN FILTER IS GONE. The filter was removed by
+      # decision after carrying two serious bugs — it published the credential it caught, then its
+      # return value was inverted — because shell logic inside YAML has no test. A filter returns in
+      # the redesign, as a script that is run by its tests. Asserting it here would only re-assert a
+      # thing that is deliberately absent, so this asserts the parts that stayed.
       run = posting['run'].to_s
-      shapes = run[/SHAPES=\(([\s\S]*?)\n\s*\)/, 1]
-      if shapes.nil?
-        fails << 'the posting step does not scan the summary for credential shapes'
-      else
-        # THE PATTERNS IT MUST COVER, in their split spelling (the halves keep this file out of its
-        # own scan).
-        %w[gh''s_ gh''p_ gh''o_ github''_pat_].each do |shape|
-          next if shapes.include?(shape)
-
-          fails << "the credential scan does not cover #{shape.gsub("''", '')} tokens"
-        end
-        # A SHAPE, NOT A BARE WORD: a review of this PR discusses the credential URL, and a bare
-        # the bare user name would fail every such review.
-        unless shapes.match?(/x-access-''token:\[\^@/)
-          fails << 'the credential-URL shape is bare, so it matches ordinary prose about credentials'
-        end
-      end
-
-      # LABELS, NEVER MATCHED TEXT. Actions logs are public, so echoing what matched publishes the
-      # credential the step just refused to post — the first version did exactly that under a
-      # comment claiming "named, not valued".
-      if run.match?(/grep\s+-Eo\s+"?\$\{?(PATTERNS|pattern)\b/) && !run.include?('wc -l')
-        fails << 'the credential scan echoes the matched text, which publishes it in a public log'
-      end
-      fails << 'the credential scan prints matched values instead of labels' if run.include?('sort -u | sed')
-
-      # FAIL CLOSED: a failed fetch leaves an empty file that passes the scan, so the one path this
-      # step cannot otherwise cover was silently unexamined.
-      if run.match?(/>\s*"\$NEW_INLINE"\s*\|\|\s*true/)
-        fails << 'a failed inline-comment fetch is swallowed, so the scan silently examines nothing'
-      end
-
       # A REAL COMMAND, not the word in a comment: the step's own prose mentions `gh pr comment`.
       fails << 'the posting step posts nothing, so the summary never reaches the PR' unless run.match?(/^\s*gh pr comment\s+"\$/)
-
-      # ORDER: the grep that decides must come before the post. Anchored on the grep, not on the
-      # word PATTERNS — an earlier version read its position in its own explanatory comment.
-      scan_at = run.index(/grep\s+-Eo\s+"?\$pattern/)
-      post_at = run.rindex(/^\s*gh pr comment/)
-      if scan_at && post_at && scan_at > post_at
-        fails << 'the posting step scans AFTER it posts, which cannot prevent anything'
+      # Only the file this step is handed may be posted, never a path from elsewhere.
+      unless run.match?(/--body-file\s+"\$body"/)
+        fails << 'the posting step does not post the summary file by variable'
       end
-
-      fails << 'the posting step warns instead of failing when a credential is found' unless run.include?('exit 1')
-      # Inline comments are posted by the model through the MCP tool, so a step cannot filter them
-      # on the way out. They must at least be re-read, or the only route left is unexamined.
+      # FAIL CLOSED on the inline re-read: `|| true` would leave an empty file that reads as
+      # "no comments", the one outcome that must not be silent.
+      if run.match?(/>\s*"\$NEW_INLINE"\s*\|\|\s*true/)
+        fails << 'a failed inline-comment fetch is swallowed, so the job cannot account for them'
+      end
       fails << 'the posting step does not re-read the run\'s inline comments' unless run.include?('claude-review-inline.json')
     end
 

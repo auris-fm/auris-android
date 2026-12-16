@@ -515,68 +515,21 @@ jobs:
             exit 1
           fi
 
-          # A BACKSTOP FOR AN ACCIDENTAL PASTE, NOT A LEAK CONTROL. The denies and the Write scope
-          # are the control; this catches the case where they are wrong or where the model pasted a
-          # credential by mistake. It does not catch a determined leak: base64 or a split string
-          # goes straight past a pattern match, and text the model writes goes out through more than
-          # one door (its inline comments are posted by the action, not by this step). A credential
-          # in a comment is not recoverable — published, indexed, archived — so an accidental paste
-          # is still worth one failed job.
-          #
-          # The shapes are the GitHub App token, the user tokens, a fine-grained token, and a
-          # credential URL of the form the action writes into `.git/config`. The last one is a
-          # SHAPE, not the bare words: a review of this very PR discusses it, and a bare match would
-          # fail every such review.
-          #
-          # Each pattern is written in two halves so this file does not trip the scan it describes:
-          # a scanner cannot tell a detector from a leak, and a workflow that fails on its own
-          # source is a workflow nobody can fix.
-          #
-          # LABELS, NEVER MATCHED TEXT. The first version printed what matched, under a comment
-          # claiming "named, not valued" — so a hit would have published into a PUBLIC log exactly
-          # the credential the step had just refused to post. Only the label and a count leave this
-          # block; the match itself is never expanded into an argument or written anywhere.
-          SHAPES=(
-            'app token:gh''s_[A-Za-z0-9]{16,}'
-            'user token:gh''p_[A-Za-z0-9]{16,}'
-            'oauth token:gh''o_[A-Za-z0-9]{16,}'
-            'fine-grained token:github''_pat_[A-Za-z0-9_]{16,}'
-            'credential url:x-access-''token:[^@[:space:]]{8,}@'
-          )
-          scan_file() {
-            local file="$1" label pattern count found=0
-            for shape in "${SHAPES[@]}"; do
-              label="${shape%%:*}"
-              pattern="${shape#*:}"
-              count=$(grep -Eo "$pattern" "$file" 2>/dev/null | wc -l | tr -d ' ')
-              if [ "$count" -gt 0 ]; then
-                echo "  matched ${label} (${count} occurrence(s))"
-                found=1
-              fi
-            done
-            return "$found"
-          }
+          # NO TOKEN FILTER HERE. It was tried and removed: it carried two serious bugs (it printed
+          # the credential it caught into a public log, then its return value was inverted so a
+          # clean summary was refused and a token summary was posted), and the logic has no test
+          # because it sat in YAML. A filter belongs in the redesign, as a script with tests that
+          # run it. What remains here is the part that never had a bug: the summary is a file, and
+          # only this step may post it.
 
-          if scan_file "$body"; then
-            echo "::error::the review summary contains a credential-shaped string. Refusing to post it, and failing the job: a comment cannot be unpublished."
-            exit 1
-          fi
-
-          # INLINE COMMENTS ARE POSTED BY THE MODEL, NOT BY THIS STEP, so the scan above cannot
-          # cover them. They are scanned after the fact instead: every inline comment this run
-          # created is re-read, and a credential in one fails the job. That does not unpublish it -
-          # nothing can - but it stops a head from being marked reviewed, and says so loudly.
-          #
-          # FAIL CLOSED. `|| true` here meant a failed fetch left an empty file that passed the
-          # scan, so the one path this step cannot otherwise cover was silently unexamined.
+          # INLINE COMMENTS ARE POSTED BY THE MODEL, so nothing here sees them on the way out.
+          # They are re-read afterwards so a head is not recorded as reviewed on the strength of a
+          # review the job could not account for. FAIL CLOSED: `|| true` here would leave an empty
+          # file that reads as "no comments", which is the one outcome that must not be silent.
           NEW_INLINE="$RUNNER_TEMP/claude-review-inline.json"
           if ! gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}/comments?per_page=100" --paginate \
                --jq '.[] | select(.created_at > env.CUTOFF) | {id, body}' > "$NEW_INLINE"; then
-            echo "::error::could not re-read this run's inline comments, so they cannot be scanned. Refusing to record a reviewed head."
-            exit 1
-          fi
-          if scan_file "$NEW_INLINE"; then
-            echo "::error::an inline review comment contains a credential-shaped string. It is already published and cannot be removed by this job: delete the comment and rotate the credential."
+            echo "::error::could not re-read this run's inline comments. Refusing to record a reviewed head."
             exit 1
           fi
 

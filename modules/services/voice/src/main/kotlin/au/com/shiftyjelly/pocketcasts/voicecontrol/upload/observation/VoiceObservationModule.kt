@@ -72,6 +72,7 @@ object VoiceObservationModule {
         queue: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.FolderQueue,
         settings: au.com.shiftyjelly.pocketcasts.preferences.Settings,
         wakeSink: dagger.Lazy<CollectionStartup>,
+        keptCounters: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.KeptRecordingCounters,
     ): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.RecordingPublisher = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.RecordingPublisher(
         queue = queue,
         // Real binary provenance: the record names the build that produced it.
@@ -79,7 +80,10 @@ object VoiceObservationModule {
         appBuild = { settings.getVersionCode().toString() },
         // THE PUBLISH WAKE (S4): a queued recording wakes the uploader to drain immediately.
         onPublished = { wakeSink.get().publishWake?.invoke() },
+        // The daily keep counter (core PR 331): charges each queued recording to its local day.
+        keptCounters = keptCounters,
     )
+
 
     @Provides
     @Singleton

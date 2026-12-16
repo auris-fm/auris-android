@@ -164,10 +164,11 @@ class SegmentObserver(
             Timber.i("voice-capture admission: declined (invalid-producer-size)")
             return null
         }
-        // The PER-CLIP CEILING binds BEFORE any allocation. It is a compiled constant now rather
-        // than a server-selected bound, but it still binds: spec §"Actual upload usage" keeps
-        // "at most 60,000 ms and 1,920,044 WAV bytes" per clip and calls these ceilings "not a
-        // reservation or a daily charge". 2 bytes/sample, same accounting the sink uses.
+        // The RETENTION CEILING binds BEFORE any allocation. It is a compiled constant now rather
+        // than a server-selected bound, and it bounds what the pipeline may retain (prefix
+        // included). The KEPT clip is smaller: publication trims to speech onset and discards
+        // speech beyond 5 seconds before anything is written (core PR 331). 2 bytes/sample, same
+        // accounting the sink uses.
         // 44-byte WAV header INCLUDED: MAX_CLIP_BYTES is an encoded-WAV bound.
         if (producerSize.toLong() * 2L + 44L > ContributionCeilings.MAX_CLIP_BYTES) {
             Timber.i("voice-capture admission: declined (oversized)")

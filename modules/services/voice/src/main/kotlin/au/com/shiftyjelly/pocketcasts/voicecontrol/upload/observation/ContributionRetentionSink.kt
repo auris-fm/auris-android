@@ -120,6 +120,8 @@ class RetainedCandidate internal constructor(
 ) {
     var pcm: ShortArray? = null
     var sampleRateHz: Int = 16000
+    /** The frozen speech-onset index within [pcm] (see [SealedCapture.speechOnsetSample]). */
+    var speechOnsetSample: Int = 0
     var wakeState: SegmentObservation.WakeState = SegmentObservation.WakeState.NotDetected
     var wakeMeasurement: SegmentObservation.WakeMeasurement? = null
     var outcome: CollectionOutcome? = null
@@ -518,6 +520,7 @@ open class ContributionRetentionSink(
                 sampleRateHz = observation.sampleRateHz
                 wakeState = observation.wakeState
                 wakeMeasurement = observation.wakeMeasurement
+                speechOnsetSample = observation.speechOnsetSample
                 bytesCharged = fullBytes
                 incrementalSamplesAccounted = fullSamples.toLong()
             }
@@ -539,6 +542,7 @@ open class ContributionRetentionSink(
             sampleRateHz = observation.sampleRateHz
             wakeState = observation.wakeState
             wakeMeasurement = observation.wakeMeasurement
+            speechOnsetSample = observation.speechOnsetSample
             bytesCharged = fullBytes
         }
         val completedAtMs = nowMs() // REAL completion time: frozen under this lock
@@ -682,6 +686,7 @@ open class ContributionRetentionSink(
         sampleRateHz = candidate.sampleRateHz,
         wakeState = candidate.wakeState,
         wakeMeasurement = candidate.wakeMeasurement,
+        speechOnsetSample = candidate.speechOnsetSample,
         outcome = candidate.outcome,
         stageHistory = candidate.stageOutcomes.toList(),
         translation = candidate.translation,

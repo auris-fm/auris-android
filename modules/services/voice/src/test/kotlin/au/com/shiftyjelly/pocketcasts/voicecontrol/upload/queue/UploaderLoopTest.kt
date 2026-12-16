@@ -11,7 +11,7 @@ class UploaderLoopTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private fun queue() = FolderQueue(tmp.newFolder("q"), 32, {})
+    private fun queue() = FolderQueue(tmp.newFolder("q"))
 
     private fun publish(q: FolderQueue, id: String, now: Long = 1_000L) = q.publish(id, { it.writeBytes(byteArrayOf(1)) }, "{}".toByteArray(), now)
 

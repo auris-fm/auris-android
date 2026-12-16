@@ -26,6 +26,8 @@ class RecordingPublisher(
     private val appBuild: () -> String,
     private val platform: String = "android",
     private val conversionVersion: Int = 1,
+    /** The daily keep counter (core PR 331): at most 20 kept per device-local day. */
+    private val keptCounters: KeptRecordingCounters,
     /** Called after a recording was actually queued: the uploader's publish wake. */
     private val onPublished: () -> Unit = {},
 ) {
@@ -39,7 +41,19 @@ class RecordingPublisher(
     fun publish(sealed: SealedCapture): Boolean {
         val pcm = sealed.pcm
         if (pcm.isEmpty()) return false
-        if (pcm.size > MAX_SAMPLES) return false
+        // Wake-only sharing (core PR 331): every discard below happens on the phone, before
+        // anything is written. A discard is silent to the queue; only the log records it.
+        if (!wakeDetected(sealed)) return false
+        if (rejectedBySignalFilter(sealed)) return false
+        // The route check is one predicate (see [RouteShareRule]); Android identifies no car.
+        if (!RouteShareRule.isShareable(sealed.context.routeClass)) return false
+        // The record keeps only audio from speech onset; the pre-speech prefix is dropped here.
+        val onset = sealed.speechOnsetSample.coerceIn(0, pcm.size)
+        val speech = pcm.copyOfRange(onset, pcm.size)
+        // A segment whose spoken part exceeds 5 seconds is not kept; it is never truncated.
+        if (speech.size > MAX_SAMPLES) return false
+        // The daily limit bounds the queue; the 21st recording of the day is discarded.
+        if (keptCounters.keptToday() >= DAILY_KEEP_LIMIT) return false
         // The account and epoch are required record fields, and they are what makes a recording
         // attributable: a capture without them cannot be sent, and certainly cannot be owned.
         val authority = sealed.context.issuedAuthority ?: return false
@@ -52,15 +66,14 @@ class RecordingPublisher(
         // honestly, so it is not published at all rather than sent to be discarded.
         val sampleRate = sealed.sampleRateHz
         if (sampleRate != SERVER_SAMPLE_RATE_HZ) return false
-        val byteCount = WAV_HEADER_BYTES + pcm.size * 2L
+        val byteCount = WAV_HEADER_BYTES + speech.size * 2L
         val audio = AudioDescription(
             byteCount = byteCount,
             sampleRateHz = sampleRate,
             channels = 1,
-            retainedSamples = pcm.size.toLong(),
+            retainedSamples = speech.size.toLong(),
             originalFormat = "pcm_s16le",
             conversionVersion = conversionVersion,
-            truncated = false,
         )
 
         val record = PlainRecord(
@@ -85,15 +98,35 @@ class RecordingPublisher(
             if (metadata.size > PlainRecord.MAX_METADATA_BYTES) return@runCatching false
             queue.publish(
                 captureId = sealed.captureId.toString(),
-                audioWriter = { file -> writeWav(file, pcm, sampleRate) },
+                audioWriter = { file -> writeWav(file, speech, sampleRate) },
                 metadataBytes = metadata,
             ) != null
         }.getOrDefault(false)
         // THE PUBLISH WAKE: new work exists, so the
         // uploader drains now instead of waiting for the next poll — there is no next poll.
         if (queued) onPublished()
+        // A queued recording is a kept recording: it charges today's count. A drop above never
+        // reaches this line, so discards are never counted as keeps.
+        if (queued) keptCounters.recordKeep()
         return queued
     }
+
+    /**
+     * Sharing keeps only wake-word commands: the detector must have answered `detected`. A
+     * rejected segment, a detector failure and an unmeasured capture all fail this gate — a
+     * grace follow-up has no detection of its own and is discarded with the wake-negatives.
+     */
+    private fun wakeDetected(sealed: SealedCapture): Boolean {
+        val measurement = sealed.wakeMeasurement ?: return false
+        return sealed.wakeState == SegmentObservation.WakeState.Detected &&
+            measurement.score != null
+    }
+
+    /** The signal filter's recorded overlap refusal discards echo-contaminated segments. */
+    private fun rejectedBySignalFilter(sealed: SealedCapture): Boolean =
+        (sealed.stageHistory + listOfNotNull(sealed.outcome))
+            .filterIsInstance<CollectionOutcome.NotCollected>()
+            .any { it.reason == REASON_BLEED }
 
     private fun modelsOf(sealed: SealedCapture): List<Pair<String, au.com.shiftyjelly.pocketcasts.voicecontrol.upload.record2.ModelRef>> = listOfNotNull(
         sealed.asrInvocationModel?.let { "asr" to it.asRecordRef() },
@@ -375,8 +408,11 @@ class RecordingPublisher(
 
         const val WAV_HEADER_BYTES = 44L
 
-        /** 60 seconds at 16 kHz, the spec's bound on a retained segment. */
-        const val MAX_SAMPLES = 60 * 16_000
+        /** 5 seconds of speech at 16 kHz, the spec's bound on a kept segment (never truncated). */
+        const val MAX_SAMPLES = 5 * 16_000
+
+        /** Recordings kept per device-local day; the 21st is discarded before anything is written. */
+        const val DAILY_KEEP_LIMIT = 20
     }
 }
 

@@ -164,6 +164,15 @@ if [ "$steps_total" -gt 0 ] && [ "$steps_total" = "$steps_docker" ]; then
 else
   FAIL=$((FAIL+1)); echo "FAIL: $steps_docker of $steps_total steps declare the docker plugin (a native step runs on the bare agent)"
 fi
+# As the agent's user, not root: the checkout outlives the job on a persistent agent, and
+# root-owned build outputs make the next checkout's `git clean` exit 128 (BK 535).
+docker_blocks="$(grep -c '^      - docker#' "$DIR/.buildkite/pipeline.hosted.yml")"
+uid_lines="$(grep -c '^          propagate-uid-gid: true' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$uid_lines" ]; then
+  PASS=$((PASS+1)); echo "ok: every container runs as the agent's user (propagate-uid-gid)"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: $uid_lines of $docker_blocks containers propagate uid/gid (root-owned outputs break git clean)"
+fi
 if grep -qE 'image: "ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
   PASS=$((PASS+1)); echo "ok: the image is digest-pinned"
 else

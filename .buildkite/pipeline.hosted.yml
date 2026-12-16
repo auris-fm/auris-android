@@ -53,6 +53,10 @@ steps:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # Run as the agent's user, not root: on a persistent agent the checkout survives the
+          # job, and root-owned build outputs inside it make the next checkout's `git clean`
+          # die with permission denied (BK 535: every step exit 128 on the clean, not the clone).
+          propagate-uid-gid: true
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
@@ -76,6 +80,10 @@ steps:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # Run as the agent's user, not root: on a persistent agent the checkout survives the
+          # job, and root-owned build outputs inside it make the next checkout's `git clean`
+          # die with permission denied (BK 535: every step exit 128 on the clean, not the clone).
+          propagate-uid-gid: true
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
@@ -97,6 +105,10 @@ steps:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # Run as the agent's user, not root: on a persistent agent the checkout survives the
+          # job, and root-owned build outputs inside it make the next checkout's `git clean`
+          # die with permission denied (BK 535: every step exit 128 on the clean, not the clone).
+          propagate-uid-gid: true
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
@@ -124,6 +136,10 @@ steps:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # Run as the agent's user, not root: on a persistent agent the checkout survives the
+          # job, and root-owned build outputs inside it make the next checkout's `git clean`
+          # die with permission denied (BK 535: every step exit 128 on the clean, not the clone).
+          propagate-uid-gid: true
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:
@@ -146,6 +162,10 @@ steps:
       - docker#v5.12.0:
           image: "ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31"
           workdir: /app
+          # Run as the agent's user, not root: on a persistent agent the checkout survives the
+          # job, and root-owned build outputs inside it make the next checkout's `git clean`
+          # die with permission denied (BK 535: every step exit 128 on the clean, not the clone).
+          propagate-uid-gid: true
           # The docker plugin does not inherit the pipeline env block: ANDROID_HOME must be
           # passed per container or hosted-gradle.sh's set -u aborts before anything runs.
           environment:

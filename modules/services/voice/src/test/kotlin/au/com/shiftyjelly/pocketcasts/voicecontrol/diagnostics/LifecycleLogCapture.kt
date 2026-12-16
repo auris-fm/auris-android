@@ -22,4 +22,7 @@ class LifecycleLogCapture : AutoCloseable {
         directory.deleteRecursively()
     }
     private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
+
+    /** Barrier through the writer with a runaway guard, for tests that must observe a drain. */
+    fun awaitDrained() = runBlocking { withTimeout(30_000) { VoiceLifecycleDiagnostics.flushForTest() } }
 }

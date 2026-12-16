@@ -1830,15 +1830,20 @@ class AudioFeedbackRendererTest {
         .get(player) as android.media.AudioTrack?
 
     /**
-     * Waits for a captured diagnostics line, so the assertion cannot pass vacuously.
+     * Waits for a captured diagnostics line: flush-barrier poll under a generous guard.
      *
-     * The events the tests look for are all recorded BEFORE the call under test returns, so the
-     * only thing left to wait for is the diagnostics queue draining into LogBuffer — and the
-     * capture's flush is a barrier through the actual writer, which makes that deterministic.
-     * A tight wall-clock timeout around a polling loop is not: on a cold, loaded CI box the
-     * queue's backlog can outlast five seconds of real time with every event already recorded
-     * (BK 541's voice step), a timeout on evidence that was never late. The bound stays as a
-     * runaway guard, generous because its only legitimate consumer is a wedged writer.
+     * Two kinds of awaited event live here, and neither is served by a tight wall clock:
+     * - Synchronously recorded ones (the cancellation drop at the cancel site) are in the
+     *   queue before the call under test returns; the capture's flush is a barrier through
+     *   the actual writer (entries processed in order), so ONE flush makes them readable.
+     * - Asynchronously produced ones (a gated render body's submission) are recorded by a
+     *   coroutine the test releases mid-test, so no flush after the call can guarantee them;
+     *   only waiting can. That is why the poll loop stays: each iteration passes through the
+     *   flush barrier, so it is never blind spinning, and a slow box only stretches the wait —
+     *   BK 541's voice step timed out on five seconds of evidence that was never late.
+     *
+     * The deadline is a runaway guard for an event that was genuinely never recorded, not the
+     * mechanism; if it fires, the assertion names the missing line and what was captured.
      */
     private fun awaitLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,

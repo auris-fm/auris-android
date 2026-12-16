@@ -748,11 +748,10 @@ kill "$RESUME_SERVER" 2>/dev/null || true
 DIGEST_PORT_FILE="$WORK/digest.port"
 DIGEST_PAYLOAD="$WORK/digest.payload"
 head -c 200000 /dev/urandom > "$DIGEST_PAYLOAD"
-python3 - "$WORK" "$DIGEST_PAYLOAD" "$REPO" <<'PY' &
+python3 - "$WORK" "$DIGEST_PAYLOAD" "$REPO/$REL" <<'PY' &
 import hashlib, http.server, os, socketserver, sys, threading
-work, payload_path, repo = sys.argv[1], sys.argv[2], sys.argv[3]
+work, payload_path, artifact = sys.argv[1], sys.argv[2], sys.argv[3]
 payload = open(payload_path, 'rb').read()
-artifact = os.path.join(repo, 'org/robolectric/android-all-instrumented/15-robolectric-14663667-2-i7/android-all-instrumented-15-robolectric-14663667-2-i7')
 state = {"jar_hits": 0, "digest_hits": 0, "served_full": 0}
 lock = threading.Lock()
 def serve_file(self, path):
@@ -783,6 +782,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 # The digest fetch itself fails once, after the jar is already complete on disk.
                 self.send_response(500); self.send_header("Content-Length", "0"); self.end_headers()
                 return
+            serve_file(self, self.path); return
+        # Pom transfers and the pom's digest come before the jar counter: a pom download must not
+        # count as "the jar served in full", or ranged-after-complete stops meaning what it says.
+        if not self.path.endswith('.jar'):
             serve_file(self, self.path); return
         rng = self.headers.get('Range')
         with lock:

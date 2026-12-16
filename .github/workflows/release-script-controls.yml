@@ -127,6 +127,13 @@ jobs:
         name: Tests-ran guard control
         run: bash .buildkite/scripts/assert-tests-ran.test.sh
 
+      # BK 577: the seed wrote to ROBOLECTRIC_M2_DIR and Robolectric read $HOME/.m2, so every
+      # Robolectric class on linux-la fell back to a blocked network fetch. This runs the link
+      # block out of the two step scripts themselves.
+      - if: steps.scope.outputs.run == 'true'
+        name: Robolectric home-link control
+        run: bash .buildkite/scripts/robolectric-home-link.test.sh
+
       - if: steps.scope.outputs.run == 'true'
         name: Lint gate control
         run: bash .github/scripts/lint-gate.test.sh

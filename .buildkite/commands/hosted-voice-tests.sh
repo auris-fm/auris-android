@@ -18,6 +18,7 @@ set +e
 # Marks the start of this step's Gradle run: only test reports newer than this count as
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
+trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
 bash .buildkite/commands/hosted-gradle.sh :modules:services:voice:testDebugUnitTest --info 2>&1 | tee voice-test-output.log
 suite_rc=$?
 set -e

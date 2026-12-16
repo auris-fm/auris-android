@@ -305,7 +305,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
         val deviceId = captureRoutedDeviceId?.invoke() ?: return false
         val device = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.id == deviceId } ?: return false
-        return RouteShareRule.isShareable(device.type, bluetoothDeviceClass = null)
+        return RouteShareRule.isShareable(device.type)
     }
 
     /** The injected enumeration when present, otherwise the platform's. */

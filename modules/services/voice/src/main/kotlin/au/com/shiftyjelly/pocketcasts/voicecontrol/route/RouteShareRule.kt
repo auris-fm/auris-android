@@ -16,12 +16,8 @@ import android.media.AudioDeviceInfo
  */
 object RouteShareRule {
 
-    /**
-     * True when the input device is identified as headphones or a headset for sharing. The
-     * [bluetoothDeviceClass] parameter is kept for a future permission PR; today no Bluetooth
-     * input is shareable, so it is deliberately ignored.
-     */
-    fun isShareable(deviceType: Int, @Suppress("UNUSED_PARAMETER") bluetoothDeviceClass: Int?): Boolean = when (deviceType) {
+    /** True when the input device is identified as headphones or a headset for sharing. */
+    fun isShareable(deviceType: Int): Boolean = when (deviceType) {
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> true
         else -> false
     }

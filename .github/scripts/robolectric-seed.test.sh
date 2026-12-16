@@ -199,21 +199,6 @@ cp "$REPO/$REL.pom" "$REPO/$REL.pom.sha512" "$REPO/$REL.jar.sha512" "$SWREPO/$(d
 # Same length as the real jar, different bytes: a resume would see a "complete" file.
 dd if=/dev/zero of="$SWREPO/$REL.jar" bs=1 count="$(wc -c < "$REPO/$REL.jar" | tr -d ' ')" 2>/dev/null
 echo "--- serving corrupt payload of the true length" >&2
-# Replace it with the real jar once the first request has been served.
-GOODJAR="$(mktemp)"
-cp "$REPO/$REL.jar" "$GOODJAR"
-(
-  for _ in $(seq 1 200); do
-    if [ -s "$WORK/m2-switch.switched" ]; then
-      cp "$GOODJAR" "$SWREPO/$REL.jar"
-      break
-    fi
-    sleep 0.05
-  done
-) &
-SWITCHER=$!
-# A wrapper curl refuses the corrupt bytes: the second request for the jar serves the real file.
-# (Implemented by swapping the file after the first failed verification, which the script logs.)
 M2="$WORK/m2-switch"
 ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$SWREPO" ROBOLECTRIC_SEED_ATTEMPTS=3 \
   bash "$SEED" > "$WORK/switch.out" 2>&1 &
@@ -223,10 +208,8 @@ for _ in $(seq 1 400); do
   grep -q "SHA-512 mismatch" "$WORK/switch.out" 2>/dev/null && break
   sleep 0.05
 done
-cp "$GOODJAR" "$SWREPO/$REL.jar"
-: > "$WORK/m2-switch.switched"
+cp "$REPO/$REL.jar" "$SWREPO/$REL.jar"
 wait "$SEEDPID"; SWST=$?
-kill "$SWITCHER" 2>/dev/null
 if [ "$SWST" = 0 ] && [ -s "$M2/$REL.jar" ]; then
   ok "a corrupt-then-good transfer seeds the jar on a later attempt"
 else
@@ -638,6 +621,7 @@ class H(socketserver.BaseRequestHandler):
         except Exception:
             return
         if path.endswith('.jar'):
+            open(work + '/stall.served', 'w').write(path)
             self.request.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 104857600\r\n\r\n' + b'x' * 2048)
             time.sleep(600)          # connection open, bytes stopped: the stall
         else:
@@ -650,7 +634,10 @@ srv.serve_forever()
 PY
 STALL_SERVER=$!
 for i in $(seq 1 50); do [ -s "$STALL_PORT_FILE" ] && break; sleep 0.2; done
-STALL_PORT="$(cat "$STALL_PORT_FILE")"
+STALL_PORT="$(cat "$STALL_PORT_FILE" 2>/dev/null)"
+# A missing port means the server never came up; curl against an empty port would fail instantly
+# and every check below would pass for the wrong reason.
+[ -n "$STALL_PORT" ] || { bad "the stall server never wrote its port"; STALL_PORT=1; }
 M2="$WORK/m2-stall"
 START="$(date +%s)"
 GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
@@ -664,6 +651,10 @@ ELAPSED=$((END - START))
 check_nonzero "a stalling download fails the seed" $RC
 if [ "$ELAPSED" -lt 120 ]; then ok "the stall is bounded by the speed floor (${ELAPSED}s, far under the 600s max-time)"; else bad "the stall held for ${ELAPSED}s -- the speed floor is not bounding"; fi
 grep -q "attempt 1/" "$WORK/stall.out" && ok "the stalled fetch is reported as a named attempt" || bad "the stall failure is not reported as a fetch attempt"
+# The control must prove a stall really happened: the server saw the jar request and then hung.
+[ -s "$WORK/stall.served" ] \
+  && ok "the server received the jar request before stalling" \
+  || bad "the server never received the jar request: the case did not exercise a stall"
 kill "$STALL_SERVER" 2>/dev/null || true
 
 # 10. A TIMED-OUT ATTEMPT RESUMES. A slow proxy cannot deliver a large jar inside one --max-time; the
@@ -767,16 +758,12 @@ class H(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     def log_message(self, *a): pass
     def do_GET(self):
-        if self.path.endswith('.sha512'):
-            # Only the JAR's digest fails, once. The POM's digest is a separate artifact and must
-            # succeed, or the run would fail for a reason unrelated to what this case tests.
-            is_jar_digest = 'android-all' in self.path
+        if self.path.endswith('.jar.sha512'):
+            # The JAR's digest fails, once per retry exhaustion: curl --retry retries inside one
+            # invocation, so a single failure never reaches our loop.
             with lock:
                 state["digest_hits"] += 1
-                # Fail every jar digest until the first SUCCESSFUL jar-digest request would follow.
-                # curl --retry retries inside one invocation, so a single failure never reaches our
-                # loop; two consecutive failures make curl's own retries exhaust too.
-                first = is_jar_digest and state["digest_hits"] <= 4
+                first = state["digest_hits"] <= 4
             if first:
                 # The digest fetch itself fails once, after the jar is already complete on disk.
                 self.send_response(500); self.send_header("Content-Length", "0"); self.end_headers()

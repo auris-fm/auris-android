@@ -1,30 +1,20 @@
 #!/bin/bash
-# Upload-time queue routing for the PR-test pipeline.
+# Upload-time source for the hosted Android pipeline.
 #
-# Buildkite's upload-from-source step points at this script (console setting), which
-# emits pipeline.hosted.yml on stdout for `buildkite-agent pipeline upload`. On a
-# `gh-readonly-queue/*` merge-queue branch it injects an `agents: queue:
-# auris-android-merge` override into every step, so a queued PR runs on the dedicated
-# agent and never waits behind a long PR build on the single main-queue slot (GitHub
-# drops queue entries that go quiet). Labels, keys and commands are untouched, so the
-# commit statuses the merge-queue ruleset points at are identical on both queues.
-# Steps without their own agents inherit the file's top-level default; the injected
-# block overrides it. Only a stdlib python3 is used, no PyYAML.
+# Buildkite's upload-from-source step points at this script (console setting), which emits
+# pipeline.hosted.yml on stdout for `buildkite-agent pipeline upload`.
+#
+# IT NO LONGER ROUTES ANYTHING. It used to inject `agents: queue: auris-android-merge` on
+# `gh-readonly-queue/*` branches, sending merge-queue builds to the Mac mini. Every step now
+# carries a Docker plugin whose image and mounts exist only on the linux-la box, so a queue build
+# there would fail on the first `docker` call -- and a merge queue that tests a different
+# environment from the PR is not testing the PR. Merge-queue builds run on la-ci like everything
+# else, and this script's only remaining job is to be the seam where routing would go.
+#
+# Kept as a script rather than pointed straight at the YAML because the console setting is the
+# only place routing can be reintroduced, and a passthrough with a test is cheaper than an
+# unwritten rule that nobody checks.
 
 set -euo pipefail
-command -v python3 >/dev/null || { echo "python3 required for upload-pipeline.sh" >&2; exit 1; }
 DIR="$(cd "$(dirname "$0")" && pwd)"
-BRANCH="${BUILDKITE_BRANCH:-}"
-
-exec python3 - "$BRANCH" "$DIR/pipeline.hosted.yml" <<'PY'
-import re, sys
-
-branch, path = sys.argv[1], sys.argv[2]
-merge = re.match(r"^gh-readonly-queue/", branch) is not None
-
-with open(path) as f:
-    for line in f:
-        sys.stdout.write(line)
-        if merge and re.match(r"^  - label: ", line):
-            sys.stdout.write("    agents:\n      queue: auris-android-merge\n")
-PY
+cat "$DIR/pipeline.hosted.yml"

@@ -454,7 +454,7 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   native_tasks = /bundleRelease|assembleRelease|externalNativeBuild|configureCMake|assembleDebug/
   offenders = []
   Dir.glob(File.join(root, ".github/workflows/*.yml")).sort.each do |wf|
-    y = YAML.load_file(wf)
+    y = YAML.load_file(wf, aliases: true)
     (y["jobs"] || {}).each do |job, spec|
       runs = (spec["steps"] || []).map { |s| s["run"].to_s }.join("\n")
       next unless runs.match?(native_tasks)
@@ -467,10 +467,10 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   # the inherited upstream pipeline targets Automattic's agents and secrets, not this runner.
   # linux-la is the PR-test pipeline's queue (docker on la-ci); auris-android the mini's.
   Dir.glob(File.join(root, ".buildkite/*.yml")).sort.each do |pl|
-    y0 = YAML.load_file(pl)
+    y0 = YAML.load_file(pl, aliases: true)
     queue = (y0["agents"] || {})["queue"].to_s
     next unless %w[auris-android linux-la].include?(queue)
-    y = YAML.load_file(pl)
+    y = YAML.load_file(pl, aliases: true)
     steps = (y["steps"] || []).flat_map { |s| s.is_a?(Hash) ? [s, *(s["group"] && s["steps"] || [])] : [] }
     steps.each do |s|
       cmd = s["command"].to_s

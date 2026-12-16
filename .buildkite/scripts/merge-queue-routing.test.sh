@@ -15,9 +15,10 @@ check() { if [ "$2" = 0 ]; then echo "ok: $1"; else echo "FAIL: $1"; fails=$((fa
 
 KEYS="voice-tests androidtest-compile all-module-tests lint cloud-transport-tests"
 
+WORK_upload="$(mktemp -d)" || exit 1
 PR_OUT="$(mktemp)" || exit 1
 Q_OUT="$(mktemp)" || exit 1
-trap 'rm -f "$PR_OUT" "$Q_OUT"' EXIT
+trap 'rm -rf "$PR_OUT" "$Q_OUT" "$WORK_upload"' EXIT
 BUILDKITE_BRANCH="pull/197" bash "$DIR/../upload-pipeline.sh" > "$PR_OUT"
 BUILDKITE_BRANCH="gh-readonly-queue/main/abcdef1" bash "$DIR/../upload-pipeline.sh" > "$Q_OUT"
 
@@ -56,23 +57,70 @@ sys.exit(0)
 PY
 check "every hosted step has a timeout_in_minutes" $?
 
-# override on a queue branch: every step on the merge queue
-[ "$(grep "queue: auris-android-merge" $Q_OUT | grep -vc "^[[:space:]]*#")" = 5 ]
-check "queue branch: all five steps on auris-android-merge" $?
+# THE POINT OF THIS FILE NOW: a merge-queue build must get exactly what a PR build gets.
+# It used to be routed to a different agent, which was safe while every step was plain Gradle
+# and is not safe now that each step names a Docker image and mounts that exist only on la-ci.
+# A queue build on another box would fail at the first `docker` call, and a queue that tests a
+# different environment is not testing the PR.
+diff $PR_OUT "$Q_OUT" >/dev/null
+check "queue branch: output is byte-identical to the PR branch's pipeline" $?
+
 [ "$(grep -c "queue: linux-la$" $Q_OUT)" = 1 ]
-check "queue branch: only the top-level default remains on linux-la" $?
-for key in $KEYS; do
-  [ "$(grep -c "key: $key\$" $Q_OUT)" = 1 ]; check "queue branch: $key appears exactly once" $?
-  # the injected block lands between the step's label and its key line, so track
-  # per-step: reset on each label, remember a merge override, check at the key
-  awk -v key="$key" '
-    /^[ ]*- label: /{seenmerge = 0}
-    /auris-android-merge/{seenmerge = 1}
-    $0 ~ "key: " key "$"{if (seenmerge) found = 1}
-    END{exit found ? 0 : 1}
-  ' $Q_OUT
-  check "queue branch: $key's step carries the auris-android-merge override" $?
-done
+check "queue branch: the one queue is la-ci's, same as PR builds" $?
+# The header comment names the queue it no longer uses, so only code is checked.
+! awk '/^set -euo/{c=1} c' "$DIR/../upload-pipeline.sh" | grep -q "auris-android-merge"
+check "no merge-queue override survives anywhere in the uploader" $?
+
+# Each step must reach the same runner with the same container. This is what the old test could
+# not see: it counted `queue:` lines, so steps carrying a la-ci-local image onto another agent
+# passed it.
+python3 - "$PR_OUT" "$Q_OUT" <<'PY2'
+import sys, re
+def steps(path):
+    out, cur = [], None
+    for line in open(path).read().splitlines():
+        if re.match(r"^  - label: ", line):
+            cur = {"label": line.split("label:", 1)[1].strip().strip('"')}
+            out.append(cur)
+        elif cur is not None:
+            m = re.match(r"^    (?:image|plugins|queue):", line)
+            if m:
+                cur.setdefault("keys", []).append(line)
+    return out
+pr, q = steps(sys.argv[1]), steps(sys.argv[2])
+if [s["label"] for s in pr] != [s["label"] for s in q]:
+    print("step labels differ between PR and queue builds"); sys.exit(1)
+bad = [a["label"] for a, b in zip(pr, q) if a.get("keys") != b.get("keys")]
+if bad:
+    print("steps with a different queue/image on the queue branch: " + ", ".join(bad)); sys.exit(1)
+sys.exit(0)
+PY2
+check "queue branch: every step has the same queue and image as on a PR" $?
+
+# MUTATION: if anything along the upload path reintroduces a per-branch override, the identity
+# check above must go red. This proves it discriminates rather than comparing a file to itself.
+# Written out rather than sed-edited, because the mutation has to keep resolving
+# pipeline.hosted.yml from the real repo. Only what it emits for a queue branch changes.
+MUT="$WORK_upload/mutated.sh"
+{
+  cat <<MUTSH
+#!/bin/bash
+set -euo pipefail
+DIR="$DIR/.."
+if [[ "\${BUILDKITE_BRANCH:-}" == gh-readonly-queue/* ]]; then
+  printf '    agents:\\n      queue: auris-android-merge\\n'
+fi
+cat "\$DIR/pipeline.hosted.yml"
+MUTSH
+} > "$MUT"
+if BUILDKITE_BRANCH="gh-readonly-queue/main/abcdef1" bash "$MUT" > "$Q_OUT.mut" 2>"$WORK_upload/mut.err" \
+   && ! diff -q "$PR_OUT" "$Q_OUT.mut" >/dev/null; then
+  check "mutation: a reintroduced per-branch override is visible" 0
+else
+  check "mutation: a reintroduced per-branch override is visible" 1
+  sed -n 1,3p "$WORK_upload/mut.err" >&2
+fi
+rm -f "$MUT" "$Q_OUT.mut"
 
 # labels and commands identical between the two generations
 for f in label command; do

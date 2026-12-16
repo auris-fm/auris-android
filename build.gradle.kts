@@ -378,11 +378,26 @@ subprojects {
         }
     }
 
+    // The account session token only ever goes to a fixed Auris origin. A build type can add its
+    // own (a local gateway for a debug run); the type it is derived from still decides whether the
+    // shipping origin is on the list, so a debug override can widen it without ever narrowing it.
+    val aurisTokenOrigins = listOf("https://api.auris.fm")
+    val debugAurisTokenOrigins = aurisTokenOrigins + "https://api-staging.auris.fm"
+
+    // A plain http origin, never shipped: the token-scope tests bind MockWebServer to it, so the
+    // positive case exercises the shipped decision instead of a test-only branch. Port collisions
+    // surface as a test failure, not as a silent pass.
+    val testAurisTokenOrigin = "http://127.0.0.1:${providers.gradleProperty("aurisTokenTestPort").orNull ?: "38999"}"
+
     plugins.withType<LibraryPlugin>().configureEach {
         configure<LibraryExtension> {
             buildTypes {
+                debug {
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${(debugAurisTokenOrigins + testAurisTokenOrigin).joinToString(",")}\"")
+                }
                 named("release") {
                     isMinifyEnabled = false
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
                 }
             }
         }

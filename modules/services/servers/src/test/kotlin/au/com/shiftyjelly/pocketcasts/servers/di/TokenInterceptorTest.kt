@@ -2,7 +2,7 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.accounts.AuthenticatorException
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
 import au.com.shiftyjelly.pocketcasts.servers.sync.getAccessTokenBlocking
@@ -12,6 +12,7 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.util.ArrayDeque
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
-import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -38,8 +39,15 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class TokenInterceptorTest {
+    // Bound to the origin the debug build lists, so these tests exercise the shipped host decision.
+    private val mockOrigin = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").first { it.startsWith("http://127.0.0.1:") }
+
     @get:Rule
-    val server = MockWebServer()
+    val server = MockWebServer().apply {
+        start(InetAddress.getByName("127.0.0.1"), mockOrigin.substringAfterLast(':').toInt())
+    }
+
+    private fun url(path: String) = ("http://127.0.0.1:${server.port}$path").toHttpUrl()
 
     @get:Rule
     val featureFlagRule = InMemoryFeatureFlagRule()
@@ -50,7 +58,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -64,7 +72,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/security/token")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/security/token")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -81,7 +89,7 @@ class TokenInterceptorTest {
         server.enqueue(MockResponse())
 
         val exception = assertThrows(IOException::class.java) {
-            client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute()
+            client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute()
         }
         assertTrue(exception.cause is RefreshTokenExpiredException)
         assertEquals(1, tokenHandler.getAccessTokenCalls)
@@ -94,7 +102,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -114,7 +122,7 @@ class TokenInterceptorTest {
         server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
 
         val exception = assertThrows(IOException::class.java) {
-            client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute()
+            client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute()
         }
         assertTrue(exception.cause is RefreshTokenExpiredException)
 
@@ -135,7 +143,7 @@ class TokenInterceptorTest {
         server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -202,7 +210,7 @@ class TokenInterceptorTest {
             .build()
         val failure = CompletableFuture<IOException>()
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).enqueue(
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).enqueue(
             object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     failure.complete(e)
@@ -223,24 +231,10 @@ class TokenInterceptorTest {
     }
 
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
-        // The server under test stands in for the Auris API host: only requests to it may carry the token.
+        // The test build lists the mock server's origin, so requests to it are Auris API requests.
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler, ApiHostGatewayUrlProvider(server.url("/"))))
+            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler))
             .build()
-    }
-
-    private class ApiHostGatewayUrlProvider(private val apiUrl: HttpUrl) : GatewayUrlProvider {
-        override fun configuredGatewayUrl() = apiUrl.toString()
-        override fun isDirectUpstreamForced() = false
-        override fun isCutoverActive() = true
-        override fun serverMainUrl() = apiUrl.toString()
-        override fun serverApiUrl() = apiUrl.toString()
-        override fun serverCacheUrl() = apiUrl.toString()
-        override fun serverStaticUrl() = apiUrl.toString()
-        override fun serverSharingUrl() = apiUrl.toString()
-        override fun serverListUrl() = apiUrl.toString()
-        override fun searchApiUrl() = apiUrl.toString()
-        override fun webFeedsApiUrl() = apiUrl.toString()
     }
 
     private class FakeTokenHandler(

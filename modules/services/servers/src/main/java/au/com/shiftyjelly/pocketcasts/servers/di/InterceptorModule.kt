@@ -27,7 +27,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.net.HttpURLConnection
 import kotlin.time.Duration.Companion.minutes
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -125,12 +124,8 @@ object InterceptorModule {
     @TokenInterceptor
     fun provideTokenInterceptor(
         tokenHandler: TokenHandler,
-        gatewayUrlProvider: GatewayUrlProvider,
     ): Interceptor {
-        // Read PER REQUEST for the same reason as the user-file interceptor: the gateway
-        // cutover flips at runtime, and a URL captured at build time would keep sending the
-        // token to the pre-cutover host.
-        val aurisApiUrlProvider = { gatewayUrlProvider.serverApiUrl().toHttpUrl() }
+        val aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim).filter(String::isNotEmpty)
         val unauthenticatedEndpoints = setOf("security") // Don't attach a token to these methods because they get the token
 
         fun buildRequestWithToken(original: Request, token: AccessToken?): Request {
@@ -141,20 +136,19 @@ object InterceptorModule {
             return builder.build()
         }
 
-        fun Request.isAurisApiRequest(): Boolean {
-            val aurisApiUrl = aurisApiUrlProvider()
-            return url.scheme == aurisApiUrl.scheme &&
-                url.host == aurisApiUrl.host &&
-                url.port == aurisApiUrl.port
-        }
+        /**
+         * The token's audience is fixed by the build. It must not follow runtime state: whatever
+         * could set a gateway override would otherwise decide who receives the credential.
+         */
+        fun Request.isAurisApiRequest(): Boolean = aurisOrigins.any { origin -> url.toString().isAtOrigin(origin) }
 
         return Interceptor { chain ->
             val original = chain.request()
             if (!original.isAurisApiRequest()) {
                 // The account session token belongs to the Auris API. Pocket Casts hosts serve no
-                // Auris account, and one token slot feeds both audiences, so only the host can keep
-                // the two apart. A network interceptor would not do: it would run again on a
-                // redirect to another origin.
+                // Auris account, and one token slot feeds both audiences, so only the destination
+                // can keep the two apart. A network interceptor would not do: it would run again on
+                // a redirect to another origin.
                 chain.proceed(original)
             } else if (unauthenticatedEndpoints.contains(original.url.encodedPathSegments.firstOrNull())) {
                 chain.proceed(original)
@@ -355,3 +349,7 @@ object InterceptorModule {
         }
     }
 }
+
+/** True when this URL sits at [origin], not merely shares its prefix (`api.auris.fm.evil` is not it). */
+private fun String.isAtOrigin(origin: String): Boolean = startsWith(origin) &&
+    getOrNull(origin.length).let { it == null || it == '/' || it == '?' || it == '#' }

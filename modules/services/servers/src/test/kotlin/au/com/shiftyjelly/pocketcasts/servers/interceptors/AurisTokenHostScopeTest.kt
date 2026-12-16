@@ -1,16 +1,18 @@
 package au.com.shiftyjelly.pocketcasts.servers.interceptors
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
-import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -19,40 +21,32 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The account session token belongs to the Auris API. Pocket Casts hosts serve no Auris
- * account, so a request to one must never carry it — the two audiences share a single
- * token slot, and only the host tells them apart.
+ * The account session token belongs to the Auris API, and the audience is fixed by the build:
+ * the origins come from `AURIS_TOKEN_ORIGINS`, never from anything a running app can change.
+ * Pocket Casts hosts serve no Auris account, and one token slot feeds both, so only the
+ * destination keeps the two apart.
  */
 @RunWith(RobolectricTestRunner::class)
 class AurisTokenHostScopeTest {
+    // Bound to the origin the debug build lists, so the positive case proves the shipped decision.
+    private val aurisOrigin = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").first { it.startsWith("http://127.0.0.1:") }
+
     @get:Rule
-    val server = MockWebServer()
+    val server = MockWebServer().apply {
+        start(InetAddress.getByName("127.0.0.1"), aurisOrigin.substringAfterLast(':').toInt())
+    }
 
     private val tokenHandler = FakeTokenHandler(AccessToken("auris-access-token"))
 
     @Test
-    fun `attaches the token to a request for the Auris API host`() {
-        val aurisUrl = server.url("/api/v1/cloud/anything")
-        val client = newClient(aurisApiUrl = aurisUrl)
-        server.enqueue(MockResponse())
-
-        client.newCall(Request.Builder().url(aurisUrl).build()).execute().use { response ->
-            assertEquals(HttpURLConnection.HTTP_OK, response.code)
+    fun `never attaches the token to a Pocket Casts host`() {
+        val pocketCasts = MockWebServer().apply {
+            dispatcher = QueueDispatcher()
+            start()
+            enqueue(MockResponse())
         }
-
-        assertEquals("Bearer auris-access-token", server.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
-    }
-
-    @Test
-    fun `never attaches the token to a non-Auris host`() {
-        // The interceptor decides by host, so the request target and the token's audience
-        // must be different servers for this to prove anything.
-        val pocketCasts = MockWebServer().apply { start() }
         try {
-            val client = newClient(aurisApiUrl = server.url("/"))
-            pocketCasts.enqueue(MockResponse())
-
-            client.newCall(Request.Builder().url(pocketCasts.url("/podcasts/search")).build()).execute().use { response ->
+            newClient().newCall(Request.Builder().url(pocketCasts.url("/podcasts/search")).build()).execute().use { response ->
                 assertEquals(HttpURLConnection.HTTP_OK, response.code)
             }
 
@@ -63,41 +57,47 @@ class AurisTokenHostScopeTest {
     }
 
     @Test
-    fun `never attaches the token to a same-host request on another port`() {
-        val other = MockWebServer().apply { start() }
+    fun `never attaches the token because a runtime setting pointed at another host`() {
+        // The origin list comes from build config and is read once. Nothing on the request or in
+        // storage can widen it, so a request to an arbitrary configured host stays tokenless.
+        val elsewhere = MockWebServer().apply {
+            dispatcher = QueueDispatcher()
+            start()
+            enqueue(MockResponse())
+        }
         try {
-            // Different port is a different origin; a hostname-only check would let it through.
-            val client = newClient(aurisApiUrl = server.url("/"))
-            other.enqueue(MockResponse())
-
-            client.newCall(Request.Builder().url(other.url("/podcasts/search")).build()).execute().use { response ->
+            val url = elsewhere.url("/api/v1/cloud/route")
+            newClient().newCall(Request.Builder().url(url).build()).execute().use { response ->
                 assertEquals(HttpURLConnection.HTTP_OK, response.code)
             }
 
-            assertNull(other.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
+            assertNull(elsewhere.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
         } finally {
-            other.shutdown()
+            elsewhere.shutdown()
         }
     }
 
-    private fun newClient(aurisApiUrl: HttpUrl): OkHttpClient {
-        return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler, FixedGatewayUrlProvider(aurisApiUrl)))
-            .build()
+    @Test
+    fun `attaches the token on the Auris origin the build lists`() {
+        // A local server stands in for the Auris origin: the list is a build input, so the test
+        // build points it at the server. Everything else about the decision is the shipped code.
+        assertEquals("the test build must list this origin", aurisOrigin, "http://127.0.0.1:${server.port}")
+        server.enqueue(MockResponse())
+
+        newClient().newCall(Request.Builder().url(originUrl("/api/v1/cloud/route")).build()).execute().use { response ->
+            assertEquals(HttpURLConnection.HTTP_OK, response.code)
+        }
+
+        assertEquals("Bearer auris-access-token", server.takeRequest(5, TimeUnit.SECONDS)?.getHeader("Authorization"))
     }
 
-    private class FixedGatewayUrlProvider(private val apiUrl: HttpUrl) : GatewayUrlProvider {
-        override fun configuredGatewayUrl() = apiUrl.toString()
-        override fun isDirectUpstreamForced() = false
-        override fun isCutoverActive() = true
-        override fun serverMainUrl() = apiUrl.toString()
-        override fun serverApiUrl() = apiUrl.toString()
-        override fun serverCacheUrl() = apiUrl.toString()
-        override fun serverStaticUrl() = apiUrl.toString()
-        override fun serverSharingUrl() = apiUrl.toString()
-        override fun serverListUrl() = apiUrl.toString()
-        override fun searchApiUrl() = apiUrl.toString()
-        override fun webFeedsApiUrl() = apiUrl.toString()
+    // Literal 127.0.0.1 on purpose: the build lists that address, and `localhost` is a different origin.
+    private fun originUrl(path: String) = ("http://127.0.0.1:${server.port}$path").toHttpUrl()
+
+    private fun newClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler))
+            .build()
     }
 
     private class FakeTokenHandler(private val token: AccessToken?) : TokenHandler {

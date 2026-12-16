@@ -53,8 +53,18 @@ class GoogleSignInButtonViewModel @Inject constructor(
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
 
     companion object {
-        fun showContinueWithGoogleButton(context: Context) = Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID.isNotEmpty() &&
+        fun showContinueWithGoogleButton(context: Context) = isGoogleSignInConfigured(Settings.GOOGLE_SIGN_IN_SERVER_CLIENT_ID) &&
             GoogleApiAvailability.getInstance().isGooglePlayServicesAvailableSuccess(context)
+
+        /**
+         * Whether a Google client ID is configured at all.
+         *
+         * Without one there is nothing to request an ID token for, and the service has no audience
+         * it would accept, so the button must not appear (docs/specs/accounts.md#apps). Split out
+         * from [showContinueWithGoogleButton] so the rule can be tested: the shipped value is a
+         * compile-time constant and cannot be varied in a test.
+         */
+        internal fun isGoogleSignInConfigured(clientId: String?): Boolean = !clientId.isNullOrBlank()
     }
 
     /**

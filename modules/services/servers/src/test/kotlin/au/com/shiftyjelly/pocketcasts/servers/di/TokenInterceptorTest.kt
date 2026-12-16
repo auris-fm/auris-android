@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.accounts.AuthenticatorException
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
 import au.com.shiftyjelly.pocketcasts.servers.sync.getAccessTokenBlocking
@@ -19,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -221,9 +223,24 @@ class TokenInterceptorTest {
     }
 
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
+        // The server under test stands in for the Auris API host: only requests to it may carry the token.
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler))
+            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler, ApiHostGatewayUrlProvider(server.url("/"))))
             .build()
+    }
+
+    private class ApiHostGatewayUrlProvider(private val apiUrl: HttpUrl) : GatewayUrlProvider {
+        override fun configuredGatewayUrl() = apiUrl.toString()
+        override fun isDirectUpstreamForced() = false
+        override fun isCutoverActive() = true
+        override fun serverMainUrl() = apiUrl.toString()
+        override fun serverApiUrl() = apiUrl.toString()
+        override fun serverCacheUrl() = apiUrl.toString()
+        override fun serverStaticUrl() = apiUrl.toString()
+        override fun serverSharingUrl() = apiUrl.toString()
+        override fun serverListUrl() = apiUrl.toString()
+        override fun searchApiUrl() = apiUrl.toString()
+        override fun webFeedsApiUrl() = apiUrl.toString()
     }
 
     private class FakeTokenHandler(

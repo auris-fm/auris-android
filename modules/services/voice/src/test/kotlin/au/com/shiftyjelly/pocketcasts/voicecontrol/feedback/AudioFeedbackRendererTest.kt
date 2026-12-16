@@ -1829,17 +1829,27 @@ class AudioFeedbackRendererTest {
         .apply { isAccessible = true }
         .get(player) as android.media.AudioTrack?
 
-    /** Deadline-bounded wait for a captured diagnostics line, so the assertion cannot pass vacuously. */
+    /**
+     * Waits for a captured diagnostics line, so the assertion cannot pass vacuously.
+     *
+     * The events the tests look for are all recorded BEFORE the call under test returns, so the
+     * only thing left to wait for is the diagnostics queue draining into LogBuffer — and the
+     * capture's flush is a barrier through the actual writer, which makes that deterministic.
+     * A tight wall-clock timeout around a polling loop is not: on a cold, loaded CI box the
+     * queue's backlog can outlast five seconds of real time with every event already recorded
+     * (BK 541's voice step), a timeout on evidence that was never late. The bound stays as a
+     * runaway guard, generous because its only legitimate consumer is a wedged writer.
+     */
     private fun awaitLine(
         capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
         predicate: (String) -> Boolean,
         description: String,
     ): String = kotlinx.coroutines.runBlocking {
-        kotlinx.coroutines.withTimeout(5_000) {
+        kotlinx.coroutines.withTimeout(120_000) {
             var found: String? = null
             while (found == null) {
                 found = capture.lines().firstOrNull(predicate)
-                if (found == null) kotlinx.coroutines.delay(10)
+                if (found == null) kotlinx.coroutines.delay(100)
             }
             found
         }

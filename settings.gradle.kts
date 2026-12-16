@@ -1,4 +1,3 @@
-import java.net.URI
 import java.util.Properties
 
 pluginManagement {
@@ -103,7 +102,6 @@ include(":modules:services:views")
 include(":modules:services:voice")
 include(":modules:services:sharedtest")
 
-val developerProperties = loadPropertiesFromFile(File("${rootDir.path}/developer.properties"))
 val decryptedSecretsDir = File(System.getProperty("user.home"), ".configure/pocket-casts-android/secrets")
 val secretsFile = File(decryptedSecretsDir, "secret.properties")
 val secretProperties = loadPropertiesFromFile(secretsFile)
@@ -113,8 +111,6 @@ val secretProperties = loadPropertiesFromFile(secretsFile)
 // AURIS_SECRET_PROPERTIES — signingKeyStoreFile pointing at the keystore they stage, plus the
 // sentry keys — and fail-fast-gate on the Sentry keys, so the root extras (storeFile included)
 // carry exactly what the lane verified.
-val useRemoteBuildCacheLocally = "use_remote_build_cache_locally"
-
 gradle.extra["isCi"] = System.getenv("CI")?.toBoolean() ?: false
 gradle.extra["decryptedSecretsDir"] = decryptedSecretsDir
 gradle.extra["develocityToken"] = secretProperties.getProperty("develocityToken")
@@ -122,56 +118,13 @@ gradle.extra["measureBuildsEnabled"] = secretProperties.getProperty("measureBuil
 
 apply(from = File("./config/gradle/gradle_build_scan.gradle"))
 
-buildCache {
-    if (System.getenv("CI")?.toBoolean() == true) {
-        remote<HttpBuildCache> {
-            url = URI.create("http://10.0.2.214:5071/cache/")
-            isAllowUntrustedServer = true
-            isAllowInsecureProtocol = true
-            isPush = true
-            credentials {
-                username = "ci-user"
-                password = System.getenv("GRADLE_CACHE_NODE_PASSWORD")
-            }
-        }
-    } else if (developerProperties.getProperty(useRemoteBuildCacheLocally).toBoolean()) {
-
-        checkForRemoteBuildCacheOptimizedExperience()
-
-        remote<HttpBuildCache> {
-            url = URI.create(secretProperties.getProperty("gradleCacheNodeUrl"))
-            isPush = false
-            credentials {
-                username = "developer"
-                password = secretProperties.getProperty("gradleCacheNodePassword")
-            }
-        }
-    } else {
-        logger.warn("\nℹ️ Remote build cache is disabled. If you have stable internet connection, consider enabling it via `developer.properties`.")
-    }
-}
-
-private fun checkForRemoteBuildCacheOptimizedExperience() {
-    assertSecretsApplied()
-    assertJava21Amazon()
-}
-
-private fun assertSecretsApplied() {
-    if (!secretsFile.exists()) {
-        throw GradleException("The build requested remote build cache, but secrets file is not found. Please run `bundle exec fastlane run configure_apply` to apply secrets.")
-    }
-}
-
-private fun assertJava21Amazon() {
-    val version = System.getProperty("java.version")
-    val vendor = System.getProperty("java.vendor")
-    val expectedJdkVersion = "21.0.13"
-
-    if (!(version.contains(expectedJdkVersion) && vendor.contains("amazon", ignoreCase = true))) {
-        logger.error("Java version: $version, vendor: $vendor")
-        throw GradleException("Java version is not $expectedJdkVersion or vendor is not Amazon Corretto. This significantly reduces efficiency of remote build cache. Please set up the matching JDK.")
-    }
-}
+// No remote build cache, CI or local. The CI branch used to point at Automattic's internal cache
+// node (10.0.2.214:5071), which this build cannot reach: every hosted step logged a
+// NoHttpResponseException against it and Gradle then disabled the remote cache for the rest of
+// the build, so it never served a task here. The release lane worked around it by appending a
+// disabling block to this file. The local build cache -- the one that actually serves repeated
+// tasks -- stays on: gradle.properties sets org.gradle.caching=true, and nothing here needs to
+// change that.
 
 private fun loadPropertiesFromFile(file: File): Properties {
     val properties = Properties()

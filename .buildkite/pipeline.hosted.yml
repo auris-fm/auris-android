@@ -1,8 +1,16 @@
 # Android's PR-test pipeline, running NATIVELY on the Mac mini (M2, 8 cores,
-# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The step
-# labels are unchanged from the hosted pipeline this moved off of, so the
-# Buildkite commit statuses (`buildkite/auris-android-hosted/<step-label>`) —
-# and the merge-queue ruleset that points at them — read exactly as before.
+# 8 GB RAM; queue: auris-android, agent spawn=1 so one job at a time). The
+# Buildkite commit status of a step (`buildkite/auris-android-hosted/<step-label>`)
+# is derived from its LABEL, so the merge-queue ruleset that requires those
+# statuses must name the labels here exactly.
+#
+# CHANGE IN THIS PR: the app-only step (`app:testDebugUnitTest`, required check
+# `app-testdebugunittest`) becomes one all-module step labelled
+# `all modules:testDebugUnitTest`, posting `all-modules-testdebugunittest`.
+# The required check in the `main` ruleset must be swapped to that context when
+# this merges: until it is, every PR — this one included — waits for a status no
+# build will post.
+#
 # The release workflows stay on the hosted queue; this pipeline is PR tests +
 # merge-queue branches only in practice. Hosted pipeline deletion is a later,
 # separate change (after a day of green mini runs).
@@ -43,6 +51,11 @@ agents:
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    # Sized against the cold-cache time, not the warm one: BK 475's warm run was 2m, and a cold
+    # run adds the full Robolectric seed and a from-scratch compile. 75 leaves room for both.
+    timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-voice-tests.sh"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
@@ -51,24 +64,36 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
+    # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
+    # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
+    # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
+    timeout_in_minutes: 45
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
 
-  - label: "app:testDebugUnitTest"
-    key: app-unit-tests
-    # Runs every :app unit test on every PR build. Before this step existed the :app
-    # unit-test sourceset was compiled by no pipeline step, so a broken test file
-    # (EchoReferenceObservationTest, broken by #180) sat on main with the pipeline
-    # green.
-    command: ".buildkite/commands/hosted-app-unit-tests.sh"
+  - label: "all modules:testDebugUnitTest"
+    key: all-module-tests
+    # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
+    # so one red module still reports the rest. Replaces the :app-only step: a broken test
+    # file in any module sat on main with the pipeline green as long as no dedicated step
+    # compiled it. The android-all SDK set is derived from the tree (robolectric.properties pins,
+    # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
+    # run, so Robolectric never fetches one at test time (see the step script).
+    command: ".buildkite/commands/hosted-all-module-tests.sh"
+    # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the
+    # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
+    # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
+    timeout_in_minutes: 180
     artifact_paths:
-      - "app/build/reports/tests/testDebugUnitTest/**"
-      - "app/build/test-results/testDebugUnitTest/**"
-      - "app-test-output.log"
+      - "**/build/reports/tests/testDebugUnitTest/**"
+      - "**/build/test-results/testDebugUnitTest/**"
+      - "all-module-test-output.log"
 
   - label: "lint errors (app + dependencies)"
     key: lint
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
+    # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
+    timeout_in_minutes: 60
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
     artifact_paths:
       - "app/build/reports/lint-results-debug.html"
@@ -78,4 +103,6 @@ steps:
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.
+    # BK 475's warm run was 37s and the step needs no seed; 30 bounds a wedged Gradle.
+    timeout_in_minutes: 30
     command: ".buildkite/commands/hosted-gradle.sh :modules:services:repositories:testDebugUnitTest --tests '*CloudTurnRouteTest*' --tests '*WebSocketCloudTurnTransport*'"

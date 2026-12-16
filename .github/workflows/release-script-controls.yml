@@ -105,6 +105,10 @@ jobs:
         run: bash .buildkite/scripts/merge-queue-routing.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Test SDK list derivation control
+        run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Keystore-decode control
         run: bash .buildkite/scripts/keystore-decode.test.sh
 

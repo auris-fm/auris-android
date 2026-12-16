@@ -23,6 +23,7 @@ command -v ruby >/dev/null 2>&1 || { echo "FAIL: ruby required"; exit 1; }
 [ -x "$SEED" ] || { echo "FAIL: $SEED missing or not executable"; exit 1; }
 
 WORK="$(mktemp -d)"
+mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
 # The coordinate the repo's own pins select, computed independently of the script under test.
@@ -65,6 +66,17 @@ VERSION="$AV-robolectric-$BID-i7"
 ART="android-all-instrumented"
 REL="org/robolectric/$ART/$VERSION/$ART-$VERSION"
 echo "--- pins: robolectric $RV, sdk $SDK -> $ART $VERSION"
+
+# A hermetic WARM GRADLE CACHE holding the Robolectric jar itself. The warm-cache cases below run
+# the seed against a repository that does not exist, which is only a fair "no fetch" proof if the
+# seed can still DERIVE the coordinate without a repository -- and it derives it from the Robolectric
+# jar in the Gradle cache. Borrowing the runner's real cache made the control depend on job ordering:
+# on a runner whose Gradle cache had not fetched Robolectric yet, the derivation fetch hit the
+# nonexistent repository and the warm case failed before the warm android-all jar was looked at
+# (seen on CI, 15 Dec). So the warm cases point GRADLE_USER_HOME here.
+WARM_GHOME="$WORK/ghome-warm"
+mkdir -p "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV"
+cp "$RJAR" "$WARM_GHOME/caches/modules-2/files-2.1/org.robolectric/robolectric/$RV/robolectric-$RV.jar"
 
 # A fake Maven repository holding a small stand-in jar plus its true checksum. The script must not
 # care that the payload is small: it verifies the checksum, not a size. It also serves the real
@@ -177,6 +189,36 @@ check_nonzero "a checksum mismatch fails the step" $?
 if [ ! -e "$M2/$REL.jar" ]; then ok "a corrupt jar is never installed"; else bad "a corrupt jar was installed"; fi
 grep -qi "SHA-512" "$WORK/corrupt.out" && ok "the failure names the checksum" || bad "failure does not name the checksum"
 
+# 3b. CORRUPT THEN GOOD: a bad-but-complete file must not doom the later attempts. Resuming a
+#     full-length wrong file appends nothing (or answers 416), so every attempt would fail the same
+#     way; the seed must discard it and start clean, then succeed on the next attempt.
+SWREPO="$WORK/repo-switch"
+mkdir -p "$SWREPO/$(dirname "$REL")"
+serve_robolectric "$SWREPO"
+cp "$REPO/$REL.pom" "$REPO/$REL.pom.sha512" "$REPO/$REL.jar.sha512" "$SWREPO/$(dirname "$REL")/"
+# Same length as the real jar, different bytes: a resume would see a "complete" file.
+dd if=/dev/zero of="$SWREPO/$REL.jar" bs=1 count="$(wc -c < "$REPO/$REL.jar" | tr -d ' ')" 2>/dev/null
+echo "--- serving corrupt payload of the true length" >&2
+M2="$WORK/m2-switch"
+ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$SWREPO" ROBOLECTRIC_SEED_ATTEMPTS=3 \
+  bash "$SEED" > "$WORK/switch.out" 2>&1 &
+SEEDPID=$!
+# Wait for the first mismatch, then swap in the good jar for the retry.
+for _ in $(seq 1 400); do
+  grep -q "SHA-512 mismatch" "$WORK/switch.out" 2>/dev/null && break
+  sleep 0.05
+done
+cp "$REPO/$REL.jar" "$SWREPO/$REL.jar"
+wait "$SEEDPID"; SWST=$?
+if [ "$SWST" = 0 ] && [ -s "$M2/$REL.jar" ]; then
+  ok "a corrupt-then-good transfer seeds the jar on a later attempt"
+else
+  bad "a corrupt first attempt still doomed the retry ($(tail -3 "$WORK/switch.out"))"
+fi
+grep -q "discarding it and refetching" "$WORK/switch.out" \
+  && ok "and the corrupt file was discarded rather than resumed" \
+  || bad "the corrupt file was not discarded"
+
 # 4. INTERRUPTED DOWNLOAD: the jar is absent from the repository, so the fetch cannot complete.
 PARTREPO="$WORK/repo-partial"
 mkdir -p "$PARTREPO/$(dirname "$REL")"
@@ -210,7 +252,8 @@ grep -q "$ART-$VERSION" "$WORK/retry.out" && ok "the failure names the artifact 
 M2="$WORK/m2-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" bash "$SEED" > "$WORK/warm.out" 2>&1
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+  bash "$SEED" > "$WORK/warm.out" 2>&1
 check_zero "a warm cache needs no repository" $?
 grep -q "already present" "$WORK/warm.out" && ok "a warm cache performs no fetch" || bad "a warm cache still fetched"
 
@@ -240,6 +283,109 @@ cmp -s "$REPO/$REL.jar" "$M2/$REL.jar" \
   && ok "the unverifiable cached jar was replaced" \
   || bad "an unverifiable cached jar was trusted"
 
+# 6e. TWO SDKS SIDE BY SIDE: the all-modules step seeds the targetSdk default and the voice pin
+#     into the same ~/.m2. A warm cache for EACH must fetch nothing (the old exactly-one-version-dir
+#     check would have refetched or misread this state), and a corrupt jar in ONE version must
+#     refetch only that one.
+ALT_SDK2=34
+ALT_AV2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==1){print $NF; exit}}' "$T/prov.txt")"
+ALT_BID2="$(awk -v sdk="$ALT_SDK2" '$0 ~ ("bipush *" sdk "$"){w=1;n=0;next} w && /\/\/ String /{n++; if(n==2){print $NF; exit}}' "$T/prov.txt")"
+ALT_VER2="$ALT_AV2-robolectric-$ALT_BID2-i7"
+if [ -z "$ALT_AV2" ] || [ "$ALT_VER2" = "$VERSION" ]; then
+  bad "cannot exercise the side-by-side cases: SDK $ALT_SDK2 yields no distinct coordinate"
+else
+  ALT_REL2="org/robolectric/$ART/$ALT_VER2/$ART-$ALT_VER2"
+  mkdir -p "$REPO/$(dirname "$ALT_REL2")"
+  printf 'stand-in payload for the second sdk\n' > "$REPO/$ALT_REL2.jar"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.jar" | awk '{print $1}' > "$ART-$ALT_VER2.jar.sha512" )
+  printf '<project/>\n' > "$REPO/$ALT_REL2.pom"
+  ( cd "$REPO/$(dirname "$ALT_REL2")" && shasum -a 512 "$ART-$ALT_VER2.pom" | awk '{print $1}' > "$ART-$ALT_VER2.pom.sha512" )
+
+  SHARED="$WORK/m2-sidebyside"
+  seed "$SHARED" > "$WORK/sbs1.out" 2>&1
+  check_zero "the default-pin seed runs into the shared cache" $?
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs2.out" 2>&1
+  check_zero "the ROBOLECTRIC_SDK-pinned seed runs into the same shared cache" $?
+  [ -s "$SHARED/$REL.jar" ] && [ -s "$SHARED/$ALT_REL2.jar" ] \
+    && ok "both version directories exist side by side" \
+    || bad "side-by-side seeding incomplete"
+
+  # Warm for BOTH, against a repository that does not exist: neither version may fetch.
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    bash "$SEED" > "$WORK/sbs-warm1.out" 2>&1
+  check_zero "a warm shared cache needs no repository (default pin)" $?
+  GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-warm2.out" 2>&1
+  check_zero "a warm shared cache needs no repository (pinned sdk)" $?
+  grep -q "already present" "$WORK/sbs-warm1.out" \
+    && ok "the default-pin warm seed short-circuits" \
+    || bad "the default-pin warm seed still fetched"
+  grep -q "already present" "$WORK/sbs-warm2.out" \
+    && ok "the pinned-sdk warm seed short-circuits" \
+    || bad "the pinned-sdk warm seed still fetched"
+
+  # Corrupt ONE version; the other stays warm. The pinned seed refetches only its own version and
+  # must not touch the healthy one.
+  printf 'truncated side-by-side payload\n' > "$SHARED/$ALT_REL2.jar"
+  cp "$SHARED/$REL.jar" "$WORK/keep-default.jar"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/sbs-refetch.out" 2>&1
+  check_zero "a corrupt jar in one version refetches that version" $?
+  grep -q "fails its checksum; refetching" "$WORK/sbs-refetch.out" \
+    && ok "the corrupt pinned version is refetched" \
+    || bad "the corrupt pinned version was treated as warm"
+  cmp -s "$REPO/$ALT_REL2.jar" "$SHARED/$ALT_REL2.jar" && ok "the pinned version is repaired" || bad "the corrupt pinned jar was left in place"
+  cmp -s "$WORK/keep-default.jar" "$SHARED/$REL.jar" && ok "the healthy default version is untouched" || bad "the refetch disturbed the other version"
+
+  # 9. A SIBLING'S STATE IS NOT THIS RUN'S BUSINESS. A version in the shared cache has a complete jar
+  #    and a digest that does not match. A run needing the OTHER version must fetch exactly its own
+  #    version and leave the sibling's files untouched: not refetch them, not fail because of them.
+  printf '%0128d\n' 0 > "$SHARED/$REL.jar.sha512"
+  cp "$SHARED/$REL.jar" "$WORK/mm-sibling.before"
+  cp "$SHARED/$REL.jar.sha512" "$WORK/mm-sibling-digest.before"
+  rm -f "$SHARED/$ALT_REL2.jar"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$REPO" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/mm-other.out" 2>&1
+  check_zero "a run needing the other version succeeds with an unmatched sibling in the cache" $?
+  [ -s "$SHARED/$ALT_REL2.jar" ] && ok "the version the run needed was fetched" || bad "the needed version was not fetched"
+  cmp -s "$WORK/mm-sibling.before" "$SHARED/$REL.jar" \
+    && ok "the unmatched sibling's jar is untouched" \
+    || bad "the run rewrote a sibling version it does not need"
+  cmp -s "$WORK/mm-sibling-digest.before" "$SHARED/$REL.jar.sha512" \
+    && ok "the unmatched sibling's digest is untouched" \
+    || bad "the run rewrote a sibling version's digest"
+
+  # A NEEDED VERSION THAT CANNOT BE VERIFIED FAILS LOUDLY: after its own refetch attempt, never by
+  # trusting the file that did not match, and never by proceeding into the tests.
+  printf '%0128d\n' 0 > "$SHARED/$ALT_REL2.jar.sha512"
+  ROBOLECTRIC_M2_DIR="$SHARED" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+    ROBOLECTRIC_SDK="$ALT_SDK2" bash "$SEED" > "$WORK/mm-fail.out" 2>&1
+  check_nonzero "a needed version that cannot be verified fails the step" $?
+  grep -q "FAIL" "$WORK/mm-fail.out" && ok "the failure is loud" || bad "the failure is silent"
+fi
+
+# 6f. ROBOLECTRIC_SDK SET BUT EMPTY is an error naming the pin, not a silent fall-back to the voice
+#     file (which would seed the wrong sdk and read as success).
+ROBOLECTRIC_M2_DIR="$WORK/m2-emptypin" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK= \
+  bash "$SEED" > "$WORK/emptypin.out" 2>&1
+check_nonzero "a set-but-empty ROBOLECTRIC_SDK fails" $?
+grep -q "ROBOLECTRIC_SDK is set but empty" "$WORK/emptypin.out" \
+  && ok "the empty-pin failure names the variable" \
+  || bad "the empty-pin failure is misleading: $(tail -1 "$WORK/emptypin.out")"
+
+# 7. THE SDK SOURCE IS NAMED: a caller reading the log must see where sdk came from, so a wrong
+#    seed is diagnosable without opening the script.
+seed "$WORK/m2-source" > "$WORK/source.out" 2>&1
+grep -q "from modules/services/voice/src/test/resources/robolectric.properties" "$WORK/source.out" \
+  && ok "the unpinned seed names the voice pin as its sdk source" \
+  || bad "the unpinned seed does not name its sdk source"
+ROBOLECTRIC_M2_DIR="$WORK/m2-source2" ROBOLECTRIC_MAVEN_REPO="file://$REPO" ROBOLECTRIC_SDK="$SDK" \
+  bash "$SEED" > "$WORK/source2.out" 2>&1
+grep -q "from the ROBOLECTRIC_SDK pin" "$WORK/source2.out" \
+  && ok "the pinned seed names ROBOLECTRIC_SDK as its sdk source" \
+  || bad "the pinned seed does not name its sdk source"
+
 # 6d. THE STEP OUTPUT A GATE WOULD READ (the Actions save job is gone; the seed still
 #     reports jar-present, and that contract is what remains). hashFiles only sees files under GITHUB_WORKSPACE, so a
 #     gate written against ~/.m2 is always empty and the save silently never runs. The script must
@@ -255,7 +401,7 @@ GHO="$WORK/gho-warm"; : > "$GHO"
 M2="$WORK/m2-out-warm"
 mkdir -p "$M2/$(dirname "$REL")"
 for ext in jar jar.sha512 pom pom.sha512; do cp "$REPO/$REL.$ext" "$M2/$REL.$ext"; done
-GITHUB_OUTPUT="$GHO" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
+GITHUB_OUTPUT="$GHO" GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" ROBOLECTRIC_MAVEN_REPO="file://$WORK/no-such-repo" \
   bash "$SEED" > "$WORK/out-warm.out" 2>&1
 check_zero "a warm cache runs" $?
 [ "$(output_of "$GHO")" = yes ] && ok "a warm cache also reports jar-present=yes" || bad "warm cache reported '$(output_of "$GHO")'"
@@ -268,6 +414,133 @@ check_nonzero "a failed seed fails" $?
 [ "$(output_of "$GHO")" = no ] \
   && ok "a failed seed reports jar-present=no, so nothing empty is cached" \
   || bad "failed seed reported '$(output_of "$GHO")' instead of no"
+
+# 10. THE SDK DERIVATION (derive-test-sdk-list.sh): the set the all-modules step seeds must come
+#     from the tree. A bracketed VERSION_CODES name, a numeric list, and an unknown name that must
+#     fail rather than be skipped — a skipped SDK ships a step that waits on rate-limited egress.
+FIXT="$WORK/fixture"
+mkdir -p "$FIXT/app/src/test/java" "$FIXT/app/src/sharedTest/kotlin" "$FIXT/app/src/main/java" \
+       "$FIXT/modules/a/src/test/java" "$FIXT/modules/b/src/test/resources" "$FIXT/wear/src/test/java" \
+       "$FIXT/wear/src/test/resources"
+# wear is deliberately NOT included: an excluded module's test sources must contribute nothing.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+printf 'ext {\n  set("targetSdkVersion", 36)\n  set("targetSdkVersionWear", 45)\n}\n' > "$FIXT/dependencies.gradle.kts"
+printf 'sdk=30\n' > "$FIXT/modules/b/src/test/resources/robolectric.properties"
+printf 'sdk=46\n' > "$FIXT/wear/src/test/resources/robolectric.properties"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+# A bracket group split across lines (seen in real suites) must still be covered...
+printf '@Config(\n  sdk = [\n    Build.VERSION_CODES.UPSIDE_DOWN_CAKE,\n  ],\n)\n' > "$FIXT/app/src/sharedTest/kotlin/C.kt"
+# ...and a pin under a top-level module outside modules/ too...
+printf '@Config(sdk = [Build.VERSION_CODES.VANILLA_ICE_CREAM])\n' > "$FIXT/wear/src/test/java/W.kt"
+# ...while a pin in src/main must NOT count: scanning src/main would fail the step on the
+# unmapped name P, and the exact-set check below catches it either way.
+printf '@Config(sdk = [Build.VERSION_CODES.P])\n' > "$FIXT/app/src/main/java/M.kt"
+# 30 comes ONLY from the properties pin, 34 ONLY from the sharedTest multi-line bracket,
+# 36 from the base targetSdk: delete any fixture file and its level drops out of the set.
+# wear is excluded from settings.gradle.kts, so its test pin (35) and its variant pin
+# targetSdkVersionWear (45, deliberately distinctive) must NOT appear: seeding an SDK nothing
+# consumes ships dead jars, and the exact-set check fails the step if they leak in.
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "30
+31
+32
+33
+34
+36" ]; then
+  ok "the derivation covers included modules only, multi-line brackets, sharedTest and top-level modules, and ignores src/main and excluded modules"
+else
+  bad "derivation wrong: $DERIVED"
+fi
+# A robolectric.properties pin under the EXCLUDED wear module (46) must be absent too.
+if echo "$DERIVED" | grep -qx 46; then
+  bad "an excluded module's robolectric.properties pin leaked into the set: $DERIVED"
+else
+  ok "an excluded module's robolectric.properties pin is ignored"
+fi
+# An EXCLUDED module (wear) contributes neither its test pins nor its variant targetSdk; adding
+# it to settings brings both back, proving the include list drives the set, not a hardcoded
+# module list.
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\ninclude(":wear")\n' > "$FIXT/settings.gradle.kts"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+if [ "$DERIVED" = "30
+31
+32
+33
+34
+35
+36
+45
+46" ]; then
+  ok "including wear restores its test, variant-targetSdk and properties pins"
+else
+  bad "wear include did not restore 35/45/46: $DERIVED"
+fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+# A MULTI-ARGUMENT include line is a form the parser does not handle: every parsed module would
+# silently drop out, so the step must fail and say so, not seed a short set.
+printf 'include(":app", ":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED" | grep -q "include parsing mismatch"; then
+  ok "a multi-argument include line fails the step, naming the mismatch"
+else
+  bad "a multi-argument include line did not fail: rc=$DERIVED_RC out=$DERIVED"
+fi
+printf 'include(":app")\ninclude(":modules:a")\ninclude(":modules:b")\n' > "$FIXT/settings.gradle.kts"
+printf '@Config(sdk = [Build.VERSION_CODES.CUR_DEVELOPMENT])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ]; then
+  ok "an unmapped VERSION_CODES name fails the step (exit $DERIVED_RC)"
+else
+  bad "an unknown sdk name exited 0"
+fi
+if echo "$DERIVED" | grep -q "not in the mapping table"; then
+  ok "an unmapped VERSION_CODES name says which name was unmapped"
+else
+  bad "an unknown sdk name was not reported: $DERIVED"
+fi
+# A @Config pin in a form the derivation does not parse (Java-style scalar, intArrayOf) would
+# silently miss its jar, so it must fail the step and name the file.
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/A.kt"
+# stderr only: the FAIL line must reach the step log even when the caller captures stdout.
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a Java-style scalar @Config(sdk = 28) fails the step, naming the file on stderr"
+else
+  bad "a Java-style scalar sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+printf '@Config(sdk = intArrayOf(28, 29))\n' > "$FIXT/app/src/test/java/A.kt"
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "an intArrayOf @Config sdk pin fails the step"
+else
+  bad "an intArrayOf sdk pin did not fail on stderr: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+# The exact case the ruling names: a JAVA test source with a scalar pin, which the parser's
+# *.kt find would skip entirely.
+rm "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = 28)\n' > "$FIXT/app/src/test/java/T.java"
+DERIVED_RC=0
+DERIVED_ERR="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1 >/dev/null)" || DERIVED_RC=$?
+if [ "$DERIVED_RC" != 0 ] && echo "$DERIVED_ERR" | grep -q "unparsed @Config sdk form"; then
+  ok "a scalar pin in a .java test source fails the step"
+else
+  bad "a .java scalar sdk pin did not fail: rc=$DERIVED_RC err=$DERIVED_ERR"
+fi
+rm "$FIXT/app/src/test/java/T.java"
+printf '@Config(sdk = [Build.VERSION_CODES.TIRAMISU])\n' > "$FIXT/app/src/test/java/A.kt"
+printf '@Config(sdk = [31, 32])\n' > "$FIXT/modules/a/src/test/java/B.kt"
+DERIVED="$(bash "$DIR/.buildkite/commands/derive-test-sdk-list.sh" "$FIXT" 2>&1)"
+DERIVED_RC=$?
+if [ "$DERIVED_RC" = 0 ]; then
+  ok "a bracketed @Config sdk pin still passes"
+else
+  bad "bracketed sdk pin broke the step: $DERIVED"
+fi
 
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded
@@ -332,6 +605,240 @@ check_nonzero "with neither digest tool the seed fails closed" $?
 grep -qi "digest" "$WORK/notools.out" && ok "the no-tool failure names the digest requirement" || bad "no-tool failure is not diagnosable: $(tail -1 "$WORK/notools.out")"
 grep -q "attempt 1/" "$WORK/notools.out" && bad "the no-tool run downloaded before discovering the missing tool" || ok "the no-tool run fails before any download"
 [ -e "$M2_B/$REL.jar" ] && bad "the no-tool run left a jar behind" || ok "the no-tool run installs nothing"
+
+# 8. THE DOWNLOAD IS BOUNDED AGAINST A STALLING SERVER: a connection that stays open but stops
+#    sending bytes must fail the fetch in minutes via the speed floor, not hold the step for
+#    --max-time (3000s default). Small bounds here keep the control itself quick.
+STALL_PORT_FILE="$WORK/stall.port"
+python3 - "$WORK" <<'PY' &
+import socketserver, sys, time, re
+work = sys.argv[1]
+class H(socketserver.BaseRequestHandler):
+    def handle(self):
+        try:
+            data = self.request.recv(65536)
+            path = re.search(rb'GET (\S+)', data).group(1).decode()
+        except Exception:
+            return
+        if path.endswith('.jar'):
+            open(work + '/stall.served', 'w').write(path)
+            self.request.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 104857600\r\n\r\n' + b'x' * 2048)
+            time.sleep(600)          # connection open, bytes stopped: the stall
+        else:
+            self.request.sendall(b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/stall.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+STALL_SERVER=$!
+for i in $(seq 1 50); do [ -s "$STALL_PORT_FILE" ] && break; sleep 0.2; done
+STALL_PORT="$(cat "$STALL_PORT_FILE" 2>/dev/null)"
+# A missing port means the server never came up; curl against an empty port would fail instantly
+# and every check below would pass for the wrong reason.
+[ -n "$STALL_PORT" ] || { bad "the stall server never wrote its port"; STALL_PORT=1; }
+M2="$WORK/m2-stall"
+START="$(date +%s)"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$STALL_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=1 ROBOLECTRIC_SEED_MAX_TIME=600 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=1024 ROBOLECTRIC_SEED_SPEED_TIME=3 \
+  bash "$SEED" > "$WORK/stall.out" 2>&1
+RC=$?
+END="$(date +%s)"
+ELAPSED=$((END - START))
+check_nonzero "a stalling download fails the seed" $RC
+if [ "$ELAPSED" -lt 120 ]; then ok "the stall is bounded by the speed floor (${ELAPSED}s, far under the 600s max-time)"; else bad "the stall held for ${ELAPSED}s -- the speed floor is not bounding"; fi
+grep -q "attempt 1/" "$WORK/stall.out" && ok "the stalled fetch is reported as a named attempt" || bad "the stall failure is not reported as a fetch attempt"
+# The control must prove a stall really happened: the server saw the jar request and then hung.
+[ -s "$WORK/stall.served" ] \
+  && ok "the server received the jar request before stalling" \
+  || bad "the server never received the jar request: the case did not exercise a stall"
+kill "$STALL_SERVER" 2>/dev/null || true
+
+# 10. A TIMED-OUT ATTEMPT RESUMES. A slow proxy cannot deliver a large jar inside one --max-time; the
+#     attempts must add up, not each restart at zero (BK 454: 130 of 220 MB downloaded, thrown away,
+#     four times). The server here serves the first request only half the jar and then stalls, with the
+#     max time set low so attempt 1 dies mid-transfer; attempt 2 must send a Range request and finish.
+RESUME_PORT_FILE="$WORK/resume.port"
+RESUME_PAYLOAD="$WORK/resume.payload"
+head -c 300000 /dev/urandom > "$RESUME_PAYLOAD"
+python3 - "$WORK" "$RESUME_PAYLOAD" <<'PY' &
+import http.server, os, re, socketserver, sys, threading, time
+work, payload_path = sys.argv[1], sys.argv[2]
+payload = open(payload_path, 'rb').read()
+state = {"hits": 0}
+lock = threading.Lock()
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path.endswith('.sha512'):
+            body = __import__('hashlib').sha512(payload).hexdigest().encode() + b"\n"
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body); return
+        rng = self.headers.get('Range')
+        with lock:
+            state["hits"] += 1
+            first = state["hits"] == 1
+        start = 0
+        if rng:
+            m = re.match(r'bytes=(\d+)-', rng)
+            if m: start = int(m.group(1))
+        body = payload[start:]
+        with open(work + '/resume.server.log', 'a') as fh:
+            fh.write(("206" if rng else "200") + " " + str(start) + "\n")
+        if rng:
+            self.send_response(206)
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, len(payload)-1, len(payload)))
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not rng:
+            # Every un-ranged request stalls half way. curl --retry must not be able to finish it
+            # within one invocation, or the loop never gets to make its own resuming attempt and
+            # the case would pass without our -C - ever being used.
+            self.wfile.write(body[:len(body)//2]); self.wfile.flush()
+            time.sleep(30)          # die mid-transfer: the attempt times out with a partial file
+            return
+        self.wfile.write(body)
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/resume.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+RESUME_SERVER=$!
+for i in $(seq 1 50); do [ -s "$RESUME_PORT_FILE" ] && break; sleep 0.2; done
+RESUME_PORT="$(cat "$RESUME_PORT_FILE")"
+M2="$WORK/m2-resume"
+SUMDIR="$WORK/resume-repo"
+mkdir -p "$SUMDIR/$(dirname "$REL")"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M2" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$RESUME_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=3 ROBOLECTRIC_SEED_MAX_TIME=4 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=0 ROBOLECTRIC_SEED_SPEED_TIME=0 \
+  bash "$SEED" > "$WORK/resume.out" 2>&1
+check_zero "a transfer that times out mid-way completes on a later attempt" $?
+# Assert on what the server saw, not on the attempt counter. `curl --retry N` retries inside a
+# single invocation, so the loop's own "attempt 2" line only appears when curl itself gives up --
+# asserting on it would test curl's retry policy, not our resume. What matters is that a Range
+# request reached the server (proof that a partial file was there to resume from) and that the
+# installed jar is byte-identical to the payload.
+grep -q "^206 " "$WORK/resume.server.log" \
+  && ok "a resumed request reached the server with a Range header" \
+  || bad "no Range request: the partial file was discarded instead of resumed"
+# And the jar on disk must be whole. curl can exit 0 having written fewer bytes than promised, so
+# the digest check in the script is what makes this true; assert it separately from the exit code.
+[ "$(wc -c < "$M2/$REL.jar" | tr -d ' ')" = "300000" ] \
+  && ok "the resumed jar is the full size" \
+  || bad "the jar is $(wc -c < "$M2/$REL.jar") bytes, not the full 300000"
+cmp -s "$RESUME_PAYLOAD" "$M2/$REL.jar" \
+  && ok "the resumed download is byte-identical to what the server holds" \
+  || bad "the resumed download is corrupt (resumption restarted or overlapped)"
+kill "$RESUME_SERVER" 2>/dev/null || true
+
+# 11. A COMPLETE JAR MUST SURVIVE A DIGEST FETCH THAT FAILS. The jar arrives in full, then the .sha512
+#     request fails once. If that failure is treated as a failed *transfer*, the complete jar is kept
+#     and the next attempt's `-C -` asks for bytes past the end, gets a 416, and curl -f makes that an
+#     error -- so every later attempt fails the same way and the seed never recovers. The digest has to
+#     be fetched in its own step, so only a failed jar transfer keeps a partial file.
+DIGEST_PORT_FILE="$WORK/digest.port"
+DIGEST_PAYLOAD="$WORK/digest.payload"
+head -c 200000 /dev/urandom > "$DIGEST_PAYLOAD"
+python3 - "$WORK" "$DIGEST_PAYLOAD" "$REPO/$REL" <<'PY' &
+import hashlib, http.server, os, socketserver, sys, threading
+work, payload_path, artifact = sys.argv[1], sys.argv[2], sys.argv[3]
+payload = open(payload_path, 'rb').read()
+state = {"jar_hits": 0, "digest_hits": 0, "served_full": 0}
+lock = threading.Lock()
+def serve_file(self, path):
+    # Truthful bytes per artifact: the pom side comes from the real repo, so this case tests
+    # only the jar's digest failure.
+    name = path.lstrip('/')
+    if name.endswith('.jar.sha512'):
+        body = hashlib.sha512(payload).hexdigest().encode() + b"\n"
+    elif name.endswith('.pom.sha512'):
+        with open(artifact + '.pom', 'rb') as f: body = hashlib.sha512(f.read()).hexdigest().encode() + b"\n"
+    elif name.endswith('.jar'):
+        body = payload
+    else:
+        with open(artifact + '.pom', 'rb') as f: body = f.read()
+    self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+    self.wfile.write(body)
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path.endswith('.jar.sha512'):
+            # The JAR's digest fails, once per retry exhaustion: curl --retry retries inside one
+            # invocation, so a single failure never reaches our loop.
+            with lock:
+                state["digest_hits"] += 1
+                first = state["digest_hits"] <= 4
+            if first:
+                # The digest fetch itself fails once, after the jar is already complete on disk.
+                self.send_response(500); self.send_header("Content-Length", "0"); self.end_headers()
+                return
+            serve_file(self, self.path); return
+        # Pom transfers and the pom's digest come before the jar counter: a pom download must not
+        # count as "the jar served in full", or ranged-after-complete stops meaning what it says.
+        if not self.path.endswith('.jar'):
+            serve_file(self, self.path); return
+        rng = self.headers.get('Range')
+        with lock:
+            state["jar_hits"] += 1
+            already_complete = state["served_full"] == 1
+            if not rng:
+                state["served_full"] = 1
+        if rng and already_complete:
+            # The jar was already served in full, so nothing is left to resume: a ranged request here
+            # is the bug this control exists for. Record it and keep answering, so the assertion is
+            # on what the server saw rather than on the seed's exit code (which varies by curl
+            # version: 8.7.1 swallows a 416 under -f, older builds fail on it).
+            with open(work + '/digest.ranged-after-complete', 'a') as fh:
+                fh.write(self.headers.get('Range') + "\n")
+        if rng:
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % len(payload))
+            self.send_header("Content-Length", "0"); self.end_headers(); return
+        serve_file(self, self.path)
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+srv = S(('127.0.0.1', 0), H)
+open(work + '/digest.port', 'w').write(str(srv.server_address[1]))
+srv.serve_forever()
+PY
+DIGEST_SERVER=$!
+for i in $(seq 1 50); do [ -s "$DIGEST_PORT_FILE" ] && break; sleep 0.2; done
+DIGEST_PORT="$(cat "$DIGEST_PORT_FILE")"
+M3="$WORK/m3-digest"
+GRADLE_USER_HOME="$WARM_GHOME" ROBOLECTRIC_M2_DIR="$M3" \
+  ROBOLECTRIC_MAVEN_REPO="http://127.0.0.1:$DIGEST_PORT" \
+  ROBOLECTRIC_SEED_ATTEMPTS=3 ROBOLECTRIC_SEED_MAX_TIME=120 \
+  ROBOLECTRIC_SEED_SPEED_LIMIT=0 ROBOLECTRIC_SEED_SPEED_TIME=0 \
+  bash "$SEED" > "$WORK/digest.out" 2>&1
+check_zero "a digest fetch that fails once does not doom the seed" $?
+cmp -s "$DIGEST_PAYLOAD" "$M3/$REL.jar" \
+  && ok "the jar from that run is intact" \
+  || bad "the jar is wrong after a digest failure"
+grep -q "could not fetch the SHA-512" "$WORK/digest.out" \
+  && ok "the digest failure is reported as its own kind of failure" \
+  || bad "a digest failure was not distinguished from a failed transfer"
+# The failure must not have been taken as "the transfer failed": that branch is what kept the jar for
+# resuming and made every retry a 416.
+grep -q "attempt 1/3 for .* failed; retrying" "$WORK/digest.out" \
+  && bad "the digest failure was reported as a failed jar transfer" \
+  || ok "the digest failure was not mistaken for a jar transfer failure"
+# Independent of the curl version: once the jar has been served in full, no ranged request may be
+# made at all. A 416 is only an error under -f for curl before 8.6, so an exit-code assertion would
+# pass on a newer local curl while the seed still fails on CI.
+[ ! -s "$WORK/digest.ranged-after-complete" ] \
+  && ok "the complete jar was never requested again" \
+  || bad "a ranged request followed the complete jar: $(cat "$WORK/digest.ranged-after-complete" | tr '\n' ' ')"
+kill "$DIGEST_SERVER" 2>/dev/null || true
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

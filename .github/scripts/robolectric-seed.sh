@@ -16,6 +16,22 @@ DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="${ROBOLECTRIC_MAVEN_REPO:-https://repo1.maven.org/maven2}"
 M2="${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
 ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
+# Transfer bounds. The speed floor is the important one: a curl with only --max-time holds the
+# step for the full timeout on a connection that stays open but stops sending bytes (seen live
+# on the runner: 31 minutes at 0 bytes through a flaky proxy). --speed-limit/--speed-time abort
+# a transfer that averages below the floor for that many seconds, so a stalled download fails
+# in minutes, not in max-time.
+#
+# The two bounds answer different failures, and BOTH are needed. A healthy but slow transfer is
+# what the mini's proxy gives (~150 KB/s measured in BK 454): the largest jar (220 MB) needs
+# 220*1024/150 = 1502 s = 25 min, so --max-time 900 cut every attempt off at ~130 MB. That is why
+# --max-time is 3000 s (50 min, 2x the 25 min) AND why attempts resume: a slow proxy that drops a
+# connection mid-transfer would otherwise restart at zero each time. A stalled transfer is still
+# aborted by the speed floor in ~60 s, so the longer limit does not reintroduce the hang. All three
+# are overridable so the controls can exercise the bounding and the resumption with small values.
+SPEED_LIMIT="${ROBOLECTRIC_SEED_SPEED_LIMIT:-1024}"
+SPEED_TIME="${ROBOLECTRIC_SEED_SPEED_TIME:-60}"
+MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-3000}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -59,59 +75,83 @@ report_present() { # report_present <yes|no>
 fetch() {
   local rel="$1" stem="$2" dest="$3" ext="${4:-jar}" attempt=1
   mkdir -p "$dest" || return 1
+  # Whether the artifact transfer has already finished. This has to be remembered, not inferred from
+  # the file being non-empty: once the jar is complete, requesting it again with -C - asks for
+  # bytes=<size>-, and a server answers that with 416. Curl builds before 8.6 treat that as an error
+  # under -f, so the loop would fail every attempt even though the jar on disk was already right.
+  local have_artifact=0
   while [ "$attempt" -le "$ATTEMPTS" ]; do
-    if curl -fsS --retry 2 --connect-timeout 20 --max-time 900 \
-         -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
-       && curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
-         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
-      local want got
-      want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
-      got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
-      if [ "$want" = "$got" ]; then
-        return 0
+    # -C - resumes the partial file a timed-out attempt left behind, so the attempts add up instead
+    # of each restarting at zero. --max-time alone is not enough on a slow proxy: a 220 MB jar at
+    # ~150 KB/s (measured on the mini's proxy, BK 454) needs about 25 minutes, so every attempt hit
+    # the 900 s limit having downloaded 130 MB and threw it away.
+    echo "--- ${stem}.${ext}: attempt $attempt/$ATTEMPTS" >&2
+    if [ "$have_artifact" = 0 ]; then
+      if ! curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
+           --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
+           -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext"; then
+        # The transfer did not finish, so the file on disk is a partial prefix: keep it for -C - to
+        # resume from. Only this branch may keep a partial file.
+        echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+        rm -f "$dest/$stem.$ext.sha512"
+        attempt=$((attempt + 1))
+        sleep $((attempt * 3))
+        continue
       fi
-      echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt" >&2
+      have_artifact=1
     fi
-    echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+    # The artifact is complete, so it is not requested again this pass or the next. Fetch the digest
+    # in its own step: a digest failure must NOT look like a failed transfer, which would send the
+    # loop back to -C - against a complete file and 416 forever.
+    if ! curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
+         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
+      echo "--- could not fetch the SHA-512 for $stem.$ext on attempt $attempt; keeping the jar" >&2
+      # The complete artifact stays; only the digest is fetched again next attempt.
+      attempt=$((attempt + 1))
+      sleep $((attempt * 3))
+      continue
+    fi
+    local want got
+    want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
+    got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
+    if [ "$want" = "$got" ]; then
+      return 0
+    fi
+    # A mismatched file is complete-length but wrong, so resuming it gets nowhere: the next
+    # attempt would append nothing (or answer 416) and fail the same way forever. Delete it and
+    # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
+    echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
     rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+    # The artifact is gone, so the next attempt must transfer it again.
+    have_artifact=0
     attempt=$((attempt + 1))
     sleep $((attempt * 3))
   done
   return 1
 }
 
-M2_REPO="$M2/org/robolectric/android-all-instrumented"
-if [ -d "$M2_REPO" ]; then
-  # Exactly one version directory, holding a complete artifact, means the cache already has what the
-  # pins select: the workflow keys this cache on those same two pins, so a restored entry cannot
-  # belong to different ones. Verify the digest rather than trusting the file's presence -- a
-  # truncated jar is exactly what this change exists to prevent.
-  found="$(find "$M2_REPO" -mindepth 1 -maxdepth 1 -type d | sort)"
-  if [ "$(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ')" = 1 ] && [ -n "$found" ]; then
-    vdir="$found"
-    stem="$vdir/$(basename "$vdir")"
-    # The directory is named by VERSION; the files are android-all-instrumented-<VERSION>.
-    base="android-all-instrumented-$(basename "$vdir")"
-    # A cached jar is reused only if its published digest is there AND matches. Missing digest means
-    # refetch-and-verify, which is safe, so requiring the file here is an optimisation, not a guard;
-    # the comparison below is the guard. The POM is Maven metadata and is not needed to load classes.
-    if [ -s "$vdir/$base.jar" ] && [ -s "$vdir/$base.jar.sha512" ]; then
-      want="$(tr -d ' \t\r\n' < "$vdir/$base.jar.sha512")"
-      got="$(sha512_line "$vdir/$base.jar" | awk '{print $1}')"
-      if [ "$want" = "$got" ]; then
-        echo "--- already present, nothing to fetch"
-        report_present yes
-        exit 0
-      fi
-      echo "--- cached jar fails its checksum; refetching" >&2
-    fi
-  fi
-fi
-
+# The android-all cache check is per-derived-version below: several SDKs may be seeded side by
+# side (the voice suite pins 35; suites without a robolectric.properties fall back to the module
+# targetSdk), so "exactly one version dir" can no longer identify a hit.
 RV="$(sed -n 's/^robolectric = "org\.robolectric:robolectric:\([0-9.]*\)".*/\1/p' "$DIR/gradle/libs.versions.toml")"
 [ -n "$RV" ] || fail "no org.robolectric:robolectric pin in gradle/libs.versions.toml"
-SDK="$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/modules/services/voice/src/test/resources/robolectric.properties")"
-[ -n "$SDK" ] || fail "no sdk pin in modules/services/voice/src/test/resources/robolectric.properties"
+# The SDK comes from an explicit ROBOLECTRIC_SDK pin when the caller sets one (a suite that pins a
+# different SDK than the voice one, or relies on the targetSdk default); otherwise from the voice
+# suite's pin. A set-but-empty pin is an error, not a silent fall-back, and the failure names the
+# source the SDK was read from.
+VOICE_PIN="modules/services/voice/src/test/resources/robolectric.properties"
+if [ "${ROBOLECTRIC_SDK+x}" = x ]; then
+  if [ -z "$ROBOLECTRIC_SDK" ]; then
+    fail "ROBOLECTRIC_SDK is set but empty: an explicit pin must be a numeric SDK level"
+  fi
+  SDK="$ROBOLECTRIC_SDK"
+  SDK_SOURCE="the ROBOLECTRIC_SDK pin"
+else
+  SDK="$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/$VOICE_PIN")"
+  SDK_SOURCE="$VOICE_PIN"
+fi
+[ -n "$SDK" ] || fail "no sdk pin found (read from $SDK_SOURCE)"
+echo "--- sdk $SDK (from $SDK_SOURCE)"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -153,13 +193,35 @@ VERSION="$ANDROID_VERSION-robolectric-$BUILD_ID-i7"
 ARTIFACT="android-all-instrumented"
 REL="org/robolectric/$ARTIFACT/$VERSION/$ARTIFACT-$VERSION"
 DEST="$M2/$(dirname "$REL")"
+# A cached jar for exactly this VERSION is reused only if its published digest is there AND matches.
+# Missing digest means refetch-and-verify, which is safe, so requiring the file here is an
+# optimisation, not a guard; the comparison below is the guard. The POM is Maven metadata and is not
+# needed to load classes.
+base="android-all-instrumented-$VERSION"
+# THIS VERSION ONLY. The cache is shared by runs that need different versions (the all-modules step
+# seeds several side by side), so nothing here may read, rewrite or delete a version other than the
+# one derived above: a sibling's state is another run's business.
+#
+# A verified jar for exactly this VERSION is what "warm" means. Missing or unmatched, the run fetches
+# this version (and only this version) and verifies the result; a fetch that does not verify fails the
+# step loudly rather than handing the tests a jar nobody checked.
+STAGE="$TMP/stage"
+mkdir -p "$STAGE"
+if [ -s "$DEST/$base.jar" ]; then
+  if [ -s "$DEST/$base.jar.sha512" ] \
+     && [ "$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")" = "$(sha512_line "$DEST/$base.jar" | awk '{print $1}')" ]; then
+    echo "--- already present, nothing to fetch"
+    report_present yes
+    exit 0
+  fi
+  echo "--- cached jar fails its checksum; refetching $VERSION only" >&2
+fi
+
 echo "--- seeding $ARTIFACT $VERSION into $DEST"
 
 mkdir -p "$DEST" || fail "cannot create $DEST"
 # Fetch to a staging directory and move only after the checksum matches, so an interrupted download
 # can never leave a truncated jar that Robolectric would treat as cached.
-STAGE="$TMP/stage"
-mkdir -p "$STAGE"
 # The jar (verified inside fetch), then the POM and its digest. Robolectric reads all four files
 # from this directory, so all four are installed -- but only after every one of them is complete.
 fetch "$REL" "$ARTIFACT-$VERSION" "$STAGE" jar \

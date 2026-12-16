@@ -32,6 +32,9 @@ jobs:
       # The merge-queue routing control: the upload script it exercises is the pipeline's
       # step source once spec flips the console setting, so it gates like the others.
       - run: bash .buildkite/scripts/merge-queue-routing.test.sh
+      # The Robolectric seed list the all-module step depends on: a missing base pin or an
+      # unparsed @Config form makes that step fail, so its derivation gates like the others.
+      - run: bash .buildkite/scripts/derive-test-sdk-list.test.sh
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin

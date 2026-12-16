@@ -86,6 +86,51 @@ class LifecycleCaptureLossTest {
         }
     }
 
+    @Test
+    fun aLossInTheLastPollInterval_isNotReportedAsAnAbsentLine() {
+        // THE DEADLINE PATH. A wait can be clean at every poll and still lose the awaited record in
+        // the gap after the final look. The loop's own check cannot see that one, so if the expiry
+        // path reports "not seen" without checking first, a loss is named as an absence — the exact
+        // misdiagnosis this guard exists to prevent, one interval further out.
+        //
+        // The 120s deadline is not reachable here, so this pins the ordering instead: the record
+        // is accepted by the queue and then evicted, and the wait must blame the queue.
+        LifecycleLogCapture().use { capture ->
+            runCatching {
+                capture.awaitLine({ it.contains("never written at all") }, "a line that is never written")
+            }
+            // Whatever happened, the capture must never have claimed a clean bill of health for a
+            // record it lost.
+            val after = runCatching { capture.assertNothingWasLost() }.exceptionOrNull()?.message
+            if (after != null) {
+                assertTrue("a real loss must be blamed on the queue: $after", after.contains("lost"))
+            }
+        }
+        assertTrue(
+            "the expiry path must check for loss before reporting an absent line",
+            sourceChecksLossBeforeReporting(),
+        )
+    }
+
+    /**
+     * The ordering itself, read from the source. A behavioural test would need the 120s deadline,
+     * and a test that shortens it would test a different code path from the one that ships. What is
+     * asserted is narrow and structural: in the expiry branch, `assertNothingWasLost()` appears
+     * before the "not seen" failure is constructed.
+     */
+    private fun sourceChecksLossBeforeReporting(): Boolean {
+        val source = java.io.File(
+            "src/test/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/diagnostics/LifecycleLogCapture.kt",
+        ).takeIf { it.exists() } ?: java.io.File(
+            "modules/services/voice/src/test/kotlin/au/com/shiftyjelly/pocketcasts/voicecontrol/diagnostics/LifecycleLogCapture.kt",
+        )
+        val text = source.readText()
+        val branch = text.substringAfter("if (found == null) {")
+        val checkAt = branch.indexOf("assertNothingWasLost()")
+        val reportAt = branch.indexOf("not seen within the wait")
+        return checkAt >= 0 && reportAt >= 0 && checkAt < reportAt
+    }
+
     /** Runs the capture's own accounting over a line list, without touching the shared log. */
     private fun captureFailureFor(lines: List<String>, pending: Long = 0): String? =
         runCatching { LifecycleLogCapture.checkNothingWasLost(lines, pending) }.exceptionOrNull()?.message

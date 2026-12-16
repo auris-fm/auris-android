@@ -56,8 +56,13 @@ class LifecycleLogCapture : AutoCloseable {
             found
         }
         if (found == null) {
-            // The lines are read again so the failure shows what did arrive; that read can itself
-            // trip the loss check, and if it does, that is the diagnosis and it wins.
+            // THE LAST POLL INTERVAL IS CHECKED BEFORE THE ABSENCE IS BLAMED. The loop checks loss
+            // before each look, but a record can be evicted after the final look and before this
+            // point — and that record may be the one being awaited. Reporting it as "not seen"
+            // would name the wait for a loss, which is the mistake this whole guard exists to
+            // avoid. Inside withTimeoutOrNull so the check cannot itself hang past the deadline.
+            withTimeoutOrNull(CHECK_AFTER_DEADLINE_MS) { assertNothingWasLost() }
+            // The lines are read again so the failure shows what did arrive.
             val seen = lines().joinToString("\n")
             throw AssertionError("$description not seen within the wait; captured:\n$seen")
         }
@@ -72,6 +77,9 @@ class LifecycleLogCapture : AutoCloseable {
 
     companion object {
         private const val AWAIT_GUARD_MS = 120_000L
+
+        /** The deadline already passed; this only bounds the flush the final loss check performs. */
+        private const val CHECK_AFTER_DEADLINE_MS = 5_000L
 
         val DROPPED_BEFORE = Regex("""dropped_before=(\d+)""")
 

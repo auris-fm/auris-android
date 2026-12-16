@@ -302,6 +302,7 @@ class IntegratedTapOrderingTest {
             retrofit = Lazy { Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient()).build() },
             aurisToken = ownerToken(owner),
             savedSharingChoice = gatedStore,
+            hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
         val gatedOperations = startup.operations
         gated.enqueue(

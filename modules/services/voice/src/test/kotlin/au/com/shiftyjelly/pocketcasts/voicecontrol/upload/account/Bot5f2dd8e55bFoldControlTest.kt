@@ -114,13 +114,11 @@ class Bot5f2dd8e55bFoldControlTest {
         server.shutdown()
     }
 
-    // ---- Sign-out sends a pending off BEFORE the session drops (@spec 906fdff8) ---------------
+    private var reverseHook = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks()
 
     /**
      * [tokenOutlivesSignOut] models the window the sign-out attempt exists for: the Auris bearer is
-     * still mintable while the account is leaving. Production's provider fails closed once the
-     * session refresh token is gone (`a token is never served once the account's credential is
-     * gone`, AurisTokenProviderTest), so the attempt is a best effort, never a guarantee.
+     * still mintable while the account is leaving.
      */
     private fun startupFor(
         server: MockWebServer,
@@ -141,6 +139,7 @@ class Bot5f2dd8e55bFoldControlTest {
                     block(if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null)
             },
             savedSharingChoice = store,
+            hooks = reverseHook,
         )
     }
 
@@ -151,6 +150,69 @@ class Bot5f2dd8e55bFoldControlTest {
             Thread.sleep(20)
         }
         return false
+    }
+
+    // ---- The pending off goes BEFORE the account is removed (@spec 1282b162) ------------------
+
+    @Test
+    fun `an app-initiated sign-out sends the DELETE under that account before removal`() {
+        val auth = realAuth()
+        val account = "leaving@example.com"
+        addAccount(auth, account)
+        val server = MockWebServer().apply { start() }
+        // The startup's ordinary GET (no saved choice yet) answers 200; the 204 is the off's answer.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
+        server.enqueue(MockResponse().setResponseCode(204))
+        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        val startup = startupFor(server, store)
+        startup.initializeOnAppStart()
+        // The startup's ordinary GET is awaited before the flag exists, so nothing here races it.
+        server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertTrue("PREMISE: an off is pending", store.recordPendingOff(account))
+
+        // The app's sign-out runs the registered hooks BEFORE the account is removed.
+        assertTrue("the hook saw the account still signed in", auth.getAccount() != null)
+        runBlocking { reverseHook.runAll() }
+
+        var deleted: RecordedRequest? = null
+        repeat(3) {
+            val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
+            if (r.method == "DELETE") deleted = r
+        }
+        assertEquals("the DELETE left the device during sign-out", "DELETE", deleted?.method)
+        assertTrue(deleted!!.path!!.startsWith("/api/v1/account/voice-sharing/data"))
+        assertTrue("the confirmed 204 cleared the flag", awaitFlagCleared(store, account))
+        assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
+        server.shutdown()
+    }
+
+    @Test
+    fun `an unconfirmed sign-out attempt leaves the off pending for the next sign-in`() {
+        val auth = realAuth()
+        val account = "staying@example.com"
+        addAccount(auth, account)
+        val server = MockWebServer().apply { start() }
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        val startup = startupFor(server, store)
+        startup.initializeOnAppStart()
+        store.recordPendingOff(account)
+
+        runBlocking { reverseHook.runAll() }
+
+        // The startup's ordinary GET may land after the flag was set; the DELETE is what we assert.
+        var deleted: RecordedRequest? = null
+        repeat(4) {
+            val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
+            if (r.method == "DELETE") deleted = r
+        }
+        assertEquals("one attempt was made", "DELETE", deleted?.method)
+        assertTrue(
+            "an unconfirmed off stays pending for the account's next sign-in",
+            store.read(account)?.pendingOff == true,
+        )
+        server.shutdown()
     }
 
     @Test
@@ -173,133 +235,29 @@ class Bot5f2dd8e55bFoldControlTest {
         server.shutdown()
     }
 
-    private fun projectionJson(): String = """
-        {"schema_version":1,"plan":"free","voice_sharing_enrolled":false,
-         "enrollment_epoch":null,"accepted_disclosure_version":null,
-         "withdrawal_state":"not_enrolled"}
-    """.trimIndent()
-
     @Test
-    fun `two sign-out observers produce exactly one DELETE`() {
+    fun `the OS listener does not attempt the send - the credential is already gone there`() {
         val auth = realAuth()
-        val account = "observed@example.com"
+        val account = "settingsremove@example.com"
         addAccount(auth, account)
         val server = MockWebServer().apply { start() }
-        // The startup's ordinary GET (no saved choice yet) answers first.
-        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
-        server.enqueue(MockResponse().setResponseCode(204))
         val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
         val startup = startupFor(server, store)
         startup.initializeOnAppStart()
-        // Wait for the startup GET so the init resend's flag check has already run empty; the off
-        // becomes pending only now, as from a mid-session tap that never got its 204.
-        server.takeRequest(5, TimeUnit.SECONDS)!!
         assertTrue(store.recordPendingOff(account))
 
-        auth.signOut()
+        auth.signOut() // removed outside the app: the token can no longer be minted
         startup.reconcileAndNotifySessionEnd()
-        startup.reconcileAndNotifySessionEnd() // a second observer of the same sign-out
 
-        // the startup's ordinary GET was already drained above; the next request is the off's
-        val deleted = server.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("exactly one DELETE", "DELETE", deleted?.method)
-        assertTrue("the 204 cleared the flag", awaitFlagCleared(store, account))
-        assertNull("no second request follows", server.takeRequest(1, TimeUnit.SECONDS))
-        server.shutdown()
-    }
-
-    @Test
-    fun `the sign-out observer returns at once while the send is still in flight`() {
-        val auth = realAuth()
-        val account = "slow@example.com"
-        addAccount(auth, account)
-        val server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                Thread.sleep(3_000) // a slow network: the send takes 3s
-                return MockResponse().setResponseCode(204)
-            }
-        }
-        server.start()
-        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
-        val startup = startupFor(server, store)
-        startup.initializeOnAppStart()
-        server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertTrue(store.recordPendingOff(account))
-
-        auth.signOut()
-        val began = System.nanoTime()
-        startup.reconcileAndNotifySessionEnd()
-        val returnedWithinMs = (System.nanoTime() - began) / 1_000_000
+        // Drain the startup's ordinary GET (it lands after the flag was set, by design of the test).
+        var after: RecordedRequest? = server.takeRequest(2, TimeUnit.SECONDS)
+        while (after != null && after.method != "DELETE") after = server.takeRequest(1, TimeUnit.SECONDS)
+        assertNull("no DELETE is made from the removal path", after)
         assertTrue(
-            "the sign-out path must not block its caller while the send runs (took ${returnedWithinMs}ms)",
-            returnedWithinMs < 2_000,
-        )
-        assertTrue("the send still lands", awaitFlagCleared(store, account))
-        server.shutdown()
-    }
-
-    @Test
-    fun `a pending off is attempted under the signing-out account and a 204 clears the flag`() {
-        val auth = realAuth()
-        val account = "leaving@example.com"
-        addAccount(auth, account)
-        val server = MockWebServer().apply { start() }
-        // The startup's ordinary GET answers first (no saved choice at start); the 204 is the off's.
-        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
-        server.enqueue(MockResponse().setResponseCode(204))
-        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
-        val startup = startupFor(server, store)
-        startup.initializeOnAppStart()
-        server.takeRequest(5, TimeUnit.SECONDS)!! // the startup GET: the init resend has already run empty
-        assertTrue("PREMISE: an off is pending for the signing-out account", store.recordPendingOff(account))
-
-        auth.signOut()
-        startup.reconcileAndNotifySessionEnd()
-
-        val deleted = server.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("the DELETE left the device during sign-out, under that account", "DELETE", deleted?.method)
-        assertTrue(deleted!!.path!!.startsWith("/api/v1/account/voice-sharing/data"))
-        assertTrue(
-            "the confirmed 204 cleared the flag while the credential was still held",
-            awaitFlagCleared(store, account),
-        )
-        assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
-        server.shutdown()
-    }
-
-    @Test
-    fun `a pending off the server does not confirm during sign-out stays pending for the next sign-in`() {
-        val auth = realAuth()
-        val account = "staying@example.com"
-        addAccount(auth, account)
-        val server = MockWebServer().apply { start() }
-        // ONE response for the startup GET (it fails, so nothing is saved); every later request —
-        // the sign-out attempt — answers 500 as well, which is what this test turns on.
-        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
-        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
-        val startup = startupFor(server, store)
-        startup.initializeOnAppStart()
-        server.takeRequest(5, TimeUnit.SECONDS)!!
-        // Let the failed startup refresh settle before the flag exists, so the only attempt after
-        // this point is the sign-out's.
-        Thread.sleep(200)
-        server.takeRequest(500, TimeUnit.MILLISECONDS) // a retry, if one was queued
-        store.recordPendingOff(account)
-
-        auth.signOut()
-        startup.reconcileAndNotifySessionEnd()
-
-        var deleted: RecordedRequest? = null
-        repeat(3) {
-            val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
-            if (r.method == "DELETE") deleted = r
-        }
-        assertEquals("one attempt was made", "DELETE", deleted?.method)
-        assertTrue(
-            "an unconfirmed off stays pending for the account's next sign-in",
+            "the off simply waits for that account's next sign-in",
             store.read(account)?.pendingOff == true,
         )
+        assertNull("and the session still ends", startup.state.projection.value)
         server.shutdown()
     }
 
@@ -321,6 +279,7 @@ class Bot5f2dd8e55bFoldControlTest {
                 override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
             },
             savedSharingChoice = store,
+            hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
         startup.initializeOnAppStart()
 

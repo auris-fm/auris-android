@@ -77,6 +77,7 @@ class UserManagerImpl @Inject constructor(
     val subscriptionManager: SubscriptionManager,
     val podcastManager: PodcastManager,
     val userEpisodeManager: UserEpisodeManager,
+    private val beforeSignOutHooks: BeforeSignOutHooks,
     private val playlistDao: PlaylistDao,
     private val playlistsInitializer: DefaultPlaylistsInitializer,
     private val analyticsController: AnalyticsController,
@@ -180,6 +181,8 @@ class UserManagerImpl @Inject constructor(
         if (isSigningOut) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Signing out")
             signOutJob = applicationScope.launch {
+                // BEFORE the account is removed (@spec 1282b162): the credential still exists here.
+                beforeSignOutHooks.runAll()
                 syncManager.signOut {
                     whatsNewManager.get().forgetReadMessages()
                     settings.showWhatsNewDot.reset()

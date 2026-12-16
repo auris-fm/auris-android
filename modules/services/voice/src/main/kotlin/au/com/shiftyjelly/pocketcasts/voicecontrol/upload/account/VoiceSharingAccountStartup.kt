@@ -37,7 +37,16 @@ class VoiceSharingAccountStartup @Inject constructor(
     private val aurisToken: au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding,
     /** The durable saved choice; every accepted server answer mirrors into it. */
     private val savedSharingChoice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore,
+    /**
+     * Sign-out hooks live in the repositories module (voice cannot be its dependency), so this
+     * startup registers the pending-off attempt there (@spec 1282b162).
+     */
+    hooks: au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks,
 ) {
+    init {
+        hooks.register { sendPendingOffBeforeSignOut() }
+    }
+
     val state = VoiceSharingAccountState()
 
     /** Post-commit hook target: the collection authority registers itself here when composed. */
@@ -178,13 +187,14 @@ class VoiceSharingAccountStartup @Inject constructor(
             val after = currentAccountName()
             if (after != lastSeenAccount) {
                 if (after == null) {
-                    // The OS listener delivers on the MAIN looper (reviewer delta ab87bc815e B2):
-                    // the sign-out ordering must never block this thread, so handleSignOut does the
-                    // bounded send and the session drop on its own dispatcher and returns at once.
-                    handleSignOut(lastSeenAccount)
+                    // NO send here (@spec 1282b162): by the time this listener fires the account's
+                    // refresh token is already gone, so the Auris bearer can never be minted. The
+                    // attempt lives in the app's own sign-out action (`sendPendingOffBeforeSignOut`),
+                    // while the token still exists; a removal from system settings simply waits for
+                    // that account's next sign-in, which the spec allows.
+                    finishSessionEndOnce()
                 } else {
                     sessionEndOnce.set(false)
-                    signOutHandling.set(false)
                     lastSeenAccount = after
                     sessionGenerationCounter.incrementAndGet()
                     // The old session's projection must not survive into the next account: the row
@@ -207,14 +217,12 @@ class VoiceSharingAccountStartup @Inject constructor(
         val after = currentAccountName()
         if (after != lastSeenAccount) {
             if (after == null) {
-                // Same non-blocking sign-out ordering as the OS listener above: whoever observes
-                // the sign-out first owns the bounded send + session drop; the other call is a no-op.
-                handleSignOut(lastSeenAccount)
+                // Same as the listener above: no send — the credential is already gone.
+                finishSessionEndOnce()
                 authorityMovedListener?.invoke()
                 return
             }
             sessionEndOnce.set(false)
-            signOutHandling.set(false)
             lastSeenAccount = after
             sessionGenerationCounter.incrementAndGet()
             state.clear() // session-end projection dies here; see the account listener above
@@ -224,35 +232,25 @@ class VoiceSharingAccountStartup @Inject constructor(
     }
 
     /**
-     * The sign-out path (@spec 906fdff8), NON-BLOCKING (reviewer B2): with a pending off, one
-     * bounded attempt is made BEFORE the session is dropped, on [resendScope]; the session bump,
-     * projection clear and loss notification follow it (or run at once when there is nothing
-     * pending). The two booleans make concurrent observers (OS listener + reconcile) idempotent:
-     * whoever runs first owns the whole sequence.
+     * The app's own sign-out action calls this BEFORE it removes the account (@spec 1282b162):
+     * one bounded attempt at the pending off, under the credential that is still valid. Blocking
+     * is fine here because it runs on the sign-out coroutine (`SyncManager.signOut`), never on the
+     * main looper — the OS listener's path does no send at all.
      *
-     * HONEST LIMIT (reviewer's credential question): by the time this runs the account has usually
-     * already left the device, and the Auris bearer is minted from that account's session refresh
-     * token — so the attempt will normally have no credential and the off waits for the account's
-     * next sign-in, which the spec allows. The attempt exists for the window where the token is
-     * still mintable; it must never be described as guaranteed at sign-out.
+     * Returns true when the off was answered `204` (the flag is then already cleared).
      */
-    private fun handleSignOut(signingOutAccount: String?) {
-        if (!signOutHandling.compareAndSet(false, true)) return
-        if (signingOutAccount != null && savedSharingChoice.hasPendingOff(signingOutAccount)) {
-            resendScope.launch {
-                try {
-                    resendPendingOffIfDue(signingOutAccount)?.let {
-                        withTimeoutOrNull(SIGN_OUT_RESEND_WAIT_MS) { it.join() }
-                    }
-                } finally {
-                    finishSessionEndOnce()
-                }
-            }
-        } else {
-            finishSessionEndOnce()
-        }
+    suspend fun sendPendingOffBeforeSignOut(): Boolean {
+        val account = currentAccountName() ?: return false
+        if (!savedSharingChoice.hasPendingOff(account)) return false
+        val work = resendPendingOffIfDue(account) ?: return false
+        val completed = withTimeoutOrNull(SIGN_OUT_RESEND_WAIT_MS) { work.join() }
+        if (completed == null) return false
+        return !savedSharingChoice.hasPendingOff(account)
     }
 
+    private val sessionEndOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Runs the session-end effects exactly once per session (listener and reconcile both call it). */
     private fun finishSessionEndOnce() {
         if (sessionEndOnce.compareAndSet(false, true)) {
             lastSeenAccount = null
@@ -261,9 +259,6 @@ class VoiceSharingAccountStartup @Inject constructor(
             sessionEndedListener?.invoke()
         }
     }
-
-    private val sessionEndOnce = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val signOutHandling = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * ONE ordinary account refresh per process per account, ONLY while that account has no saved

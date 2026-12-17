@@ -487,9 +487,6 @@ class FingerprintTimingManager @Inject constructor(
     @Volatile
     private var currentIsStreaming: Boolean = false
 
-    @Volatile
-    private var playbackHasGeneratedChapters = false
-
     // When true, decode the whole file locally from the start instead of following the PCM tap,
     // so the full reference<->playback map is available for chapter alignment.
     @Volatile
@@ -510,7 +507,6 @@ class FingerprintTimingManager @Inject constructor(
                 // here silently stopped episode registration in release builds.
                 val uuid = state.episodeUuid
                 val hasGeneratedChapters = generatedChaptersAvailability.isAllowed() && state.chapters.hasGeneratedChapters
-                playbackHasGeneratedChapters = state.chapters.hasGeneratedChapters
                 if (state.isPlaying && !uuid.isNullOrEmpty() && uuid != lastEpisodeUuid) {
                     lastEpisodeUuid = uuid
                     lastHasGeneratedChapters = hasGeneratedChapters
@@ -547,13 +543,6 @@ class FingerprintTimingManager @Inject constructor(
      */
     private fun isPlaybackRegistrationBlocked(): Boolean = shouldBlockOnDemandResolve(
         isDownloaded = false,
-        warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
-        isUnmetered = { Network.isUnmeteredConnection(context) },
-    )
-
-    private fun isPlaybackGateOpen(hasGeneratedChapters: Boolean) = shouldPrepareOnPlayback(
-        isGeneratedChaptersAllowed = generatedChaptersAvailability.isAllowed(),
-        hasGeneratedChapters = hasGeneratedChapters,
         warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
         isUnmetered = { Network.isUnmeteredConnection(context) },
     )

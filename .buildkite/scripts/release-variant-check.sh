@@ -23,11 +23,15 @@ else
   BUNDLETOOL_VERSION="1.18.3"
   BUNDLETOOL_SHA256="a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
   JAR="${TMPDIR:-/tmp}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
-  if [ ! -f "$JAR" ]; then
+  sha_of() { (command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256) < "$1" | awk '{print $1}'; }
+  # Verify on EVERY run: a cached copy can be a partial or tampered file from
+  # another job on the same agent, so the download alone is never trusted.
+  if [ ! -f "$JAR" ] || [ "$(sha_of "$JAR")" != "$BUNDLETOOL_SHA256" ]; then
+    rm -f "$JAR"
     curl --fail --silent --show-error --retry 3 --retry-delay 5 --location -o "$JAR" \
       "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar" \
       || { echo "FAIL: could not download bundletool ${BUNDLETOOL_VERSION}" >&2; rm -f "$JAR"; exit 1; }
-    GOT_SHA="$( (command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256) < "$JAR" | awk '{print $1}')"
+    GOT_SHA="$(sha_of "$JAR")"
     if [ "$GOT_SHA" != "$BUNDLETOOL_SHA256" ]; then
       echo "FAIL: bundletool jar failed the checksum; check the pin in $0" >&2
       rm -f "$JAR"; exit 1

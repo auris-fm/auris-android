@@ -95,6 +95,25 @@ class DebugLogBatcherTest {
     }
 
     @Test
+    fun `the split lands exactly at the byte limit, commas counted`() {
+        // Size the lines so the boundary decision depends on the commas between lines:
+        // with the commas dropped from the running total, 200 such lines would fit at
+        // up to 198 bytes over the limit and the Worker would answer 413.
+        val oneLine = DebugLogBatcher.serialise(fields, listOf(line("")))!!.length
+        val twoLines = DebugLogBatcher.serialise(fields, listOf(line(""), line("")))!!.length
+        val lineLen = twoLines - oneLine - 1 // the comma between them
+        val emptyLen = oneLine - lineLen - 2 // [json] -> []
+        val messageBytes =
+            (DebugLogBatcher.MAX_BATCH_BYTES - emptyLen - 199 /* commas */ - 200 * lineLen) / 200 + 1
+        val lines = (1..400).map { line("y".repeat(messageBytes)) }
+        val bodies = DebugLogBatcher.batches(fields, lines)
+        assertTrue(bodies.size >= 2)
+        assertTrue(bodies.all { it.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES })
+        // No line lost in the split.
+        assertEquals(400, bodies.sumOf { it.split("\"ts\":").size - 1 })
+    }
+
+    @Test
     fun `redaction happens before serialisation`() {
         val batches = DebugLogBatcher.batches(fields, listOf(line("from a@example.com via Bearer secrettoken123")))
         assertTrue(batches.single().contains("[REDACTED]"))

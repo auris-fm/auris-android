@@ -60,4 +60,32 @@ if STUB_PACKAGE=fm.auris STUB_NAME=Auris BUNDLETOOL_BIN="$STUB" \
   fail "a missing artifact passed"
 fi
 
+# 6. The parse has only ever seen the stub, so the stub could drift away from the real
+# bundletool format and the check would pass on paper only. This case feeds the REAL
+# output, captured from `bundletool-all-1.18.3 dump resources --bundle <debug AAB>
+# --resource string/app_name --values` (tab indent, the locale rows, trailing blank
+# line, the en-XA/ar-XB pseudolocales the debug build carries), and asserts the script
+# reads the (default) row, not a locale row.
+REAL_DUMP="$WORK/real-dump.txt"
+cat > "$REAL_DUMP" <<'REALDUMP'
+Package 'fm.auris.debug':
+0x7f14004d - string/app_name
+	(default) - [STR] "Auris Staging"
+	locale: "en-XA" - [STR] "[Åûŕîš Šţåĝîñĝ one two]"
+	locale: "ar-XB" - [STR] "‏‮Auris‬‏ ‏‮Staging‬‏"
+
+REALDUMP
+cat > "$WORK/real-stub" <<'REALSTUB'
+#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "dump manifest --bundle") echo "$STUB_PACKAGE" ;;
+  "dump resources --bundle") cat "$REAL_DUMP_PATH" ;;
+  *) echo "unexpected bundletool args: $*" >&2; exit 2 ;;
+esac
+REALSTUB
+chmod +x "$WORK/real-stub"
+STUB_PACKAGE=fm.auris.debug REAL_DUMP_PATH="$REAL_DUMP" BUNDLETOOL_BIN="$WORK/real-stub" \
+  bash "$CHECK" "$WORK/fake.aab" 'fm.auris.debug' 'Auris Staging' >/dev/null \
+  || fail "the real bundletool dump format was not parsed"
+
 echo "release-variant-check controls passed"

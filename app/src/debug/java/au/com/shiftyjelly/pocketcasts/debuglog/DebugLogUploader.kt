@@ -64,31 +64,42 @@ class DebugLogUploader(
         val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
         if (lines.isEmpty()) return
         val (body, taken) = DebugLogBatcher.firstBatch(batchFields().copy(dropped = dropped), lines)
-        sendWithRetry(body)
-        // The tail was drained but not sent: back to the front, keep-newest.
-        if (lines.size > taken) {
+        val sent = sendWithRetry(body)
+        if (!sent) {
+            // The token vanished after the entry check (sign-out race, or a failed refresh
+            // after a 401): the batch WAS drained, so it goes back whole — keep-newest —
+            // and nothing is lost. A server 400 still drops: a poison batch must not loop.
+            queue.pushBack(lines)
+        } else if (lines.size > taken) {
+            // The tail was drained but not sent: back to the front, keep-newest.
             queue.pushBack(lines.subList(taken, lines.size))
         }
     }
 
-    /** One batch: at most the single unchanged retry the spec allows. */
-    private fun sendWithRetry(body: String) {
+    /**
+     * One batch: at most the single unchanged retry the spec allows. Returns false only
+     * when no token was available at send time — the batch never left, and the caller
+     * puts it back.
+     */
+    private fun sendWithRetry(body: String): Boolean {
         spaceSends()
         val first = attempt(body)
-        when (first) {
-            DebugLogSendDecision.ACCEPTED, DebugLogSendDecision.DROP -> return
+        if (first == null) return false
+        return when (first) {
+            DebugLogSendDecision.ACCEPTED, DebugLogSendDecision.DROP -> true
             DebugLogSendDecision.RETRY, DebugLogSendDecision.REFRESH_AND_RETRY -> {
                 spaceSends()
-                attempt(body)
+                attempt(body) != null
             }
         }
     }
 
-    private fun attempt(body: String): DebugLogSendDecision {
+    /** null when no token is available: nothing was sent, and no decision is recorded. */
+    private fun attempt(body: String): DebugLogSendDecision? {
         lastSendAt.set(clock())
         val token = currentToken()
         if (token.isNullOrBlank()) {
-            return DebugLogSendDecision.DROP
+            return null
         }
         val decision = try {
             DebugLogSendPolicy.decide(transport.post(body, token))

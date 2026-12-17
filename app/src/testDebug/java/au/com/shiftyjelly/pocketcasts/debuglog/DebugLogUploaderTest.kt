@@ -143,6 +143,23 @@ class DebugLogUploaderTest {
     }
 
     @Test
+    fun `a token that vanishes mid-send puts the batch back, it is not dropped`() {
+        // A gated transport: the entry check sees a token, the attempt sees none — the
+        // sign-out race (or a failed refresh after a 401).
+        var tokensLeft = 1
+        val transport = FakeTransport()
+        val queue = DebugLogQueue()
+        repeat(3) { queue.add(line("l$it")) }
+        uploader(queue, transport, token = { if (tokensLeft-- > 0) "tok" else null }).drainAndSend()
+        assertEquals("nothing was sent", 0, transport.bodies.size)
+        // The whole batch is back at the head, none of it dropped: the drain happened,
+        // so only the queue holds it now.
+        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
+        assertEquals(listOf("l0", "l1", "l2"), kept.map { it.message })
+        assertEquals(0L, dropped)
+    }
+
+    @Test
     fun `the dropped count travels with the batch`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue(capacity = 2)
@@ -159,10 +176,14 @@ class DebugLogUploaderTest {
         val thread = Thread(uploader, "stalled-upload")
         thread.isDaemon = true
         try {
-            thread.start()
+            // The line is queued BEFORE the thread starts, so the sender's first loop pass
+            // drains and posts — no wait on the 5-second tick, which is the race that made
+            // this flake (BK 631: the sender sat in wakeSignal.poll(5 s) while the assertion
+            // waited the same 5 s for it to reach post).
             queue.add(line("trigger"))
+            thread.start()
             // The sender must be parked inside its post before the logging begins.
-            assertTrue("sender never reached post", stalled.enteredPost.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("sender never reached post", stalled.enteredPost.await(10, java.util.concurrent.TimeUnit.SECONDS))
             Timber.plant(DebugLogSink(queue, clock::get) { null })
             val start = System.nanoTime()
             repeat(10_000) { Timber.tag("T").i("line $it") }

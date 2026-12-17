@@ -486,6 +486,8 @@ jobs:
             # present, so the grant uses the Edit(...) form instead. Whether Edit is the form that
             # matches is confirmed by the next /review posting its summary; until then this is the
             # observed best hypothesis, not a proven mechanism.
+            # THE GUARD COMPARES THIS VALUE EXACTLY (check-status-permission.rb): any addition,
+            # removal, or reorder of this list must update the guard's expected string in the same PR.
             --allowedTools "Edit(/${{ runner.temp }}/review-out/**),mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
             # THESE DENY RULES ARE THE CONTROL on what the model can read. NOT `persist-credentials:
             # false` above: at this action's pin, agent mode calls `configureGitAuth` on every

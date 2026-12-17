@@ -87,10 +87,6 @@ REQUIRED_DENIES = [
   'Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)', 'Write(.git/**)', 'Edit(.git/**)'
 ].freeze
 
-# EVERY ONE OF THESE TAKES A FILE ARGUMENT, which means it can be pointed at a token. Three of them
-# can also PUBLISH what they read: `gh pr comment --body-file .git/config` posts the file as a
-# comment on a public repo, and `gh api graphql -F body=@.git/config` reads a file into a variable
-# where GraphQL mutations can post it. `gh pr view` and `gh pr diff` take no file input and stay.
 def claude_args_lines(text)
   text.to_s.lines.map(&:strip)
 end

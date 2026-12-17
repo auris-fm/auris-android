@@ -163,8 +163,9 @@ CASES = {
   # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
   'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
   'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
-  # WRITE GRANTS USE THE EDIT FORM: Write alone was refused on run 50024970060. Exactly one rule,
-  # checked on every entry so a second, wider rule cannot hide behind the first.
+  # WRITE GRANTS USE THE EDIT FORM: Write alone was refused on run 50024970060. The guard
+  # compares the whole allow list to one exact expected string, so any other write rule,
+  # scope, or order fails.
   'a Write allow in place of the Edit rule is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Write(/${{ runner.temp }}/review-out/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
   'an Edit scope naming another directory is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Edit(/${{ runner.temp }}/other/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
   'a second, wider Edit rule hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',Edit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],

@@ -168,7 +168,6 @@ class DebugLogUploaderTest {
         uploader(queue, transport, token = { if (tokensLeft-- > 0) "tok" else null }).drainAndSend()
         assertEquals("nothing was sent", 0, transport.bodies.size)
         // The next, signed-in tick must carry the batch WITH the two drops it owes.
-        tokensLeft = 1
         uploader(queue, transport).drainAndSend()
         assertEquals(1, transport.bodies.size)
         assertTrue(transport.bodies[0].contains("\"dropped\":2"))

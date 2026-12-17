@@ -11,9 +11,8 @@ import org.junit.Test
  * builds, "Auris Staging" in the debug (staging) build, and "Auris Debug" in
  * debugProd, never the inherited upstream name.
  * This control reads the source resources directly rather than building a context:
- * the manifest must bind the
- * launcher/chooser labels to @string/app_name, and every app_name definition
- * that lands in the build must resolve to the Auris name.
+ * the manifest must bind the launcher/chooser labels to @string/app_name, and
+ * every app_name definition that lands in the build must resolve to the Auris name.
  */
 class LauncherLabelTest {
 

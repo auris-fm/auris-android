@@ -68,8 +68,9 @@ class DebugLogUploader(
         if (!sent) {
             // The token vanished after the entry check (sign-out race, or a failed refresh
             // after a 401): the batch WAS drained, so it goes back whole — keep-newest —
-            // and nothing is lost. A server 400 still drops: a poison batch must not loop.
-            queue.pushBack(lines)
+            // with the drop count the drain took out, so the next batch still reports it.
+            // A server 400 still drops: a poison batch must not loop.
+            queue.pushBack(lines, restoreDropped = dropped)
         } else if (lines.size > taken) {
             // The tail was drained but not sent: back to the front, keep-newest.
             queue.pushBack(lines.subList(taken, lines.size))

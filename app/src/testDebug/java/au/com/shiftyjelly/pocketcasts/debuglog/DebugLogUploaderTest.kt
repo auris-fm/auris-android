@@ -160,6 +160,21 @@ class DebugLogUploaderTest {
     }
 
     @Test
+    fun `a mid-send sign-out restores the drop count with the batch`() {
+        var tokensLeft = 1
+        val transport = FakeTransport()
+        val queue = DebugLogQueue(capacity = 2)
+        repeat(4) { queue.add(line("l$it")) } // two evicted at add time
+        uploader(queue, transport, token = { if (tokensLeft-- > 0) "tok" else null }).drainAndSend()
+        assertEquals("nothing was sent", 0, transport.bodies.size)
+        // The next, signed-in tick must carry the batch WITH the two drops it owes.
+        tokensLeft = 1
+        uploader(queue, transport).drainAndSend()
+        assertEquals(1, transport.bodies.size)
+        assertTrue(transport.bodies[0].contains("\"dropped\":2"))
+    }
+
+    @Test
     fun `the dropped count travels with the batch`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue(capacity = 2)
@@ -176,10 +191,9 @@ class DebugLogUploaderTest {
         val thread = Thread(uploader, "stalled-upload")
         thread.isDaemon = true
         try {
-            // The line is queued BEFORE the thread starts, so the sender's first loop pass
-            // drains and posts — no wait on the 5-second tick, which is the race that made
-            // this flake (BK 631: the sender sat in wakeSignal.poll(5 s) while the assertion
-            // waited the same 5 s for it to reach post).
+            // Queued BEFORE the thread starts, so the sender's first loop pass drains and
+            // posts without waiting on the 5-second tick — a start-then-queue order can
+            // park the sender in the tick poll for as long as the post latch waits.
             queue.add(line("trigger"))
             thread.start()
             // The sender must be parked inside its post before the logging begins.

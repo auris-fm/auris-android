@@ -10,8 +10,8 @@ import org.junit.Test
  * The launcher label is the app's public name: it must be "Auris" in release
  * builds, "Auris Staging" in the debug (staging) build, and "Auris Debug" in
  * debugProd, never the inherited upstream name.
- * The app module has no Robolectric on its unit-test classpath, so this control
- * reads the merged-manifest inputs directly: the manifest must bind the
+ * This control reads the source resources directly rather than building a context:
+ * the manifest must bind the
  * launcher/chooser labels to @string/app_name, and every app_name definition
  * that lands in the build must resolve to the Auris name.
  */
@@ -48,8 +48,8 @@ class LauncherLabelTest {
 
     @Test
     fun `debugProd app_name is Auris Debug`() {
-        // debugProd is the developer-local variant, not the staging variant: the staging
-        // rename covers only the shipped staging build, so it keeps its own label.
+        // debugProd is an upstream build type: never distributed, sharing the staging app
+        // ID, and not the staging variant — so it keeps its own label.
         assertEquals("Auris Debug", appNameValue("app/src/debugProd/res/values/titles.xml"))
     }
 

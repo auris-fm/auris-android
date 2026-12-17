@@ -144,8 +144,8 @@ else
     end
     # The summary lives in the writable subdirectory; the inputs sit directly under the temp dir.
     expected_paths = {
-      'claude-review.diff' => %r{\$\{\{\s*runner\.temp\s*\}\}/claude-review\.diff},
-      'claude-review-history.json' => %r{\$\{\{\s*runner\.temp\s*\}\}/claude-review-history\.json},
+      'claude-review.diff' => %r{\$\{\{\s*runner\.temp\s*\}\}/review-out/claude-review\.diff},
+      'claude-review-history.json' => %r{\$\{\{\s*runner\.temp\s*\}\}/review-out/claude-review-history\.json},
       'claude-review-summary.md' => %r{\$\{\{\s*runner\.temp\s*\}\}/review-out/claude-review-summary\.md}
     }
     # THE PROMPT MUST NOT OFFER A WRITE THE RULE DENIES. `Use Write ... under ${{ runner.temp }}`
@@ -163,6 +163,27 @@ else
       next if prompt.match?(pattern)
 
       fails << "the review prompt does not give the model a resolved path for #{name}"
+    end
+
+    # EVERY FILE THE MODEL TOUCHES MUST BE UNDER --add-dir. The action's working-directory check
+    # runs BEFORE the permission rules, so a file outside every declared directory is denied
+    # whatever --allowedTools says -- which is how every review after PR 207 silently read nothing.
+    # The inputs and the summary therefore share one directory, and that directory is the one the
+    # action is told about.
+    add_dir = claude_args_lines(args).find { |l| l.start_with?('--add-dir') }
+    if add_dir.nil?
+      fails << 'the review step declares no --add-dir, so a file outside the checkout is denied before the allow list is consulted'
+    elsif !add_dir.include?('${{ runner.temp }}/review-out')
+      fails << "the review step's --add-dir does not name the directory the review files live in: #{add_dir}"
+    end
+    # Nothing may be read from the temp ROOT: a later step may run a script from there, and the
+    # inputs were moved into the subdirectory precisely so the model is never pointed at it.
+    # Stripped of comments first: the explanation above the rule names the temp dir legitimately,
+    # and a matcher that reads prose would fire on its own documentation.
+    prompt_no_comments = prompt.lines.reject { |l| l.lstrip.start_with?('#') }.join
+    # Names the directory ITSELF (review-out, then anything but a further path segment) -> fine.
+    if prompt_no_comments.match?(/\$\{\{\s*runner\.temp\s*\}\}\/(?!review-out(?:\/|\b))\S/)
+      fails << 'the review prompt points the model at a file in the temp root; inputs belong under review-out/'
     end
 
     # WRITE MUST BE SCOPED. An unscoped Write lets a review edit the checkout it is reviewing, and

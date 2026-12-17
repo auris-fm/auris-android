@@ -166,6 +166,7 @@ CASES = {
   'a Write allow in place of the Edit rule is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Write(/${{ runner.temp }}/review-out/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
   'an Edit scope naming another directory is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Edit(/${{ runner.temp }}/other/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
   'a second, wider Edit rule hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',Edit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
+  'a MultiEdit allow hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',MultiEdit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
   # ADD-DIR: the working-directory check runs before the permission rules, so a file outside every
   # declared directory is denied whatever the allow list says — how PR 207 silently reviewed nothing.
   'a missing --add-dir is refused' => [job(reviewed_step(allow: ALLOW, denies: DENIES).sub(/^\s+--add-dir.*\n/, '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /declares no --add-dir/],

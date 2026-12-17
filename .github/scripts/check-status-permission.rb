@@ -124,8 +124,10 @@ else
     # WRITE GRANTS USE THE EDIT FORM. Run 50024970060 refused the summary Write three times with
     # only a Write(...) allow present, so the grant is one Edit(...) rule naming the review
     # directory and nothing else. Systematic, not first-match: every Edit(...) or Write(...) entry
-    # in the list is checked, so a second, wider rule cannot hide behind the first.
-    write_edit_entries = allow_line ? allow_line.scan(/\b(?:Write|Edit)\([^)]*\)/) : []
+    # in the list is checked, so a second, wider rule cannot hide behind the first. The name
+    # match accepts any write-capable tool: MultiEdit and NotebookEdit end in Edit and would
+    # otherwise slip past a plain \b boundary.
+    write_edit_entries = allow_line ? allow_line.scan(/\b\w*(?:Write|Edit)\([^)]*\)/) : []
     expected = "Edit(/${{ runner.temp }}/review-out/**)"
     if write_edit_entries.length != 1 || write_edit_entries.first != expected
       fails << "the allow list must carry exactly one #{expected} and no other Write/Edit rule; found: #{write_edit_entries.join(', ')}"

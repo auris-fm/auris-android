@@ -37,6 +37,11 @@ import kotlinx.coroutines.flow.stateIn
  * cannot see it, and guessing "background" would produce the audible noise this exists to avoid.
  * Silence is not evidence — the same rule this codebase applies to a check.
  *
+ * A capture that RESUMES after a route change never plays the cue (`voice-intents.md`: the
+ * user just handled the device swap; a chime on the automatic restart reads as noise, and the
+ * listening notification carries the continuous signal). The caller passes the resumption the
+ * session actually experienced — the restart path knows why the previous capture died.
+ *
  * Coverage: the cases above are tested here. The *use* of this function is not — it is called from
  * `VoiceControlService`'s start path, which no test drives — so reverting that call site would still
  * leave the suite green. That gap is accepted rather than closed; closing it needs a service-level
@@ -45,7 +50,11 @@ import kotlinx.coroutines.flow.stateIn
 internal fun shouldPlayListeningStartCue(
     mode: ListeningMode,
     rules: Map<String, VoiceControlRuleState>,
-): Boolean = mode == ListeningMode.WakeWord && rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
+    resumedAfterRouteChange: Boolean,
+): Boolean =
+    !resumedAfterRouteChange &&
+        mode == ListeningMode.WakeWord &&
+        rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
 
 @Singleton
 class ListeningModePolicy @Inject constructor(

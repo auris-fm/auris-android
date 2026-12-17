@@ -283,14 +283,20 @@ jobs:
         # Written before the review step, so a review that finds nothing to read fails here.
         env:
           BASE_REF: ${{ needs.resolve-target.outputs.base-ref }}
+          REVIEW_DIR: ${{ runner.temp }}/review-out
         run: |
           set -euo pipefail
-          git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/claude-review.diff"
-          if [ ! -s "$RUNNER_TEMP/claude-review.diff" ]; then
+          # THE DIRECTORY COMES FIRST. Every file the model reads or writes must live under ONE
+          # directory it is told about with --add-dir: since the action's working-directory check
+          # runs before the permission rules, a file outside it is unreadable however the allow
+          # list reads (PR 207 shipped the rules and every review after it silently read nothing).
+          mkdir -p "$REVIEW_DIR"
+          git diff "origin/${BASE_REF}...HEAD" > "$REVIEW_DIR/claude-review.diff"
+          if [ ! -s "$REVIEW_DIR/claude-review.diff" ]; then
             echo "::error::the change set is empty, so a review would judge nothing. Refusing to run."
             exit 1
           fi
-          echo "change set: $(wc -l < "$RUNNER_TEMP/claude-review.diff") lines"
+          echo "change set: $(wc -l < "$REVIEW_DIR/claude-review.diff") lines"
 
       - name: Save the review history for the review
         if: steps.workflow-changes.outputs.skip != 'true'
@@ -305,9 +311,10 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ needs.resolve-target.outputs.pr-number }}
           GH_TOKEN: ${{ github.token }}
+          REVIEW_DIR: ${{ runner.temp }}/review-out
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/claude-review-history.json"
+          out="$REVIEW_DIR/claude-review-history.json"
           : > "$out"
           # A FAILED FETCH SAYS SO IN THE FILE. `|| true` kept the job alive but left a partial file
           # that looks complete, so a review could report full coverage over a truncated history —
@@ -329,8 +336,9 @@ jobs:
 
       - name: Create the review output directory
         if: steps.workflow-changes.outputs.skip != 'true'
-        # The only directory the model may write to, made before it starts so a missing directory
-        # cannot turn a review into a silent no-op.
+        # The only directory the model may reach at all: it is made here, before the change set is
+        # written into it, and handed to the action with --add-dir. A missing directory would turn
+        # a review into a silent no-op, and has.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/review-out"
@@ -360,7 +368,7 @@ jobs:
             BASE BRANCH: ${{ needs.resolve-target.outputs.base-ref }}
 
             The PR's whole change set against its base has already been written for you at
-            ${{ runner.temp }}/claude-review.diff - read that file rather than running git diff.
+            ${{ runner.temp }}/review-out/claude-review.diff - read that file rather than running git diff.
             For a file's surrounding context read the checked-out file. If the diff is too
             large to read at once, say so in the summary rather than fetching it yourself.
 
@@ -382,7 +390,7 @@ jobs:
               checked-out files and individual patches. Do not load the entire diff or
               comment history into one response.
             The PR's full comment, review and inline-thread history has been written for you at
-            ${{ runner.temp }}/claude-review-history.json, one JSON record per line. Read it there
+            ${{ runner.temp }}/review-out/claude-review-history.json, one JSON record per line. Read it there
             rather than querying the API. A record with a `fetch_failed` key means that part of the
             history could not be fetched: say so in the summary rather than implying full coverage.
             - Identify all still-open findings across those sources, including findings
@@ -456,6 +464,13 @@ jobs:
 
           claude_args: |
             --model ${{ steps.resolve-model.outputs.model }}
+            # THE ONE DIRECTORY THE MODEL MAY REACH. The action's working-directory check runs
+            # BEFORE the permission rules below, so without this every path outside the checkout
+            # is denied whatever --allowedTools says: the change set, the history and the summary
+            # all live here, and a review that cannot read them reviews nothing. Inputs and the
+            # summary share this directory so the PR 207 rule still holds -- nothing the model can
+            # write sits at the temp root, where a later step may run a script.
+            --add-dir ${{ runner.temp }}/review-out
             # NO TOOL THAT TAKES A FILE ARGUMENT, and nothing that posts. `gh pr comment --body-file`
             # reads any path and publishes it; `gh api graphql -F body=@path` reads one into a
             # variable and GraphQL allows mutations, which publish it the same way; `gh api
@@ -519,15 +534,8 @@ jobs:
         run: |
           set -euo pipefail
           body="$RUNNER_TEMP/review-out/claude-review-summary.md"
-          # A MISSING SUMMARY IS A FAILED REVIEW, NOT AN EMPTY ONE. The model ran and its
-          # conclusion was success (this step only runs then), yet it wrote nothing to the one
-          # file it was asked to write -- as happened on run 49972159710, where the summary
-          # write was denied and this branch used to print a warning and exit 0. That let the
-          # run finish green and the head below record a completed 'Claude review' for a review
-          # whose only output is absence: indistinguishable from a clean round with no
-          # findings, but posting nothing. So the job fails here, which also skips the record
-          # step below, and the PR gets the same did-not-complete comment the other failure
-          # paths give -- a silent round can never read as a clean one.
+          # A MISSING SUMMARY IS A FAILED REVIEW. Fail and comment, and record no status: a
+          # silent round must not read as a clean one (run 49972159710).
           if [ ! -s "$body" ]; then
             echo "::error::the review produced no summary file. Failing the job and recording no 'Claude review' status: a review with no output must not look like a clean one."
             gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body "Automated review ran but produced no summary, so nothing was posted and no \`Claude review\` status is recorded for this head. Re-request with \`/review\`."

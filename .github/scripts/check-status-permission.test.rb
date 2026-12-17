@@ -60,19 +60,21 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # THE REVIEW STEP, with its tool surface spelled the way the workflow spells it. The deny list is
 # what keeps the model from reading a token out of a path the token-free checkout does not cover,
 # so it is asserted by the check itself rather than left to review.
+TEMP_DIR = '${{ runner.temp }}'
+TEMP = "#{TEMP_DIR}/review-out"
 ALLOW = 'Write(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
 DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
   args << "          claude_args: |\n"
   args << "            --model x\n"
+  args << "            --add-dir #{TEMP_DIR}/review-out\n"
   args << "            --allowedTools \"#{allow}\"\n" unless allow.nil?
   args << "            --disallowedTools \"#{denies}\"\n" unless denies.nil?
   args
 end
-TEMP = '${{ runner.temp }}'
 PROMPT = "Read #{TEMP}/claude-review.diff and #{TEMP}/claude-review-history.json. " \
-         "Write the summary to #{TEMP}/review-out/claude-review-summary.md."
+         "Write the summary to #{TEMP}/claude-review-summary.md."
 POSTS = <<~SH.gsub(/^/, '          ').sub(/^\s+/, "      - name: Post the review summary\n        run: |\n          ")
 set -euo pipefail
 body="$RUNNER_TEMP/review-out/claude-review-summary.md"
@@ -81,7 +83,7 @@ gh pr comment "$PR_NUMBER" --repo "$R" --body-file "$body"
 SH
 
 HISTORY = "      - name: Save the review history\n        run: |\n" \
-          "          out=\"$RUNNER_TEMP/claude-review-history.json\"\n" \
+          "          out=\"$RUNNER_TEMP/review-out/claude-review-history.json\"\n" \
           "          gh api \"repos/$R/pulls/$PR/comments\" --paginate >> \"$out\" || true\n"
 HISTORY_OK = HISTORY.sub('|| true', '|| printf \'{"fetch_failed": "x"}\\n\' >> "$out"')
 def reviewed_step(allow: ALLOW, denies: DENIES, prompt: PROMPT, posts: POSTS, history: HISTORY_OK)
@@ -158,7 +160,12 @@ CASES = {
   # THE MODEL CANNOT EXPAND A SHELL VARIABLE. `$RUNNER_TEMP/...` in a prompt is a literal
   # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
   'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
-  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/review-out/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  # ADD-DIR: the working-directory check runs before the permission rules, so a file outside every
+  # declared directory is denied whatever the allow list says — how PR 207 silently reviewed nothing.
+  'a missing --add-dir is refused' => [job(reviewed_step(allow: ALLOW, denies: DENIES).sub(/^\s+--add-dir.*\n/, '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /declares no --add-dir/],
+  'an --add-dir naming another directory is refused' => [job(reviewed_step(allow: ALLOW, denies: DENIES).sub("--add-dir #{TEMP_DIR}/review-out", "--add-dir #{TEMP_DIR}/other") + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not name the directory the review files live in/],
+  'a prompt pointing at a file in the temp ROOT is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review.diff", '${{ runner.temp }}/claude-review.diff')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /temp root/],
   # WRITE: planting an executable in .git is code execution on the next git command.
   'a deny list missing Write(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Write(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Write\(\.git/],
   'a deny list missing Edit(.git/**) is refused' => [job(reviewed_step(denies: DENIES.sub(',Edit(.git/**)', '')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /missing Edit\(\.git/],

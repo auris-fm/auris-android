@@ -116,6 +116,18 @@ else
     fails << 'the review step declares no claude_args, so its tool surface is unrestricted by this file'
   else
     allow_line = claude_args_lines(args).find { |l| l.start_with?('--allowedTools') }
+    # WRITE PERMISSIONS ARE MATCHED AS EDIT RULES. A Write(...) allow alone never matches the
+    # model's summary write: run 50024970060's model asked three times and was refused with the
+    # Write form present. Both forms must name the review directory, and nothing else.
+    if allow_line
+      write_dir = allow_line[/Write\(([^)]*)\)/, 1]
+      edit_dir = allow_line[/Edit\(([^)]*)\)/, 1]
+      if edit_dir.nil?
+        fails << 'the allow list has Write(...) but no matching Edit(...) — the model\'s summary write is matched as an Edit rule and will be refused'
+      elsif write_dir != edit_dir
+        fails << "the Write(#{write_dir}) and Edit(#{edit_dir}) scopes differ; they grant the same directory or nothing"
+      end
+    end
     deny_line = claude_args_lines(args).find { |l| l.start_with?('--disallowedTools') }
 
     if allow_line.nil?

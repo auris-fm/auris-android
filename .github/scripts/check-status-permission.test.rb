@@ -62,7 +62,7 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # so it is asserted by the check itself rather than left to review.
 TEMP_DIR = '${{ runner.temp }}'
 TEMP = "#{TEMP_DIR}/review-out"
-ALLOW = 'Write(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+ALLOW = 'Write(/${{ runner.temp }}/review-out/**),Edit(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
 DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
@@ -161,6 +161,10 @@ CASES = {
   # directory name the model's Read and Write fail on, so the paths must be Actions-resolved.
   'a prompt using unexpanded $RUNNER_TEMP is refused' => [job(reviewed_step(prompt: PROMPT.gsub(TEMP, '${RUNNER_TEMP}')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
   'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
+  # WRITE IS MATCHED AS AN EDIT RULE: Write alone is refused (run 50024970060 asked three
+  # times with only the Write form present), and mismatched scopes grant something unnamed.
+  'a Write allow with no Edit twin is refused' => [job(reviewed_step(allow: ALLOW.sub(',Edit(/${{ runner.temp }}/review-out/**)', ''), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /no matching Edit/],
+  'an Edit scope differing from Write is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Edit(/${{ runner.temp }}/other/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /scopes differ/],
   # ADD-DIR: the working-directory check runs before the permission rules, so a file outside every
   # declared directory is denied whatever the allow list says — how PR 207 silently reviewed nothing.
   'a missing --add-dir is refused' => [job(reviewed_step(allow: ALLOW, denies: DENIES).sub(/^\s+--add-dir.*\n/, '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /declares no --add-dir/],

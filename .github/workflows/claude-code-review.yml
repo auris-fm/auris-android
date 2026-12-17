@@ -482,7 +482,10 @@ jobs:
             # script to `$RUNNER_TEMP` and executes it after the review. Android runs nothing from
             # there today, which is luck rather than a guarantee: a subdirectory keeps the summary
             # writable and the next person's helper script out of reach.
-            --allowedTools "Write(/${{ runner.temp }}/review-out/**),mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
+            # Write permissions are matched as Edit rules: run 50024970060's model asked three
+            # times and was refused with only the Write(...) form present. Both forms grant the
+            # same directory, so the surface does not widen.
+            --allowedTools "Write(/${{ runner.temp }}/review-out/**),Edit(/${{ runner.temp }}/review-out/**),mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
             # THESE DENY RULES ARE THE CONTROL on what the model can read. NOT `persist-credentials:
             # false` above: at this action's pin, agent mode calls `configureGitAuth` on every
             # branch, which runs `git remote set-url` with a token-bearing credential URL

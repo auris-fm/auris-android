@@ -27,7 +27,7 @@ class PreSendGateTest {
         account: String = "a@example.test",
         publishedAt: Long = now,
     ): Pair<FolderQueue, String> {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = java.util.UUID.randomUUID().toString()
         val metadata = """
             {"schema_version":1,"capture_id":"$id","enrollment_epoch":"$epoch","account":"$account"}

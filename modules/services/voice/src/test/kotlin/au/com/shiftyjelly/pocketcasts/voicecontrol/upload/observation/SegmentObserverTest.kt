@@ -206,12 +206,12 @@ class SegmentObserverTest {
         var allocated = false
         val producerSizeSamples = 80 // 160 bytes > the 100-byte clip cap: refused BEFORE any ShortArray
 
-        val context = observer.speechStartedAdmitting(20L, "Headset", producerSizeSamples)
+        val context = observer.speechStartedAdmitting(20L, "Headset", routeShareable = false, producerSizeSamples)
 
         assertNull(context) // refused at admission
         assertFalse(allocated)
         // Admitted path: size fits, THEN the caller allocates and transfers ownership.
-        val ok = observer.speechStartedAdmitting(21L, "Headset", 40) // 80 bytes <= 100
+        val ok = observer.speechStartedAdmitting(21L, "Headset", routeShareable = false, 40) // 80 bytes <= 100
         assertNotNull(ok)
         val chunk = shortArrayOf(1, 2, 3, 4) // producer allocates AFTER admission succeeded
         allocated = true
@@ -372,7 +372,7 @@ class SegmentObserverTest {
         val a = observer.speechStarted(10L, "Headset", ShortArray(0))!!
         // Admission is single-occupancy (blocker b1): a second start while A is open is REFUSED —
         // no context, no charge, and A stays the one open capture. Stale-context deltas are refused.
-        assertNull(observer.speechStartedAdmitting(11L, "Speaker", 0))
+        assertNull(observer.speechStartedAdmitting(11L, "Speaker", routeShareable = false, 0))
         observer.speechIncremental(a, ShortArray(100)) // reserved? no: sink default reserveDelta refuses -> ignored
         assertEquals(0, sink.retainedSnapshot().count { it.incrementalSamplesAccounted > 0 && it.context == a })
         assertTrue(observer.isOpen(a.captureId))

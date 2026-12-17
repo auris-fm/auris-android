@@ -1126,6 +1126,9 @@ class VoiceControlService : Service() {
                             ?: playbackBufferRecorder.window()
                     },
                 micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
+                // THE SHARING ROUTE IDENTIFICATION (core PR 335), resolved per start from the
+                // live capture input; frozen onto the capture context at segment start.
+                routeShareable = audioRouteMonitor.identifiesShareableInput(),
                 onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
                 onTerminated = { engineStart.postEnded(session) },
                 // NATIVE ATTACH POSTS INTO THE OWNER, in the order it happened and BEFORE the

@@ -151,5 +151,5 @@ class RecordingUploader(
 /** The server's own bounds, so nothing here can send a request it would refuse on size alone. */
 internal object PlainRecordLimits {
     const val MAX_METADATA_BYTES = 65_536
-    const val MAX_AUDIO_BYTES = 1_920_044
+    const val MAX_AUDIO_BYTES = 160_044
 }

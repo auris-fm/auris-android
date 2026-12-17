@@ -30,7 +30,9 @@ class EnrollmentDisclosureTest {
     private fun stringResource(name: String): String {
         val text = stringsXml().readText()
         val match = Regex("""<string name="$name">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL).find(text)
-        return checkNotNull(match) { "missing string resource $name" }.groupValues[1]
+        // Android's resource escapes (a literal apostrophe) resolve before the copy is rendered;
+        // the disclosed text is the RESOLVED string, so compare against the same.
+        return checkNotNull(match) { "missing string resource $name" }.groupValues[1].replace("\\'", "'")
     }
 
     @Test
@@ -66,14 +68,26 @@ class EnrollmentDisclosureTest {
     }
 
     @Test
-    fun `the disclosure states withdrawal does not delete and deletion is separate`() {
+    fun `the disclosure states the wake-only bounds and the filter caveat`() {
+        // Core PR 335's prescribed wording: the bounds, what a recording may contain, the
+        // retention window, the headphone requirement, and that turning sharing off deletes.
         val rendered = (
             stringResource("voice_sharing_disclosure_supporting") + " " +
                 stringResource("voice_sharing_disclosure_detail")
             ).lowercase()
-        assertTrue(rendered.contains("withdraw"))
-        assertTrue(rendered.contains("one year"))
-        assertTrue(rendered.contains("does not delete"))
+        assertTrue(rendered.contains("5 seconds"))
+        assertTrue(rendered.contains("20 a day"))
+        assertTrue(rendered.contains("podcast audio"))
+        assertTrue(rendered.contains("nearby voice"))
+        assertTrue(rendered.contains("365 days"))
+        assertTrue(rendered.contains("spoken through headphones"))
+        assertTrue(rendered.contains("turning sharing off deletes them"))
+    }
+
+    @Test
+    fun `the shipped disclosure version is v2`() {
+        // Core PR 335 changes the copy, so the consent version moves with it in the same commit.
+        assertEquals("voice-sharing-v2", EnrollmentDisclosure.VERSION)
     }
 
     @Test

@@ -117,6 +117,7 @@ class SegmentObserver(
     fun speechStartedAdmitting(
         captureSession: Long,
         routeClass: String,
+        routeShareable: Boolean = false,
         producerSize: Int,
         asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef =
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
@@ -139,18 +140,19 @@ class SegmentObserver(
         // and fail closed when it was absent; that reserve-before-capture rule is removed, and the
         // daily limit is metered server-side at acceptance instead. Admission is now gated only by
         // consent/policy (above) and the compiled per-clip ceiling (below).
-        return speechStartedAdmittingLocked(captureSession, routeClass, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
+        return speechStartedAdmittingLocked(captureSession, routeClass, routeShareable, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
             onAdmittedForTest?.invoke(it)
             Timber.i("voice-capture admission: accepted capture=%s", it.captureId)
             AdmissionHandle(it, admissionToken, ContributionCeilings.MAX_CLIP_BYTES, ContributionCeilings.MAX_METADATA_BYTES)
         }
     }
 
-    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
+    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, routeShareable: Boolean, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
         val context = CaptureContext(
             UUID.randomUUID(),
             captureSession,
             routeClass,
+            routeShareable,
             issued,
             asrModel,
             // THE REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2), supplied by the
@@ -164,10 +166,11 @@ class SegmentObserver(
             Timber.i("voice-capture admission: declined (invalid-producer-size)")
             return null
         }
-        // The PER-CLIP CEILING binds BEFORE any allocation. It is a compiled constant now rather
-        // than a server-selected bound, but it still binds: spec §"Actual upload usage" keeps
-        // "at most 60,000 ms and 1,920,044 WAV bytes" per clip and calls these ceilings "not a
-        // reservation or a daily charge". 2 bytes/sample, same accounting the sink uses.
+        // The RETENTION CEILING binds BEFORE any allocation. It is a compiled constant now rather
+        // than a server-selected bound, and it bounds what the pipeline may retain (prefix
+        // included). The KEPT clip is smaller: publication trims to speech onset and discards
+        // speech beyond 5 seconds before anything is written (core PR 331). 2 bytes/sample, same
+        // accounting the sink uses.
         // 44-byte WAV header INCLUDED: MAX_CLIP_BYTES is an encoded-WAV bound.
         if (producerSize.toLong() * 2L + 44L > ContributionCeilings.MAX_CLIP_BYTES) {
             Timber.i("voice-capture admission: declined (oversized)")
@@ -250,11 +253,16 @@ class SegmentObserver(
         sink.releaseInitial(admission.context, token)
     }
 
-    fun speechStarted(captureSession: Long, routeClass: String, firstChunk: ShortArray): CaptureContext? {
+    fun speechStarted(
+        captureSession: Long,
+        routeClass: String,
+        firstChunk: ShortArray,
+        routeShareable: Boolean = false,
+    ): CaptureContext? {
         // An EMPTY chunk needs no adoption: the empty-prefix admission already opened the prefix
         // and settled its token, and adopting an empty array would double-start the sink prefix.
-        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, 0)?.context
-        val admitted = speechStartedAdmitting(captureSession, routeClass, firstChunk.size) ?: return null
+        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, routeShareable, 0)?.context
+        val admitted = speechStartedAdmitting(captureSession, routeClass, routeShareable, firstChunk.size) ?: return null
         if (!adoptFirstChunk(admitted, firstChunk)) releaseInitialChunk(admitted)
         return admitted.context
     }

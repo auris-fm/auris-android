@@ -22,7 +22,7 @@ class RecordingPublisherTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private fun publisher(queue: FolderQueue) = RecordingPublisher(queue, { "8.20" }, { "12345" })
+    private fun publisher(queue: FolderQueue) = RecordingPublisher(queue, { "8.20" }, { "12345" }, keptCounters = FakeDailyKeptCounters())
 
     private fun sealed(
         wakeRequired: Boolean = true,
@@ -46,8 +46,9 @@ class RecordingPublisherTest {
                 captureId = id,
                 captureSession = 3,
                 routeClass = "ordinary",
+                routeShareable = true,
                 wakeRequired = wakeRequired,
-                issuedAuthority = epoch?.let { IssuedAuthority("a@b.c", it, "voice-sharing-v1") },
+                issuedAuthority = epoch?.let { IssuedAuthority("a@b.c", it, "voice-sharing-v2") },
             ),
             pcm = pcm,
             sampleRateHz = sampleRateHz,
@@ -71,7 +72,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a completed capture is queued as audio plus plain json`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         assertTrue(publisher(q).publish(sealed()))
         assertEquals(1, q.count())
         val json = metadata(q)
@@ -83,7 +84,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `the record carries the real grace state as wake_required`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed(wakeRequired = false))
         assertEquals(
             "wake_required must be the state at segment start, not a guess from the clip",
@@ -94,7 +95,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `the measured wake score and threshold and the asr language are recorded`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed())
         // observations is an OBJECT keyed by stage, which is what the server validates.
         val observations = metadata(q).getJSONObject("observations")
@@ -110,18 +111,17 @@ class RecordingPublisherTest {
     }
 
     @Test
-    fun `a capture with no wake measurement reports not run rather than inventing a score`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
-        publisher(q).publish(sealed(measurement = null))
-        val observations = metadata(q).getJSONObject("observations")
-        val wake = observations.getJSONObject("wake")
-        assertEquals("not_run", wake.getString("state"))
-        assertFalse("an unmeasured score must not appear", wake.has("score"))
+    fun `a capture with no wake measurement is not kept`() {
+        // Wake-only sharing (core PR 331): without a detector answer there is no `detected`
+        // decision, and a capture the wake rule cannot establish is discarded, not described.
+        val q = FolderQueue(tmp.newFolder("q"))
+        assertFalse(publisher(q).publish(sealed(measurement = null)))
+        assertEquals(0, q.count())
     }
 
     @Test
-    fun `a segment over the 60 second bound is not kept`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+    fun `a segment whose speech exceeds the five second bound is not kept`() {
+        val q = FolderQueue(tmp.newFolder("q"))
         val tooLong = ShortArray(RecordingPublisher.MAX_SAMPLES + 1)
         assertFalse(publisher(q).publish(sealed(pcm = tooLong)))
         assertEquals(0, q.count())
@@ -129,7 +129,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `the queued audio is a wav the server can parse`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed(pcm = ShortArray(800) { 7 }))
         val wav = q.recordings().single().audio.readBytes()
         assertEquals("RIFF", String(wav.copyOfRange(0, 4), Charsets.US_ASCII))
@@ -144,21 +144,21 @@ class RecordingPublisherTest {
     fun `a capture with no enrollment epoch is dropped rather than sent unattributed`() {
         // enrollment_epoch is a required record field. Dropping is the honest answer; throwing
         // would fail a capture that has already been spoken.
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         assertFalse(publisher(q).publish(sealed(epoch = null)))
         assertEquals(0, q.count())
     }
 
     @Test
     fun `an empty capture is not queued`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         assertFalse(publisher(q).publish(sealed(pcm = ShortArray(0))))
         assertNull(q.recordings().firstOrNull())
     }
 
     @Test
     fun `the signal filter is not claimed as a decision it never recorded`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed())
         val bleed = metadata(q).getJSONObject("observations").getJSONObject("bleed")
         // The filter passed the segment, but what it decided was never recorded. Reporting
@@ -168,31 +168,23 @@ class RecordingPublisherTest {
     }
 
     @Test
-    fun `a capture refused before recognition reports asr as not run with the recorded reason`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+    fun `a capture refused by wake is discarded before anything is written`() {
+        val q = FolderQueue(tmp.newFolder("q"))
         val refused = CollectionOutcome.NotCollected(UUID.randomUUID(), "rejected_by_wake")
-        publisher(q).publish(
-            sealed(outcome = refused, asrModel = null, measurement = null, stageHistory = listOf(refused)),
+        assertFalse(
+            publisher(q).publish(
+                sealed(outcome = refused, asrModel = null, measurement = null, stageHistory = listOf(refused)),
+            ),
         )
-        val observations = metadata(q).getJSONObject("observations")
-        val asr = observations.getJSONObject("asr")
-        assertEquals("asr never ran, so it cannot be completed", "not_run", asr.getString("state"))
-        assertFalse(asr.has("text"))
-
-        // The wake detector did answer, and its answer was no.
-        assertEquals("completed", observations.getJSONObject("wake").getString("state"))
-        assertEquals("rejected", observations.getJSONObject("wake").getString("decision"))
+        assertEquals(0, q.count())
     }
 
     @Test
-    fun `a filter refusal keeps its recorded overlap decision`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+    fun `a filter refusal is discarded before anything is written`() {
+        val q = FolderQueue(tmp.newFolder("q"))
         val refused = CollectionOutcome.NotCollected(UUID.randomUUID(), "bleed")
-        publisher(q).publish(sealed(outcome = refused, asrModel = null, measurement = null, stageHistory = listOf(refused)))
-        val bleed = metadata(q).getJSONObject("observations").getJSONObject("bleed")
-        // The engine records this refusal, so it is a known decision and must survive.
-        assertEquals("completed", bleed.getString("state"))
-        assertEquals("overlap", bleed.getString("decision"))
+        assertFalse(publisher(q).publish(sealed(outcome = refused, asrModel = null, measurement = null, stageHistory = listOf(refused))))
+        assertEquals(0, q.count())
     }
 
     @Test
@@ -204,7 +196,7 @@ class RecordingPublisherTest {
         )
         for ((index, case) in cases.withIndex()) {
             val (outcome, state, reason) = case
-            val q = FolderQueue(tmp.newFolder("q$index"), 32, {})
+            val q = FolderQueue(tmp.newFolder("q$index"))
             publisher(q).publish(sealed(executionOutcome = outcome))
             val execution = metadata(q).getJSONObject("observations").getJSONObject("execution")
             assertEquals("state for $outcome", state, execution.getString("state"))
@@ -215,7 +207,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a successful execution is completed with its outcome and no reason`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed(executionOutcome = ExecutionOutcome.Success))
         val execution = metadata(q).getJSONObject("observations").getJSONObject("execution")
         assertEquals("completed", execution.getString("state"))
@@ -225,7 +217,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `an unobserved execution result is unknown and carries no outcome`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(sealed(executionOutcome = ExecutionOutcome.NotObserved))
         val execution = metadata(q).getJSONObject("observations").getJSONObject("execution")
         assertEquals("unknown", execution.getString("state"))
@@ -234,7 +226,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a translation failure is not reported as equal languages`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         publisher(q).publish(
             sealed(
                 translation = TranslationProvenance(
@@ -252,7 +244,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a router that could not be loaded is recorded as failed, not as never invoked`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         // Recognition completed, then the router could not be loaded: routing did not merely fail
         // to happen, it was attempted and failed. Reporting "not invoked" would tell a reader the
@@ -270,7 +262,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a router that was still pending when the wait expired is unknown, not a skip`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         // Recognition completed but routing never reported before the bounded wait sealed the
         // capture. The result is genuinely unknown; claiming "not invoked" would assert the
@@ -290,7 +282,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a router that was invoked but never reported before expiry is unknown, not completed`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         // The engine notes the router identity BEFORE awaiting recognition, so a model can be
         // present on a capture whose routing result never arrived. Reporting completed here would
@@ -310,7 +302,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a capture with no handler wired records why nothing was routed`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         publisher(q).publish(
             sealed(
@@ -326,7 +318,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a capture at a rate the server refuses is not published`() {
-        val q = FolderQueue(tmp.newFolder("q"), 32, {})
+        val q = FolderQueue(tmp.newFolder("q"))
         // The server accepts only 16 kHz. Sending another rate would earn a 400, and the uploader's
         // answer to a 400 is to delete the recording, so it must never be queued.
         assertFalse(publisher(q).publish(sealed(sampleRateHz = 8_000)))

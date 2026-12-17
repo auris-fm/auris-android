@@ -79,6 +79,7 @@ class StartupOrdinaryChoiceAcquisitionTest {
                 override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
             },
             savedSharingChoice = store,
+            hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
     }
 

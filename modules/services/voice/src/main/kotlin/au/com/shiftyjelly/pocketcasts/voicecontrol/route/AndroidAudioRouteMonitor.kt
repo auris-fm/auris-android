@@ -71,6 +71,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
             return if (index >= 0 && index < inputs.size) inputs[index] else null
         }
     }
+    private val appContext: Context = context
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mutableRoute = MutableStateFlow(readRoute())
     private val mutableAvailability = MutableStateFlow(readAvailability())
@@ -289,6 +290,22 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // The route stays Unknown; `availability` is the separate enumeration-based surface the setup
         // decision reads, so an acquisition that still needs to proceed reads THAT.
         return AudioRoute.Unknown
+    }
+
+    /**
+     * True when the LIVE capture input is positively identified as a wired or USB headset
+     * (core PR 335, as ruled on #core:#161): the selected input device is resolved from the real
+     * platform enumeration and handed to the route rule. Every Bluetooth input is discarded — the
+     * app declares and requests no Bluetooth permission, so the class that would distinguish
+     * headphones from hands-free is unreadable, and the spec says an unreadable class is not
+     * identified. Anything that cannot be resolved — no observed capture device, unknown type,
+     * unreadable class — is NOT identified, so the answer is false: the rule fails closed.
+     */
+    fun identifiesShareableInput(): Boolean {
+        val deviceId = captureRoutedDeviceId?.invoke() ?: return false
+        val device = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.id == deviceId } ?: return false
+        return RouteShareRule.isShareable(device.type)
     }
 
     /** The injected enumeration when present, otherwise the platform's. */

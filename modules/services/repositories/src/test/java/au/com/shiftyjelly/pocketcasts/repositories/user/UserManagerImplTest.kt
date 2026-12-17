@@ -34,6 +34,7 @@ class UserManagerImplTest {
     private val whatsNewManager = mock<WhatsNewManager>()
     private val chatManager = mock<ChatManager>()
     private val userEpisodeManager = mock<UserEpisodeManager>()
+    private val beforeSignOutHooks = BeforeSignOutHooks()
 
     @Test
     fun `server-forced sign out emits onServerSignOut`() = runTest {
@@ -66,6 +67,40 @@ class UserManagerImplTest {
             userManager.signOut(playbackManager, wasInitiatedByUser = false)
             expectNoEvents()
         }
+    }
+
+    @Test
+    fun `before-sign-out hooks run ahead of the account removal`() = runTest {
+        // @spec 1282b162: work that needs the still-valid credential (the voice-sharing pending
+        // off) must happen before the account is removed.
+        whenever(settings.getFullySignedOut()).thenReturn(false)
+        val order = mutableListOf<String>()
+        beforeSignOutHooks.register { order += "hook" }
+        syncManager.stub {
+            on { signOut(any()) } doSuspendableAnswer { invocation ->
+                order += "signOut"
+                runCatching { invocation.getArgument<suspend () -> Unit>(0).invoke() }.getOrNull()
+            }
+        }
+        val userManager = createUserManager()
+
+        userManager.signOut(playbackManager, wasInitiatedByUser = true)
+        advanceUntilIdle()
+
+        assertEquals("the hook runs BEFORE the sign-out call", listOf("hook", "signOut"), order.take(2))
+    }
+
+    @Test
+    fun `a throwing hook never blocks the sign out`() = runTest {
+        whenever(settings.getFullySignedOut()).thenReturn(false)
+        beforeSignOutHooks.register { throw IllegalStateException("hook failed") }
+        stubSyncManagerSignOut()
+        val userManager = createUserManager()
+
+        userManager.signOut(playbackManager, wasInitiatedByUser = true)
+        advanceUntilIdle()
+
+        verify(whatsNewManager).forgetReadMessages()
     }
 
     @Test
@@ -158,6 +193,7 @@ class UserManagerImplTest {
         subscriptionManager = mock(),
         podcastManager = mock(),
         userEpisodeManager = userEpisodeManager,
+        beforeSignOutHooks = beforeSignOutHooks,
         playlistDao = mock(),
         playlistsInitializer = mock(),
         analyticsController = mock(),

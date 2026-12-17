@@ -61,12 +61,17 @@ class SavedSharingChoiceStore(
      */
     fun recordNotEnrolled(account: String): Boolean {
         if (account.isBlank()) return false
+        val previous = persistence.read(account)?.takeIf { it.account == account }
         val written = persistence.write(
             SavedSharingChoice(
                 account = account,
                 state = SharingChoiceState.NOT_ENROLLED,
                 epoch = null,
                 acceptedDisclosureVersion = null,
+                // A pending off survives a refresh (reviewer delta 06e3c94fd0): only the off's own
+                // `204` clears it. Losing the marker here would silently drop the DELETE that
+                // deletes the recordings.
+                pendingOff = previous?.pendingOff == true,
             ),
         )
         return written
@@ -77,7 +82,13 @@ class SavedSharingChoiceStore(
      * under ordinary record construction, not grounds for this client to erase provenance. Only the
      * consent state changes, which is the single fact the user actually decided.
      */
-    fun recordWithdrawn(account: String): Boolean {
+    /**
+     * [clearPendingOff] is true ONLY on the off's own confirmed `204` (the [withdraw] path in the
+     * account operations): that confirmation is the single event the spec lets clear the marker.
+     * Every other withdrawn write — a refresh echoing the server's state — keeps it, so an
+     * unsent off can never be silently dropped.
+     */
+    fun recordWithdrawn(account: String, clearPendingOff: Boolean = false): Boolean {
         if (account.isBlank()) return false
         val previous = persistence.read(account)
         val written = persistence.write(
@@ -88,9 +99,35 @@ class SavedSharingChoiceStore(
                 // account's provenance onto another.
                 epoch = previous?.takeIf { it.account == account }?.epoch,
                 acceptedDisclosureVersion = previous?.takeIf { it.account == account }?.acceptedDisclosureVersion,
+                pendingOff = !clearPendingOff && previous?.takeIf { it.account == account }?.pendingOff == true,
             ),
         )
         return written
+    }
+
+    /**
+     * Record that an off is still to be sent for [account]: the durable local stop plus the
+     * pending marker, written BEFORE the request (core PR 335). Provenance is retained, as with
+     * [recordWithdrawn]. Returns false when the record could not be made durable.
+     */
+    fun recordPendingOff(account: String): Boolean {
+        if (account.isBlank()) return false
+        val previous = persistence.read(account)
+        return persistence.write(
+            SavedSharingChoice(
+                account = account,
+                state = SharingChoiceState.WITHDRAWN,
+                epoch = previous?.takeIf { it.account == account }?.epoch,
+                acceptedDisclosureVersion = previous?.takeIf { it.account == account }?.acceptedDisclosureVersion,
+                pendingOff = true,
+            ),
+        )
+    }
+
+    /** Whether [account]'s off is still unanswered (`204` not yet observed). */
+    fun hasPendingOff(account: String?): Boolean {
+        if (account.isNullOrBlank()) return false
+        return persistence.read(account)?.takeIf { it.account == account }?.pendingOff == true
     }
 
     /**
@@ -124,6 +161,12 @@ data class SavedSharingChoice(
     val state: SharingChoiceState,
     val epoch: String?,
     val acceptedDisclosureVersion: String?,
+    /**
+     * THE OFF STILL TO BE SENT (core PR 335): written BEFORE the off request goes out and kept
+     * until the server answers `204`, so the off survives restarts and is resent until it lands.
+     * Belongs to its account, like every other field here.
+     */
+    val pendingOff: Boolean = false,
 )
 
 enum class SharingChoiceState { ENROLLED, WITHDRAWN, NOT_ENROLLED }

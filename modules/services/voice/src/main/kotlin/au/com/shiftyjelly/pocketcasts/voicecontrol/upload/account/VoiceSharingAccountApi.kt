@@ -48,6 +48,12 @@ sealed interface VoiceSharingMutationResult {
         val projection: VoiceSharingAccountProjection,
     ) : VoiceSharingMutationResult
 
+    /**
+     * The off answered `204` (core PR 335): `DELETE /data` has no body, so there is no projection
+     * to publish — the durable withdrawn choice and the cleared pending-off marker are the record.
+     */
+    data object OffApplied : VoiceSharingMutationResult
+
     data object Failure : VoiceSharingMutationResult
 }
 
@@ -105,8 +111,12 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
-        // A stale admission is refused at the boundary, before anything goes on the wire.
-        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+        // A stale admission is refused at the boundary, before anything goes on the wire. The ONE
+        // exception is the sign-out send (@spec 906fdff8): the account has already left the device
+        // (currentAccountName() is null) but this is the departure itself, and the Auris bearer is
+        // the leaving account's own. If anyone else had signed in, currentAccountName() would be
+        // non-null and different — refused, per reviewer B3.
+        if (admittedAccount != null && currentAccountName()?.takeIf { it != admittedAccount } != null) {
             return VoiceSharingMutationResult.Failure
         }
         val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null, admittedAccount, admittedSession)
@@ -136,11 +146,31 @@ class VoiceSharingAccountOperations(
      * issue time and checked again at apply time, so an account switch after the tap can never send
      * or persist a withdrawal for the replacement account.
      */
+    /**
+     * Turning sharing OFF is `DELETE /api/v1/account/voice-sharing/data` (core PR 335): the same
+     * request withdraws membership AND deletes the accepted recordings. There is no body, so the
+     * durable effects are the saved-choice write (withdrawn, pending-off cleared) run under the
+     * caller's guard. `PUT` never carries `enrolled: false` — the server refuses it `400`.
+     */
     suspend fun withdraw(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
         admittedAccount: String? = null,
         admittedSession: Long? = null,
-    ): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount, admittedSession = admittedSession)
+    ): VoiceSharingMutationResult {
+        // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
+        // account must never put another account's credential on the wire — deleting their data.
+        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
+        if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
+        // On the sign-out send the device account can already be gone, so the issued snapshot is
+        // null; the request still belongs to `admittedAccount` (the departing identity it was
+        // bound to).
+        val account = request.issued.accountName ?: admittedAccount
+        if (account.isNullOrBlank()) return VoiceSharingMutationResult.Failure
+        val store = savedSharingChoice ?: return VoiceSharingMutationResult.Failure
+        val applied = applyUnderGuard { store.recordWithdrawn(account, clearPendingOff = true) }
+        return if (applied == true) VoiceSharingMutationResult.OffApplied else VoiceSharingMutationResult.Failure
+    }
 
     private fun appliedOrFailure(
         json: String,
@@ -243,11 +273,17 @@ class VoiceSharingAccountOperations(
         }
     }
 
-    suspend fun deleteData(): Boolean {
-        val request = issue(Route.DELETION, null) ?: return false
-        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
-        return outcome is Outcome.Done
-    }
+    /**
+     * Sends [account]'s OFF (`DELETE /data`) and, on `204`, applies the same durable effects as the
+     * tap: the withdrawn record, so the pending-off flag is cleared (reviewer B2). This is the ONE
+     * path a resend uses — a Boolean-only send would leave the flag set forever and lock the
+     * account out of turning sharing back on.
+     */
+    suspend fun resendOff(
+        account: String,
+        applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedSession: Long? = null,
+    ): VoiceSharingMutationResult = withdraw(applyUnderGuard, admittedAccount = account, admittedSession = admittedSession)
 
     private suspend fun aurisBearer(): String? = aurisToken.currentToken()?.takeIf { it.isNotBlank() }
 
@@ -266,8 +302,11 @@ class VoiceSharingAccountOperations(
         // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
         // live after the acquisition suspension — otherwise a switch in the gap would put another
         // account's credential on the wire for this account's request.
+        // `admittedAccount` with a NULL device account is the sign-out send (@spec 906fdff8): the
+        // account has already left the device and this is the departure itself. Any NON-NULL and
+        // different device account is another identity — refused (reviewer B3).
         fun stale(snapshotAccount: String?): Boolean =
-            (admittedAccount != null && snapshotAccount != admittedAccount) ||
+            (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
                 (admittedSession != null && admittedSession != currentSession())
 
         val accountName = currentAccountName()

@@ -34,12 +34,10 @@ internal class UserFileAuthInterceptor(
         return chain.proceed(request.withBearer(refreshedToken))
     }
 
-    private fun Request.isUserFileRequest(): Boolean {
-        return url.scheme == apiUrl.scheme &&
+    private fun Request.isUserFileRequest() = url.scheme == apiUrl.scheme &&
             url.host == apiUrl.host &&
             url.port == apiUrl.port &&
             url.encodedPath.startsWith(USER_FILE_PLAYBACK_PATH)
-    }
 
     private fun Request.withBearer(token: AccessToken) = newBuilder()
         .header("Authorization", "Bearer ${token.value}")

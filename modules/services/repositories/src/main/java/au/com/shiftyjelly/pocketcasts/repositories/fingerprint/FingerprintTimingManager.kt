@@ -487,9 +487,6 @@ class FingerprintTimingManager @Inject constructor(
     @Volatile
     private var currentIsStreaming: Boolean = false
 
-    @Volatile
-    private var playbackHasGeneratedChapters = false
-
     // When true, decode the whole file locally from the start instead of following the PCM tap,
     // so the full reference<->playback map is available for chapter alignment.
     @Volatile
@@ -502,39 +499,45 @@ class FingerprintTimingManager @Inject constructor(
     private fun observePlaybackForProactivePreparation() {
         scope.launch {
             var lastEpisodeUuid: String? = null
-            var lastHasGeneratedChapters = false
             playbackManager.playbackStateFlow.collect { state ->
-                if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) return@collect
+                // NOT gated on Feature.SYNCED_TRANSCRIPTS (upstream's transcript screen): the
+                // cloud assistant answers about "this moment" from this fingerprint, and its
+                // trigger is playback start. The flag defaults off outside debug builds, so gating
+                // here silently stopped episode registration in release builds.
+                // Chapters no longer take part: registration is ours now, for every listener and
+                // every episode, so only start and stop move it. A chapters change needs nothing.
                 val uuid = state.episodeUuid
-                val hasGeneratedChapters = generatedChaptersAvailability.isAllowed() && state.chapters.hasGeneratedChapters
-                playbackHasGeneratedChapters = state.chapters.hasGeneratedChapters
                 if (state.isPlaying && !uuid.isNullOrEmpty() && uuid != lastEpisodeUuid) {
                     lastEpisodeUuid = uuid
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
+                    updatePlaybackPreparation(uuid)
                 } else if (lastEpisodeUuid != null && (state.isEmpty || state.isStopped)) {
                     lastEpisodeUuid = null
-                    lastHasGeneratedChapters = false
                     stop()
-                } else if (uuid == lastEpisodeUuid && hasGeneratedChapters != lastHasGeneratedChapters) {
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
                 }
             }
         }
     }
 
-    private suspend fun updatePlaybackPreparation(episodeUuid: String, hasGeneratedChapters: Boolean) {
-        if (isPlaybackGateOpen(hasGeneratedChapters)) {
+    private suspend fun updatePlaybackPreparation(episodeUuid: String) {
+        // OUR TRIGGER, NOT UPSTREAM'S. Playback start registers the episode for the cloud
+        // assistant for every listener and every episode: the assistant answers "where am I" from
+        // this fingerprint, and nothing in the specs limits that to Plus subscribers or to episodes
+        // with generated chapters. Upstream's chapters/subscription gate still decides its own
+        // transcript preparation below; the metered-network guard is the one that applies here too.
+        if (!isPlaybackRegistrationBlocked()) {
             prepareCurrentEpisode(PrepareTrigger.PLAYBACK)
         } else {
             releasePlaybackPreparation(episodeUuid)
         }
     }
 
-    private fun isPlaybackGateOpen(hasGeneratedChapters: Boolean) = shouldPrepareOnPlayback(
-        isGeneratedChaptersAllowed = generatedChaptersAvailability.isAllowed(),
-        hasGeneratedChapters = hasGeneratedChapters,
+    /**
+     * The only thing that stops playback-start registration: a metered network the listener asked
+     * to be warned about. Deliberately ignores upstream's `isGeneratedChaptersAllowed` and
+     * `hasGeneratedChapters`, which scope upstream's generated-chapters feature, not ours.
+     */
+    private fun isPlaybackRegistrationBlocked(): Boolean = shouldBlockOnDemandResolve(
+        isDownloaded = false,
         warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
         isUnmetered = { Network.isUnmeteredConnection(context) },
     )
@@ -670,7 +673,7 @@ class FingerprintTimingManager @Inject constructor(
                 val ownerEpisodeUuid = currentEpisodeUuid ?: preparingEpisodeUuid
                 if (ownerEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.TRANSCRIPT_VIEW) {
                     currentTrigger = retainedTrigger ?: PrepareTrigger.PLAYBACK
-                    if (retainedTrigger == null && !isPlaybackGateOpen(playbackHasGeneratedChapters)) {
+                    if (retainedTrigger == null && isPlaybackRegistrationBlocked()) {
                         resetToIdle()
                     }
                 }
@@ -1117,12 +1120,6 @@ class FingerprintTimingManager @Inject constructor(
         durationSec: Double,
         trigger: PrepareTrigger,
     ) {
-        if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) {
-            markUnavailable(reason = "feature_disabled", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
-            Timber.d("FingerprintTimingManager: feature disabled")
-            return
-        }
-
         if (Util.getAppPlatform(context) != AppPlatform.Phone) {
             markUnavailable(reason = "unsupported_platform", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
             Timber.d("FingerprintTimingManager: unsupported platform")

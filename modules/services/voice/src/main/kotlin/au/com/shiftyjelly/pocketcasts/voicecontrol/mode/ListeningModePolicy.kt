@@ -40,7 +40,7 @@ import kotlinx.coroutines.flow.stateIn
  * A capture that RESUMES automatically never plays the cue (`voice-intents.md:66/88`: the
  * cue marks a listening session the user started; "never on automatic resume"). The caller
  * passes [CaptureResumption.suppressesCue] — one place answers whether this start is a
- * resumption, and it is unit-tested (''CaptureResumption.kt'').
+ * resumption, and it is unit-tested (`CaptureResumption.kt`).
  *
  * Coverage: the cases above are tested here. The *use* of this function is not — it is called from
  * `VoiceControlService`'s start path, which no test drives — so reverting that call site would still

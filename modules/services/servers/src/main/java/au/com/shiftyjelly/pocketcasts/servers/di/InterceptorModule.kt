@@ -164,8 +164,9 @@ object InterceptorModule {
         tokenHandler: TokenHandler,
         gatewayUrlProvider: GatewayUrlProvider,
     ): Interceptor {
-        // The gateway cutover can flip at runtime, so the URL must be read from
-        // the provider PER REQUEST, not captured when the interceptor is built.
+        // Read per request rather than captured: a caller may change the configured URL at
+        // runtime, and a URL captured when the interceptor was built would keep matching the
+        // old host.
         return UserFileAuthInterceptor(
             apiUrlProvider = { gatewayUrlProvider.serverApiUrl().toHttpUrl() },
             tokenHandler = tokenHandler,

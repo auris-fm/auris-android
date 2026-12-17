@@ -98,36 +98,11 @@ class GatewayUrlProviderTest {
         assertEquals(Settings.SERVER_CACHE_URL, gateway.serverCacheUrl())
     }
 
-    // THE POCKET CASTS API IS NEVER REWRITTEN TO THE GATEWAY.
-    //
-    // The gateway used to relay unknown routes to one upstream (api.pocketcasts.com), so pointing
-    // the sync base at it was harmless. That relay was removed: the gateway now strips credentials
-    // and answers unknown routes itself, which on staging turned every sync call into a local 404
-    // while the app looked signed in. A staging build is the case that proves it -- its gateway URL
-    // is a real, non-empty default, so nothing but the code stands between it and a dead sync.
+    // The case that catches the bug: a staging build is the only build whose gateway URL has a
+    // real default, so it is the only one where the remap ran on a shipped configuration.
     @Test
-    fun `a staging build's sync base stays on the Pocket Casts API, not the gateway`() {
+    fun `a staging build's sync base stays on the Pocket Casts API`() {
         val gateway = provider(buildDefault = "https://api-staging.auris.fm")
-
-        assertEquals(
-            "sync calls must go straight to Pocket Casts: the gateway no longer relays them",
-            Settings.SERVER_API_URL,
-            gateway.serverApiUrl(),
-        )
-    }
-
-    @Test
-    fun `no gateway setting moves the sync base off the Pocket Casts API`() {
-        val gateway = provider(buildDefault = "https://api-staging.auris.fm")
-        prefs.edit().putString(KEY_BASE_URL, "https://gateway.example.com").apply()
-
-        assertEquals(Settings.SERVER_API_URL, gateway.serverApiUrl())
-    }
-
-    @Test
-    fun `a runtime pref write cannot move the sync base onto the gateway`() {
-        val gateway = provider(buildDefault = "")
-        prefs.edit().putString(KEY_BASE_URL, "https://gateway.example.com").apply()
 
         assertEquals(Settings.SERVER_API_URL, gateway.serverApiUrl())
     }

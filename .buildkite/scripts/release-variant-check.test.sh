@@ -23,7 +23,7 @@ cat > "$STUB" <<'STUBSCRIPT'
 #!/usr/bin/env bash
 case "$1 $2 $3" in
   "dump manifest --bundle") echo "$STUB_PACKAGE" ;;
-  "dump resources --bundle") printf 'Package %s:\n0x1 - string/app_name\n\t(default) - [STR] "%s"\n' "$STUB_PACKAGE" "$STUB_NAME" ;;
+  "dump resources --bundle") printf 'Package %s:\n0x1 - string/app_name\n\t(default) - [STR] "%s"\n\tlocale: "en-XA" - [STR] "%s fake locale override"\n' "$STUB_PACKAGE" "$STUB_NAME" "$STUB_NAME" ;;
   *) echo "unexpected bundletool args: $*" >&2; exit 2 ;;
 esac
 STUBSCRIPT

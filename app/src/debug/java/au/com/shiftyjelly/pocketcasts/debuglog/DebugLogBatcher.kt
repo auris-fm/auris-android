@@ -48,16 +48,7 @@ object DebugLogBatcher {
         body.append("\"lines\":[")
         lines.forEachIndexed { index, line ->
             if (index > 0) body.append(',')
-            body.append('{')
-            body.append("\"ts\":").append(jsonString(isoTs(line.ts))).append(',')
-            body.append("\"level\":").append(jsonString(line.level)).append(',')
-            body.append("\"tag\":").append(jsonString(line.tag)).append(',')
-            body.append("\"message\":").append(jsonString(line.message))
-            line.requestId?.let {
-                body.append(",\"request_id\":").append(jsonString(it))
-            }
-            if (line.cut) body.append(",\"cut\":true")
-            body.append('}')
+            body.append(lineJson(line))
         }
         body.append("]}")
         return body.toString()
@@ -74,28 +65,53 @@ object DebugLogBatcher {
         val lines = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
         val out = mutableListOf<String>()
         var current = mutableListOf<DebugLogLine>()
+        // Running exact byte total: the fixed body with an empty lines array, plus each
+        // serialised line and its comma. Same number serialise() would produce, without
+        // re-serialising the whole candidate batch for every line.
+        var currentLineBytes = 0
         // The queue's dropped count travels with the FIRST batch of a drain; later batches
         // from the same drain carry zero, so the server never counts a drop twice.
         fun droppedForNextBatch() = if (out.isEmpty()) batchFields.dropped else 0
+        fun emptyBodyBytes() =
+            utf8Length(serialise(batchFields.copy(dropped = droppedForNextBatch()), emptyList()) ?: "{}") - 2 // minus "[]"
         fun flush() {
             serialise(batchFields.copy(dropped = droppedForNextBatch()), current)?.let(out::add)
             current = mutableListOf()
+            currentLineBytes = 0
         }
         val it = lines.listIterator()
         while (it.hasNext()) {
             val line = cut(it.next())
-            val dropped = droppedForNextBatch()
-            val candidate = current + line
-            val candidateBytes = utf8Length(serialise(batchFields.copy(dropped = dropped), candidate) ?: "{}")
+            val lineJson = lineJson(line)
+            val candidateBytes = emptyBodyBytes() +
+                currentLineBytes + utf8Length(lineJson) +
+                (if (current.isEmpty()) 0 else 1) // the comma between lines
             if (current.isNotEmpty() && (current.size >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) {
                 flush()
                 it.previous() // retry this line against the fresh batch
             } else {
-                current = candidate.toMutableList()
+                current.add(line)
+                currentLineBytes += utf8Length(lineJson)
             }
         }
         flush()
         return out
+    }
+
+    /** One line's JSON object, exactly as serialise() emits it. */
+    private fun lineJson(line: DebugLogLine): String {
+        val body = StringBuilder()
+        body.append('{')
+        body.append("\"ts\":").append(jsonString(isoTs(line.ts))).append(',')
+        body.append("\"level\":").append(jsonString(line.level)).append(',')
+        body.append("\"tag\":").append(jsonString(line.tag)).append(',')
+        body.append("\"message\":").append(jsonString(line.message))
+        line.requestId?.let {
+            body.append(",\"request_id\":").append(jsonString(it))
+        }
+        if (line.cut) body.append(",\"cut\":true")
+        body.append('}')
+        return body.toString()
     }
 
     private fun utf8Length(s: String): Int = s.toByteArray(Charsets.UTF_8).size

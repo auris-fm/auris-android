@@ -14,28 +14,26 @@ AAB="${1:-}"; WANT_ID="${2:-}"; WANT_NAME="${3:-}"; FORBIDDEN_NAME="${4:-}"
 [ -n "$AAB" ] && [ -n "$WANT_ID" ] && [ -n "$WANT_NAME" ] || { echo "usage: $0 <aab> <app-id> <name> [forbidden-name]" >&2; exit 1; }
 [ -f "$AAB" ] || { echo "FAIL: no artifact at $AAB" >&2; exit 1; }
 
-# The pinned runtime for bundletool 1.18.x. guava must stay 33.6.0-jre: newer versions
-# break DumpCommand (Predicates/ImmutableMap method drift). If a pin rots, the dump
-# below fails loudly and this list is what to update.
-resolve_jar() { # <artifact-path-under-caches> <glob>
-  local jar
-  jar="$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/$1" -name "$2" 2>/dev/null | sort | tail -1)"
-  [ -n "$jar" ] || { echo "FAIL: bundletool runtime jar not found: $1/$2 — update the pins in $0" >&2; exit 1; }
-  printf '%s' "$jar"
-}
-
 if [ -n "${BUNDLETOOL_BIN:-}" ]; then
   run_bundletool() { "$BUNDLETOOL_BIN" "$@"; }
 else
-  BT="$(resolve_jar com.android.tools.build/bundletool 'bundletool-*.jar')"
-  PJ="$(resolve_jar com.google.protobuf/protobuf-java 'protobuf-java-3.25.*.jar')"
-  GV="$(resolve_jar com.google.guava/guava 'guava-33.6.0-jre.jar')"
-  FA="$(resolve_jar com.google.guava/failureaccess 'failureaccess-*.jar')"
-  JS="$(resolve_jar org.bitbucket.b_c/jose4j 'jose4j-*.jar')"
-  AP="$(resolve_jar com.android.tools.build/aapt2-proto 'aapt2-proto-*.jar')"
-  run_bundletool() {
-    java -cp "$BT:$PJ:$GV:$FA:$JS:$AP" com.android.tools.build.bundletool.BundleToolMain "$@"
-  }
+  # The pinned self-contained release jar (same shape as auris-hosted-tools.sh's
+  # pinned rclone): downloaded once, verified against this hash, run with java -jar.
+  # No dependency on what AGP left in the local Gradle cache.
+  BUNDLETOOL_VERSION="1.18.3"
+  BUNDLETOOL_SHA256="a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+  JAR="${TMPDIR:-/tmp}/bundletool-all-${BUNDLETOOL_VERSION}.jar"
+  if [ ! -f "$JAR" ]; then
+    curl --fail --silent --show-error --retry 3 --retry-delay 5 --location -o "$JAR" \
+      "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar" \
+      || { echo "FAIL: could not download bundletool ${BUNDLETOOL_VERSION}" >&2; rm -f "$JAR"; exit 1; }
+    GOT_SHA="$( (command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256) < "$JAR" | awk '{print $1}')"
+    if [ "$GOT_SHA" != "$BUNDLETOOL_SHA256" ]; then
+      echo "FAIL: bundletool jar failed the checksum; check the pin in $0" >&2
+      rm -f "$JAR"; exit 1
+    fi
+  fi
+  run_bundletool() { java -jar "$JAR" "$@"; }
 fi
 
 MANIFEST="$(mktemp)"; RESOURCES="$(mktemp)"
@@ -45,8 +43,10 @@ trap 'rm -f "$MANIFEST" "$RESOURCES"' EXIT
 run_bundletool dump manifest --bundle "$AAB" --xpath /manifest/@package > "$MANIFEST"
 run_bundletool dump resources --bundle "$AAB" --resource string/app_name --values > "$RESOURCES"
 
-# The resource dump prints each config's value as `- [STR] "value"`; take the default.
-VALUE="$(sed -n 's/^.*\[STR\] "\(.*\)"$/\1/p' "$RESOURCES" | head -1)"
+# The resource dump prints one `- [STR] "value"` line per config; take the (default)
+# one so a locale override can never stand in for the home-screen name.
+VALUE="$(sed -n 's/^\t(default) - \[STR\] "\(.*\)"$/\1/p' "$RESOURCES" | head -1)"
+[ -n "$VALUE" ] || { echo "FAIL: no default app_name value in the resource dump" >&2; exit 1; }
 
 FAILURES=()
 [ "$(cat "$MANIFEST")" = "$WANT_ID" ] || FAILURES+=("app id is '$(cat "$MANIFEST")', expected '$WANT_ID'")

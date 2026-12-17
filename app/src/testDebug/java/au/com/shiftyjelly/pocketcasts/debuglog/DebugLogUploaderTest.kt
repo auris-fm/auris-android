@@ -258,8 +258,9 @@ class DebugLogUploaderTest {
                 repeat(2_000) { queue.add(line("new$it")) }
             },
         )
-        // With ~2 KiB per line the byte limit lets about 62 of the drained 2,000 into
-        // the batch; taken is exactly what firstBatch carried.
+        // With ~2 KiB per line the byte limit lets about 62 of the drained 200
+        // (DebugLogBatcher.MAX_LINES per tick) into the batch; taken is exactly what
+        // firstBatch carried.
         uploader.drainAndSend()
         val taken = transport.taken
         // The batch went out from the old lines; the drained-but-unsent tail then found the

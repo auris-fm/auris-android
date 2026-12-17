@@ -515,8 +515,21 @@ printf 'aab' > "$MOCK_ARTIFACTS/app/build/outputs/bundle/release/app-release.aab
 # stay green if the release step stopped uploading it. Run the real release
 # script into the same artifact store the consumer downloads from.
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" "$WORK/repo/.buildkite/commands/"
+# The variant guards run against a real AAB, which this fixture does not build:
+# carry stubs that record the call (their behavior lives in their own control tests).
+cat > "$WORK/repo/.buildkite/scripts/debuglog-release-guard.sh" <<'GUARDSTUB'
+#!/bin/bash
+echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
+GUARDSTUB
+cat > "$WORK/repo/.buildkite/scripts/release-variant-check.sh" <<'CHECKSTUB'
+#!/bin/bash
+echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
+CHECKSTUB
+chmod +x "$WORK/repo/.buildkite/scripts/debuglog-release-guard.sh" "$WORK/repo/.buildkite/scripts/release-variant-check.sh"
 # The release step runs the sentry-upload-proof gate on gradle's captured log.
 cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" "$WORK/repo/.buildkite/scripts/"
+# The release step exports the native FetchContent dirs through this helper.
+cp "$DIR/.buildkite/scripts/native-deps.sh" "$WORK/repo/.buildkite/scripts/"
 # The release step sources the JVM-caps helper; carry it so the step survives the source line.
 cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" "$WORK/repo/.buildkite/commands/"
 chmod +x "$WORK/repo/.buildkite/commands/"*.sh
@@ -586,7 +599,7 @@ sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
   https_proxy=http://localhost:7897 \
   BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
-    ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
+    ./.buildkite/commands/auris-release-aab.sh > /tmp/r2-prod.out 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
 

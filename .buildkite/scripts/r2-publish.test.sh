@@ -599,7 +599,7 @@ sentryAndroidProject=dummy-project" \
   all_proxy=http://localhost:7897 \
   https_proxy=http://localhost:7897 \
   BUILDKITE_BUILD_NUMBER=8522 AURIS_RELEASE_AGENT_RAM_GB=8 \
-    ./.buildkite/commands/auris-release-aab.sh > /tmp/r2-prod.out 2>&1
+    ./.buildkite/commands/auris-release-aab.sh >/dev/null 2>&1
 )
 check "producer runs and carries its built version" 0 "$?"
 

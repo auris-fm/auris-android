@@ -37,10 +37,10 @@ import kotlinx.coroutines.flow.stateIn
  * cannot see it, and guessing "background" would produce the audible noise this exists to avoid.
  * Silence is not evidence — the same rule this codebase applies to a check.
  *
- * A capture that RESUMES after a route change never plays the cue (`voice-intents.md`: the
- * user just handled the device swap; a chime on the automatic restart reads as noise, and the
- * listening notification carries the continuous signal). The caller passes the resumption the
- * session actually experienced — the restart path knows why the previous capture died.
+ * A capture that RESUMES automatically never plays the cue (`voice-intents.md:66/88`: the
+ * cue marks a listening session the user started; "never on automatic resume"). The caller
+ * passes [CaptureResumption.suppressesCue] — one place answers whether this start is a
+ * resumption, and it is unit-tested (''CaptureResumption.kt'').
  *
  * Coverage: the cases above are tested here. The *use* of this function is not — it is called from
  * `VoiceControlService`'s start path, which no test drives — so reverting that call site would still
@@ -50,9 +50,9 @@ import kotlinx.coroutines.flow.stateIn
 internal fun shouldPlayListeningStartCue(
     mode: ListeningMode,
     rules: Map<String, VoiceControlRuleState>,
-    resumedAfterRouteChange: Boolean,
+    automaticResume: Boolean,
 ): Boolean =
-    !resumedAfterRouteChange &&
+    !automaticResume &&
         mode == ListeningMode.WakeWord &&
         rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
 

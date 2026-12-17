@@ -30,6 +30,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSigna
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.shouldPlayListeningStartCue
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -207,6 +208,7 @@ class VoiceControlService : Service() {
                 // The owner's table decided Live; this is the whole effect, in table order.
                 voiceAsrEngine.get().stop()
                 routeAcquisition.release()
+                captureResumption.onCaptureEnded(userRequested = reason.logUserRequested)
                 reason.logReasons?.let { logCaptureStopped(it, reason.logUserRequested) }
                 when (reason.kind) {
                     EngineSessionLifecycle.StopReason.Kind.Eligibility ->
@@ -241,14 +243,10 @@ class VoiceControlService : Service() {
     // (a real trigger) and on a user-driven reset, never on an arbitrary observer emission.
     private var pendingAutomaticRestart = false
 
-    // The route the live capture started on, and whether it DIED on a route change: the
-    // restart that follows is a resumption the user caused (voice-intents.md), so it plays
-    // no listening-start cue.
-    private var captureStartedOnRoute: AudioRoute? = null
-    private var captureEndedForRouteChange = false
-
-    // True for exactly one start: the automatic restart that follows a route-change death.
-    private var spendingRestartRouteResume = false
+    // voice-intents.md: the listening-start cue is for a session the user started; every
+    // automatic resumption of capture already listening is silent. This is fed one call per
+    // event; CaptureResumption answers whether the next start is a resumption.
+    private val captureResumption = CaptureResumption()
 
     // Set by the re-confirmation bound when it expires; lets beginAutomaticRestart bypass the
     // acquisition/startable gates on its next run, so a restart whose emissions never came is
@@ -263,7 +261,6 @@ class VoiceControlService : Service() {
      */
     private fun clearPendingRestart() {
         pendingAutomaticRestart = false
-        captureEndedForRouteChange = false
         restartReconfirmationExpired = false
         reconfirmationTimer?.cancel()
         reconfirmationTimer = null
@@ -759,11 +756,6 @@ class VoiceControlService : Service() {
                                 // One snapshot: rules must be read once so the log and the
                                 // user-requested check describe the same evaluation.
                                 val wasLive = engineStart.isStarted
-                                if (wasLive && captureStartedOnRoute != null &&
-                                    audioRouteMonitor.route.value != captureStartedOnRoute
-                                ) {
-                                    captureEndedForRouteChange = true
-                                }
                                 val rules = gate.state.value.rules
                                 val blockedRules = rules
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
@@ -995,8 +987,6 @@ class VoiceControlService : Service() {
         // stream or opens capture on the released routing — which dies at once and muddies the
         // restart accounting. The acquisition path brings the decision back here.
         val spendingRestart = beginAutomaticRestart(audioRouteMonitor.route.value)
-        spendingRestartRouteResume = spendingRestart && captureEndedForRouteChange
-        if (spendingRestart) captureEndedForRouteChange = false
         spentRestartSessionId = if (spendingRestart) session.id else null
         val waitingOnAcquisition = pendingAutomaticRestart && !spendingRestart
         if (waitingOnAcquisition) {
@@ -1172,8 +1162,7 @@ class VoiceControlService : Service() {
     private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {
         // The engine owns the confirmed stream from here; release() must not close it.
         routeAcquisition.handOffStream()
-        val resumedAfterRouteChange = spendingRestartRouteResume
-        spendingRestartRouteResume = false
+        val automaticResume = captureResumption.suppressesCue()
         // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING" AND THE MODE: the mode reads
         // WakeWord/Continuous whenever the route is eligible, including when a start fails, so
         // settings must not equate the two. Written here, in the Live transition, never by the
@@ -1196,7 +1185,7 @@ class VoiceControlService : Service() {
             // Only when the microphone opens where the user cannot see it: the decision is
             // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is
             // covered in ListeningModePolicyTest.
-            if (shouldPlayListeningStartCue(mode, gate.state.value.rules, resumedAfterRouteChange)) {
+            if (shouldPlayListeningStartCue(mode, gate.state.value.rules, automaticResume)) {
                 audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
             }
             val notification = notificationManager.createListeningNotification(
@@ -1212,7 +1201,7 @@ class VoiceControlService : Service() {
                 route = audioRouteMonitor.route.value, availability = audioRouteMonitor.availability.value,
             ),
         )
-        captureStartedOnRoute = audioRouteMonitor.route.value
+        captureResumption.onCaptureLive()
         Timber.i("[VoicePipeline] engine started mode=%s", mode)
     }
 
@@ -1231,10 +1220,7 @@ class VoiceControlService : Service() {
         // Record what capture died on BEFORE anything releases routing: the release's transient
         // enumeration blip must not count as the death identity.
         deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()
-        if (audioRouteMonitor.route.value != captureStartedOnRoute) {
-            captureEndedForRouteChange = true
-        }
-        captureStartedOnRoute = null
+        captureResumption.onCaptureEnded(userRequested = false)
         captureRestartBudget.onTerminated(ranForMs)
         pendingAutomaticRestart = captureRestartBudget.allows()
         if (!captureRestartBudget.allows()) {
@@ -1340,8 +1326,6 @@ class VoiceControlService : Service() {
     private fun clearCaptureState() {
         captureStateHolder.update(false)
         currentMode = ListeningMode.Off
-        captureStartedOnRoute = null
-        captureEndedForRouteChange = false
         routeAcquisition.release()
         updateListeningState()
     }

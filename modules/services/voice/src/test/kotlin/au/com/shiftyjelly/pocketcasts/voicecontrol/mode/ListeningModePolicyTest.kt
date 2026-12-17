@@ -29,24 +29,24 @@ class ListeningModePolicyTest {
     @Test
     fun `wake word in the background plays the cue`() {
         assertTrue(
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, backgroundedRules, resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, backgroundedRules, automaticResume = false),
         )
     }
 
     @Test
-    fun `a route-change resume plays no cue`() {
+    fun `an automatic resume plays no cue`() {
         assertFalse(
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, backgroundedRules, resumedAfterRouteChange = true),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, backgroundedRules, automaticResume = true),
         )
     }
 
     @Test
     fun `foreground never plays the cue, resume or not`() {
         assertFalse(
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), automaticResume = false),
         )
         assertFalse(
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), resumedAfterRouteChange = true),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), automaticResume = true),
         )
     }
 
@@ -134,7 +134,7 @@ class ListeningModePolicyTest {
 
         assertFalse(
             "the microphone opening is visible in the app, so the cue only adds noise",
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, rules, resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, rules, automaticResume = false),
         )
     }
 
@@ -146,7 +146,7 @@ class ListeningModePolicyTest {
 
         assertTrue(
             "this is the case the spec names: the microphone turns on where the user cannot see it",
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, rules, resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, rules, automaticResume = false),
         )
     }
 
@@ -158,7 +158,7 @@ class ListeningModePolicyTest {
 
         assertFalse(
             "the cue marks listening that awaits a wake word; continuous listening is not that",
-            shouldPlayListeningStartCue(ListeningMode.Continuous, rules, resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.Continuous, rules, automaticResume = false),
         )
     }
 
@@ -166,7 +166,7 @@ class ListeningModePolicyTest {
     fun `no cue when the gate says nothing about the foreground`() {
         assertFalse(
             "an unknown foreground state is not evidence of a background start",
-            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), resumedAfterRouteChange = false),
+            shouldPlayListeningStartCue(ListeningMode.WakeWord, emptyMap(), automaticResume = false),
         )
     }
 

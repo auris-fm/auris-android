@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Controls for release-variant-check.sh: the production identity passes, a
-# staging leak (the forbidden name) fails, a wrong app id fails, and a missing
-# artifact fails.
+# Controls for release-variant-check.sh, through a stubbed bundletool (a real dump
+# needs a real AAB; the exact-value comparison is what these controls pin):
+#   - the production identity passes;
+#   - a staging app ID does NOT pass for fm.auris (the old substring hole);
+#   - a wrong name fails;
+#   - a staging leak fails on the forbidden name;
+#   - a missing artifact fails.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -12,33 +16,47 @@ trap 'rm -rf "$WORK"' EXIT
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-make_aab() { # <dir> <app-id> <label>
-  local root="$1/aab-root/base"
-  mkdir -p "$root/manifest"
-  printf 'fake binary pool with package %s inside\0' "$2" > "$root/manifest/AndroidManifest.xml"
-  printf 'resource pool: %s and other strings\0' "$3" > "$root/resources.pb"
-  (cd "$1/aab-root" && zip -q -r "$1/fake.aab" base)
-}
+# The stub answers with the manifest package and the app_name dump the real
+# bundletool would print, using the values each case sets below.
+STUB="$WORK/bundletool-stub"
+cat > "$STUB" <<'STUBSCRIPT'
+#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "dump manifest --bundle") echo "$STUB_PACKAGE" ;;
+  "dump resources --bundle") printf 'Package %s:\n0x1 - string/app_name\n\t(default) - [STR] "%s"\n' "$STUB_PACKAGE" "$STUB_NAME" ;;
+  *) echo "unexpected bundletool args: $*" >&2; exit 2 ;;
+esac
+STUBSCRIPT
+chmod +x "$STUB"
 
-# 1. Production identity passes.
-make_aab "$WORK/prod" 'fm.auris' 'Auris'
-bash "$CHECK" "$WORK/prod/fake.aab" 'fm.auris' 'Auris' 'Auris Staging' >/dev/null \
+run() { # <package> <name> <expected-id> <expected-name> [forbidden]
+  STUB_PACKAGE="$1" STUB_NAME="$2" BUNDLETOOL_BIN="$STUB" \
+    bash "$CHECK" "$WORK/fake.aab" "$3" "$4" "${5:-}"
+}
+touch "$WORK/fake.aab"
+
+# 1. The production identity passes.
+run 'fm.auris' 'Auris' 'fm.auris' 'Auris' 'Auris Staging' >/dev/null \
   || fail "the production identity was rejected"
 
-# 2. A staging leak into production fails on the forbidden name.
-make_aab "$WORK/leak" 'fm.auris' 'Auris Staging'
-if bash "$CHECK" "$WORK/leak/fake.aab" 'fm.auris' 'Auris' 'Auris Staging' >/dev/null 2>&1; then
+# 2. The old hole: a staging app ID must fail the exact fm.auris comparison.
+if run 'fm.auris.debug' 'Auris' 'fm.auris' 'Auris' 'Auris Staging' >/dev/null 2>&1; then
+  fail "fm.auris.debug passed for fm.auris (substring hole)"
+fi
+
+# 3. A wrong label fails even when the package matches.
+if run 'fm.auris' 'Auris Staging' 'fm.auris' 'Auris' 'Auris Staging' >/dev/null 2>&1; then
+  fail "a wrong label passed"
+fi
+
+# 4. A staging leak fails on the forbidden name.
+if run 'fm.auris' 'Auris Staging' 'fm.auris' 'Auris' 'Auris Staging' >/dev/null 2>&1; then
   fail "the forbidden name passed"
 fi
 
-# 3. A wrong app id fails.
-make_aab "$WORK/wrongid" 'com.example.app' 'Auris'
-if bash "$CHECK" "$WORK/wrongid/fake.aab" 'fm.auris' 'Auris' 'Auris Staging' >/dev/null 2>&1; then
-  fail "a wrong app id passed"
-fi
-
-# 4. A missing artifact fails.
-if bash "$CHECK" "$WORK/never.aab" 'fm.auris' 'Auris' >/dev/null 2>&1; then
+# 5. A missing artifact fails.
+if STUB_PACKAGE=fm.auris STUB_NAME=Auris BUNDLETOOL_BIN="$STUB" \
+  bash "$CHECK" "$WORK/never.aab" 'fm.auris' 'Auris' >/dev/null 2>&1; then
   fail "a missing artifact passed"
 fi
 

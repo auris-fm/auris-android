@@ -1,19 +1,34 @@
 package au.com.shiftyjelly.pocketcasts.debuglog
 
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
 /**
  * Turns queued lines into wire batches (docs/specs/debug-log-upload.md): a line over
- * [MAX_LINE_CHARS] characters is cut and marked, a batch holds at most [MAX_LINES] lines
- * and at most [MAX_BATCH_BYTES] serialised, and an overflow becomes the next batch.
+ * [MAX_LINE_BYTES] UTF-8 bytes is cut at a character boundary and marked, a batch holds at
+ * most [MAX_LINES] lines and at most [MAX_BATCH_BYTES] serialised bytes (measured, not
+ * estimated), and an overflow becomes the next batch. `ts` is an ISO 8601 UTC string with
+ * milliseconds — the Worker requires it to be a string, and iOS sends the same shape.
  */
 object DebugLogBatcher {
 
     const val MAX_LINES = 200
     const val MAX_BATCH_BYTES = 128 * 1024
-    const val MAX_LINE_CHARS = 2 * 1024
+    const val MAX_LINE_BYTES = 2 * 1024
 
     fun cut(line: DebugLogLine): DebugLogLine {
-        if (line.message.length <= MAX_LINE_CHARS) return line
-        return line.copy(message = line.message.take(MAX_LINE_CHARS), cut = true)
+        val m = line.message
+        var i = 0
+        var bytes = 0
+        while (i < m.length) {
+            val cp = m.codePointAt(i)
+            val w = utf8Width(cp)
+            if (bytes + w > MAX_LINE_BYTES) break
+            bytes += w
+            i += Character.charCount(cp)
+        }
+        return if (i == m.length) line else line.copy(message = m.substring(0, i), cut = true)
     }
 
     /** One batch's JSON body, or null when the lines would carry no usable content. */
@@ -34,7 +49,7 @@ object DebugLogBatcher {
         lines.forEachIndexed { index, line ->
             if (index > 0) body.append(',')
             body.append('{')
-            body.append("\"ts\":").append(line.ts).append(',')
+            body.append("\"ts\":").append(jsonString(isoTs(line.ts))).append(',')
             body.append("\"level\":").append(jsonString(line.level)).append(',')
             body.append("\"tag\":").append(jsonString(line.tag)).append(',')
             body.append("\"message\":").append(jsonString(line.message))
@@ -59,27 +74,29 @@ object DebugLogBatcher {
         val lines = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
         val out = mutableListOf<String>()
         var current = mutableListOf<DebugLogLine>()
-        var currentBytes = fixedBytes(batchFields)
+        // The queue's dropped count travels with the FIRST batch of a drain; later batches
+        // from the same drain carry zero, so the server never counts a drop twice.
+        fun droppedForNextBatch() = if (out.isEmpty()) batchFields.dropped else 0
         fun flush() {
-            serialise(batchFields, current)?.let(out::add)
+            serialise(batchFields.copy(dropped = droppedForNextBatch()), current)?.let(out::add)
             current = mutableListOf()
-            currentBytes = fixedBytes(batchFields)
         }
-        for (raw in lines) {
-            val line = cut(raw)
-            val lineBytes = utf8Length(jsonString(line.message)) + OVERHEAD_PER_LINE
-            if (current.size >= MAX_LINES || currentBytes + lineBytes > MAX_BATCH_BYTES) {
+        val it = lines.listIterator()
+        while (it.hasNext()) {
+            val line = cut(it.next())
+            val dropped = droppedForNextBatch()
+            val candidate = current + line
+            val candidateBytes = utf8Length(serialise(batchFields.copy(dropped = dropped), candidate) ?: "{}")
+            if (current.isNotEmpty() && (current.size >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) {
                 flush()
+                it.previous() // retry this line against the fresh batch
+            } else {
+                current = candidate.toMutableList()
             }
-            current.add(line)
-            currentBytes += lineBytes
         }
         flush()
         return out
     }
-
-    private fun fixedBytes(fields: DebugLogBatchFields): Int =
-        utf8Length(serialise(fields, emptyList()) ?: "{}")
 
     private fun utf8Length(s: String): Int = s.toByteArray(Charsets.UTF_8).size
 
@@ -101,8 +118,18 @@ object DebugLogBatcher {
         return out.toString()
     }
 
-    /** Per-line JSON scaffolding beyond the message itself (keys, ts, level, tag, braces). */
-    private const val OVERHEAD_PER_LINE = 96
+    private fun utf8Width(cp: Int): Int = when {
+        cp < 0x80 -> 1
+        cp < 0x800 -> 2
+        cp < 0x10000 -> 3
+        else -> 4
+    }
+
+    /** ISO 8601, UTC, always milliseconds — the wire shape iOS and Android share. */
+    private fun isoTs(epochMs: Long): String =
+        TS_FORMAT.format(Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC))
+
+    private val TS_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
 }
 
 data class DebugLogBatchFields(

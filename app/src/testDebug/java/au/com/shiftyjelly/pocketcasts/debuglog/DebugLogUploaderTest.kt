@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.debuglog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import timber.log.Timber
@@ -27,12 +28,12 @@ class DebugLogUploaderTest {
     }
 
     private class StalledTransport : DebugLogTransport {
-        val latch = CountDownLatch(1)
-        var posts = 0
+        val released = CountDownLatch(1)
+        val enteredPost = CountDownLatch(1)
 
         override fun post(body: String, bearerToken: String): Int {
-            posts++
-            latch.await()
+            enteredPost.countDown()
+            released.await()
             return 204
         }
     }
@@ -128,13 +129,17 @@ class DebugLogUploaderTest {
     }
 
     @Test
-    fun `signed out nothing is sent and the lines are restored`() {
+    fun `signed out nothing is sent, the drain never happens`() {
         val transport = FakeTransport()
-        val queue = DebugLogQueue()
-        queue.add(line("kept"))
+        val queue = DebugLogQueue(capacity = 2)
+        repeat(3) { queue.add(line("l$it")) } // one dropped
         uploader(queue, transport, token = { null }).drainAndSend()
         assertEquals(0, transport.bodies.size)
-        assertEquals(1, queue.size())
+        // Newest lines intact, drop count intact for the next signed-in tick.
+        assertEquals(2, queue.size())
+        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
+        assertEquals(listOf("l1", "l2"), kept.map { it.message })
+        assertEquals(1L, dropped)
     }
 
     @Test
@@ -153,17 +158,29 @@ class DebugLogUploaderTest {
         val uploader = uploader(queue, stalled)
         val thread = Thread(uploader, "stalled-upload")
         thread.isDaemon = true
-        thread.start()
-        queue.add(line("trigger"))
-        // Wait until the sender is parked inside its post.
-        while (stalled.posts == 0) Thread.yield()
-        Timber.plant(
-            DebugLogSink(queue, clock::get) { null },
-        )
-        val start = System.nanoTime()
-        repeat(10_000) { Timber.tag("T").i("line $it") }
-        val elapsedMs = (System.nanoTime() - start) / 1_000_000
-        assertTrue("10k logs took ${elapsedMs}ms", elapsedMs < 2_000)
-        stalled.latch.countDown()
+        try {
+            thread.start()
+            queue.add(line("trigger"))
+            // The sender must be parked inside its post before the logging begins.
+            assertTrue("sender never reached post", stalled.enteredPost.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            Timber.plant(DebugLogSink(queue, clock::get) { null })
+            val start = System.nanoTime()
+            repeat(10_000) { Timber.tag("T").i("line $it") }
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000
+            assertTrue("10k logs took ${elapsedMs}ms", elapsedMs < 2_000)
+        } finally {
+            Timber.uprootAll()
+            stalled.released.countDown()
+        }
+    }
+
+    @Test
+    fun `the wire carries ts as a string`() {
+        val transport = FakeTransport()
+        val queue = DebugLogQueue()
+        queue.add(DebugLogLine(ts = 1_000L, level = "info", tag = "T", message = "hello", requestId = null))
+        uploader(queue, transport).drainAndSend()
+        assertTrue(transport.bodies[0].contains("\"ts\":\"1970-01-01T00:00:01.000Z\""))
+        assertFalse(transport.bodies[0].contains("\"ts\":1970"))
     }
 }

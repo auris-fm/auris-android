@@ -28,25 +28,6 @@ class DebugLogQueueTest {
     }
 
     @Test
-    fun `restore puts lines back at the front in order`() {
-        val queue = DebugLogQueue(capacity = 5)
-        queue.add(line(1))
-        val (taken, _) = queue.drain(10)
-        queue.add(line(2))
-        queue.restore(taken)
-        val (lines, _) = queue.drain(10)
-        assertEquals(listOf("m1", "m2"), lines.map { it.message })
-    }
-
-    @Test
-    fun `restore never grows past capacity`() {
-        val queue = DebugLogQueue(capacity = 2)
-        repeat(5) { queue.add(line(it)) }
-        queue.restore(listOf(line(90), line(91)))
-        assertEquals(2, queue.size())
-    }
-
-    @Test
     fun `ten thousand adds finish promptly`() {
         val queue = DebugLogQueue(capacity = 2_000)
         val start = System.nanoTime()

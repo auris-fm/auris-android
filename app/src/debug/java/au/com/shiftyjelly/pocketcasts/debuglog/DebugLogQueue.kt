@@ -21,7 +21,7 @@ class DebugLogQueue(private val capacity: Int = MAX_LINES) {
         }
     }
 
-    /** Size now, for tests and the signed-out "keep only the newest" behaviour. */
+    /** Size now, for tests. */
     fun size(): Int = synchronized(lock) { lines.size }
 
     /**
@@ -36,18 +36,6 @@ class DebugLogQueue(private val capacity: Int = MAX_LINES) {
         val dropped = droppedCount
         droppedCount = 0
         taken to dropped
-    }
-
-    /** Puts drained lines back at the FRONT, in order — the signed-out re-queue. */
-    fun restore(restored: List<DebugLogLine>) {
-        synchronized(lock) {
-            for (line in restored.asReversed()) {
-                if (lines.size >= capacity) {
-                    lines.removeLast()
-                }
-                lines.addFirst(line)
-            }
-        }
     }
 
     companion object {

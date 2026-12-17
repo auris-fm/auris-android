@@ -29,6 +29,18 @@ cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 # DECODE gate, so give it the helper and a stub that reports two already-present trees: no clone,
 # no network, and the step's own ordering still exercised.
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
+# The variant guards run against a real AAB, which these fixtures do not build:
+# carry stubs that record the call, so the step proves it invokes them and their own
+# control tests prove what they check.
+cat > .buildkite/scripts/debuglog-release-guard.sh <<'GUARDSTUB'
+#!/bin/bash
+echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
+GUARDSTUB
+cat > .buildkite/scripts/release-variant-check.sh <<'CHECKSTUB'
+#!/bin/bash
+echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
+CHECKSTUB
+chmod +x .buildkite/scripts/debuglog-release-guard.sh .buildkite/scripts/release-variant-check.sh
 # The release step sources the JVM-caps helper; the fixture must carry it or the
 # step dies on the source line before the keystore gate is reached.
 cp "$DIR/.buildkite/commands/auris-release-jvm-caps.sh" .buildkite/commands/

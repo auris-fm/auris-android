@@ -14,10 +14,29 @@ class DebugLogBatcherTest {
         DebugLogLine(ts = 1_000L, level = "info", tag = "VoicePipeline", message = message, requestId = requestId, cut = cut)
 
     @Test
-    fun `a line over 2 KiB is cut and marked`() {
+    fun `a line over 2 KiB of UTF-8 bytes is cut and marked`() {
         val cut = DebugLogBatcher.cut(line("x".repeat(3_000)))
-        assertEquals(2 * 1024, cut.message.length)
+        assertTrue(cut.message.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_LINE_BYTES)
         assertTrue(cut.cut)
+    }
+
+    @Test
+    fun `the cut lands on UTF-8 bytes, not characters`() {
+        // e: one character, 4 bytes: 600 characters = 2400 bytes, over the 2048-byte cut.
+        val cut = DebugLogBatcher.cut(line("\uD83D\uDE00".repeat(600)))
+        assertTrue(cut.message.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_LINE_BYTES)
+        // 2048 bytes / 4 bytes per emoji; length counts the surrogate pair as two chars.
+        assertEquals(1024, cut.message.length)
+        // No lone surrogate: the last char must survive as a full character.
+        assertFalse(Character.isHighSurrogate(cut.message.last()))
+    }
+
+    @Test
+    fun `ts is an ISO 8601 UTC string with milliseconds`() {
+        val body = DebugLogBatcher.serialise(fields, listOf(line("hello", requestId = null)))!!
+        assertTrue(body.contains("\"ts\":\"1970-01-01T00:00:01.000Z\""))
+        // The Worker requires all four of these to be JSON strings.
+        assertFalse(body.contains("\"ts\":1970"))
     }
 
     @Test
@@ -54,11 +73,25 @@ class DebugLogBatcherTest {
     }
 
     @Test
-    fun `batches respect the byte limit`() {
-        val lines = (1..2_000).map { line("y".repeat(2_000)) }
+    fun `batches respect the measured byte limit`() {
+        // Estimates by message length undershoot: these lines carry a request_id and a cut
+        // marker, ~120 bytes of scaffolding per line, so 200 of them overshoot 128 KiB when
+        // measured — the old estimate-based batching produced one oversized batch here.
+        val lines = (1..200).map { line("y".repeat(2_000), requestId = "request-id-$it", cut = true) }
         val batches = DebugLogBatcher.batches(fields, lines)
         assertTrue(batches.isNotEmpty())
         assertTrue(batches.all { it.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES })
+    }
+
+    @Test
+    fun `the dropped count rides the first batch only`() {
+        val lines = (1..450).map { line("l$it") }
+        val batches = DebugLogBatcher.batches(fields.copy(dropped = 9), lines)
+        assertEquals(3, batches.size)
+        assertTrue(batches[0].contains("\"dropped\":9"))
+        assertFalse(batches[1].contains("\"dropped\":9"))
+        assertFalse(batches[2].contains("\"dropped\":9"))
+        assertTrue(batches[1].contains("\"dropped\":0"))
     }
 
     @Test

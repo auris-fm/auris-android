@@ -175,6 +175,20 @@ class DebugLogUploaderTest {
     }
 
     @Test
+    fun `a token that goes null mid-drain stops draining`() {
+        val transport = FakeTransport()
+        val queue = DebugLogQueue()
+        repeat(450) { queue.add(line("l$it")) } // three batches by line count
+        var calls = 0
+        val uploader = uploader(queue, transport, token = { calls++; if (calls <= 2) "tok" else null })
+        uploader.drainAndSend()
+        // The first batch went out; the token vanished and the loop stopped WITHOUT
+        // draining the remaining lines away.
+        assertEquals(1, transport.bodies.size)
+        assertTrue("queue emptied: ${queue.size()} left", queue.size() > 0)
+    }
+
+    @Test
     fun `the wire carries ts as a string`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue()

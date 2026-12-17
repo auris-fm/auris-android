@@ -15,9 +15,9 @@ import timber.log.Timber
 
 /**
  * Wires the staging sink into the debug build (docs/specs/debug-log-upload.md): plants the
- * tree, starts the sender, and flushes when the app moves to the background. Called from
- * `PocketCastsApplication.setupLogging` by reflection, so the class — and with it the route
- * path — is compiled into the debug source set only and the release artifact cannot carry it.
+ * tree, starts the sender, and flushes when the app moves to the background. Called from the
+ * App Startup initializer in the debug manifest, so the class — and with it the route path —
+ * is compiled into the debug source set only and the release artifact cannot carry it.
  */
 object DebugLogInstaller {
 

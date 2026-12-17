@@ -54,10 +54,12 @@ class DebugLogUploader(
 
     /** Takes everything queued, splits it into batches, sends each in order. */
     internal fun drainAndSend() {
-        // Signed out: never touch the queue, so the newest lines stay queued and the drop
-        // count survives for the next signed-in tick.
-        if (currentToken().isNullOrBlank()) return
         while (true) {
+            // Signed out (on entry, or a sign-out or failed refresh mid-drain): never touch
+            // the queue, so the newest lines stay queued and the drop count survives for the
+            // next signed-in tick. Batches already drained when the token vanished are lost —
+            // a tick is short and the drain is bounded by the queue's own newest-keep.
+            if (currentToken().isNullOrBlank()) return
             val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
             if (lines.isEmpty()) return
             for (body in DebugLogBatcher.batches(batchFields().copy(dropped = dropped), lines)) {

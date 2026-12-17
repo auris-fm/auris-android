@@ -8,6 +8,13 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+import java.io.ByteArrayOutputStream
+import javax.inject.Inject
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.process.ExecOperations
+
+
 sentry {
     // Project slug from secret.properties via the root extras (never hard-coded: the
     // release lane picks the per-flavor project from the same file as the auth token).
@@ -63,14 +70,12 @@ android {
 
             // The source commit every debug-log batch carries (docs/specs/debug-log-upload.md,
             // Identity). One field, on the ONE module and variant that reads it, so no other
-            // module's BuildConfig recompiles per commit. Blank without a git checkout.
+            // module's BuildConfig recompiles per commit. A ValueSource, so a new HEAD invalidates the configuration
+            // cache instead of freezing an older SHA. Blank without a git checkout.
             buildConfigField(
                 "String",
                 "AURIS_COMMIT",
-                "\"" + providers.exec {
-                    commandLine("git", "rev-parse", "--short", "HEAD")
-                    isIgnoreExitValue = true
-                }.standardOutput.asText.get().trim() + "\"",
+                "\"" + providers.of(HeadCommitValueSource::class) {}.get().trim() + "\"",
             )
         }
 
@@ -239,4 +244,24 @@ dependencies {
 
     androidTestImplementation(projects.modules.services.sharedtest)
     androidTestImplementation(projects.modules.services.analytics.testing)
+}
+
+/** The source commit, computed at execution time so the configuration cache stays honest. */
+abstract class HeadCommitValueSource : ValueSource<String, ValueSourceParameters.None> {
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    override fun obtain(): String {
+        val output = ByteArrayOutputStream()
+        try {
+            execOperations.exec {
+                commandLine("git", "rev-parse", "--short", "HEAD")
+                standardOutput = output
+                isIgnoreExitValue = true
+            }
+        } catch (t: Exception) {
+            return ""
+        }
+        return output.toString().trim()
+    }
 }

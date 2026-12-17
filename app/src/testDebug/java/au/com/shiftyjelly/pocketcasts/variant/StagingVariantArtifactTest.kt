@@ -40,6 +40,24 @@ class StagingVariantArtifactTest {
     }
 
     @Test
+    fun `the packaged launcher icon is the adaptive staging icon`() {
+        // Resolves what the artifact actually installs — an AdaptiveIconDrawable whose
+        // background is the Amber tile. A plain-mipmap overlay would lose to the images
+        // module's -v26 icon on API 26+, and this resolution is what catches that.
+        val drawable = context.getDrawable(R.mipmap.ic_launcher)
+        assertTrue(
+            "launcher icon is ${(drawable?.javaClass?.simpleName)}, not an adaptive icon",
+            drawable is android.graphics.drawable.AdaptiveIconDrawable,
+        )
+        val background = (drawable as android.graphics.drawable.AdaptiveIconDrawable).background
+        val pixel = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888).also {
+            background.setBounds(0, 0, 1, 1)
+            background.draw(android.graphics.Canvas(it))
+        }.getPixel(0, 0)
+        assertEquals(0xFFE0974B.toInt(), pixel and 0xFFFFFFFF.toInt())
+    }
+
+    @Test
     fun `the staging build points at the staging Auris cloud`() {
         assertEquals("https://api-staging.auris.fm", BuildConfig.AURIS_GATEWAY_URL)
     }

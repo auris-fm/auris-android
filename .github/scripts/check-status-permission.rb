@@ -116,27 +116,24 @@ else
     fails << 'the review step declares no claude_args, so its tool surface is unrestricted by this file'
   else
     allow_line = claude_args_lines(args).find { |l| l.start_with?('--allowedTools') }
-    # WRITE PERMISSIONS ARE MATCHED AS EDIT RULES. A Write(...) allow alone never matches the
-    # model's summary write: run 50024970060's model asked three times and was refused with the
-    # Write form present. Both forms must name the review directory, and nothing else.
-    if allow_line
-      write_dir = allow_line[/Write\(([^)]*)\)/, 1]
-      edit_dir = allow_line[/Edit\(([^)]*)\)/, 1]
-      if edit_dir.nil?
-        fails << 'the allow list has Write(...) but no matching Edit(...) — the model\'s summary write is matched as an Edit rule and will be refused'
-      elsif write_dir != edit_dir
-        fails << "the Write(#{write_dir}) and Edit(#{edit_dir}) scopes differ; they grant the same directory or nothing"
-      end
-    end
     deny_line = claude_args_lines(args).find { |l| l.start_with?('--disallowedTools') }
-
     if allow_line.nil?
       fails << 'the review step declares no --allowedTools line, so the allow list cannot be read'
-    else
-      # A `Read` allow (of any shape) re-opens arbitrary paths; a `cat` allow does too.
-      FORBIDDEN_ALLOWS.each do |pattern, why|
-        fails << "the allow list still permits a file reader — #{why}: #{allow_line}" if allow_line.match?(pattern)
-      end
+    end
+
+    # WRITE GRANTS USE THE EDIT FORM. Run 50024970060 refused the summary Write three times with
+    # only a Write(...) allow present, so the grant is one Edit(...) rule naming the review
+    # directory and nothing else. Systematic, not first-match: every Edit(...) or Write(...) entry
+    # in the list is checked, so a second, wider rule cannot hide behind the first.
+    write_edit_entries = allow_line ? allow_line.scan(/\b(?:Write|Edit)\([^)]*\)/) : []
+    expected = "Edit(/${{ runner.temp }}/review-out/**)"
+    if write_edit_entries.length != 1 || write_edit_entries.first != expected
+      fails << "the allow list must carry exactly one #{expected} and no other Write/Edit rule; found: #{write_edit_entries.join(', ')}"
+    end
+
+    # A `Read` allow (of any shape) re-opens arbitrary paths; a `cat` allow does too.
+    FORBIDDEN_ALLOWS.each do |pattern, why|
+      fails << "the allow list still permits a file reader — #{why}: #{allow_line}" if allow_line&.match?(pattern)
     end
 
     # THE FILES ARE THE HANDOFF. A prompt that tells the model to fetch the history itself, or to

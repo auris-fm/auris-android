@@ -67,41 +67,48 @@ object DebugLogBatcher {
      * strand every other line behind it.
      */
     fun batches(batchFields: DebugLogBatchFields, rawLines: List<DebugLogLine>): List<String> {
-        // Redaction runs here, on the sender's thread, before anything is serialised.
-        val lines = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
+        val redacted = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
+        val counts = batchLineCounts(batchFields, rawLines)
         val out = mutableListOf<String>()
-        var current = mutableListOf<DebugLogLine>()
-        // Running exact byte total: the fixed body with an empty lines array, plus each
-        // serialised line and its comma. Same number serialise() would produce, without
-        // re-serialising the whole candidate batch for every line.
-        var currentLineBytes = 0
-        // The queue's dropped count travels with the FIRST batch of a drain; later batches
-        // from the same drain carry zero, so the server never counts a drop twice.
-        fun droppedForNextBatch() = if (out.isEmpty()) batchFields.dropped else 0
-        fun emptyBodyBytes() = utf8Length(fixedPrefix(batchFields.copy(dropped = droppedForNextBatch())) + "]}")
-        fun flush() {
-            serialise(batchFields.copy(dropped = droppedForNextBatch()), current)?.let(out::add)
-            current = mutableListOf()
-            currentLineBytes = 0
+        var start = 0
+        counts.forEachIndexed { index, count ->
+            val slice = redacted.subList(start, start + count).map { cut(it) }
+            // The queue's dropped count rides the first batch; the rest carry zero.
+            out.add(serialise(batchFields.copy(dropped = if (index == 0) batchFields.dropped else 0), slice)!!)
+            start += count
         }
+        return out
+    }
+
+    /**
+     * The number of lines in each batch the drain would produce. The uploader sends one
+     * batch per tick and leaves the rest queued, so it slices the drained lines by these
+     * counts instead of holding every body in memory.
+     */
+    fun batchLineCounts(batchFields: DebugLogBatchFields, rawLines: List<DebugLogLine>): List<Int> {
+        // Redaction happens before any size is measured.
+        val lines = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
+        val counts = mutableListOf<Int>()
+        var current = 0
+        var currentLineBytes = 0
+        val emptyBodyBytes = utf8Length(fixedPrefix(batchFields) + "]}")
         val it = lines.listIterator()
         while (it.hasNext()) {
-            val line = cut(it.next())
-            val lineJson = lineJson(line)
-            // currentLineBytes already holds the commas BETWEEN the queued lines; the
-            // candidate adds this line and the comma that joins it.
-            val joinBytes = if (current.isEmpty()) 0 else 1
-            val candidateBytes = emptyBodyBytes() + currentLineBytes + joinBytes + utf8Length(lineJson)
-            if (current.isNotEmpty() && (current.size >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) {
-                flush()
-                it.previous() // retry this line against the fresh batch
+            val lineJson = lineJson(cut(it.next()))
+            val joinBytes = if (current == 0) 0 else 1
+            val candidateBytes = emptyBodyBytes + currentLineBytes + joinBytes + utf8Length(lineJson)
+            if (current > 0 && (current >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) {
+                counts.add(current)
+                current = 0
+                currentLineBytes = 0
+                it.previous()
             } else {
-                current.add(line)
+                current += 1
                 currentLineBytes += joinBytes + utf8Length(lineJson)
             }
         }
-        flush()
-        return out
+        if (current > 0) counts.add(current)
+        return counts
     }
 
     /** One line's JSON object, exactly as serialise() emits it. */

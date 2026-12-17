@@ -52,20 +52,24 @@ class DebugLogUploader(
         }
     }
 
-    /** Takes everything queued, splits it into batches, sends each in order. */
+    /**
+     * Sends ONE batch: the head of the queue, up to the line or byte limit. The rest of
+     * the queue waits for the next tick, so the send spacing holds by construction and a
+     * full queue drains about ten ticks after the last line was logged.
+     */
     internal fun drainAndSend() {
-        while (true) {
-            // Signed out (on entry, or a sign-out or failed refresh mid-drain): never touch
-            // the queue, so the newest lines stay queued and the drop count survives for the
-            // next signed-in tick. Batches already drained when the token vanished are lost —
-            // a tick is short and the drain is bounded by the queue's own newest-keep.
-            if (currentToken().isNullOrBlank()) return
-            val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
-            if (lines.isEmpty()) return
-            for (body in DebugLogBatcher.batches(batchFields().copy(dropped = dropped), lines)) {
-                sendWithRetry(body)
-            }
-            if (queue.size() == 0) return
+        // Signed out (on entry, or a sign-out or failed refresh before the send): never
+        // touch the queue, so the newest lines stay queued and the drop count survives.
+        if (currentToken().isNullOrBlank()) return
+        val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
+        if (lines.isEmpty()) return
+        val counts = DebugLogBatcher.batchLineCounts(batchFields().copy(dropped = dropped), lines)
+        val head = lines.subList(0, counts[0])
+        val body = DebugLogBatcher.batches(batchFields().copy(dropped = dropped), head).single()
+        sendWithRetry(body)
+        // The tail was drained but not sent: back to the front, with no extra drops.
+        if (lines.size > counts[0]) {
+            queue.pushBack(lines.subList(counts[0], lines.size), 0)
         }
     }
 

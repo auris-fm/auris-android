@@ -38,6 +38,24 @@ class DebugLogQueue(private val capacity: Int = MAX_LINES) {
         taken to dropped
     }
 
+    /**
+     * Puts the UNSENT tail of a one-batch-per-tick drain back at the front, before any
+     * line added since. Only the sender calls this, between its own drain and the next,
+     * so nothing interleaves; the drop count comes back with the lines it belongs to.
+     */
+    fun pushBack(unsent: List<DebugLogLine>, dropped: Long) {
+        synchronized(lock) {
+            droppedCount += dropped
+            for (line in unsent.reversed()) {
+                if (lines.size >= capacity) {
+                    lines.removeFirst()
+                    droppedCount++
+                }
+                lines.addFirst(line)
+            }
+        }
+    }
+
     companion object {
         const val MAX_LINES = 2_000
     }

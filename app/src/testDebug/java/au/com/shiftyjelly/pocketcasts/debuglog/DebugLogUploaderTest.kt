@@ -175,6 +175,45 @@ class DebugLogUploaderTest {
     }
 
     @Test
+    fun `a full queue goes out one batch per tick`() {
+        val transport = FakeTransport()
+        val queue = DebugLogQueue()
+        repeat(450) { queue.add(line("l$it")) } // three batches by line count
+        val uploader = uploader(queue, transport)
+        uploader.drainAndSend()
+        assertEquals(1, transport.bodies.size)
+        val afterFirst = queue.size()
+        uploader.drainAndSend()
+        assertEquals(2, transport.bodies.size)
+        uploader.drainAndSend()
+        assertEquals(3, transport.bodies.size)
+        assertEquals(0, queue.size())
+        assertTrue(afterFirst > 0)
+        // The three batches together carried every line exactly once.
+        assertEquals(450, transport.bodies.sumOf { it.split("\"message\":\"l").size - 1 })
+    }
+
+    @Test
+    fun `the tail of a byte-split batch waits for the next tick with its drops intact`() {
+        val transport = FakeTransport()
+        val queue = DebugLogQueue(capacity = 2_000)
+        repeat(200) {
+            queue.add(DebugLogLine(1_000L, "info", "T", "y".repeat(2_000), "request-id-$it", cut = true))
+        }
+        repeat(5) { queue.add(line("m$it")) } // would overflow 200 lines, forcing a split
+        val uploader = uploader(queue, transport)
+        uploader.drainAndSend()
+        assertEquals(1, transport.bodies.size)
+        // The byte-split tail is back at the front, ahead of the lines logged since,
+        // and nothing is lost.
+        assertEquals(143, queue.size()) // 200 - the lines the byte limit let into the batch
+        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
+        assertEquals(0L, dropped)
+        assertTrue(kept.dropLast(5).all { it.message.startsWith("y") })
+        assertEquals(listOf("m0", "m1", "m2", "m3", "m4"), kept.takeLast(5).map { it.message })
+    }
+
+    @Test
     fun `a token that goes null mid-drain stops draining`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue()

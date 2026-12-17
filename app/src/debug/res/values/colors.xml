@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The staging tile: Amber 500, per docs/specs/build-variants.md (Visual Identity). -->
+    <color name="staging_icon_background">#FFC107</color>
+</resources>

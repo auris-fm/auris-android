@@ -1,0 +1,126 @@
+package au.com.shiftyjelly.pocketcasts.debuglog
+
+import android.util.Log
+import java.util.concurrent.atomic.AtomicLong
+import timber.log.Timber
+
+/**
+ * The sender (docs/specs/debug-log-upload.md). All the expensive work lives here, on the
+ * sender's own thread: redaction, the 2 KiB cut, serialisation, the 5-second timer, the
+ * background flush, the ≥1 s send spacing, the single retry of a transient failure, and
+ * the 401 refresh-and-resend-once. Never retries more than once, never surfaces anything.
+ *
+ * Upload runs ONLY while a signed-in access token is available; with none, lines stay
+ * queued (the queue keeps its newest lines) and no request leaves the device.
+ */
+class DebugLogUploader(
+    private val queue: DebugLogQueue,
+    private val transport: DebugLogTransport,
+    private val batchFields: () -> DebugLogBatchFields,
+    private val currentToken: () -> String?,
+    private val refreshToken: () -> String?,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
+    private val onDecision: (DebugLogSendDecision, Int?, Int) -> Unit = { _, _, _ -> },
+) : Runnable {
+
+    private val lastSendAt = AtomicLong(Long.MIN_VALUE / 2)
+
+    /** Called when the app moves to the background: the queued lines go out immediately. */
+    fun requestFlush() {
+        wake()
+    }
+
+    // The wake signal: offer() when a background flush is due, poll(5 s) as the timer.
+    private val wakeSignal = java.util.concurrent.LinkedBlockingQueue<Unit>()
+
+    private fun wake() {
+        wakeSignal.offer(Unit)
+    }
+
+    override fun run() {
+        while (true) {
+            try {
+                if (queue.size() > 0) {
+                    drainAndSend()
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "debug log upload loop")
+            }
+            // The 5-second tick, cut short by a background flush.
+            wakeSignal.poll(SEND_INTERVAL_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** Takes everything queued, splits it into batches, sends each in order. */
+    internal fun drainAndSend() {
+        while (true) {
+            val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
+            if (lines.isEmpty()) return
+            if (currentToken().isNullOrBlank()) {
+                // Signed out: nothing is sent, the queue keeps its newest lines (restore).
+                queue.restore(lines)
+                return
+            }
+            val bodyBatches = DebugLogBatcher.batches(batchFields().copy(dropped = dropped), lines)
+            for (body in bodyBatches) {
+                sendWithRetry(body)
+            }
+            if (queue.size() == 0) return
+        }
+    }
+
+    internal fun testSend(lines: List<DebugLogLine>) {
+        val (drained, dropped) = lines to 0L
+        val bodyBatches = DebugLogBatcher.batches(batchFields().copy(dropped = dropped), drained)
+        for (body in bodyBatches) {
+            sendWithRetry(body)
+        }
+    }
+
+    internal fun testSendFromQueue() = drainAndSend()
+
+    /** One batch: at most the single unchanged retry the spec allows. */
+    private fun sendWithRetry(body: String) {
+        spaceSends()
+        val first = attempt(body)
+        when (first) {
+            DebugLogSendDecision.ACCEPTED, DebugLogSendDecision.DROP -> return
+            DebugLogSendDecision.RETRY, DebugLogSendDecision.REFRESH_AND_RETRY -> {
+                spaceSends()
+                attempt(body)
+            }
+        }
+    }
+
+    private fun attempt(body: String): DebugLogSendDecision {
+        lastSendAt.set(clock())
+        val token = currentToken()
+        if (token.isNullOrBlank()) {
+            return DebugLogSendDecision.DROP
+        }
+        val decision = try {
+            DebugLogSendPolicy.decide(transport.post(body, token))
+        } catch (e: java.io.IOException) {
+            DebugLogSendDecision.RETRY
+        }
+        onDecision(decision, null, body.length)
+        if (decision == DebugLogSendDecision.REFRESH_AND_RETRY) {
+            refreshToken()
+        }
+        return decision
+    }
+
+    /** Two sends are always at least [MIN_SEND_SPACING_MS] apart. */
+    private fun spaceSends() {
+        val since = clock() - lastSendAt.get()
+        if (since < MIN_SEND_SPACING_MS) {
+            sleeper(MIN_SEND_SPACING_MS - since)
+        }
+    }
+
+    companion object {
+        const val SEND_INTERVAL_MS = 5_000L
+        const val MIN_SEND_SPACING_MS = 1_000L
+    }
+}

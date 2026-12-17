@@ -210,6 +210,13 @@ bash "$(dirname "$0")/auris-verify-bundle-signature.sh" \
   app/build/outputs/bundle/release/app-release.aab \
   "${AURIS_UPLOAD_CERT_SHA256:-}"
 
+# The debug-log uploader is compiled into the debug source set only; this is
+# the proof the release artifact carries neither it nor its route path
+# (docs/specs/debug-log-upload.md, Tests). Must pass BEFORE upload.
+echo "--- Verifying the release artifact carries no debug-log uploader"
+bash "$(dirname "$0")/../scripts/debuglog-release-guard.sh" \
+  app/build/outputs/bundle/release/app-release.aab
+
 # Publish ONLY the verified bundle, and only after verification passed.
 buildkite-agent artifact upload app/build/outputs/bundle/release/app-release.aab
 

@@ -190,6 +190,10 @@ dependencies {
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.turbine)
+    // The staging-variant artifact check reads the merged resources and BuildConfig of the
+    // variant under test (docs/specs/build-variants.md, Tests).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)

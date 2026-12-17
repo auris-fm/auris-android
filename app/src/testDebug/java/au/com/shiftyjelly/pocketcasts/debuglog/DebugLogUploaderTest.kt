@@ -194,7 +194,7 @@ class DebugLogUploaderTest {
     }
 
     @Test
-    fun `the tail of a byte-split batch waits for the next tick with its drops intact`() {
+    fun `the tail of a byte-split batch waits for the next tick`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue(capacity = 2_000)
         repeat(200) {
@@ -205,7 +205,7 @@ class DebugLogUploaderTest {
         uploader.drainAndSend()
         assertEquals(1, transport.bodies.size)
         // The byte-split tail is back at the front, ahead of the lines logged since,
-        // and nothing is lost.
+        // and nothing is lost (the queue had room for all of it).
         assertEquals(143, queue.size()) // 200 - the lines the byte limit let into the batch
         val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
         assertEquals(0L, dropped)
@@ -214,17 +214,56 @@ class DebugLogUploaderTest {
     }
 
     @Test
-    fun `a token that goes null mid-drain stops draining`() {
+    fun `a token that goes null before the next tick leaves the queue untouched`() {
         val transport = FakeTransport()
-        val queue = DebugLogQueue()
-        repeat(450) { queue.add(line("l$it")) } // three batches by line count
-        var calls = 0
-        val uploader = uploader(queue, transport, token = { calls++; if (calls <= 2) "tok" else null })
+        val queue = DebugLogQueue(capacity = 2)
+        repeat(3) { queue.add(line("l$it")) } // one dropped
+        uploader(queue, transport, token = { null }).drainAndSend()
+        assertEquals(0, transport.bodies.size)
+        assertEquals(2, queue.size())
+        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
+        assertEquals(listOf("l1", "l2"), kept.map { it.message })
+        assertEquals(1L, dropped)
+    }
+
+    @Test
+    fun `a full queue during the send keeps the newest lines`() {
+        // A transient failure forces the retry, and the retry's spacing sleep is where
+        // the logger refills the queue (the clock is frozen, so the sleep is due).
+        val transport = object : DebugLogTransport {
+            var first = true
+            val postCount: Int get() = if (first) 0 else 1
+            override fun post(body: String, bearerToken: String): Int {
+                if (first) {
+                    first = false
+                    throw java.io.IOException("no connection")
+                }
+                return 204
+            }
+        }
+        val queue = DebugLogQueue(capacity = 2_000)
+        repeat(2_000) { queue.add(line("old$it")) }
+        val uploader = DebugLogUploader(
+            queue = queue,
+            transport = transport,
+            batchFields = { DebugLogBatchFields("i", "android", "1.0", "42", "c", 0) },
+            currentToken = { "tok" },
+            refreshToken = { "tok2" },
+            clock = { 0L }, // frozen: the retry spacing never passes, so the send stalls
+            sleeper = {
+                // While the sender waits out its spacing, the logger fills the queue.
+                repeat(2_000) { queue.add(line("new$it")) }
+            },
+        )
         uploader.drainAndSend()
-        // The first batch went out; the token vanished and the loop stopped WITHOUT
-        // draining the remaining lines away.
-        assertEquals(1, transport.bodies.size)
-        assertTrue("queue emptied: ${queue.size()} left", queue.size() > 0)
+        // The batch went out from the old lines; the 2,000 drained-but-unsent tail then
+        // found the queue full, so only its newest lines survive and the rest count as
+        // drops — keep-newest, like add().
+        assertEquals(1, transport.postCount)
+        assertTrue(queue.size() <= 2_000)
+        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
+        assertTrue(kept.last().message.startsWith("new"))
+        assertTrue(dropped > 0)
     }
 
     @Test

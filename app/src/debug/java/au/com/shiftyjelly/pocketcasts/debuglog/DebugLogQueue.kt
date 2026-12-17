@@ -41,16 +41,16 @@ class DebugLogQueue(private val capacity: Int = MAX_LINES) {
     /**
      * Puts the UNSENT tail of a one-batch-per-tick drain back at the front, before any
      * line added since. Only the sender calls this, between its own drain and the next,
-     * so nothing interleaves; the drop count comes back with the lines it belongs to.
+     * so nothing interleaves. The tail is the OLDEST data: if lines were logged while the
+     * send was in flight and the queue is full, the tail's oldest lines are dropped and
+     * counted, and the newest queued lines survive — the same keep-newest rule as add().
      */
-    fun pushBack(unsent: List<DebugLogLine>, dropped: Long) {
+    fun pushBack(unsent: List<DebugLogLine>) {
         synchronized(lock) {
-            droppedCount += dropped
-            for (line in unsent.reversed()) {
-                if (lines.size >= capacity) {
-                    lines.removeFirst()
-                    droppedCount++
-                }
+            val keep = maxOf(0, capacity - lines.size)
+            val droppedTail = unsent.size - keep
+            droppedCount += droppedTail.toLong().coerceAtLeast(0)
+            for (line in unsent.takeLast(keep).reversed()) {
                 lines.addFirst(line)
             }
         }

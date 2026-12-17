@@ -63,13 +63,11 @@ class DebugLogUploader(
         if (currentToken().isNullOrBlank()) return
         val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
         if (lines.isEmpty()) return
-        val counts = DebugLogBatcher.batchLineCounts(batchFields().copy(dropped = dropped), lines)
-        val head = lines.subList(0, counts[0])
-        val body = DebugLogBatcher.batches(batchFields().copy(dropped = dropped), head).single()
+        val (body, taken) = DebugLogBatcher.firstBatch(batchFields().copy(dropped = dropped), lines)
         sendWithRetry(body)
-        // The tail was drained but not sent: back to the front, with no extra drops.
-        if (lines.size > counts[0]) {
-            queue.pushBack(lines.subList(counts[0], lines.size), 0)
+        // The tail was drained but not sent: back to the front, keep-newest.
+        if (lines.size > taken) {
+            queue.pushBack(lines.subList(taken, lines.size))
         }
     }
 

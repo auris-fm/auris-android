@@ -5,11 +5,12 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Turns queued lines into wire batches (docs/specs/debug-log-upload.md): a line over
+ * Turns queued lines into the wire batch (docs/specs/debug-log-upload.md): a line over
  * [MAX_LINE_BYTES] UTF-8 bytes is cut at a character boundary and marked, a batch holds at
  * most [MAX_LINES] lines and at most [MAX_BATCH_BYTES] serialised bytes (measured, not
- * estimated), and an overflow becomes the next batch. `ts` is an ISO 8601 UTC string with
- * milliseconds — the Worker requires it to be a string, and iOS sends the same shape.
+ * estimated), and [firstBatch] stops at the first split — the rest waits for the next
+ * tick. `ts` is an ISO 8601 UTC string with milliseconds — the Worker requires it to be
+ * a string, and iOS sends the same shape.
  */
 object DebugLogBatcher {
 
@@ -66,49 +67,28 @@ object DebugLogBatcher {
      * oversize answers 400 on the server and is dropped there, but one poison line must not
      * strand every other line behind it.
      */
-    fun batches(batchFields: DebugLogBatchFields, rawLines: List<DebugLogLine>): List<String> {
-        val redacted = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
-        val counts = batchLineCounts(batchFields, rawLines)
-        val out = mutableListOf<String>()
-        var start = 0
-        counts.forEachIndexed { index, count ->
-            val slice = redacted.subList(start, start + count).map { cut(it) }
-            // The queue's dropped count rides the first batch; the rest carry zero.
-            out.add(serialise(batchFields.copy(dropped = if (index == 0) batchFields.dropped else 0), slice)!!)
-            start += count
-        }
-        return out
-    }
-
     /**
-     * The number of lines in each batch the drain would produce. The uploader sends one
-     * batch per tick and leaves the rest queued, so it slices the drained lines by these
-     * counts instead of holding every body in memory.
+     * The FIRST batch body and how many of [rawLines] it took. One batch per tick: the
+     * lines past the split stay queued for the next tick. Redaction runs here, on the
+     * sender's thread, before anything is measured or serialised.
      */
-    fun batchLineCounts(batchFields: DebugLogBatchFields, rawLines: List<DebugLogLine>): List<Int> {
-        // Redaction happens before any size is measured.
+    fun firstBatch(
+        batchFields: DebugLogBatchFields,
+        rawLines: List<DebugLogLine>,
+    ): Pair<String, Int> {
         val lines = rawLines.map { it.copy(message = DebugLogRedactor.redact(it.message)) }
-        val counts = mutableListOf<Int>()
-        var current = 0
+        val current = mutableListOf<DebugLogLine>()
         var currentLineBytes = 0
         val emptyBodyBytes = utf8Length(fixedPrefix(batchFields) + "]}")
-        val it = lines.listIterator()
-        while (it.hasNext()) {
-            val lineJson = lineJson(cut(it.next()))
-            val joinBytes = if (current == 0) 0 else 1
+        for (raw in lines) {
+            val lineJson = lineJson(cut(raw))
+            val joinBytes = if (current.isEmpty()) 0 else 1
             val candidateBytes = emptyBodyBytes + currentLineBytes + joinBytes + utf8Length(lineJson)
-            if (current > 0 && (current >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) {
-                counts.add(current)
-                current = 0
-                currentLineBytes = 0
-                it.previous()
-            } else {
-                current += 1
-                currentLineBytes += joinBytes + utf8Length(lineJson)
-            }
+            if (current.isNotEmpty() && (current.size >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) break
+            current.add(cut(raw))
+            currentLineBytes += joinBytes + utf8Length(lineJson)
         }
-        if (current > 0) counts.add(current)
-        return counts
+        return serialise(batchFields, current)!! to current.size
     }
 
     /** One line's JSON object, exactly as serialise() emits it. */

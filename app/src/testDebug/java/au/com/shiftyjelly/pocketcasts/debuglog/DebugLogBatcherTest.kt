@@ -65,33 +65,33 @@ class DebugLogBatcherTest {
     }
 
     @Test
-    fun `batches respect the line limit`() {
+    fun `the first batch respects the line limit`() {
         val lines = (1..450).map { line("l$it") }
-        val batches = DebugLogBatcher.batches(fields, lines)
-        assertEquals(3, batches.size)
-        assertTrue(batches.all { it.contains("\"lines\":[") })
+        val (body, taken) = DebugLogBatcher.firstBatch(fields, lines)
+        assertEquals(DebugLogBatcher.MAX_LINES, taken)
+        assertTrue(body.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES)
+        assertTrue(body.contains("\"message\":\"l200\""))
+        assertFalse(body.contains("\"message\":\"l201\""))
     }
 
     @Test
-    fun `batches respect the measured byte limit`() {
+    fun `the first batch respects the measured byte limit`() {
         // Estimates by message length undershoot: these lines carry a request_id and a cut
         // marker, ~120 bytes of scaffolding per line, so 200 of them overshoot 128 KiB when
         // measured — the old estimate-based batching produced one oversized batch here.
-        val lines = (1..200).map { line("y".repeat(2_000), requestId = "request-id-$it", cut = true) }
-        val batches = DebugLogBatcher.batches(fields, lines)
-        assertTrue(batches.isNotEmpty())
-        assertTrue(batches.all { it.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES })
+        val lines = (1..200).map {
+            DebugLogLine(1_000L, "info", "T", "y".repeat(2_000), "request-id-$it", cut = true)
+        }
+        val (body, taken) = DebugLogBatcher.firstBatch(fields, lines)
+        assertTrue(body.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES)
+        assertTrue(taken < 200)
     }
 
     @Test
-    fun `the dropped count rides the first batch only`() {
+    fun `the dropped count rides the batch`() {
         val lines = (1..450).map { line("l$it") }
-        val batches = DebugLogBatcher.batches(fields.copy(dropped = 9), lines)
-        assertEquals(3, batches.size)
-        assertTrue(batches[0].contains("\"dropped\":9"))
-        assertFalse(batches[1].contains("\"dropped\":9"))
-        assertFalse(batches[2].contains("\"dropped\":9"))
-        assertTrue(batches[1].contains("\"dropped\":0"))
+        val (body, _) = DebugLogBatcher.firstBatch(fields.copy(dropped = 9), lines)
+        assertTrue(body.contains("\"dropped\":9"))
     }
 
     @Test
@@ -106,18 +106,19 @@ class DebugLogBatcherTest {
         val messageBytes =
             (DebugLogBatcher.MAX_BATCH_BYTES - emptyLen - 199 /* commas */ - 200 * lineLen) / 200 + 1
         val lines = (1..400).map { line("y".repeat(messageBytes)) }
-        val bodies = DebugLogBatcher.batches(fields, lines)
-        assertTrue(bodies.size >= 2)
-        assertTrue(bodies.all { it.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES })
-        // No line lost in the split.
-        assertEquals(400, bodies.sumOf { it.split("\"ts\":").size - 1 })
+        val (body, taken) = DebugLogBatcher.firstBatch(fields, lines)
+        // The commas decide the split: the batch takes exactly the lines that keep the
+        // real body within 128 KiB, and the boundary test fails if the running total
+        // drops the commas (200 such lines would sit ~198 bytes over the limit).
+        assertEquals(199, taken)
+        assertTrue(body.toByteArray(Charsets.UTF_8).size <= DebugLogBatcher.MAX_BATCH_BYTES)
     }
 
     @Test
     fun `redaction happens before serialisation`() {
-        val batches = DebugLogBatcher.batches(fields, listOf(line("from a@example.com via Bearer secrettoken123")))
-        assertTrue(batches.single().contains("[REDACTED]"))
-        assertFalse(batches.single().contains("a@example.com"))
+        val (body, _) = DebugLogBatcher.firstBatch(fields, listOf(line("from a@example.com via Bearer secrettoken123")))
+        assertTrue(body.contains("[REDACTED]"))
+        assertFalse(body.contains("a@example.com"))
     }
 
     @Test

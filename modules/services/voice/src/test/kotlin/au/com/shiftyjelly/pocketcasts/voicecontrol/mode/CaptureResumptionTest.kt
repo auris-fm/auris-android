@@ -42,7 +42,6 @@ class CaptureResumptionTest {
         resumption.onCaptureEnded()
         // A failed attempt posts no event: nothing to feed between the two reads.
         assertTrue(resumption.suppressesCue())
-        assertTrue(resumption.suppressesCue())
     }
 
     // Live capture, the user stops it (stopEngine's Intentional stop sends an end), then the

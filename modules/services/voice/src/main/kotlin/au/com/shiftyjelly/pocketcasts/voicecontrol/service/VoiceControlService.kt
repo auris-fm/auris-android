@@ -255,11 +255,6 @@ class VoiceControlService : Service() {
     private var reconfirmationTimer: Job? = null
 
     /**
-     * ONE place clears a pending restart: the flag that lets beginAutomaticRestart bypass the
-     * re-confirmation gates must never outlive the pending restart it belongs to, or the NEXT
-     * restart would skip those gates outright and start on released routing.
-     */
-    /**
      * ONE user fresh start: the user turning voice control off (settings) or driving a service
      * start clears, together, the automatic-restart cap, any pending restart, and the resumption
      * the next cue decision would read — the session that follows is the user's, and it cues.
@@ -270,6 +265,11 @@ class VoiceControlService : Service() {
         captureResumption.onUserStart()
     }
 
+    /**
+     * ONE place clears a pending restart: the flag that lets beginAutomaticRestart bypass the
+     * re-confirmation gates must never outlive the pending restart it belongs to, or the NEXT
+     * restart would skip those gates outright and start on released routing.
+     */
     private fun clearPendingRestart() {
         pendingAutomaticRestart = false
         restartReconfirmationExpired = false

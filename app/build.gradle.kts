@@ -1,3 +1,9 @@
+import java.io.ByteArrayOutputStream
+import javax.inject.Inject
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.process.ExecOperations
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.parcelize)
@@ -7,13 +13,6 @@ plugins {
     alias(libs.plugins.google.services)
     alias(libs.plugins.compose.compiler)
 }
-
-import java.io.ByteArrayOutputStream
-import javax.inject.Inject
-import org.gradle.api.provider.ValueSource
-import org.gradle.api.provider.ValueSourceParameters
-import org.gradle.process.ExecOperations
-
 
 sentry {
     // Project slug from secret.properties via the root extras (never hard-coded: the

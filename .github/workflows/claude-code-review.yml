@@ -519,9 +519,19 @@ jobs:
         run: |
           set -euo pipefail
           body="$RUNNER_TEMP/review-out/claude-review-summary.md"
+          # A MISSING SUMMARY IS A FAILED REVIEW, NOT AN EMPTY ONE. The model ran and its
+          # conclusion was success (this step only runs then), yet it wrote nothing to the one
+          # file it was asked to write -- as happened on run 49972159710, where the summary
+          # write was denied and this branch used to print a warning and exit 0. That let the
+          # run finish green and the head below record a completed 'Claude review' for a review
+          # whose only output is absence: indistinguishable from a clean round with no
+          # findings, but posting nothing. So the job fails here, which also skips the record
+          # step below, and the PR gets the same did-not-complete comment the other failure
+          # paths give -- a silent round can never read as a clean one.
           if [ ! -s "$body" ]; then
-            echo "::warning::the review produced no summary file, so nothing was posted."
-            exit 0
+            echo "::error::the review produced no summary file. Failing the job and recording no 'Claude review' status: a review with no output must not look like a clean one."
+            gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body "Automated review ran but produced no summary, so nothing was posted and no \`Claude review\` status is recorded for this head. Re-request with \`/review\`."
+            exit 1
           fi
           if [ "$(wc -c < "$body")" -gt 262144 ]; then
             echo "::error::the review summary is larger than 256 KiB. Refusing to post it."

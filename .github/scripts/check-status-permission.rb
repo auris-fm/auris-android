@@ -87,18 +87,6 @@ REQUIRED_DENIES = [
   'Read(.git/**)', 'Read(//proc/**)', 'Bash(cat:*)', 'Write(.git/**)', 'Edit(.git/**)'
 ].freeze
 
-# EVERY ONE OF THESE TAKES A FILE ARGUMENT, which means it can be pointed at a token. Three of them
-# can also PUBLISH what they read: `gh pr comment --body-file .git/config` posts the file as a
-# comment on a public repo, and `gh api graphql -F body=@.git/config` reads a file into a variable
-# where GraphQL mutations can post it. `gh pr view` and `gh pr diff` take no file input and stay.
-FORBIDDEN_ALLOWS = {
-  /Bash\(gh pr comment/ => 'gh pr comment takes --body-file, so it can post any readable file',
-  /Bash\(gh api/ => 'gh api takes --input/-F key=@path, so it can read any file (and GraphQL can post it)',
-  /Bash\(git diff/ => 'git diff --no-index reads any file, and a prefix deny is bypassed by reordering flags',
-  /\bRead\b/ => 'a Read allow re-opens the paths the deny list exists to close',
-  /\(cat\b/ => 'cat can address any path'
-}.freeze
-
 def claude_args_lines(text)
   text.to_s.lines.map(&:strip)
 end
@@ -117,14 +105,19 @@ else
   else
     allow_line = claude_args_lines(args).find { |l| l.start_with?('--allowedTools') }
     deny_line = claude_args_lines(args).find { |l| l.start_with?('--disallowedTools') }
-
     if allow_line.nil?
       fails << 'the review step declares no --allowedTools line, so the allow list cannot be read'
-    else
-      # A `Read` allow (of any shape) re-opens arbitrary paths; a `cat` allow does too.
-      FORBIDDEN_ALLOWS.each do |pattern, why|
-        fails << "the allow list still permits a file reader — #{why}: #{allow_line}" if allow_line.match?(pattern)
-      end
+    end
+
+    # THE ALLOW LIST IS FIXED. It is short and known, so the guard compares the whole
+    # --allowedTools value (surrounding quotes stripped, nothing else) to one exact expected
+    # string. Any addition, removal, bare entry or wider scope fails, and there is no regex to
+    # get wrong. Changing the list means changing this string in the same PR -- which is the
+    # review point. A reordered list fails on purpose and the guard is updated deliberately.
+    expected_allow = 'Edit(/${{ runner.temp }}/review-out/**),mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)'
+    actual_allow = allow_line.to_s.sub(/^--allowedTools\s+/, '').strip.delete_prefix('"').delete_suffix('"')
+    if actual_allow != expected_allow
+      fails << "the allow list must be exactly #{expected_allow}; got: #{actual_allow}"
     end
 
     # THE FILES ARE THE HANDOFF. A prompt that tells the model to fetch the history itself, or to

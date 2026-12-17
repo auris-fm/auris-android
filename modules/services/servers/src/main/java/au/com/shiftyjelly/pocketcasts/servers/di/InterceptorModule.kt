@@ -162,13 +162,9 @@ object InterceptorModule {
     @UserFileInterceptor
     fun provideUserFileAuthInterceptor(
         tokenHandler: TokenHandler,
-        gatewayUrlProvider: GatewayUrlProvider,
     ): Interceptor {
-        // Read per request rather than captured: a caller may change the configured URL at
-        // runtime, and a URL captured when the interceptor was built would keep matching the
-        // old host.
         return UserFileAuthInterceptor(
-            apiUrlProvider = { gatewayUrlProvider.serverApiUrl().toHttpUrl() },
+            apiUrl = Settings.SERVER_API_URL.toHttpUrl(),
             tokenHandler = tokenHandler,
         )
     }

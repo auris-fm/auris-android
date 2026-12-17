@@ -60,6 +60,18 @@ android {
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
             // Disable JNI check overhead so native inference runs at release speed.
             isJniDebuggable = false
+
+            // The source commit every debug-log batch carries (docs/specs/debug-log-upload.md,
+            // Identity). One field, on the ONE module and variant that reads it, so no other
+            // module's BuildConfig recompiles per commit. Blank without a git checkout.
+            buildConfigField(
+                "String",
+                "AURIS_COMMIT",
+                "\"" + providers.exec {
+                    commandLine("git", "rev-parse", "--short", "HEAD")
+                    isIgnoreExitValue = true
+                }.standardOutput.asText.get().trim() + "\"",
+            )
         }
 
         named("debugProd") {

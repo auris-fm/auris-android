@@ -70,16 +70,6 @@ class DebugLogUploader(
         }
     }
 
-    internal fun testSend(lines: List<DebugLogLine>) {
-        val (drained, dropped) = lines to 0L
-        val bodyBatches = DebugLogBatcher.batches(batchFields().copy(dropped = dropped), drained)
-        for (body in bodyBatches) {
-            sendWithRetry(body)
-        }
-    }
-
-    internal fun testSendFromQueue() = drainAndSend()
-
     /** One batch: at most the single unchanged retry the spec allows. */
     private fun sendWithRetry(body: String) {
         spaceSends()

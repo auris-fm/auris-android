@@ -451,28 +451,6 @@ class PocketCastsApplication :
         LogBuffer.setup(File(filesDir, "logs").absolutePath)
         if (BuildConfig.DEBUG) {
             Timber.plant(TimberDebugTree())
-            // Only a build pointed at the staging cloud installs the uploader: debugProd and
-            // prototype keep the blank default and carry no upload loop.
-            if (BuildConfig.AURIS_GATEWAY_URL.isNotBlank()) {
-                installStagingLogUpload()
-            }
-        }
-    }
-
-    /**
-     * Staging builds upload their logs (docs/specs/debug-log-upload.md). The installer lives in
-     * the debug SOURCE SET, so the class — and the upload route path inside it — is compiled
-     * into non-release builds only; the release dex check proves the exclusion. Reflection is
-     * the seam: main cannot reference a debug-source-set class, and a failed lookup is a
-     * packaging bug worth one log line, not a crash.
-     */
-    private fun installStagingLogUpload() {
-        try {
-            Class.forName("au.com.shiftyjelly.pocketcasts.debuglog.DebugLogInstaller")
-                .getMethod("install", Application::class.java)
-                .invoke(null, this)
-        } catch (t: Throwable) {
-            Timber.w(t, "staging log upload not installed")
         }
     }
 }

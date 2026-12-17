@@ -28,6 +28,9 @@ object DebugLogInstaller {
     }
 
     fun install(app: Application) {
+        // Only a build pointed at the staging cloud installs the uploader: debugProd and
+        // prototype keep the blank default and carry no upload loop.
+        if (BuildConfig.AURIS_GATEWAY_URL.isBlank()) return
         val queue = DebugLogQueue()
         val token = EntryPointAccessors.fromApplication(app, DebugLogEntryPoint::class.java).aurisToken()
 

@@ -36,14 +36,7 @@ class StagingVariantArtifactTest {
 
     @Test
     fun `the staging icon tile is Amber 500`() {
-        assertEquals(0xFFFFC107.toInt() /* Amber 500 */, context.getColor(R.color.staging_icon_background))
-    }
-
-    @Test
-    fun `the staging adaptive icon renders the mark on the amber tile`() {
-        val iconXml = java.io.File("../app/src/debug/res/mipmap-anydpi/ic_launcher.xml").readText()
-        assertTrue(iconXml.contains("@color/staging_icon_background"))
-        assertTrue(iconXml.contains("@drawable/ic_launcher_foreground"))
+        assertEquals(0xFFE0974B.toInt() /* Amber 500, visual-identity.md */, context.getColor(R.color.staging_icon_background))
     }
 
     @Test

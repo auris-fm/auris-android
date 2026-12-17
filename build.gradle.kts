@@ -398,18 +398,6 @@ subprojects {
             defaultConfig.versionCode = project.property("versionCode") as Int
             defaultConfig.versionName = project.property("versionName") as String
 
-            // The source commit every debug-log batch carries (docs/specs/debug-log-upload.md,
-            // Identity). Read once at configuration from the checked-out working tree; blank in
-            // a checkout with no git, where the field is still present but carries no value.
-            defaultConfig.buildConfigField(
-                "String",
-                "AURIS_COMMIT",
-                "\"" + providers.exec {
-                    commandLine("git", "rev-parse", "--short", "HEAD")
-                    isIgnoreExitValue = true
-                }.standardOutput.asText.get().trim() + "\"",
-            )
-
             lint(configureLint)
 
             buildTypes {

@@ -28,9 +28,9 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
-import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.shouldPlayListeningStartCue
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -208,7 +208,7 @@ class VoiceControlService : Service() {
                 // The owner's table decided Live; this is the whole effect, in table order.
                 voiceAsrEngine.get().stop()
                 routeAcquisition.release()
-                captureResumption.onCaptureEnded(userRequested = reason.logUserRequested)
+                if (!reason.logUserRequested) captureResumption.onCaptureEnded()
                 reason.logReasons?.let { logCaptureStopped(it, reason.logUserRequested) }
                 when (reason.kind) {
                     EngineSessionLifecycle.StopReason.Kind.Eligibility ->
@@ -537,6 +537,7 @@ class VoiceControlService : Service() {
         // A user-driven service start clears the automatic-restart cap left by a previous session.
         captureRestartBudget.reset()
         clearPendingRestart()
+        captureResumption.onUserStart()
 
         if (!hasRequiredPermissions()) {
             Timber.w("Missing permissions, stopping")
@@ -1220,7 +1221,7 @@ class VoiceControlService : Service() {
         // Record what capture died on BEFORE anything releases routing: the release's transient
         // enumeration blip must not count as the death identity.
         deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()
-        captureResumption.onCaptureEnded(userRequested = false)
+        captureResumption.onCaptureEnded()
         captureRestartBudget.onTerminated(ranForMs)
         pendingAutomaticRestart = captureRestartBudget.allows()
         if (!captureRestartBudget.allows()) {

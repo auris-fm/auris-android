@@ -7,77 +7,60 @@ import org.junit.Test
 /**
  * voice-intents.md:66/88 — the listening-start cue plays once, when a listening session THE
  * USER STARTED opens while a wake word is required; "never on automatic resume". Each sequence
- * below fails without the fix: a start that ignores the resumption cues for every case the
- * rule silences.
+ * is real events in the order the service feeds them, and fails without the fix: a start that
+ * ignores the resumption cues for every case the rule silences, and a start that never
+ * un-suppresses silences the user's own sessions.
  */
 class CaptureResumptionTest {
 
-    // Death on route change, then the automatic restart: silent.
+    // Launch, then the user starts: cues — no resumption exists yet.
     @Test
-    fun `route-change death then restart is silent`() {
+    fun `first start after launch cues`() {
         val resumption = CaptureResumption()
-        resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = false)
-        assertTrue(resumption.suppressesCue())
-    }
-
-    // Same-route engine death, then the restart: silent — the rule is the resumption, not the route.
-    @Test
-    fun `same-route engine death then restart is silent`() {
-        val resumption = CaptureResumption()
-        resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = false)
-        assertTrue(resumption.suppressesCue())
-    }
-
-    // Restart withheld by the budget, then a later restart: still silent — the pending
-    // resumption is not refreshed away by the failed attempt.
-    @Test
-    fun `withheld restart then later restart is silent`() {
-        val resumption = CaptureResumption()
-        resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = false)
-        assertTrue(resumption.suppressesCue())
-        assertTrue(resumption.suppressesCue())
-    }
-
-    // Another app releases audio and the gate brings the mic back: silent.
-    @Test
-    fun `gate-triggered resume after audio contention is silent`() {
-        val resumption = CaptureResumption()
-        resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = false)
-        assertTrue(resumption.suppressesCue())
-    }
-
-    // Death, then the USER stops and the user starts again: cues — the new session is theirs.
-    @Test
-    fun `user stop after a death then a start cues`() {
-        val resumption = CaptureResumption()
-        resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = false)
-        resumption.onCaptureEnded(userRequested = true)
+        resumption.onUserStart()
         assertFalse(resumption.suppressesCue())
     }
 
-    // A user stop then a user start, with no death in between: cues.
+    // Live capture dies, the restart is withheld by the budget, then the USER starts: cues —
+    // the withheld restart left nothing live to stop, so only the user's own start answers.
     @Test
-    fun `user stop then start cues`() {
+    fun `death with restart withheld then the user starts cues`() {
         val resumption = CaptureResumption()
         resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = true)
+        resumption.onCaptureEnded()
+        assertTrue(resumption.suppressesCue())
+        resumption.onUserStart()
         assertFalse(resumption.suppressesCue())
     }
 
-    // The resumption answer is consumed by exactly one start: the next capture going live
-    // retires it.
+    // Live capture dies, the restart runs but fails before going live, the retry starts: silent —
+    // only onCaptureLive retires a resumption; failed attempts do not turn it into the user's.
     @Test
-    fun `a live capture retires the resumption`() {
+    fun `death with failed restarts then retry is silent`() {
         val resumption = CaptureResumption()
-        resumption.onCaptureEnded(userRequested = false)
-        assertTrue(resumption.suppressesCue())
         resumption.onCaptureLive()
-        resumption.onCaptureEnded(userRequested = true)
+        resumption.onCaptureEnded()
+        assertTrue(resumption.suppressesCue())
+        assertTrue(resumption.suppressesCue())
+        assertTrue(resumption.suppressesCue())
+    }
+
+    // Live capture, the user stops it (stopEngine's Intentional stop), then starts again: cues.
+    @Test
+    fun `intentional stop then the user starts cues`() {
+        val resumption = CaptureResumption()
+        resumption.onCaptureLive()
+        resumption.onUserStart()
         assertFalse(resumption.suppressesCue())
+    }
+
+    // Live capture, the gate stops it for audio contention (not user-caused), the gate resumes:
+    // silent — the pipeline put capture back, not the user.
+    @Test
+    fun `gate stop for audio contention then gate resume is silent`() {
+        val resumption = CaptureResumption()
+        resumption.onCaptureLive()
+        resumption.onCaptureEnded()
+        assertTrue(resumption.suppressesCue())
     }
 }

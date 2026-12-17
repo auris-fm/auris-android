@@ -8,9 +8,11 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.mode
  * is the user's doing, so none of them cues.
  *
  * The service feeds ONE call per event, in the order it already processes them: a capture goes
- * live ([onCaptureLive]), a capture ends ([onCaptureEnded], with whether the user asked for it),
- * and the cue decision reads [suppressesCue] just before the next capture publishes. No route
- * or reason tracking: only who had the microphone last, and how it left them.
+ * live ([onCaptureLive]), a capture ends without the user ([onCaptureEnded]), the user drives a
+ * start ([onUserStart] — on the way IN, so a withheld restart cannot leave a stale resumption
+ * sitting over a session the user opens later), and the cue decision reads [suppressesCue] just
+ * before the next capture publishes. No route or reason tracking: only who had the microphone
+ * last, and how it left them.
  *
  * Coverage: the sequences the review listed are unit-tested here. The service's calls are not
  * (no service-level test exists); the calls are one-per-event and ordered, so the class sees
@@ -27,9 +29,14 @@ class CaptureResumption {
         lastEndWasAutomatic = false
     }
 
-    /** The capture ended; [userRequested] is whether the user asked for this stop. */
-    fun onCaptureEnded(userRequested: Boolean) {
-        lastEndWasAutomatic = !userRequested
+    /** The capture ended without the user asking; the next start puts it back for them. */
+    fun onCaptureEnded() {
+        lastEndWasAutomatic = true
+    }
+
+    /** The user drives a start: the session that opens is theirs, and it cues. */
+    fun onUserStart() {
+        lastEndWasAutomatic = false
     }
 
     /** The start now publishing follows an automatic end, so its cue is silent. */

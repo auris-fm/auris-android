@@ -2032,6 +2032,15 @@ class FingerprintTimingManager @Inject constructor(
             isUnmetered: () -> Boolean,
         ): Boolean = !isDownloaded && warnOnMeteredNetwork && !isUnmetered()
 
+        internal fun shouldPrepareOnPlayback(
+            isGeneratedChaptersAllowed: Boolean,
+            hasGeneratedChapters: Boolean,
+            warnOnMeteredNetwork: Boolean,
+            isUnmetered: () -> Boolean,
+        ): Boolean = isGeneratedChaptersAllowed &&
+            hasGeneratedChapters &&
+            !shouldBlockOnDemandResolve(isDownloaded = false, warnOnMeteredNetwork = warnOnMeteredNetwork, isUnmetered = isUnmetered)
+
         internal fun canRetryFailedPreparation(trigger: PrepareTrigger): Boolean = trigger == PrepareTrigger.TRANSCRIPT_VIEW || trigger == PrepareTrigger.CHAT
 
         fun interpolate(

@@ -504,7 +504,10 @@ class FingerprintTimingManager @Inject constructor(
             var lastEpisodeUuid: String? = null
             var lastHasGeneratedChapters = false
             playbackManager.playbackStateFlow.collect { state ->
-                if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) return@collect
+                // NOT gated on Feature.SYNCED_TRANSCRIPTS (upstream's transcript screen): the
+                // cloud assistant answers about "this moment" from this fingerprint, and its
+                // trigger is playback start. The flag defaults off outside debug builds, so gating
+                // here silently stopped episode registration in release builds.
                 val uuid = state.episodeUuid
                 val hasGeneratedChapters = generatedChaptersAvailability.isAllowed() && state.chapters.hasGeneratedChapters
                 playbackHasGeneratedChapters = state.chapters.hasGeneratedChapters
@@ -1117,12 +1120,6 @@ class FingerprintTimingManager @Inject constructor(
         durationSec: Double,
         trigger: PrepareTrigger,
     ) {
-        if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) {
-            markUnavailable(reason = "feature_disabled", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
-            Timber.d("FingerprintTimingManager: feature disabled")
-            return
-        }
-
         if (Util.getAppPlatform(context) != AppPlatform.Phone) {
             markUnavailable(reason = "unsupported_platform", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
             Timber.d("FingerprintTimingManager: unsupported platform")

@@ -91,6 +91,26 @@ class FingerprintTimingManagerPlaybackTest {
     }
 
     @Test
+    fun `the upstream transcript flag does not gate playback preparation`() {
+        // The cloud assistant answers about "this moment" from the episode's fingerprint, and the
+        // trigger is "on playback start" (cloud-ingestion.md) — not Pocket Casts' transcript screen.
+        // Ridding our path of Feature.SYNCED_TRANSCRIPTS is what this pins: with the flag OFF, a
+        // debug or release build must still prepare the episode, which is what upstream builds did
+        // before the flag existed. Registration used to die here, so staging ingestion stopped the
+        // day the flag resolved false.
+        FeatureFlag.setEnabled(Feature.SYNCED_TRANSCRIPTS, false)
+        referenceRetriever = mock {
+            on { loadCachedReference(any()) } doReturn null
+            on { fetchReferenceData(any(), any(), any(), any()) } doReturn FingerprintReferenceRetriever.FetchResult.NotFound
+        }
+        createManager(GeneratedChaptersFixture(initialSubscription = testSubscription(SubscriptionTier.Plus)))
+
+        play(generatedChapters)
+
+        verifyFetch()
+    }
+
+    @Test
     fun `free user does not fetch the reference on playback`() {
         createManager(GeneratedChaptersFixture(initialSubscription = null))
 

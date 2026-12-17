@@ -40,7 +40,7 @@ class CaptureResumptionTest {
         val resumption = CaptureResumption()
         resumption.onCaptureLive()
         resumption.onCaptureEnded()
-        // A failed attempt posts no event: nothing to feed between the two reads.
+        // A failed attempt posts no event, so the resumption stands.
         assertTrue(resumption.suppressesCue())
     }
 
@@ -57,7 +57,9 @@ class CaptureResumptionTest {
 
     // Live capture dies with its restart withheld, then the user turns voice control OFF in
     // settings (the disable is the fresh start that clears) and back ON — the gate starts it:
-    // the user's own session cues.
+    // the user's own session cues. The class-level feed is identical to the startVoiceControl
+    // sequence; what is NOT pinned here is the wiring itself (the gate observer calling
+    // resetForUserFreshStart on the settings disable) — the service has no test level.
     @Test
     fun `settings off then on after a withheld death cues`() {
         val resumption = CaptureResumption()

@@ -62,15 +62,11 @@ object DebugLogBatcher {
     }
 
     /**
-     * Splits [lines] (already cut, oldest first) into batches that each stay within the line
-     * and byte limits. A single line that alone cannot fit is still sent alone — its own
-     * oversize answers 400 on the server and is dropped there, but one poison line must not
-     * strand every other line behind it.
-     */
-    /**
      * The FIRST batch body and how many of [rawLines] it took. One batch per tick: the
      * lines past the split stay queued for the next tick. Redaction runs here, on the
-     * sender's thread, before anything is measured or serialised.
+     * sender's thread, before anything is measured or serialised. A single line that
+     * alone cannot fit is still sent alone — its own oversize answers 400 on the server
+     * and is dropped there, but one poison line must not strand every other line behind it.
      */
     fun firstBatch(
         batchFields: DebugLogBatchFields,
@@ -81,11 +77,12 @@ object DebugLogBatcher {
         var currentLineBytes = 0
         val emptyBodyBytes = utf8Length(fixedPrefix(batchFields) + "]}")
         for (raw in lines) {
-            val lineJson = lineJson(cut(raw))
+            val line = cut(raw)
+            val lineJson = lineJson(line)
             val joinBytes = if (current.isEmpty()) 0 else 1
             val candidateBytes = emptyBodyBytes + currentLineBytes + joinBytes + utf8Length(lineJson)
             if (current.isNotEmpty() && (current.size >= MAX_LINES || candidateBytes > MAX_BATCH_BYTES)) break
-            current.add(cut(raw))
+            current.add(line)
             currentLineBytes += joinBytes + utf8Length(lineJson)
         }
         return serialise(batchFields, current)!! to current.size

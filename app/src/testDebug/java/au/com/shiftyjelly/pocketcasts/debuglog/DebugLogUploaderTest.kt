@@ -228,21 +228,24 @@ class DebugLogUploaderTest {
 
     @Test
     fun `a full queue during the send keeps the newest lines`() {
-        // A transient failure forces the retry, and the retry's spacing sleep is where
-        // the logger refills the queue (the clock is frozen, so the sleep is due).
+        // Byte-heavy lines make the batch split, so a drained-but-unsent tail exists for
+        // pushBack. A transient failure forces the retry, and the retry's spacing sleep is
+        // where the logger refills the queue (the clock is frozen, so the sleep is due).
         val transport = object : DebugLogTransport {
             var first = true
+            var taken = -1
             val postCount: Int get() = if (first) 0 else 1
             override fun post(body: String, bearerToken: String): Int {
                 if (first) {
                     first = false
                     throw java.io.IOException("no connection")
                 }
+                taken = body.split("\"message\":\"y").size - 1
                 return 204
             }
         }
         val queue = DebugLogQueue(capacity = 2_000)
-        repeat(2_000) { queue.add(line("old$it")) }
+        repeat(2_000) { queue.add(line("y".repeat(2_000))) } // ~62 lines fit in one batch
         val uploader = DebugLogUploader(
             queue = queue,
             transport = transport,
@@ -255,15 +258,19 @@ class DebugLogUploaderTest {
                 repeat(2_000) { queue.add(line("new$it")) }
             },
         )
+        // With ~2 KiB per line the byte limit lets about 62 of the drained 2,000 into
+        // the batch; taken is exactly what firstBatch carried.
         uploader.drainAndSend()
-        // The batch went out from the old lines; the 2,000 drained-but-unsent tail then
-        // found the queue full, so only its newest lines survive and the rest count as
-        // drops — keep-newest, like add().
+        val taken = transport.taken
+        // The batch went out from the old lines; the drained-but-unsent tail then found the
+        // queue full at 2,000 new lines, so NONE of the tail survives (keep-newest) and the
+        // drop count is add()'s 1,800 evictions plus the whole unsent tail.
         assertEquals(1, transport.postCount)
-        assertTrue(queue.size() <= 2_000)
+        assertEquals(2_000, queue.size())
         val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
-        assertTrue(kept.last().message.startsWith("new"))
-        assertTrue(dropped > 0)
+        assertEquals(2_000, kept.size)
+        assertTrue(kept.all { it.message.startsWith("new") })
+        assertEquals(1_800 + (DebugLogBatcher.MAX_LINES - taken).toLong(), dropped)
     }
 
     @Test

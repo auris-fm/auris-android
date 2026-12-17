@@ -62,7 +62,7 @@ INDENTED_COMMENT = "      - name: review\n        run: |\n          if true; the
 # so it is asserted by the check itself rather than left to review.
 TEMP_DIR = '${{ runner.temp }}'
 TEMP = "#{TEMP_DIR}/review-out"
-ALLOW = 'Edit(/${{ runner.temp }}/review-out/**),Bash(gh pr diff:*),Bash(gh pr view:*)'
+ALLOW = 'Edit(/${{ runner.temp }}/review-out/**),mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)'
 DENIES = 'Read(.git/**),Read(//proc/**),Bash(cat:*),Write(.git/**),Edit(.git/**)'
 def review_step(allow: ALLOW, denies: DENIES)
   args = +"      - name: Run Claude Code review\n        uses: anthropics/claude-code-action@v1\n        with:\n"
@@ -141,15 +141,17 @@ CASES = {
   'a MISSING deny list is refused' => [REVIEWED.call(ALLOW, nil), 1, /declares no --disallowedTools/],
   'a deny list missing ONE path is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Bash(cat:*)'), 1, /missing Read\(\/\/proc/],
   'a deny list missing the cat deny is refused' => [REVIEWED.call(ALLOW, 'Read(.git/**),Read(//proc/**)'), 1, /missing Bash\(cat:\*\)/],
-  'an open Read allow re-opens arbitrary paths and is refused' => [REVIEWED.call('Read,Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
-  'a wildcard Read allow is refused' => [REVIEWED.call('Read(**),Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
-  'a cat allow is refused' => [REVIEWED.call('Bash(cat:*),Bash(gh pr view:*)', DENIES), 1, /permits a file reader/],
+  # Reader-shaped allows can no longer survive the exact match; these are kept as inputs
+  # proving the exact match is what refuses them.
+  'an open Read allow re-opens arbitrary paths and is refused' => [REVIEWED.call('Read,Bash(gh pr view:*)', DENIES), 1, /must be exactly/],
+  'a wildcard Read allow is refused' => [REVIEWED.call('Read(**),Bash(gh pr view:*)', DENIES), 1, /must be exactly/],
+  'a cat allow is refused' => [REVIEWED.call('Bash(cat:*),Bash(gh pr view:*)', DENIES), 1, /must be exactly/],
   'a MISSING allow line is refused (nothing to read, so no claim)' => [REVIEWED.call(nil, DENIES), 1, /no --allowedTools/],
   # THE PUBLISHING READERS. These take a file argument, so each is a way to post a token.
-  'a gh pr comment allow is refused (--body-file posts any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh pr comment:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh pr comment takes --body-file/],
-  'a gh api graphql allow is refused (-F body=@path, and GraphQL mutates)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api graphql:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh api takes --input/],
-  'a gh api GET allow is refused (-F x=@path reads files)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api --method GET:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /gh api takes --input/],
-  'a git diff allow is refused (--no-index reads any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(git diff:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /git diff --no-index/],
+  'a gh pr comment allow is refused (--body-file posts any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh pr comment:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a gh api graphql allow is refused (-F body=@path, and GraphQL mutates)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api graphql:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a gh api GET allow is refused (-F x=@path reads files)' => [job(reviewed_step(allow: ALLOW + ',Bash(gh api --method GET:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a git diff allow is refused (--no-index reads any path)' => [job(reviewed_step(allow: ALLOW + ',Bash(git diff:*)') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
   # THE HANDOFF. A prompt that sends the model back to the API, or has it post its own summary,
   # reintroduces the reader the allow list just closed.
   'a prompt that does not name the saved diff is refused' => [job(reviewed_step(prompt: 'Post $RUNNER_TEMP/claude-review-history.json and $RUNNER_TEMP/claude-review-summary.md') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /does not name the saved change set/],
@@ -163,10 +165,12 @@ CASES = {
   'a prompt with only one path resolved is refused' => [job(reviewed_step(prompt: PROMPT.sub("#{TEMP}/claude-review-summary.md", '$RUNNER_TEMP/review-out/claude-review-summary.md')) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /unexpanded \$RUNNER_TEMP|does not give the model a resolved path/],
   # WRITE GRANTS USE THE EDIT FORM: Write alone was refused on run 50024970060. Exactly one rule,
   # checked on every entry so a second, wider rule cannot hide behind the first.
-  'a Write allow in place of the Edit rule is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Write(/${{ runner.temp }}/review-out/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
-  'an Edit scope naming another directory is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Edit(/${{ runner.temp }}/other/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
-  'a second, wider Edit rule hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',Edit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
-  'a MultiEdit allow hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',MultiEdit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /exactly one Edit/],
+  'a Write allow in place of the Edit rule is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Write(/${{ runner.temp }}/review-out/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'an Edit scope naming another directory is refused' => [job(reviewed_step(allow: ALLOW.sub('Edit(/${{ runner.temp }}/review-out/**)', 'Edit(/${{ runner.temp }}/other/**)'), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a second, wider Edit rule hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',Edit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a MultiEdit allow hiding in the list is refused' => [job(reviewed_step(allow: ALLOW + ',MultiEdit(//**)', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a bare Edit entry (no scope) is refused' => [job(reviewed_step(allow: ALLOW + ',Edit', denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
+  'a reordered list is refused (the guard is updated on purpose)' => [job(reviewed_step(allow: ALLOW.split(',').rotate.join(','), denies: DENIES) + INLINE, perms: ['contents: read', 'statuses: write']), 1, /must be exactly/],
   # ADD-DIR: the working-directory check runs before the permission rules, so a file outside every
   # declared directory is denied whatever the allow list says — how PR 207 silently reviewed nothing.
   'a missing --add-dir is refused' => [job(reviewed_step(allow: ALLOW, denies: DENIES).sub(/^\s+--add-dir.*\n/, '') + INLINE, perms: ['contents: read', 'statuses: write']), 1, /declares no --add-dir/],

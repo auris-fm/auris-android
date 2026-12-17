@@ -528,12 +528,28 @@ class FingerprintTimingManager @Inject constructor(
     }
 
     private suspend fun updatePlaybackPreparation(episodeUuid: String, hasGeneratedChapters: Boolean) {
-        if (isPlaybackGateOpen(hasGeneratedChapters)) {
+        // OUR TRIGGER, NOT UPSTREAM'S. Playback start registers the episode for the cloud
+        // assistant for every listener and every episode: the assistant answers "where am I" from
+        // this fingerprint, and nothing in the specs limits that to Plus subscribers or to episodes
+        // with generated chapters. Upstream's chapters/subscription gate still decides its own
+        // transcript preparation below; the metered-network guard is the one that applies here too.
+        if (!isPlaybackRegistrationBlocked()) {
             prepareCurrentEpisode(PrepareTrigger.PLAYBACK)
         } else {
             releasePlaybackPreparation(episodeUuid)
         }
     }
+
+    /**
+     * The only thing that stops playback-start registration: a metered network the listener asked
+     * to be warned about. Deliberately ignores upstream's `isGeneratedChaptersAllowed` and
+     * `hasGeneratedChapters`, which scope upstream's generated-chapters feature, not ours.
+     */
+    private fun isPlaybackRegistrationBlocked(): Boolean = shouldBlockOnDemandResolve(
+        isDownloaded = false,
+        warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
+        isUnmetered = { Network.isUnmeteredConnection(context) },
+    )
 
     private fun isPlaybackGateOpen(hasGeneratedChapters: Boolean) = shouldPrepareOnPlayback(
         isGeneratedChaptersAllowed = generatedChaptersAvailability.isAllowed(),
@@ -673,7 +689,7 @@ class FingerprintTimingManager @Inject constructor(
                 val ownerEpisodeUuid = currentEpisodeUuid ?: preparingEpisodeUuid
                 if (ownerEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.TRANSCRIPT_VIEW) {
                     currentTrigger = retainedTrigger ?: PrepareTrigger.PLAYBACK
-                    if (retainedTrigger == null && !isPlaybackGateOpen(playbackHasGeneratedChapters)) {
+                    if (retainedTrigger == null && isPlaybackRegistrationBlocked()) {
                         resetToIdle()
                     }
                 }

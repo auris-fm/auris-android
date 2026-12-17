@@ -499,31 +499,26 @@ class FingerprintTimingManager @Inject constructor(
     private fun observePlaybackForProactivePreparation() {
         scope.launch {
             var lastEpisodeUuid: String? = null
-            var lastHasGeneratedChapters = false
             playbackManager.playbackStateFlow.collect { state ->
                 // NOT gated on Feature.SYNCED_TRANSCRIPTS (upstream's transcript screen): the
                 // cloud assistant answers about "this moment" from this fingerprint, and its
                 // trigger is playback start. The flag defaults off outside debug builds, so gating
                 // here silently stopped episode registration in release builds.
+                // Chapters no longer take part: registration is ours now, for every listener and
+                // every episode, so only start and stop move it. A chapters change needs nothing.
                 val uuid = state.episodeUuid
-                val hasGeneratedChapters = generatedChaptersAvailability.isAllowed() && state.chapters.hasGeneratedChapters
                 if (state.isPlaying && !uuid.isNullOrEmpty() && uuid != lastEpisodeUuid) {
                     lastEpisodeUuid = uuid
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
+                    updatePlaybackPreparation(uuid)
                 } else if (lastEpisodeUuid != null && (state.isEmpty || state.isStopped)) {
                     lastEpisodeUuid = null
-                    lastHasGeneratedChapters = false
                     stop()
-                } else if (uuid == lastEpisodeUuid && hasGeneratedChapters != lastHasGeneratedChapters) {
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
                 }
             }
         }
     }
 
-    private suspend fun updatePlaybackPreparation(episodeUuid: String, hasGeneratedChapters: Boolean) {
+    private suspend fun updatePlaybackPreparation(episodeUuid: String) {
         // OUR TRIGGER, NOT UPSTREAM'S. Playback start registers the episode for the cloud
         // assistant for every listener and every episode: the assistant answers "where am I" from
         // this fingerprint, and nothing in the specs limits that to Plus subscribers or to episodes
@@ -2036,15 +2031,6 @@ class FingerprintTimingManager @Inject constructor(
             warnOnMeteredNetwork: Boolean,
             isUnmetered: () -> Boolean,
         ): Boolean = !isDownloaded && warnOnMeteredNetwork && !isUnmetered()
-
-        internal fun shouldPrepareOnPlayback(
-            isGeneratedChaptersAllowed: Boolean,
-            hasGeneratedChapters: Boolean,
-            warnOnMeteredNetwork: Boolean,
-            isUnmetered: () -> Boolean,
-        ): Boolean = isGeneratedChaptersAllowed &&
-            hasGeneratedChapters &&
-            !shouldBlockOnDemandResolve(isDownloaded = false, warnOnMeteredNetwork = warnOnMeteredNetwork, isUnmetered = isUnmetered)
 
         internal fun canRetryFailedPreparation(trigger: PrepareTrigger): Boolean = trigger == PrepareTrigger.TRANSCRIPT_VIEW || trigger == PrepareTrigger.CHAT
 

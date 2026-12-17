@@ -259,6 +259,17 @@ class VoiceControlService : Service() {
      * re-confirmation gates must never outlive the pending restart it belongs to, or the NEXT
      * restart would skip those gates outright and start on released routing.
      */
+    /**
+     * ONE user fresh start: the user turning voice control off (settings) or driving a service
+     * start clears, together, the automatic-restart cap, any pending restart, and the resumption
+     * the next cue decision would read — the session that follows is the user's, and it cues.
+     */
+    private fun resetForUserFreshStart() {
+        captureRestartBudget.reset()
+        clearPendingRestart()
+        captureResumption.onUserStart()
+    }
+
     private fun clearPendingRestart() {
         pendingAutomaticRestart = false
         restartReconfirmationExpired = false
@@ -534,10 +545,8 @@ class VoiceControlService : Service() {
             Timber.i("Voice control already started")
             return false
         }
-        // A user-driven service start clears the automatic-restart cap left by a previous session.
-        captureRestartBudget.reset()
-        clearPendingRestart()
-        captureResumption.onUserStart()
+        // A user-driven service start is a fresh start (see resetForUserFreshStart).
+        resetForUserFreshStart()
 
         if (!hasRequiredPermissions()) {
             Timber.w("Missing permissions, stopping")
@@ -728,8 +737,7 @@ class VoiceControlService : Service() {
                             // The user turning voice control off is a fresh start, not a retry: clear
                             // the automatic-restart cap so re-enabling it can capture again.
                             if (gate.state.value.rules[EnabledByUserCondition.ID] is VoiceControlRuleState.Blocked) {
-                                captureRestartBudget.reset()
-                                clearPendingRestart()
+                                resetForUserFreshStart()
                             }
                             // THE GATE GOING BLOCKED CLEARS A FAILED ATTEMPT (core
                             // voice-control-core.md > Route acquisition): any blocker clearing is a
@@ -760,6 +768,8 @@ class VoiceControlService : Service() {
                                 val rules = gate.state.value.rules
                                 val blockedRules = rules
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
+                                // The resumption flag (CaptureResumption) reads logUserRequested
+                                // at the stop table: a stop the user caused must not mark one.
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }

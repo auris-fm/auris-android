@@ -286,10 +286,7 @@ jobs:
           REVIEW_DIR: ${{ runner.temp }}/review-out
         run: |
           set -euo pipefail
-          # THE DIRECTORY COMES FIRST. Every file the model reads or writes must live under ONE
-          # directory it is told about with --add-dir: since the action's working-directory check
-          # runs before the permission rules, a file outside it is unreadable however the allow
-          # list reads (PR 207 shipped the rules and every review after it silently read nothing).
+          # Made first: the inputs are written into it below.
           mkdir -p "$REVIEW_DIR"
           git diff "origin/${BASE_REF}...HEAD" > "$REVIEW_DIR/claude-review.diff"
           if [ ! -s "$REVIEW_DIR/claude-review.diff" ]; then
@@ -336,9 +333,7 @@ jobs:
 
       - name: Create the review output directory
         if: steps.workflow-changes.outputs.skip != 'true'
-        # The only directory the model may reach at all: it is made here, before the change set is
-        # written into it, and handed to the action with --add-dir. A missing directory would turn
-        # a review into a silent no-op, and has.
+        # The one directory --add-dir grants the model; made here so it exists before the review.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/review-out"
@@ -465,10 +460,9 @@ jobs:
           claude_args: |
             --model ${{ steps.resolve-model.outputs.model }}
             # THE ONE DIRECTORY THE MODEL MAY REACH. The action's working-directory check runs
-            # BEFORE the permission rules below, so without this every path outside the checkout
-            # is denied whatever --allowedTools says: the change set, the history and the summary
-            # all live here, and a review that cannot read them reviews nothing. Inputs and the
-            # summary share this directory so the PR 207 rule still holds -- nothing the model can
+            # BEFORE the permission rules, so a path outside every --add-dir is denied whatever
+            # --allowedTools says -- PR 207 shipped the rules and every review after it silently
+            # read nothing. Inputs and summary share this directory, so nothing the model can
             # write sits at the temp root, where a later step may run a script.
             --add-dir ${{ runner.temp }}/review-out
             # NO TOOL THAT TAKES A FILE ARGUMENT, and nothing that posts. `gh pr comment --body-file`

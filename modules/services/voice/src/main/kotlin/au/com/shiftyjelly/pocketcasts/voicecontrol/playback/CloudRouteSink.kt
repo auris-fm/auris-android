@@ -34,9 +34,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.withTimeoutOrNull
@@ -352,19 +354,32 @@ class CloudRouteSink internal constructor(
     private var pauseReleasedAtMs: Long? = null
 
     /**
-     * This turn reserved the pause at turn start but the server has not confirmed it.
-     *
-     * Under the hold contract the turn-start block RESERVES the hold -- the auto-resume decision needs
-     * "was it playing before the stream", and that information exists only at turn start -- and the
-     * server's deterministic hold frame CONFIRMS it. A reservation that is never confirmed (a short
-     * answer that never commits to audible output) must be released without a pause ever having been
-     * activated, which requires these two facts to be distinct: [playerAutoPaused] records an ACTUAL
-     * hold, this records a claim on one.
+     * The episode the hold paused, recorded AT the hold (spec 350: a change to another episode
+     * during the hold ends the hold as a no-op). The release resumes only this episode -- a bare
+     * resume could start a recording the user selected while the answer played. Null when the
+     * turn carried no episode, which releases as an episode-independent resume.
      */
-    private var pauseReserved = false
+    @Volatile
+    private var heldEpisodeId: String? = null
+
+    /**
+     * A barge-in handed the hold to the coordinator's retained utterance: the interrupted turn
+     * releases nothing from here on, and the hold -- with the was-playing state it was taken
+     * under -- waits for the retained utterance's own end. Cleared when the next turn ADOPTS the
+     * hold at dispatch (cloud), or by [releaseHandedOverHold] (local, rejected, discarded).
+     * Guarded by [turnMutex].
+     */
+    private var holdHandedOver = false
 
     /** The command revision in force when this turn chain took the pause. */
     private var pauseCommandRevision: Long = 0L
+
+    /**
+     * The privacy-closure count taken when the turn committed to its hold. Latched per hold, not
+     * per turn: a later wake clears the flag before the owning turn's cleanup runs, and the
+     * handed-over hold inherits this latch rather than re-sampling past what happened since.
+     */
+    private var privacyClosuresAtPause: Long? = null
     private val turnCounter = AtomicLong(0)
 
     override suspend fun routeToCloud(
@@ -785,11 +800,6 @@ class CloudRouteSink internal constructor(
         }
         var handledResult = false
         var audioPlayed = false
-        // Latched: once a privacy event ends this turn, a later wake must not re-authorise it. Kept
-        // per-turn so an unrelated turn's closure cannot block this one either. Compared as a count
-        // taken when the turn commits to suspending, because a closure during the suspension is not
-        // observable afterwards: a wake clears the flag before this turn's cleanup runs.
-        var privacyClosuresAtPause: Long? = null
         var outcome: VoiceResponse? = null
         // A local playback failure is a DIFFERENT fact from the turn's server terminal outcome, so it
         // is tracked separately: the server result is preserved and reported as its own outcome, and
@@ -848,9 +858,9 @@ class CloudRouteSink internal constructor(
             if (previous != null && previous !== myJob) previous.cancel()
 
             val routeContext = buildRouteContext(context)
-            // The turn's WIRE identity: the frame's `turn_id` is this value, and a deterministic hold
-            // must be attributed against it. Read straight off the turn that was built (the admitted
-            // identity, prepared or supplied), so the two cannot drift.
+            // The turn's WIRE identity: the frame's `turn_id` is this value, and a turn-scoped
+            // action frame must be attributed against it. Read straight off the turn that was built
+            // (the admitted identity, prepared or supplied), so the two cannot drift.
             var myRequestId: String? = prepared?.requestId ?: admittedId
             // Prepared HERE, from this turn's captured origin -- not resolved at send time, where a
             // retry or a superseded origin would borrow whichever handle was then current. A turn whose
@@ -893,46 +903,79 @@ class CloudRouteSink internal constructor(
             // recording it here covers both entry paths, including a replacement after a failed create.
             conversationAdmission.noteSending(turn)
 
-            // Hold the user's place: pause the host at commitment, BEFORE the route opens, so the
-            // hold is in place before any answer frame can arrive — an answer is heard with the
-            // episode paused, never ducked. Taken under the same mutex as registration so a
-            // predecessor's suspending restore cannot land between them.
+            // THE PAUSE IS TAKEN AT COMMITMENT, BEFORE THE ROUTE OPENS -- the answer must be heard
+            // over a paused episode, and the hold's own episode binding is read at commitment (a
+            // selection that moves while the answer plays must NOT move the hold onto it).
             //
-            // Ownership-scoped rather than per-turn: a successor inherits the already-paused
-            // player instead of pausing twice, so the obligation transfers with ownership.
-            // Gated on the host actually playing, because claiming a pause that never happened
-            // would resume a player the user had deliberately stopped. The obligation is set
-            // before the suspending call so a cancellation that lands mid-pause still restores;
-            // the revision is sampled before it so a command that arrives during the suspension
-            // is not swallowed into the value expected at restore.
-            turnMutex.withLock {
-                // RECORD the pre-stream state, THEN PAUSE.
-                //
-                // The resume decision needs what playback was doing BEFORE the turn, which is only
-                // knowable here -- so the metadata is captured at commitment, before the pause
-                // itself. An episode paused before the question stays paused: no hold is claimed,
-                // so nothing resumes it.
-                //
-                // The closure count is sampled under the same mutex that serializes registration and
-                // cleanup: a closure that lands while this turn is suspended is invisible to a live
-                // flag once a wake clears it, but stays visible as a count difference. A turn that
-                // starts after a closure samples the new count, so the closure neither blocks it nor
-                // excuses a resume it did not take.
-                if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
-                    privacyClosuresAtPause = privacyClosureCount()
-                    pauseCommandRevision = playbackCommandRevision()
-                    // The obligation goes first, so a turn that dies before its route opens — or
-                    // mid-pause — still releases the hold it claimed.
-                    pauseReserved = true
-                    playerAutoPaused = true
-                    playbackSink.pauseAsHold(onHold)
+            // The waiting is inside the PAUSE, not on the socket: a listener pause can wait on a
+            // stuck play-queue load, and the route must not. The deadline bounds that wait so a
+            // wedged pause cannot swallow the turn; the hold is recorded first, so it is released
+            // whatever happens next.
+            val holdSettled = kotlinx.coroutines.CompletableDeferred<Unit>()
+            // The failure is carried OUT through this deferred, not rethrown across the scope:
+            // an exception that crosses a coroutineScope boundary is rethrown by the scope as a
+            // COPY (same message, original as cause), which would break error identity downstream.
+            val routeFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            coroutineScope {
+            launch {
+                try {
+                    turnMutex.withLock {
+                        if (holdHandedOver && playerAutoPaused && activeTurnId == myId) {
+                            // ADOPT the handed-over hold: the episode binding, the command
+                            // revision and the privacy latch are the INTERRUPTED turn's -- the
+                            // was-playing state the hold was taken under must not be re-sampled
+                            // past what happened since. No second pause: the player is already
+                            // held. This turn's normal exits release the hold.
+                            holdHandedOver = false
+                        } else if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
+                            privacyClosuresAtPause = privacyClosureCount()
+                            pauseCommandRevision = playbackCommandRevision()
+                            // The obligation goes first, so a turn that dies mid-pause still
+                            // releases the hold it claimed. The episode is recorded WITH the hold,
+                            // so the release resumes only what the hold paused (spec 350: a change
+                            // to another episode ends the hold as a no-op).
+                            playerAutoPaused = true
+                            heldEpisodeId = context.episodeId?.takeIf { it.isNotEmpty() }
+                            // A pause that never returns must not swallow the answer: past the
+                            // deadline the turn proceeds and the answer plays -- losing the answer
+                            // is worse than playing it over a not-yet-paused episode. The hold
+                            // stays claimed, so the release is still owed and still guarded.
+                            if (withTimeoutOrNull(HOLD_PAUSE_DEADLINE_MS) { playbackSink.pauseAsHold(onHold) } == null) {
+                                Timber.w(
+                                    "[VoicePipeline] hold pause exceeded %d ms (request %.8s, episode %s); proceeding without the pause",
+                                    HOLD_PAUSE_DEADLINE_MS,
+                                    turn.requestId,
+                                    heldEpisodeId ?: "-",
+                                )
+                            }
+                            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.markFor(
+                                turn.requestId,
+                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.HoldPaused,
+                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos(),
+                            )
+                        }
+                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    routeFailure.set(t)
+                } finally {
+                    holdSettled.complete(Unit)
                 }
             }
-
+            // The route opens at once: the hold's SUSPENSION is what may hang, never the socket.
             val events = openRoute(turn)
 
+            // THE HOLD DECISION SETTLES BEFORE THE FIRST EVENT IS READ -- one dispatch hop at
+            // worst on the turn's own scheduler, never the route's. It is not a wait for the SOCKET:
+            // the route is already open, and the hold's suspension is what the deadline bounds.
+            // What this buys is determinism: the hold's metadata is sampled before the stream's
+            // first event can move the state it reads, and a turn that dies mid-stream still
+            // releases the hold it claimed instead of skipping the decision entirely.
+            holdSettled.await()
+
             // Flow.collect's action is crossinline — cannot return@routeTurn from it.
-            events.collect { event ->
+            try {
+                events.collect { event ->
                 if (outcome != null) return@collect
                 when (event) {
                     // A structured results frame carries nothing this client renders: no result
@@ -954,28 +997,14 @@ class CloudRouteSink internal constructor(
                     }
 
                     is CloudRouteEvent.Action -> {
-                        // A deterministic HOLD carries `turn_id` and is the turn's own: the engine
-                        // sends it at its delivery commitment, meaning "this turn is about to speak".
-                        // It is attributed by that identity rather than by arrival order, because the
-                        // terminal rule is "release nothing unless THIS turn took the hold, and never
-                        // release a successor's" -- which arrival order cannot answer once two turns
-                        // overlap. A hold for another turn is ignored outright: it belongs to a turn
-                        // that is not this one, so acting on it would take or drop a hold we do not own.
-                        //
-                        // A frame WITHOUT `turn_id` is an app operation, answered with a typed result,
-                        // and it keeps the existing path unchanged.
+                        // A `turn_id` names the turn an action frame belongs to, so a frame for
+                        // another turn is ignored outright: it is not this turn's operation, and
+                        // acting on it would run someone else's command. The answer's hold is
+                        // the CLIENT's, taken at commitment -- the server never sends one -- so
+                        // whatever arrives here is a listener-requested operation.
                         if (event.turnId != null && event.turnId != myRequestId) {
                             return@collect
                         }
-                        // The delivery commitment ACTIVATES this turn's hold: it is the moment the
-                        // server commits to a long answer, so the user's place is now taken. This is
-                        // the ONLY place the turn pauses -- turn start records the metadata and does
-                        // not touch playback, so a short answer keeps the ducking it is entitled to.
-                        //
-                        // The reservation is spent here, which is what keeps an unactivated one
-                        // distinguishable from a taken hold: an unactivated reservation is dropped at
-                        // the turn's end without a pause ever having happened, and nothing auto-resumes
-                        // it.
                         // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
                         // decoded action frame is traced here, before any guard, so a drop further
                         // down is provably a DROP rather than a frame that never arrived.
@@ -1038,6 +1067,12 @@ class CloudRouteSink internal constructor(
                         // frame cannot submit or play AFTER the successor's transfer stop and
                         // restart stale buffered audio. Holding the lock for a standalone check
                         // alone could still race the transfer; the mutation itself must be inside.
+                        // THE ANSWER WAITS FOR THE PAUSE, not the socket: the route opened at
+                        // once, so an early frame can beat the hold's suspending pause here.
+                        // Waiting OUTSIDE the mutex — the pause holds the mutex itself — keeps
+                        // the connect off the pause's critical path without ever playing over
+                        // the episode.
+                        holdSettled.await()
                         turnMutex.withLock {
                             if (activeTurnId != myId) return@collect
                             // The user's speech already stopped THIS answer while its socket
@@ -1257,6 +1292,18 @@ class CloudRouteSink internal constructor(
                     }
                 }
             }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                // Swallowed HERE so the scope completes normally; the original is rethrown
+                // outside the boundary, where its identity survives.
+                routeFailure.set(t)
+            }
+            }
+
+            // OUTSIDE the scope, where a rethrown failure crosses no boundary and keeps its
+            // identity (the scope copies exceptions that cross it).
+            routeFailure.get()?.let { throw it }
+
         } catch (cancelled: CancellationException) {
             endReason = Reason.TurnCancelled
             // Transport boundary: turn retired by cancellation before server terminal.
@@ -1289,11 +1336,6 @@ class CloudRouteSink internal constructor(
                                 audioPlayer?.stop()
                             }
                             restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
-                            // The reservation is per turn-CHAIN, like the pause it claims: a turn that
-                            // never received the server's confirmation leaves it set, and clearing it only
-                            // when THIS turn still owns the audio state keeps a successor's reservation
-                            // intact -- the successor inherits the paused player, so it inherits the claim.
-                            pauseReserved = false
                             activeTurnId = 0
                             activeTurn = null
                         }
@@ -1610,6 +1652,18 @@ class CloudRouteSink internal constructor(
         }
     }
 
+    override suspend fun releaseHandedOverHold() {
+        turnMutex.withLock {
+            if (!holdHandedOver) return@withLock
+            // A handed-over hold belongs to no turn any more: the interrupted turn released
+            // nothing, and no successor adopted it. Release it as the interrupted turn would
+            // have -- the same gates, the same episode binding -- so a local, rejected or
+            // discarded utterance still gives the player back exactly once.
+            holdHandedOver = false
+            restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
+        }
+    }
+
     override suspend fun stopForSpeechOnset(): Boolean {
         val player = audioPlayer ?: return false
         return turnMutex.withLock {
@@ -1619,6 +1673,9 @@ class CloudRouteSink internal constructor(
             val conversationId = playingConversationId
             val positionMs = player.playbackPositionMs()
             player.stopForSpeechInterruption()
+            // THE HANDOVER HAPPENS AT THE INTERRUPT: from here the interrupted turn releases
+            // nothing, whichever terminal arrives; the hold passes to the retained utterance.
+            holdHandedOver = true
             playingRequestId = null
             playingConversationId = null
             // Frames still in flight for this turn must not restart the silenced answer.
@@ -1751,17 +1808,23 @@ class CloudRouteSink internal constructor(
     private fun releaseAutoPause() {
         pauseReleasedAtMs = elapsedNowMs()
         playerAutoPaused = false
+        heldEpisodeId = null
     }
 
     /** Owner-only: resume the player if this turn chain auto-paused it. */
     private suspend fun restoreTransientAudioState(privacyInvalidated: Boolean) {
         if (!playerAutoPaused) return
+        if (holdHandedOver) {
+            // The barge-in handed this hold to the retained utterance: THIS turn releases
+            // nothing. The hold stays claimed, so the successor's commitment takes it over
+            // instead of pausing again.
+            Timber.i("[VoicePipeline] cloud turn interrupted; hold handed to the retained utterance")
+            return
+        }
+        // THE EPISODE IS READ BEFORE THE HOLD IS RELEASED: releasing clears the binding, and the
+        // resume must still be aimed at what the hold paused.
+        val resumeEpisode = heldEpisodeId
         releaseAutoPause()
-        // The reservation goes with the pause it claims: releasing the hold ends the claim on it, so a
-        // later turn can reserve again. Both are the same obligation seen from two sides -- one says a
-        // pause HAPPENED, the other that this chain CLAIMS it -- and clearing only the first would
-        // leave every later turn unable to reserve.
-        pauseReserved = false
         // The turn is a long suspension, and playback can move underneath it.
         // Ownership is a question about commands, not state: a user who pressed
         // pause leaves the player in the same state the turn left it, so only a
@@ -1782,7 +1845,11 @@ class CloudRouteSink internal constructor(
             Timber.i("[VoicePipeline] cloud turn left playback alone (host is playing again)")
             return
         }
-        playbackSink.resume()
+        // THE RESUME IS BOUND TO THE EPISODE THE HOLD PAUSED. The selection can move while the
+        // answer plays; resuming whatever is selected now would start audio the user never asked
+        // for under this answer. A change to another episode therefore ends the hold as a no-op
+        // (spec 350): the resume call itself refuses the moved selection.
+        playbackSink.resume(resumeEpisode)
         Timber.i("[VoicePipeline] cloud turn restored playback (resumed what it paused)")
     }
 
@@ -1957,7 +2024,6 @@ class CloudRouteSink internal constructor(
                     // obligation before the suspending call so a throw cannot
                     // leave us thinking we still own a pause the user asked for.
                     releaseAutoPause()
-                    pauseReserved = false
                     // CALL BOUNDARY, same contract as the seeks: the line proves the sink
                     // REACHED the pause call. A successful pause emits no outcome line of its
                     // own, so marker-absence-of-later-lines does not by itself mean the call
@@ -1988,7 +2054,6 @@ class CloudRouteSink internal constructor(
                     // Cleared before the suspending call so a throw cannot leave
                     // the flag describing a state we failed to reach.
                     releaseAutoPause()
-                    pauseReserved = false
                     // CALL BOUNDARY, same contract as the seeks: this line without a later
                     // outcome line means the resume call itself never came back.
                     Trace.record(
@@ -2421,6 +2486,14 @@ class CloudRouteSink internal constructor(
 
         /** How long a successor cloud turn waits for an interrupted predecessor's terminal. */
         private const val SETTLEMENT_WAIT_MS = 3_000L
+
+        /**
+         * How long the hold's pause may suspend before the turn stops waiting on it. The route is
+         * already open and the answer waits on the same decision, so a pause that never returns
+         * (a wedged play-queue load) must not swallow the turn: past this the hold is left claimed
+         * and the turn proceeds, with the release still owed and still guarded.
+         */
+        private const val HOLD_PAUSE_DEADLINE_MS = 3_000L
 
         /**
          * Codes that may be persisted verbatim in the lifecycle trace; anything else becomes

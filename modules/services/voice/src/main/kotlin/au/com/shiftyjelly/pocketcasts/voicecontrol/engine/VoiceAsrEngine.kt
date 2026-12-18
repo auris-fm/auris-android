@@ -282,6 +282,9 @@ class VoiceAsrEngine @Inject constructor(
      */
     internal class InvocationRecord(val token: InvocationToken) {
         val observations = mutableListOf<ExecutionOutcome>()
+
+        /** True when this invocation dispatched a cloud turn: that turn owns the hold's release. */
+        var cloudRoute: Boolean = false
     }
 
     /** Open invocations awaiting finalization; guarded by [invocationLock]. */
@@ -686,15 +689,26 @@ class VoiceAsrEngine @Inject constructor(
             if (candidate != null && candidate.token == token) openInvocations.remove(token.id) else null
         }
         record?.let {
-            finalizePublication(it.token, aggregateObservations(it.observations))
+            finalizePublication(it, aggregateObservations(it.observations))
             return true
         }
         return false
     }
 
-    private fun finalizePublication(token: InvocationToken, outcome: ExecutionOutcome?) {
+    private fun finalizePublication(record: InvocationRecord, outcome: ExecutionOutcome?) {
+        val token = record.token
         if (outcome != null) segmentObserver.noteExecutionOutcome(token.captureId, outcome)
         joinOutcome(CollectionOutcome.Executed(token.captureId, dispatchedWithoutThrowing = true))
+        // THE ONE PER-UTTERANCE END. A barge-in handed the answer's hold to THIS utterance; if
+        // it did NOT dispatch to the cloud (handled locally, rejected, or abandoned), no turn
+        // adopted the hold, so the engine's single release point gives the player back. The sink
+        // owner-checks, so a cloud successor's hold is never released here, and it is a no-op
+        // when nothing was handed over.
+        if (!record.cloudRoute) {
+            cloudAnswerBargeIn?.let { bargeIn ->
+                scope.launch { bargeIn.releaseHandedOverHold() }
+            }
+        }
     }
 
     /**
@@ -711,7 +725,7 @@ class VoiceAsrEngine @Inject constructor(
         // An abandoned invocation publishes its supported aggregate — the agreed fact, or the
         // explicit unknown when observations disagree — never an invented claim over known facts
         // never silence over a loss.
-        abandoned.forEach { finalizePublication(it.token, aggregateObservations(it.observations)) }
+        abandoned.forEach { finalizePublication(it, aggregateObservations(it.observations)) }
     }
 
     /**
@@ -725,7 +739,7 @@ class VoiceAsrEngine @Inject constructor(
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
-        if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
+        if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token).also { it.cloudRoute = intent is VoiceIntent.CloudRoute } }
         try {
             handler(intent, token, admittedId)
         } catch (t: Throwable) {
@@ -1474,6 +1488,9 @@ class VoiceAsrEngine @Inject constructor(
         // played and no `first_audible` stage was ever recorded. Only a turn that ends locally
         // (rejection, earcon, spoken fallback, error) publishes at this point.
         if (escalation != CloudEscalation.DISPATCH) {
+            // THE UTTERANCE ENDS WITHOUT A DISPATCH: if a barge-in handed the hold over, this
+            // is the end of its handling -- release it (no-op when nothing was handed over).
+            cloudAnswerBargeIn?.let { bargeIn -> bargeIn.releaseHandedOverHold() }
             // The router ran and produced no intent, and the turn ENDS here: no action was executed,
             // and the table says so rather than leaving the reader to infer it from a missing stage.
             // A turn that escalates has not ended -- the cloud answers it, so recording a failed

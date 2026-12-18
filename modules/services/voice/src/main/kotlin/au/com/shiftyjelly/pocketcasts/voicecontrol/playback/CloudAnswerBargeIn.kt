@@ -18,4 +18,13 @@ interface CloudAnswerBargeIn {
      * the onset is not barge-in and the caller changes nothing.
      */
     suspend fun stopForSpeechOnset(): Boolean
+
+    /**
+     * Releases a hold handed over by a barge-in, when the retained utterance's handling ended
+     * WITHOUT a cloud dispatch (handled locally, rejected, or discarded): the coordinator calls
+     * this once at the end of that utterance's handling. A cloud turn adopts the hold at its own
+     * dispatch and releases it under its normal exit rules, so this is a no-op then, and a no-op
+     * when no handed-over hold exists.
+     */
+    suspend fun releaseHandedOverHold()
 }

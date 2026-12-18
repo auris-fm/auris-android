@@ -1347,52 +1347,24 @@ class VoicePlaybackIntentExecutorTest {
         assertEquals(listOf(VoiceActionOutcome.Dispatched, VoiceActionOutcome.NotObserved), pauseFacts)
     }
 
-    // The deprecated requestAudioFocus overload is what the sink itself calls (suppressing there is
-    // The documented smaller change); the control mirrors the production call, so it suppresses too.
+    // The hold pause is the production auxiliary reporter now: it reports a real observation on
+    // the per-call channel, and that fact is AUXILIARY, never the turn's action result.
     @Suppress("DEPRECATION")
     @Test
-    fun `identical Silent presentations from granted and denied focus report different facts`() {
-        // The real branches, not injected facts: PlaybackManagerPlaybackSink.duck() returns Silent
-        // On BOTH the granted and the rejected audio-focus path. Only the reporter distinguishes
-        // Them, which is exactly what a response-based classifier could never do.
+    fun `the hold pause reports an auxiliary fact on the per-call channel`() {
         val context = Mockito.mock(android.content.Context::class.java)
         val audioManager = Mockito.mock(android.media.AudioManager::class.java)
-        // The sink resolves AudioManager via the androidx extension, i.e. The CLASS overload
         Mockito.`when`(context.getSystemService(android.media.AudioManager::class.java)).thenReturn(audioManager)
         Mockito.`when`(audioManager.mode).thenReturn(android.media.AudioManager.MODE_NORMAL)
         val playbackManager = Mockito.mock(au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager::class.java)
         val sink = PlaybackManagerPlaybackSink(playbackManager, context)
         val facts = mutableListOf<VoiceActionOutcome>()
 
-        Mockito.`when`(
-            audioManager.requestAudioFocus(
-                org.mockito.kotlin.any(),
-                org.mockito.kotlin.any(),
-                org.mockito.kotlin.any(),
-            ),
-        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        // The per-call channel: the reporter travels with THIS focus request, never a shared slot.
-        val granted = kotlinx.coroutines.runBlocking { sink.duckReporting { facts += it } }
-        Mockito.`when`(
-            audioManager.requestAudioFocus(
-                org.mockito.kotlin.any(),
-                org.mockito.kotlin.any(),
-                org.mockito.kotlin.any(),
-            ),
-        ).thenReturn(android.media.AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        val denied = kotlinx.coroutines.runBlocking { sink.duckReporting { facts += it } }
+        val response = kotlinx.coroutines.runBlocking { sink.pauseAsHold { facts += it } }
 
-        // Identical presentation...
-        assertEquals("the granted path renders Silent", VoiceResponse.Silent, granted)
-        assertEquals("the denied path renders Silent too", VoiceResponse.Silent, denied)
-        // ..different facts.
+        assertEquals(VoiceResponse.Earcon(EarconId.SUCCESS), response)
         assertEquals(
-            listOf<VoiceActionOutcome>(
-                // AUXILIARY facts, named as such: the duck's grant is not
-                // The turn's action result.
-                VoiceActionOutcome.AuxiliaryPerformed("audio_focus"),
-                VoiceActionOutcome.AuxiliaryPreconditionFailed("audio_focus", "audio_focus_denied"),
-            ),
+            listOf<VoiceActionOutcome>(VoiceActionOutcome.AuxiliaryPerformed("answer_hold")),
             facts,
         )
     }

@@ -1,0 +1,162 @@
+package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
+
+import android.content.Context
+import android.media.AudioManager
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
+import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+
+/**
+ * The engine's ONE per-utterance end is where a barge-in handed-over hold is released when the
+ * utterance ends WITHOUT a cloud dispatch (handled locally, rejected, or discarded): the sink
+ * owner-checks, so this is a no-op unless a hold is actually waiting, and a cloud turn's hold is
+ * never touched (spec 350 > the coordinator's release point).
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class EngineHandoverReleaseTest {
+
+    @get:Rule
+    val mainCoroutineRule = MainCoroutineRule()
+
+    private class RecordingBargeIn : CloudAnswerBargeIn {
+        var stopCalls = 0
+        var releases = 0
+        override suspend fun stopForSpeechOnset(): Boolean {
+            stopCalls += 1
+            return false
+        }
+
+        override suspend fun releaseHandedOverHold() {
+            releases += 1
+        }
+    }
+
+    @Test
+    fun `an utterance that ends without a dispatch releases a handed-over hold once`() = runTest {
+        val bargeIn = RecordingBargeIn()
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        // The router places NOTHING: the utterance ends without a dispatch (discarded).
+        val recognizer = object : VoiceRecognizer {
+            var recognizeCalls = 0
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult {
+                recognizeCalls += 1
+                return VoiceRecognizeResult(
+                    intent = null,
+                    diagnostic = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic(
+                    modelRelease = null, quant = null, inputFormat = null,
+                    sourceLanguage = "en", translationKind = "none",
+                    classifierLabel = null,
+                    finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
+                    failedStage = null,
+                    reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_NO_MATCH,
+                    stageLatencyMs = emptyMap(),
+                    totalLatencyMs = 1,
+                    requestId = "test-request",
+                    )
+                )
+            }
+
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+                    speechOnsetSample = 0,
+                    speechEndSample = 48_000,
+                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+                    segmentEndStreamPosition = 48_000,
+                ),
+            ),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "noise words", detectedLanguage = "en"),
+        )
+
+        gracePeriodSignal.onWakeWordDetected()
+
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "an utterance that ends without a dispatch must release a handed-over hold at the engine's per-utterance end",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+}

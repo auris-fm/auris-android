@@ -1529,6 +1529,160 @@ internal class CloudRouteSinkBargeInTest {
         followUp.cancel()
     }
 
+/** Delegates to a mock, except the hold pause: it suspends until released (a wedged pause). */
+private class HangingPauseSink(
+    private val delegate: VoicePlaybackSink,
+    private val hostPaused: java.util.concurrent.atomic.AtomicBoolean,
+    private val gate: CompletableDeferred<Unit>,
+) : VoicePlaybackSink by delegate {
+    override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
+        hostPaused.set(true)
+        gate.await()
+        return VoiceResponse.Earcon(EarconId.SUCCESS)
+    }
+}
+
+    /** A SharedFlow that COMPLETES at Done: the collector must end its turn there. */
+    private fun completingStream(): Pair<MutableSharedFlow<CloudRouteEvent>, kotlinx.coroutines.flow.Flow<CloudRouteEvent>> {
+        val buffer = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
+        val stream = buffer.transformWhile {
+            emit(it); it !is CloudRouteEvent.Done
+        }
+        return buffer to stream
+    }
+
+    /** Shared rig: an answer playing, held; speech onset barge-ins it; A's terminal follows. */
+    private suspend fun handedOverRig(
+        interruptAccepted: Boolean,
+        streamA: kotlinx.coroutines.flow.Flow<CloudRouteEvent>,
+    ): Triple<CloudRouteSink, VoicePlaybackSink, java.util.concurrent.atomic.AtomicInteger> {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(50_000L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val playbackSink = mock<VoicePlaybackSink>()
+        val resumes = java.util.concurrent.atomic.AtomicInteger()
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+        }
+        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+        }
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = kotlinx.coroutines.flow.emptyFlow(),
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
+        )
+        var dials = 0
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            if (dials++ == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted)
+            else RecordingTransport(kotlinx.coroutines.flow.flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)), authFrames, interrupts, order, interruptAccepted)
+        }
+        return Triple(sink, playbackSink, resumes)
+    }
+
+    /** (spec 350) A barge-in hands the hold to the retained utterance: the next CLOUD turn adopts
+     *  it, no resume happens in between, and the hold is released at THAT turn's end. */
+    @Test
+    fun `a barge-in hands the hold to the next turn, which releases it at its own end`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA)
+        withTimeout(5_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+
+            assertEquals("the interrupted turn releases NOTHING; the handover holds", 0, resumes.get())
+
+            val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
+            assertEquals(VoiceResponse.Silent, successor.feedback)
+        }
+        assertEquals("the hold is released ONCE, at the adopted turn's end", 1, resumes.get())
+    }
+
+    /** (spec 350) The retained utterance is NOT dispatched to the cloud: the coordinator's single
+     *  release point ends the handed-over hold, exactly once. */
+    @Test
+    fun `the coordinator's release ends a handed-over hold once`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA)
+        withTimeout(5_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+        }
+        sink.releaseHandedOverHold()
+        assertEquals("one release for the handed-over hold", 1, resumes.get())
+        sink.releaseHandedOverHold()
+        assertEquals("a second release is a no-op", 1, resumes.get())
+    }
+
+    /** (spec 350) A REFUSED interrupt still hands the hold over; the coordinator's release
+     *  resumes the episode exactly once. */
+    @Test
+    fun `a refused interrupt hands the hold over and the coordinator's release resumes once`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = false, streamA)
+        withTimeout(5_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+        }
+        sink.releaseHandedOverHold()
+        assertEquals("one release after the refused interrupt's handover", 1, resumes.get())
+    }
+
+    /** (deadline) A pause that never settles does not swallow the answer: the turn proceeds and
+     *  the release is still owed at the end. */
+    @Test
+    fun `a hold whose pause never settles does not keep the answer`() = runBlocking<Unit> {
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pauseGate = CompletableDeferred<Unit>()
+        // A REAL suspending fake for the one method under test: a Mockito answer cannot suspend,
+        // and blocking the test's only thread would deadlock instead of timing out.
+        val delegateSink = mock<VoicePlaybackSink>()
+        whenever(delegateSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            EpisodeOperationResult.Accepted("episode-id", null)
+        }
+        val playbackSink = HangingPauseSink(delegateSink, hostPaused, pauseGate)
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = flowOf(
+                CloudRouteEvent.Connected("pcm_s16le@24k"),
+                CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)),
+                CloudRouteEvent.Done(1, 1),
+            ),
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
+        )
+        val sink = deps.sink(mutableListOf(), mutableListOf())
+        withTimeout(15_000) {
+            val result = sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
+            assertEquals("the deadline does not fail the turn", VoiceResponse.Silent, result.feedback)
+        }
+        org.mockito.kotlin.verify(player, org.mockito.kotlin.atLeastOnce()).play()
+        // The hold stays claimed past the deadline, so the release is still owed at the end.
+        org.mockito.kotlin.verify(delegateSink).resume("episode-id")
+    }
+
     /** The owner releases its hold once even when the drain cannot confirm consumption. */
     @Test
     fun `the current owner releases the hold once when the drain reports Unconsumed`() = runBlocking<Unit> {
@@ -1561,9 +1715,10 @@ internal class CloudRouteSinkBargeInTest {
         // episode comes back.
         org.mockito.kotlin.inOrder(player, playbackSink) {
             verify(player).drainAndAwaitCompletion()
-            verify(playbackSink).resume(null)
+            // THE RELEASE RESUMES WHAT THE HOLD PAUSED: the episode bound at commitment.
+            verify(playbackSink).resume("episode-id")
         }
-        org.mockito.kotlin.verify(playbackSink, times(1)).resume(null)
+        org.mockito.kotlin.verify(playbackSink, times(1)).resume("episode-id")
         org.mockito.kotlin.verify(playbackSink, times(1)).pauseAsHold()
     }
     /**

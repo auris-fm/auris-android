@@ -74,6 +74,8 @@ class VoiceAsrEngineBargeInTest {
             asked.complete(Unit)
             return false
         }
+
+        override suspend fun releaseHandedOverHold() {}
     }
 
     /** The reference PCM the device is currently playing (a deterministic pseudo-noise answer). */

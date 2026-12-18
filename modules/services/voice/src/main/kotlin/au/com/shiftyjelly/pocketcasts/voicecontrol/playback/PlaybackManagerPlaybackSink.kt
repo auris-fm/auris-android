@@ -51,12 +51,11 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // androidx.media — a dependency this module does not carry (FocusManager in :repositories uses it).
     // Migrating means adding that dependency; suppressing is the smaller change until then.
     @Suppress("DEPRECATION")
-    override suspend fun duck(): VoiceResponse = duckReporting(null)
+    override suspend fun duck(): VoiceResponse = duckMutex.withLock { duckInternal(null) }
 
     // the callback is a PARAMETER all the way down — no shared mutable slot.
     // Serialized by [duckMutex] because the focus request itself is not reentrant-safe, not to
     // guard a slot: every caller's facts travel inside its own call frame.
-    suspend fun duckReporting(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = duckMutex.withLock { duckInternal(onOutcome) }
 
     // The effects the CURRENT duck actually made, tracked individually: an in-app volume cause
     // and/or an outstanding transient focus request. Both can be outstanding at once (a duck

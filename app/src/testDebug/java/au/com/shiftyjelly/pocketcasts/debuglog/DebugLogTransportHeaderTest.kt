@@ -36,6 +36,5 @@ class DebugLogTransportHeaderTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/debug/logs", request.path)
         assertNull(request.getHeader("Authorization"))
-        assertNull(request.getHeader("authorization"))
     }
 }

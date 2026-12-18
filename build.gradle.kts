@@ -316,9 +316,24 @@ subprojects {
             // `~/.gradle/gradle.properties` for a developer machine. Packaging the debug APK
             // without it fails (see the check below) instead of producing a debug-key APK that
             // Android refuses to install over the staging one.
-            val stagingSigning = resolveStagingSigning(rootProject, project)
+            //
+            // Only `:app` produces the staging app. The other app modules (wear, automotive, tv)
+            // build against their own ids and keep the plain debug key, so they build on a
+            // machine without the staging key.
+            val stagingSigning = if (path == ":app") resolveStagingSigning(rootProject, project) else null
 
             signingConfigs {
+                // The plain debug key, kept under its own name so a build type that must NOT
+                // carry the staging signature can ask for it explicitly. `debugProd` shares
+                // `fm.auris.debug` with the staging app, so signing it with the staging key
+                // would let a production-API build install over the staging app unrefused.
+                maybeCreate("debugKey").apply {
+                    storeFile = rootProject.file("debug.keystore")
+                    storePassword = "debugkey"
+                    keyAlias = "debugkey"
+                    keyPassword = "debugkey"
+                }
+
                 maybeCreate("debug").apply {
                     if (stagingSigning != null) {
                         storeFile = stagingSigning.storeFile
@@ -417,15 +432,18 @@ subprojects {
         // The check runs when the task EXECUTES, not while the project configures: CI runs
         // `testDebugUnitTest` with no key, and failing at configuration would break every build
         // there. CI never packages a debug APK, so it never reaches this.
-        // Resolved here, at configuration time, so the action captures a plain value: the
-        // configuration cache forbids reaching for `project` while the task runs.
-        val stagingKeySupplied = resolveStagingSigning(rootProject, project) != null
-        tasks.matching { it.name == "packageDebug" }.configureEach {
-            doFirst {
-                check(stagingKeySupplied) {
-                    "the staging debug build needs the staging signing key: set " +
-                        "stagingSigningProperties in ~/.gradle/gradle.properties to the staging " +
-                        "properties file (or pass -PstagingSigningProperties=<path>)"
+        // Resolved at configuration time because the configuration cache forbids reaching for
+        // `project` while the task runs. The same resolution the signing config above uses: only
+        // `:app` produces the staging app.
+        if (path == ":app") {
+            val stagingKeySupplied = resolveStagingSigning(rootProject, project) != null
+            tasks.matching { it.name == "packageDebug" }.configureEach {
+                doFirst {
+                    check(stagingKeySupplied) {
+                        "the staging debug build needs the staging signing key: set " +
+                            "stagingSigningProperties in ~/.gradle/gradle.properties to the staging " +
+                            "properties file (or pass -PstagingSigningProperties=<path>)"
+                    }
                 }
             }
         }
@@ -443,13 +461,15 @@ subprojects {
                     signingConfig = signingConfigs.getByName("debug")
                 }
 
-                // debugProd is a local debugging build that never replaces the staging app, so
-                // it keeps the plain debug key and works on a machine without the staging one.
+                // debugProd talks to the production API while sharing `fm.auris.debug` with the
+                // staging app. Signed with the staging key it would install over that app without
+                // Android objecting, putting a production build where the staging one belongs.
+                // The plain debug key keeps them apart: Android refuses the install instead.
                 maybeCreate("debugProd").apply {
                     isDebuggable = true
                     applicationIdSuffix = ".debug"
 
-                    signingConfig = signingConfigs.getByName("debug")
+                    signingConfig = signingConfigs.getByName("debugKey")
                 }
 
                 maybeCreate("prototype").apply {

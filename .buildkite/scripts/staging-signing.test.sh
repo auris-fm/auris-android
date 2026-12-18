@@ -49,24 +49,30 @@ check yes "the check is an execution action (doFirst)" \
 check no "no flag gates the check" \
   "$(grep -q 'stagingBuild' build.gradle.kts && echo yes || echo no)"
 
-# --- 4. debugProd is untouched: no staging guard on it ------------------------
-# The guard sits in the debug build type; debugProd keeps the plain debug key so a
-# machine without the staging key can still build and run it.
-DEBUGPROD_BLOCK="$(awk '/maybeCreate\("debugProd"\).apply \{/,/^                \}/' build.gradle.kts | head -40)"
-check no "debugProd carries no staging guard" \
-  "$(echo "$DEBUGPROD_BLOCK" | grep -q 'stagingBuild' && echo yes || echo no)"
+# --- 4. debugProd signs with the plain debug key, never the staging key ------
+# debugProd talks to the production API while sharing `fm.auris.debug` with the staging
+# app. If it carried the staging signature Android would install it over the staging app
+# without objecting; with the debug key the install is refused instead.
+DEBUGPROD_BLOCK="$(awk '/maybeCreate\("debugProd"\).apply \{/,/^                \}/' build.gradle.kts)"
+check yes "debugProd asks for the debugKey config" \
+  "$(echo "$DEBUGPROD_BLOCK" | grep -q 'getByName("debugKey")' && echo yes || echo no)"
+check no "debugProd does not ask for the debug config" \
+  "$(echo "$DEBUGPROD_BLOCK" | grep -q 'getByName("debug")' && echo yes || echo no)"
+# The debugKey config itself must hold the repo debug keystore, or the name would be a lie.
+DEBUGKEY_BLOCK="$(awk '/maybeCreate\("debugKey"\).apply \{/,/^                \}/' build.gradle.kts)"
+check yes "debugKey holds the repo debug keystore" \
+  "$(echo "$DEBUGKEY_BLOCK" | grep -q 'debug.keystore' && echo yes || echo no)"
 
-# --- 5. Mutation: the checks catch the pre-change shape ----------------------
-# A build file with the old debug-only block must fail assertions 1, 2, 3 and 6.
-OLD_SHAPE='signingConfigs {
-    maybeCreate("debug").apply {
-        storeFile = rootProject.file("debug.keystore")
-    }
-}'
-printf '%s\n' "$OLD_SHAPE" > /tmp/staging-old-shape.txt
-check no "the pre-change shape has no staging property" \
-  "$(grep -q 'stagingSigningProperties' /tmp/staging-old-shape.txt && echo yes || echo no)"
-rm -f /tmp/staging-old-shape.txt
+# --- 5. The staging signing and the guard are limited to :app ---------------
+# The other app modules (wear, automotive, tv) build against their own ids and must keep
+# working on a machine without the staging key.
+check yes "staging signing is resolved only for :app" \
+  "$(has 'val stagingSigning = if (path == ":app")')"
+check yes "the guard is limited to :app" \
+  "$(has 'if (path == ":app") {')"
+APP_GUARDS="$(grep -c 'path == ":app"' build.gradle.kts)"
+check yes "exactly two :app guards, one per concern" \
+  "$([ "$APP_GUARDS" -eq 2 ] && echo yes || echo no)"
 
 # --- 6. No key material in the build file ------------------------------------
 check no "build.gradle.kts carries no keystore password literal" \

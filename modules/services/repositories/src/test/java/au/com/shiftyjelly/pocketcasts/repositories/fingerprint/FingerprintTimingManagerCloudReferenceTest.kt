@@ -157,39 +157,89 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
     }
 
-    /** With a REAL credential the request leaves, and the decision line must still name no
-     *  token and no URL -- the assertion has teeth only when a token exists. */
+    /** With a REAL minted token the request leaves, and the manager's decision line must name
+     *  no token, no credential and no host -- the assertion has teeth only when a token exists
+     *  and a request was actually made. */
     @Test
-    fun `a failed request with a token logs one fallback decision without the token or URL`() = runBlocking {
+    fun `a failed request with a token logs one decision line without token or host`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(500))
         server.start()
-        val token = "secret-token-value-123"
-        val fetcher = CloudFingerprintReferenceFetcher(
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                clientProvider = { null },
-                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                    override fun credential(): String = token
-                },
-            ),
-        )
-        val logs = RecordingLogTree()
-        timber.log.Timber.plant(logs)
+        val credential = "session-credential-xyz"
+        val minted = "minted-access-token-123"
+        val auth = MockWebServer()
+        auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"access_token":"$minted","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+        }
+        auth.start()
         try {
-            // A long read budget keeps the stubbed 500 the outcome; the credential provider
-            // decides the token, so the request really is built with the bearer.
-            kotlinx.coroutines.runBlocking {
-                fetcher.fetchReference(server.url("/").toString().trimEnd('/'), "ep_tok", "pod_1", null)
-            }
-            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
-            assertTrue("a fetch that leaves logs at most one decision: $decisions", decisions.size <= 1)
-            assertTrue(
-                "no decision line may carry the token or the URL: $logs",
-                logs.lines.none { it.contains(token) || it.contains(server.url("/").host) },
+            // A manager whose fetcher carries a real provider: the token comes from the auth
+            // server, so the request really leaves with a bearer.
+            val tokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
+                clientProvider = {
+                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
+                },
+                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
+                    override fun credential(): String = credential
+                },
             )
+            val tokenFetcher = CloudFingerprintReferenceFetcher(tokenProvider)
+            val playbackManager = mock(PlaybackManager::class.java).also {
+                whenever(it.playbackStateFlow).thenReturn(MutableStateFlow(PlaybackState()))
+            }
+            val tokenManager = FingerprintTimingManager(
+                playbackManager = playbackManager,
+                referenceRetriever = mock(FingerprintReferenceRetriever::class.java),
+                eventHorizon = mock(EventHorizon::class.java),
+                context = mock(Context::class.java),
+                chapterManager = Lazy { mock(ChapterManager::class.java) },
+                settings = mock(Settings::class.java),
+                dataSourceFactory = Lazy { mock(ExoPlayerDataSourceFactory::class.java) },
+                pcmTap = FingerprintPcmTap(),
+                cloudConfig = mock(SharedPreferencesCloudConfig::class.java),
+                cloudFetcher = tokenFetcher,
+                cloudReferenceStore = FileCloudReferenceStore(RuntimeEnvironment.getApplication()),
+                decodePolicy = mock(FingerprintDecodePolicy::class.java),
+                generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                    on { isAllowed() } doReturn true
+                },
+            )
+            val logs = RecordingLogTree()
+            timber.log.Timber.plant(logs)
+            try {
+                kotlinx.coroutines.runBlocking {
+                    val kept = tokenManager.resolveCloudReferencePayload(
+                        server.url("/").toString().trimEnd('/'),
+                        "ep_tok",
+                        "pod_1",
+                    )
+                    assertNull("a 500 yields no reference", kept)
+                }
+                // The request really left, carrying the minted token: the premise of the check.
+                val request = server.takeRequest()
+                assertTrue(
+                    "the request must carry the minted bearer",
+                    request.getHeader("Authorization") == "Bearer $minted",
+                )
+                val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+                assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+                assertEquals(
+                    "fingerprint source=fallback reason=http-500 status=no-reference episode=ep_tok",
+                    decisions.single(),
+                )
+                val everything = logs.lines.joinToString("\n")
+                assertTrue("no line may carry the access token", !everything.contains(minted))
+                assertTrue("no line may carry the credential", !everything.contains(credential))
+                val hostAndPort = server.url("/").host + ":" + server.url("/").port
+                assertTrue("no line may carry the server host and port", !everything.contains(hostAndPort))
+            } finally {
+                timber.log.Timber.uproot(logs)
+            }
         } finally {
-            timber.log.Timber.uproot(logs)
             server.shutdown()
+            auth.shutdown()
         }
     }
 

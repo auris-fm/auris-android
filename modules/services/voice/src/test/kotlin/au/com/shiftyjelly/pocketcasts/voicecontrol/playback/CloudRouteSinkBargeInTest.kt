@@ -1727,6 +1727,71 @@ private class HangingPauseSink(
         assertEquals("a second release is a no-op", 1, resumes.get())
     }
 
+    /** (review round 4, item 2) The claim belongs to the turn that registered after it: a
+     *  CANCELLED predecessor (or a terminal landing while the successor is between claim and
+     *  commitment) must not release the successor's hold -- no resume between the answers, one
+     *  resume at the successor's end. */
+    @Test
+    fun `a cancelled predecessor does not release the successor's claimed hold`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(50_000L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val playbackSink = mock<VoicePlaybackSink>()
+        val resumes = java.util.concurrent.atomic.AtomicInteger()
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+        }
+        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+        }
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val bCanFinish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = kotlinx.coroutines.flow.emptyFlow(),
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
+        )
+        var dials = 0
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            if (dials++ == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
+            else RecordingTransport(
+                kotlinx.coroutines.flow.flow {
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+                    bCanFinish.await()
+                    emit(CloudRouteEvent.Done(1, 1))
+                },
+                authFrames, interrupts, order, interruptAccepted = true,
+            )
+        }
+        withTimeout(10_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            // A's dispatch claims at its entry...
+            assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
+            // ...and B registers, ADOPTING the claim (and cancelling A).
+            val b = launch(Dispatchers.Default) { sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID) }
+            while (authFrames.size < 2) kotlinx.coroutines.delay(10)
+            // A's late end -- its finally would release -- must not touch B's claim.
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
+            assertEquals("no resume before B's answer: A's release is a no-op against B's claim", 0, resumes.get())
+            bCanFinish.complete(Unit)
+            b.join()
+            a.join()
+        }
+        assertEquals("the successor releases the hold ONCE, at its end", 1, resumes.get())
+    }
+
     /** (review round 3, amended ruling) A cloud dispatch CLAIMS the handed-over hold at its
      *  entry; a release for the retained capture that arrives while the dispatch is still in
      *  flight (commitment delayed past the capture's end) must NOT hand the player back

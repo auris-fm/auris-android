@@ -238,14 +238,19 @@ class VoiceAsrEngine @Inject constructor(
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
     /**
-     * THE HANDOVER'S CAPTURE BINDING (voice-intents.md, "A barge-in takes over the hold").
-     * [captureSeq] increments at every SpeechStarted; a TRUE barge-in onset stamps
-     * [handoverCaptureSeq] with the capture it interrupted. Only THAT capture's end releases the
-     * handed-over hold: another segment's local end, and another capture's dispatch, leave it
-     * waiting for the retained capture.
+     * THE HANDOVER'S CAPTURE BINDING (voice-intents.md, "A barge-in takes over the hold"), ONE
+     * atomic field: [handoverCaptureSeq] holds the seq of the capture a TRUE barge-in onset
+     * interrupted, and only THAT capture's end releases the handed-over hold -- another segment's
+     * local end, another capture's rejection, and another capture's dispatch, all leave it
+     * waiting for the retained capture. Onset jobs (engine scope) write it; the pipeline reads
+     * and clears it (CAS). [captureSeq] increments per SpeechStarted on the pipeline thread only;
+     * onset jobs read it, hence @Volatile.
      */
+    @Volatile
     private var captureSeq: Long = 0L
-    private var handoverCaptureSeq: Long? = null
+
+    /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
+    private val handoverCaptureSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
 
     /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
      *  raised the event (and stamped it) on the audio thread, so the value is the physical
@@ -427,8 +432,9 @@ class VoiceAsrEngine @Inject constructor(
                                     // EVERY route — wired, Bluetooth and USB routes carry echo
                                     // too; only the anchored delay window differs (the route's
                                     // reported output latency, re-read every window).
+                                    val seqAtSpeechStarted = captureSeq
                                     val bargeInJob = scope.launch {
-                                        if (bargeIn.stopForSpeechOnset()) handoverCaptureSeq = captureSeq
+                                        if (bargeIn.stopForSpeechOnset()) handoverCaptureSeq.set(seqAtSpeechStarted)
                                     }
                                     bargeInOnsetJob = bargeInJob
                                     unfinished.add(bargeInJob)
@@ -445,9 +451,10 @@ class VoiceAsrEngine @Inject constructor(
                                         captureInstantMs = this@VoiceAsrEngine.utteranceCaptureInstantMs,
                                         outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
+                                    val seqAtSpeechStarted = captureSeq
                                     val bargeInJob = scope.launch {
                                         if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset()) {
-                                            handoverCaptureSeq = captureSeq
+                                            handoverCaptureSeq.set(seqAtSpeechStarted)
                                         }
                                     }
                                     unfinished.add(bargeInJob)
@@ -634,9 +641,15 @@ class VoiceAsrEngine @Inject constructor(
                             // THE CAPTURE ENDED WITHOUT transcribeSegment (too short, timeout):
                             // if the barge-in handed the hold to THIS capture, its end still
                             // releases it -- a rejected capture must not strand the pause. The
-                            // onset verdict is joined first; the sink owner-checks the release.
+                            // SAME capture check as transcribeSegment: another capture's
+                            // rejection must not release the retained capture's hold. The onset
+                            // verdict is joined first; the sink owner-checks the release.
                             bargeInOnsetJob?.join()
-                            releaseHandoverForCapture(captureId = null, isRetainedCapture = true)
+                            releaseHandoverForCapture(
+                                captureId = null,
+                                isRetainedCapture = handoverCaptureSeq.get() == captureSeq,
+                                expectedSeq = captureSeq,
+                            )
                         }
 
                         VoiceSegmenterResult.Silence -> { /* no speech */ }
@@ -761,7 +774,10 @@ class VoiceAsrEngine @Inject constructor(
         // is lifted when the turn adopts the hold at commitment; a dispatch that fails before
         // commitment releases it -- here on a synchronous throw, and on the sink's own
         // pre-commitment exits (claim/prepare/admission failures).
-        if (intent is VoiceIntent.CloudRoute && token != null) {
+        // ONE HANDOVER, ONE CAPTURE: only the retained capture's cloud dispatch claims the
+        // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
+        // capture's dispatch runs without touching it.
+        if (intent is VoiceIntent.CloudRoute && token != null && handoverOfPendingCapture) {
             cloudAnswerBargeIn?.claimHandedOverHold(token.captureId)
         }
         try {
@@ -1119,8 +1135,15 @@ class VoiceAsrEngine @Inject constructor(
         // settles. Marking only at routing still let the deadline fire during ASR/translation.
         gracePeriodSignal.noteUtteranceInRecognition()
         // THE HANDOVER'S CAPTURE BINDING: only the capture whose onset handed the hold over
-        // releases it; another segment's local end must leave it waiting.
+        // releases it or CLAIMS it at dispatch; another segment's local end and another
+        // capture's dispatch must leave it waiting. The onset verdict is joined BEFORE the
+        // binding is read, so the claim and the release decide on a settled value.
+        bargeInOnsetJob?.join()
         val myCaptureSeq = captureSeq
+        val handoverOfThisCapture = handoverCaptureSeq.get() == myCaptureSeq
+        // Confined to this pipeline coroutine (set here, read by invokeHandler below on the
+        // same sequential flow): whether THIS capture is the handover's retained capture.
+        handoverOfPendingCapture = handoverOfThisCapture
         val retainedCaptureId = request.capture?.captureId
         var dispatched = false
         var cancelled = false
@@ -1135,21 +1158,31 @@ class VoiceAsrEngine @Inject constructor(
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }
             // THE ONE RELEASE POINT (voice-intents.md, "A barge-in takes over the hold"): the
-            // retained capture's end, whatever its outcome, named by its capture id. The onset
-            // verdict is joined first: the binding must be settled before it is read. The sink
+            // retained capture's end, whatever its outcome, named by its capture id. The sink
             // owner-checks the rest: a claimed dispatch owns the hold until its own exits, and
             // a committed turn's hold is that turn's own.
-            bargeInOnsetJob?.join()
-            releaseHandoverForCapture(captureId = retainedCaptureId, isRetainedCapture = handoverCaptureSeq == myCaptureSeq)
+            releaseHandoverForCapture(
+                captureId = retainedCaptureId,
+                isRetainedCapture = handoverOfThisCapture,
+                expectedSeq = myCaptureSeq,
+            )
         }
     }
 
-    /** THE ONE RELEASE CALL, bound to the capture whose onset handed the hold over. */
-    private suspend fun releaseHandoverForCapture(captureId: java.util.UUID?, isRetainedCapture: Boolean) {
-        if (handoverCaptureSeq != null && isRetainedCapture) handoverCaptureSeq = null
+    /**
+     * THE ONE RELEASE CALL, bound to the capture whose onset handed the hold over. The binding
+     * is cleared with a CAS on the expected seq, so a NEWER handover (a later capture's onset)
+     * is never wiped by an older capture's end.
+     */
+    private suspend fun releaseHandoverForCapture(captureId: java.util.UUID?, isRetainedCapture: Boolean, expectedSeq: Long) {
+        if (isRetainedCapture) handoverCaptureSeq.compareAndSet(expectedSeq, NO_HANDOVER_SEQ)
         if (!isRetainedCapture) return
         cloudAnswerBargeIn?.releaseHandedOverHold(captureId)
     }
+
+    /** Whether the capture currently in transcribeSegmentBody is the handover's retained
+     *  capture. Confined to the pipeline coroutine (see transcribeSegment). */
+    private var handoverOfPendingCapture: Boolean = false
 
     private suspend fun transcribeSegmentBody(
         segment: VoiceSegmenterResult.SpeechEnded,
@@ -1833,6 +1866,9 @@ class VoiceAsrEngine @Inject constructor(
     private fun VoiceIntent.stampedForWindow(generation: Long): VoiceIntent = if (this is VoiceIntent.CloudRoute) copy(windowGeneration = generation) else this
 
     companion object {
+        /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
+        const val NO_HANDOVER_SEQ = -1L
+
         /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
         private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
         private const val ONSET_DECISION_BOUND_MS = 300L

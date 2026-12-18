@@ -362,19 +362,17 @@ class CloudRouteSink internal constructor(
     @Volatile
     private var heldEpisodeId: String? = null
 
-    /**
-     * A barge-in handed the hold to the coordinator's retained utterance: the interrupted turn
-     * releases nothing from here on, and the hold -- with the was-playing state it was taken
-     * under -- waits for the retained utterance's own end. Cleared when the next turn ADOPTS the
-     * hold at dispatch (cloud), or by [releaseHandedOverHold] (local, rejected, discarded).
-     * Guarded by [turnMutex].
-     */
-    private var holdHandedOver = false
+    /** ONE field for the whole handover lifecycle (voice-intents.md, "A barge-in takes over the
+     *  hold"), guarded by [turnMutex]: WAITING after the barge-in, CLAIMED when a dispatch has
+     *  taken it at its entry (the retained capture id travels with it), OWNED once the turn
+     *  registered after the claim -- only THAT turn's exits release or adopt it. */
+    private sealed interface HandoverState {
+        data object Waiting : HandoverState
+        data class Claimed(val captureId: java.util.UUID?) : HandoverState
+        data class Owned(val turnId: Long) : HandoverState
+    }
 
-    /** The dispatch that CLAIMED the handed-over hold (voice-intents.md, "A barge-in takes over
-     *  the hold"): set synchronously at the dispatch entry, cleared when the turn adopts the hold
-     *  at commitment or the hold ends any other way. A claimed hold releases only for its claimant. */
-    private var handoverClaimId: java.util.UUID? = null
+    private var handover: HandoverState? = null
 
     /** A server `pause` action over an open hold: the release is the server's, not ours -- the
      *  turn's end must not resume, and the cap clock stays stopped until playback can run. */
@@ -856,6 +854,11 @@ class CloudRouteSink internal constructor(
                 playingRequestId = null
                 playingConversationId = null
                 bargeInStoppedRequestId = null
+                // THIS REGISTRATION ADOPTS A PENDING CLAIM (voice-intents.md, "A barge-in takes
+                // over the hold"): from here only THIS turn's exits release the claim or adopt
+                // it at commitment -- a cancelled predecessor's finally cannot touch it, and a
+                // pre-commitment failure of THIS turn releases it hereunder.
+                if (handover is HandoverState.Claimed) handover = HandoverState.Owned(myId)
                 previousTurn
             }
             // The live origin is declared here ONLY when the caller supplied no captured window. With
@@ -929,18 +932,17 @@ class CloudRouteSink internal constructor(
             launch {
                 try {
                     turnMutex.withLock {
-                        if (handoverClaimId != null) {
-                            // THE COMMITMENT ADOPTS A CLAIMED HOLD: from here the hold is this
-                            // turn's own, released under its normal exits.
-                            handoverClaimId = null
-                        }
-                        if (holdHandedOver && playerAutoPaused && activeTurnId == myId) {
-                            // ADOPT the handed-over hold: the episode binding, the command
-                            // revision and the privacy latch are the INTERRUPTED turn's -- the
-                            // was-playing state the hold was taken under must not be re-sampled
-                            // past what happened since. No second pause: the player is already
-                            // held. This turn's normal exits release the hold.
-                            holdHandedOver = false
+                        // THE COMMITMENT ADOPTS AN OWNED HANDOVER: the registration bound the
+                        // claim to this turn, so only THIS turn's hold decision reaches it. The
+                        // episode binding, the command revision and the privacy latch are the
+                        // INTERRUPTED turn's -- the was-playing state the hold was taken under
+                        // must not be re-sampled past what happened since. No second pause: the
+                        // player is already held. This turn's normal exits release the hold.
+                        val ho = handover
+                        if ((ho is HandoverState.Owned && ho.turnId == myId || ho is HandoverState.Waiting) &&
+                            playerAutoPaused && activeTurnId == myId
+                        ) {
+                            handover = null
                         } else if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
                             privacyClosuresAtPause = privacyClosureCount()
                             pauseCommandRevision = playbackCommandRevision()
@@ -1341,8 +1343,15 @@ class CloudRouteSink internal constructor(
             // claim refusal, prepare failure, transport failure, cancellation -- gives the
             // player back exactly once, so a failed dispatch cannot strand the episode paused.
             turnMutex.withLock {
-                if (handoverClaimId != null) {
-                    handoverClaimId = null
+                // ONLY THIS TURN'S CLAIM (voice-intents.md, "A barge-in takes over the hold"): a
+                // cancelled predecessor, or a terminal that lands while the successor is between
+                // claim and commitment, must not release the successor's hold -- that is the
+                // resume-between-answers blip. A claim THIS registration adopted and never
+                // carried to commitment (admission refusal, prepare failure, transport throw,
+                // cancellation) releases here, exactly once.
+                val ho = handover
+                if (ho is HandoverState.Owned && ho.turnId == myId) {
+                    handover = null
                     restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
                 }
             }
@@ -1685,28 +1694,24 @@ class CloudRouteSink internal constructor(
 
     override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
         turnMutex.withLock {
-            if (!holdHandedOver) return@withLock false
+            if (handover !is HandoverState.Waiting) return@withLock false
             // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
             // over the hold"): a release for the retained capture that arrives while the dispatch
-            // is still in flight cannot hand the player back mid-answer. The claim is lifted when
-            // the turn adopts the hold at commitment, or released on a pre-commitment failure.
-            holdHandedOver = false
-            handoverClaimId = captureId
+            // is still in flight cannot hand the player back mid-answer. The NEXT REGISTRATION
+            // adopts the claim, and only that turn's exits release it or commit it.
+            handover = HandoverState.Claimed(captureId)
         }
         return true
     }
 
     override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
         turnMutex.withLock {
-            // OWNER-CHECK: only a hold still WAITING is this call's to release. A CLAIMED hold
-            // belongs to its dispatch -- the engine's release for the retained capture must not
-            // hand the player back while that dispatch is in flight; the dispatch releases it on
-            // its own pre-commitment exits, and a committed turn releases it under its own exit
-            // rules. Because the handover leaves the waiting state exactly once -- at the
-            // retained capture's claim or that capture's own release -- any later capture's
-            // release is structurally a no-op.
-            if (!holdHandedOver) return@withLock
-            holdHandedOver = false
+            // OWNER-CHECK: only a WAITING handover is this call's to release. A CLAIMED hold
+            // belongs to its dispatch (the engine's gated claim passed the capture id), and an
+            // OWNED hold belongs to its turn -- the engine's release for the retained capture
+            // must not hand the player back while a dispatch is in flight or a turn owns it.
+            if (handover !is HandoverState.Waiting) return@withLock
+            handover = null
             restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
         }
     }
@@ -1725,7 +1730,7 @@ class CloudRouteSink internal constructor(
             // and a stale flag here would make a later turn's restore skip a hold it owns
             // (the episode would stay paused for good). Clearing also lives in
             // releaseAutoPause(), the one place every hold ends.
-            if (playerAutoPaused) holdHandedOver = true
+            if (playerAutoPaused) handover = HandoverState.Waiting
             playingRequestId = null
             playingConversationId = null
             // Frames still in flight for this turn must not restart the silenced answer.
@@ -1861,18 +1866,17 @@ class CloudRouteSink internal constructor(
         heldEpisodeId = null
         // EVERY hold ends here: a handover marker that outlived its hold would make a later
         // turn's restore skip the release of a hold that turn legitimately owns.
-        holdHandedOver = false
-        handoverClaimId = null
+        handover = null
         serverPausedOverHold = false
     }
 
     /** Owner-only: resume the player if this turn chain auto-paused it. */
     private suspend fun restoreTransientAudioState(privacyInvalidated: Boolean) {
         if (!playerAutoPaused) return
-        if (holdHandedOver) {
-            // The barge-in handed this hold to the retained utterance: THIS turn releases
-            // nothing. The hold stays claimed, so the successor's commitment takes it over
-            // instead of pausing again.
+        if (handover != null) {
+            // A handover exists (waiting, claimed, or owned by another turn): THIS exit releases
+            // nothing. The hold stays alive, so its owner's commitment takes it over instead of
+            // pausing again.
             Timber.i("[VoicePipeline] cloud turn interrupted; hold handed to the retained utterance")
             return
         }
@@ -1885,7 +1889,7 @@ class CloudRouteSink internal constructor(
             serverPausedOverHold = false
             playerAutoPaused = false
             heldEpisodeId = null
-            holdHandedOver = false
+            handover = null
             return
         }
         releaseAutoPause()

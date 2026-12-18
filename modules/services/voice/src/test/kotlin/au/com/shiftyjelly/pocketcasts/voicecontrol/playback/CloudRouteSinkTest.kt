@@ -7839,6 +7839,47 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a server pause over one hold does not eat the next hold's release`() = runTest {
+        // (review round 2, item 4 reset) A server `pause` over the hold ends the turn WITHOUT a
+        // resume; the flag that records that must not survive into the NEXT hold -- a stale flag
+        // would make the next turn's normal release drop without resuming, stranding the episode
+        // paused for good.
+        val which = java.util.concurrent.atomic.AtomicInteger(0)
+        val deps = TestDeps(
+            events = kotlinx.coroutines.flow.flow {
+                if (which.getAndIncrement() == 0) {
+                    // Turn 1: the server pauses over the hold; the turn ends, no resume.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap(), turnId = testWireId))
+                    emit(CloudRouteEvent.Done(1, 1))
+                } else {
+                    // Turn 2: a fresh hold; its normal release must resume.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+                    emit(CloudRouteEvent.Done(1, 1))
+                }
+            },
+            hostPlaying = true,
+        )
+        val sink = deps.sink()
+        sink.routeToCloud("question", playbackContext, admitted = testWireId)
+        assertEquals(
+            "the server-paused hold does not resume at the turn's end",
+            0,
+            deps.playback.calls.count { it.startsWith("resume") },
+        )
+        assertTrue("the episode stays paused", !deps.host.playing)
+        // The user plays again, then asks a follow-up: a FRESH hold, released normally.
+        deps.host.playing = true
+        sink.routeToCloud("follow-up", playbackContext, admitted = testWireId)
+        assertEquals(
+            "the NEXT hold's release resumes exactly once (a stale server-pause flag would eat it)",
+            1,
+            deps.playback.calls.count { it.startsWith("resume") },
+        )
+    }
+
+    @Test
     fun `an in-flight frame mutation completes before the successor's transfer stop, never after`() = runTest {
         // OWNERSHIP-SERIALIZED MUTATION: the predecessor's frame mutation runs inside the turn
         // mutex, so the successor's transfer stop cannot land in the middle of it -- a stop that

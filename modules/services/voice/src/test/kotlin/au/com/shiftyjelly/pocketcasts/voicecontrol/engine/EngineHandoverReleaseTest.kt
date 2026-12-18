@@ -189,6 +189,63 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
+    /** (review round 4, item 3) ONE handover, ONE capture: another capture's cloud dispatch
+     *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
+    @Test
+    fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                endedCapture(),
+                startedCapture(),
+                endedCapture(),
+            ),
+            intent = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+                request = "play something",
+                sourceLanguage = "en",
+                tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+                windowGeneration = 0L,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue("the first capture barge-ins", bargeIn.stopCalls >= 1)
+        assertEquals(
+            "a later capture's cloud dispatch must not claim the hold",
+            0,
+            bargeIn.claimedCount,
+        )
+        engine.stop()
+    }
+
+    /** (review round 4, item 1) The retained capture is still in flight when ANOTHER capture is
+     *  rejected: that rejection must not release the retained capture's hold. */
+    @Test
+    fun `another capture's rejection leaves the retained capture's hold in place`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                startedCapture(),
+                VoiceSegmenterResult.Rejected(REASON),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertEquals(
+            "a capture that is not the handover's must not release the hold",
+            0,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
     /** (review round 3, item 3) A capture the segmenter REJECTS (too short / timeout) never
      *  reaches transcribeSegment: its end must still release a handed-over hold. */
     @Test

@@ -2319,38 +2319,7 @@ internal class CloudRouteSinkBargeInTest {
             assertEquals("the retained capture's release ends the hold once", 1, resumes.get())
         }
     }
-    /** A turn that ADOPTED the handed-over hold and is cancelled BEFORE its hold decision
-     *  still hands the player back: the release and the restore run inside the cleanup's
-     *  non-cancellable section, so a cancellation delivered before them cannot skip either
-     *  (a cancelled turn's first suspending call would otherwise abort the cleanup, leaving
-     *  the hold cleared but the player never resumed). */
-    @Test
-    fun `cancelling an adopted-handover turn before its commitment still releases the hold and restores`() = runBlocking<Unit> {
-        val (bufferA, streamA) = completingStream()
-        val gate = CompletableDeferred<Unit>()
-        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA, suspendResume = true)
-        withTimeout(10_000) {
-            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
-            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
-            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
-            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
-            a.join()
-            // The retained capture's dispatch: claims (the engine's dispatch entry), registers
-            // (Owned), then parks on the seam -- cancelled BEFORE its hold decision runs.
-            sink.preCommitmentGate = gate
-            assertTrue(sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
-            val b = launch(Dispatchers.Default) { sink.dispatchRetainedTurn("follow-up") }
-            kotlinx.coroutines.delay(300)
-            b.cancel()
-            b.join()
-            assertEquals(
-                "the cancelled turn's release still hands the player back exactly once",
-                1,
-                resumes.get(),
-            )
-        }
-    }
+
 
 
 

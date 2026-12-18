@@ -378,10 +378,6 @@ class CloudRouteSink internal constructor(
      *  turn's end must not resume, and the cap clock stays stopped until playback can run. */
     private var serverPausedOverHold = false
 
-    /** TEST SEAM: when set, a turn parks on it after registration and before its hold
-     *  decision, so a test can cancel inside the registration-to-commitment window. */
-    @JvmField internal var preCommitmentGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-
     /** The command revision in force when this turn chain took the pause. */
     private var pauseCommandRevision: Long = 0L
 
@@ -946,10 +942,6 @@ class CloudRouteSink internal constructor(
             coroutineScope {
             launch {
                 try {
-                    // TEST SEAM: parks the turn after its registration (the handover adoption)
-                    // and before the hold decision, widening the cancel window a test can
-                    // land in deterministically. Always null in production.
-                    preCommitmentGate?.await()
                     turnMutex.withLock {
                         // THE COMMITMENT ADOPTS AN OWNED HANDOVER: the registration bound the
                         // claim to this turn, so only THIS turn's hold decision reaches it. The

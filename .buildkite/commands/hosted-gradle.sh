@@ -28,7 +28,7 @@ set -euo pipefail
 
 # MEMORY BUDGET FOR THE QUEUE (see robolectric-cache.test.sh §6): gradle.properties is tuned
 # for laptops — 10 GB Gradle heap, 4 GB Kotlin heap, 8 workers — which is 14 GB of asks on
-# the 8 GB CI queues (the mini's auris-android-release, or the hosted linux-medium container):
+# the 8 GB CI queues (linux-la, or the hosted linux-medium container):
 # asking for more gets the daemon OOM-killed mid-build (build #12's lint step, 7m51s).
 # Sized here so laptops keep gradle.properties. Direct Gradle arguments (not GRADLE_OPTS, whose
 # nested-quote splitting by the wrapper is unproven): Gradle 4g + 1g metaspace, Kotlin daemon

@@ -28,6 +28,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.shouldPlayListeningStartCue
@@ -209,6 +210,7 @@ class VoiceControlService : Service() {
                 // The owner's table decided Live; this is the whole effect, in table order.
                 voiceAsrEngine.get().stop()
                 routeAcquisition.release()
+                if (!reason.logUserRequested) captureResumption.onCaptureEnded()
                 reason.logReasons?.let { logCaptureStopped(it, reason.logUserRequested) }
                 when (reason.kind) {
                     EngineSessionLifecycle.StopReason.Kind.Eligibility ->
@@ -243,11 +245,27 @@ class VoiceControlService : Service() {
     // (a real trigger) and on a user-driven reset, never on an arbitrary observer emission.
     private var pendingAutomaticRestart = false
 
+    // voice-intents.md: the listening-start cue is for a session the user started; every
+    // automatic resumption of capture already listening is silent. This is fed one call per
+    // event; CaptureResumption answers whether the next start is a resumption.
+    private val captureResumption = CaptureResumption()
+
     // Set by the re-confirmation bound when it expires; lets beginAutomaticRestart bypass the
     // acquisition/startable gates on its next run, so a restart whose emissions never came is
     // attempted anyway (what a plain start would have done) instead of waiting forever.
     private var restartReconfirmationExpired = false
     private var reconfirmationTimer: Job? = null
+
+    /**
+     * ONE user fresh start: the user turning voice control off (settings) or driving a service
+     * start clears, together, the automatic-restart cap, any pending restart, and the resumption
+     * the next cue decision would read — the session that follows is the user's, and it cues.
+     */
+    private fun resetForUserFreshStart() {
+        captureRestartBudget.reset()
+        clearPendingRestart()
+        captureResumption.onUserStart()
+    }
 
     /**
      * ONE place clears a pending restart: the flag that lets beginAutomaticRestart bypass the
@@ -529,9 +547,8 @@ class VoiceControlService : Service() {
             Timber.i("Voice control already started")
             return false
         }
-        // A user-driven service start clears the automatic-restart cap left by a previous session.
-        captureRestartBudget.reset()
-        clearPendingRestart()
+        // A user-driven service start is a fresh start (see resetForUserFreshStart).
+        resetForUserFreshStart()
 
         if (!hasRequiredPermissions()) {
             Timber.w("Missing permissions, stopping")
@@ -722,8 +739,7 @@ class VoiceControlService : Service() {
                             // The user turning voice control off is a fresh start, not a retry: clear
                             // the automatic-restart cap so re-enabling it can capture again.
                             if (gate.state.value.rules[EnabledByUserCondition.ID] is VoiceControlRuleState.Blocked) {
-                                captureRestartBudget.reset()
-                                clearPendingRestart()
+                                resetForUserFreshStart()
                             }
                             // THE GATE GOING BLOCKED CLEARS A FAILED ATTEMPT (core
                             // voice-control-core.md > Route acquisition): any blocker clearing is a
@@ -754,6 +770,8 @@ class VoiceControlService : Service() {
                                 val rules = gate.state.value.rules
                                 val blockedRules = rules
                                     .filter { it.value !is VoiceControlRuleState.Allowed }
+                                // The resumption flag (CaptureResumption) reads logUserRequested
+                                // at the stop table: a stop the user caused must not mark one.
                                 val isUserRequested = blockedRules.keys.any {
                                     it == EnabledByUserCondition.ID
                                 }
@@ -1153,6 +1171,7 @@ class VoiceControlService : Service() {
     private fun publishLiveCapture(session: EngineSessionLifecycle.Session) {
         // The engine owns the confirmed stream from here; release() must not close it.
         routeAcquisition.handOffStream()
+        val automaticResume = captureResumption.suppressesCue()
         // THE OWNER'S PUBLICATION OF "CAPTURE IS RUNNING" AND THE MODE: the mode reads
         // WakeWord/Continuous whenever the route is eligible, including when a start fails, so
         // settings must not equate the two. Written here, in the Live transition, never by the
@@ -1175,7 +1194,7 @@ class VoiceControlService : Service() {
             // Only when the microphone opens where the user cannot see it: the decision is
             // shouldPlayListeningStartCue in ListeningModePolicy. The predicate it calls is
             // covered in ListeningModePolicyTest.
-            if (shouldPlayListeningStartCue(mode, gate.state.value.rules)) {
+            if (shouldPlayListeningStartCue(mode, gate.state.value.rules, automaticResume)) {
                 audioFeedbackRenderer.playEarcon(EarconId.LISTENING_START)
             }
             val notification = notificationManager.createListeningNotification(
@@ -1191,6 +1210,7 @@ class VoiceControlService : Service() {
                 route = audioRouteMonitor.route.value, availability = audioRouteMonitor.availability.value,
             ),
         )
+        captureResumption.onCaptureLive()
         Timber.i("[VoicePipeline] engine started mode=%s", mode)
     }
 
@@ -1209,6 +1229,7 @@ class VoiceControlService : Service() {
         // Record what capture died on BEFORE anything releases routing: the release's transient
         // enumeration blip must not count as the death identity.
         deviceIdentityCaptureDiedOn = audioRouteMonitor.connectedInputIdentity()
+        captureResumption.onCaptureEnded()
         captureRestartBudget.onTerminated(ranForMs)
         pendingAutomaticRestart = captureRestartBudget.allows()
         if (!captureRestartBudget.allows()) {

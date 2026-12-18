@@ -16,6 +16,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
+import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceTurnRequestId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -1076,12 +1077,16 @@ class VoiceAsrEngine @Inject constructor(
         gracePeriodSignal.noteUtteranceInRecognition()
         var dispatched = false
         var cancelled = false
+        // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
+        // set at admission, cleared when the segment settles, so later lines are unattributed.
+        VoiceTurnRequestId.current = request.admittedId
         try {
             transcribeSegmentBody(segment, request, timing) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
         } finally {
+            VoiceTurnRequestId.current = null
             gracePeriodSignal.noteUtteranceSettled()
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)

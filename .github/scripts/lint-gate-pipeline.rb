@@ -1,4 +1,4 @@
-  steps = YAML.load_file(ARGV[0])["steps"]
+  steps = YAML.load_file(ARGV[0], aliases: true)["steps"]
   step = steps.find { |s| (s["label"] || "").to_s == "lint errors (app + dependencies)" }
   abort "no step with the old check name as label" unless step
   cmd = step["command"].to_s

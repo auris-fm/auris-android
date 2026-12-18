@@ -4,8 +4,8 @@
 # only runner -- seeds before the suite, so no copy of the suite runs unseeded and a
 # Maven outage fails it.
 #
-# The PR-test pipeline runs NATIVELY on the Mac mini (.buildkite/pipeline.hosted.yml,
-# queue auris-android). The agent's persistent gradle-home and ~/.m2 ARE the cross-run
+# The PR-test pipeline runs in Docker on la-ci (.buildkite/pipeline.hosted.yml, queue
+# linux-la). The agent's persistent gradle-home and ~/.m2 ARE the cross-run
 # cache; what there is NO persistent store for is the android-all jar specifically --
 # it is not in gradle-home, so the equivalent of "the cache is in place" is "the seed
 # script runs before the suite, every time".
@@ -58,7 +58,7 @@ fi
 #    before the suite IS the cache claim there; a step that reorders (suite first) would
 #    turn a Maven outage into a red suite instead of a red seed.
 cat > /tmp/rc-bk.rb <<'BK'
-  pipe = YAML.load_file(ARGV[0])
+  pipe = YAML.load_file(ARGV[0], aliases: true)
   steps = pipe.is_a?(Hash) && pipe["steps"] ? pipe["steps"] : pipe
   voices = []
   plains = []
@@ -115,44 +115,111 @@ else
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
 for pipe in $BK; do
-  # The mini runs natively: no container images anywhere in the pipeline. If a plugin
-  # (and with it an image) ever comes back, these fail until it is digest-pinned again.
+  # The pipelines run container images where they run containers at all; every image must
+  # be pinned by sha256 — a repo digest for pushed images, the local IMAGE ID for the
+  # derived build — never a floating tag.
   if grep -E 'image:' "$pipe" | grep -q .; then
-    if grep -E 'image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by digest"
+    if grep -E 'image:.*"sha256:[0-9a-f]{64}"|image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by sha256"
     else
       FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
     fi
-    if grep -E 'image:' "$pipe" | grep -v '@sha256:' | grep -q .; then
-      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an image without a digest"
+    # RESOLVED, not literal: the plugin block is a YAML anchor on the first step, so only one
+    # `image:` line exists in the file while all five steps run that image. Grepping lines would
+    # pass an unpinned image hidden behind an alias.
+    if ruby -ryaml -e '
+         d = YAML.load_file(ARGV[0], aliases: true)
+         imgs = (d["steps"] || []).flat_map { |s| (s["plugins"] || []).flat_map { |p| p.is_a?(Hash) ? p.values.map { |v| v.is_a?(Hash) ? v["image"] : nil } : [] } }.compact
+         bad = imgs.reject { |i| i.match?(/\Asha256:[0-9a-f]{64}\z/) || i.match?(/@sha256:[0-9a-f]{64}\z/) }
+         abort(bad.join(",")) unless bad.empty?
+       ' "$pipe" >/dev/null 2>&1; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no unpinned image (resolved through aliases)"
     else
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no digest-less image"
+      FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an unpinned image"
     fi
   else
     PASS=$((PASS+1)); echo "ok: $(basename "$pipe") declares no container image (native execution)"
   fi
 done
 
-# 5b. THE PIPELINE NAMES ITS MACHINE DEPENDENCIES. On the mini the environment comes from
-#     the agent hook, not the repo; the pipeline header must say what the hook has to
-#     provide (HOME on local disk, JAVA_TOOL_OPTIONS pinning user.home to it, ANDROID_HOME
-#     on the complete SDK), because the 54-failure run proved a hook that misses one of
-#     them fails the suite in a way no CI red elsewhere explains. No step may use the
-#     docker plugin: the mini has no Docker and native execution is the point.
+# 5b. THE PIPELINE NAMES ITS MACHINE DEPENDENCIES, AND RUNS WHERE IT SAYS. On la-ci the
+#     environment comes from the container image, not the repo or an agent hook; the
+#     pipeline header must say what the image is (digest-pinned — a floating tag moves the
+#     CI environment under us), that ANDROID_HOME is passed per container (the docker
+#     plugin does not inherit the pipeline env block; hosted-gradle.sh's set -u would
+#     abort without it), and where the persistent caches mount. Every step must declare
+#     the docker plugin: a step left native would run on whatever the bare agent has.
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
-# Anchored to a comment line: a bare substring also matches GRADLE_USER_HOME=/opt/homebrew/...
-# and would pass without the HOME line ever being present.
-for need in 'HOME=/opt/homebrew/var/buildkite-agent([[:space:]]|$)' 'JAVA_TOOL_OPTIONS' 'ANDROID_HOME=/opt/homebrew/share/android-commandlinetools'; do
-  if grep -qE "^#[[:space:]]+$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
-    PASS=$((PASS+1)); echo "ok: the pipeline header names $(echo "$need" | cut -d'(' -f1)"
+# The first is prose (comment-anchored); the rest are the YAML itself, so their presence
+# is checked literally — a comment that merely mentions them is not what runs.
+# The derived image is la-ci-local, so the honest anchor is its IMAGE ID, not a registry digest.
+for need in 'IMAGE ID' 'la-ci-local'; do
+  if grep -qE "^#[[:space:]]+.*$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else
-    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name the hook requirement $need"
+    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-if grep -qE '^ *- docker#' "$DIR/.buildkite/pipeline.hosted.yml"; then
-  FAIL=$((FAIL+1)); echo "FAIL: a step still declares the docker plugin (the mini has no Docker)"
+for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/gradle-home' 'm2-cache:/m2'; do
+  if grep -qF "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
+    PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
+  fi
+done
+# Counted from RESOLVED YAML: with the plugin block as an anchor, only one step carries a literal
+# `- docker#` line while all five actually run in the container.
+read -r steps_total steps_docker <<< "$(ruby -ryaml -e '
+  d = YAML.load_file(ARGV[0], aliases: true)
+  steps = (d["steps"] || [])
+  docker = steps.count { |s| (s["plugins"] || []).any? { |p| p.is_a?(Hash) && p.keys.any? { |k| k.start_with?("docker#") } } }
+  puts "#{steps.size} #{docker}"
+' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "${steps_total:-0}" -gt 0 ] && [ "$steps_total" = "$steps_docker" ]; then
+  PASS=$((PASS+1)); echo "ok: every step ($steps_total) declares the docker plugin"
 else
-  PASS=$((PASS+1)); echo "ok: no step declares the docker plugin"
+  FAIL=$((FAIL+1)); echo "FAIL: ${steps_docker:-0} of ${steps_total:-0} steps declare the docker plugin (a native step runs on the bare agent)"
+fi
+# As the agent's user, not root: the checkout outlives the job on a persistent agent, and
+# root-owned build outputs make the next checkout's `git clean` exit 128 (BK 535).
+docker_blocks="$(grep -c '^      - docker#' "$DIR/.buildkite/pipeline.hosted.yml")"
+uid_lines="$(grep -c '^          propagate-uid-gid: true' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$uid_lines" ]; then
+  PASS=$((PASS+1)); echo "ok: every container runs as the agent's user (propagate-uid-gid)"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: $uid_lines of $docker_blocks containers propagate uid/gid (root-owned outputs break git clean)"
+fi
+# And with a real uid comes no home directory: caches must mount at user-neutral paths with
+# GRADLE_USER_HOME pointed at them, or Gradle looks for locks under / and Robolectric's seed
+# writes somewhere nothing persists (BK 536: AccessDeniedException on /.gradle).
+if grep -qE ':/root/\.' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  FAIL=$((FAIL+1)); echo "FAIL: a volume mounts under /root, which the uid-mapped container user neither uses nor owns"
+else
+  PASS=$((PASS+1)); echo "ok: no container mounts under /root"
+fi
+gradle_home_lines="$(grep -c '"GRADLE_USER_HOME=/gradle-home"' "$DIR/.buildkite/pipeline.hosted.yml")"
+if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$gradle_home_lines" ]; then
+  PASS=$((PASS+1)); echo "ok: every container sets GRADLE_USER_HOME to the mounted store"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: $gradle_home_lines of $docker_blocks containers set GRADLE_USER_HOME (a home-less container defaults to /)"
+fi
+# The image must be pinned by sha256 — the local build's IMAGE ID, since an unpushed
+# image has no repo digest — and never the base image: the derived image carries the
+# SDK parts a non-root container user cannot install (BK 537).
+if grep -qE 'image: "sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  PASS=$((PASS+1)); echo "ok: the image is pinned by sha256"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: the image is not pinned by sha256"
+fi
+if grep -qE 'image: "ghcr.io/cirruslabs' "$DIR/.buildkite/pipeline.hosted.yml"; then
+  FAIL=$((FAIL+1)); echo "FAIL: a step uses the base image directly (the derived image carries the SDK parts a non-root user cannot install)"
+else
+  PASS=$((PASS+1)); echo "ok: no step uses the base image directly"
+fi
+if [ -f "$DIR/docker/android-sdk.Dockerfile" ] && grep -qE '^FROM ghcr.io/cirruslabs/android-sdk:36@sha256:[0-9a-f]{64}' "$DIR/docker/android-sdk.Dockerfile"; then
+  PASS=$((PASS+1)); echo "ok: the Dockerfile derives from the digest-pinned base"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: docker/android-sdk.Dockerfile is missing or its FROM is not digest-pinned"
 fi
 # 5c. THE HOSTED MIRROR INIT SCRIPT IS PASSED. Hosted egress IPs get 429s from Maven Central
 #     (nativeruntime-dist-compat in builds #19-#21); hosted-gradle.sh must pass the init script
@@ -185,15 +252,15 @@ rc_seed_mirror=$?
 check "the hosted voice step points the seed at the mirror" 0 $rc_seed_mirror
 
 # 6. THE MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
-#    Gradle heap, 4 GB Kotlin heap, 8 workers). The CI queues have hard caps (the mini's
-#    auris-android = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
+#    Gradle heap, 4 GB Kotlin heap, 8 workers). The CI queues have hard caps (linux-la =
+#    8 GB RAM, the hosted containers 4-16 GB by size): asking for more gets the daemon OOM-killed mid-build (build
 #    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
 #    heaps and the worker count so the total stays under the queue's memory; laptops keep
 #    their gradle.properties untouched. An unknown queue name must fail the control.
 PIPE="$DIR/.buildkite/pipeline.hosted.yml"
 QUEUE_GB=0
 case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
-  *auris-android*) QUEUE_GB=8 ;;  # the mini: 8 GB RAM, spawn=1
+  *linux-la*) QUEUE_GB=8 ;;  # la-ci: 8 GB RAM, one job at a time
   *linux-small*) QUEUE_GB=4 ;;
   *linux-medium*) QUEUE_GB=8 ;;
   *linux-large*) QUEUE_GB=16 ;;

@@ -134,16 +134,15 @@ printf 'signingKeyStoreFile=%s\nsigningKeyStorePassword=%s\nsigningKeyAlias=%s\n
   "${ANDROID_UPLOAD_KEY_ALIAS:-}" \
   "${ANDROID_UPLOAD_KEY_PASSWORD:-}" >> secret.properties
 
-# Two Automattic-internal defaults are switched off for the Auris queue, by
-# appending to the checked-out settings file (last configuration wins, same
-# pattern as the gradle.properties caps above; the repo's own lines stay):
-# - remote build cache: the CI branch points at Automattic's internal
-#   10.0.2.214; a later buildCache block with remote disabled replaces it.
-# - build scans: the CI branch publishes unauthenticated to Gradle's public
-#   server, which would expose our build environment; publishing forced off.
-printf '\nbuildCache { remote<HttpBuildCache> { isEnabled = false } }\ndevelocity { buildScan { publishing.onlyIf { false } } }\n' >> settings.gradle.kts
+# A build scan published to Gradle's public server would expose our build
+# environment, so publishing is forced off by appending to the checked-out
+# settings file (last configuration wins, same pattern as the gradle.properties
+# caps above; the repo's own lines stay). The remote build cache needs no
+# override here: settings.gradle.kts configures no remote cache at all now that
+# Automattic's internal 10.0.2.214 node is gone.
+printf '\ndevelocity { buildScan { publishing.onlyIf { false } } }\n' >> settings.gradle.kts
 echo "--- effective Auris CI overrides in settings.gradle.kts"
-tail -n 2 settings.gradle.kts
+tail -n 1 settings.gradle.kts
 
 # Native dependencies BEFORE gradle: CMake would otherwise clone llama.cpp and oboe once per ABI
 # at configure time, from inside the checkout, with no cache and no bound on a stalled transfer.
@@ -210,6 +209,21 @@ echo "--- Verifying bundle signature"
 bash "$(dirname "$0")/auris-verify-bundle-signature.sh" \
   app/build/outputs/bundle/release/app-release.aab \
   "${AURIS_UPLOAD_CERT_SHA256:-}"
+
+# The debug-log uploader is compiled into the debug source set only; this is
+# the proof the release artifact carries neither it nor its route path
+# (docs/specs/debug-log-upload.md, Tests). Must pass BEFORE upload.
+echo "--- Verifying the release artifact carries no debug-log uploader"
+bash "$(dirname "$0")/../scripts/debuglog-release-guard.sh" \
+  app/build/outputs/bundle/release/app-release.aab
+
+# Each variant's packaged build reports its identity from the artifact
+# (docs/specs/build-variants.md, Tests): production is fm.auris / Auris, and
+# the staging name must not appear anywhere in it.
+echo "--- Verifying the production variant identity"
+bash "$(dirname "$0")/../scripts/release-variant-check.sh" \
+  app/build/outputs/bundle/release/app-release.aab \
+  fm.auris Auris "Auris Staging"
 
 # Publish ONLY the verified bundle, and only after verification passed.
 buildkite-agent artifact upload app/build/outputs/bundle/release/app-release.aab

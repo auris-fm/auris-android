@@ -728,6 +728,16 @@ class VoiceAsrEngine @Inject constructor(
         }
         record?.let {
             finalizePublication(it, aggregateObservations(it.observations))
+            // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): if
+            // THIS invocation claimed the handed-over hold and no registration adopted it (the
+            // dispatch was refused -- prepare, claim, superseded -- before routeTurn), the
+            // settlement releases it: no refusal can strand the episode paused. A registered
+            // turn has made the claim its own (Owned), so this is a no-op for it.
+            val claimedHere = handoverClaimTokenId.compareAndSet(token.id, -1L)
+            if (claimedHere) {
+                val bargeIn = cloudAnswerBargeIn
+                if (bargeIn != null) scope.launch { bargeIn.releaseUnclaimedHandover(token.captureId) }
+            }
             return true
         }
         return false
@@ -776,24 +786,25 @@ class VoiceAsrEngine @Inject constructor(
         // pre-commitment exits (claim/prepare/admission failures).
         // ONE HANDOVER, ONE CAPTURE: only the retained capture's cloud dispatch claims the
         // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
-        // capture's dispatch runs without touching it.
+        // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
+        // its settlement can release an un-adopted claim.
         if (intent is VoiceIntent.CloudRoute && token != null && handoverOfPendingCapture) {
             cloudAnswerBargeIn?.claimHandedOverHold(token.captureId)
+            handoverClaimTokenId.set(token.id)
         }
         try {
             handler(intent, token, admittedId)
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
-            // invocation finalizes (recorded fact or explicit unknown) exactly once. A claimed
-            // handed-over hold is released: the dispatch died before any commitment.
-            if (token != null) {
-                settleInvocation(token)
-                if (intent is VoiceIntent.CloudRoute) {
-                    cloudAnswerBargeIn?.releaseHandedOverHold(token.captureId)
-                }
-            }
+            // invocation finalizes (recorded fact or explicit unknown) exactly once. The
+            // settlement also releases an un-adopted handover claim (below).
+            if (token != null) settleInvocation(token)
             throw t
         }
+        // THE HANDLER IS FIRE-AND-FORGET (VoiceIntentDispatcher launches the executor): the claim
+        // is NOT released here -- it is released when the invocation SETTLES (see
+        // [handoverClaimTokenId] at [settleAndReport]), the boundary every exit (executor finally,
+        // debounce refusal, throw) funnels through.
     }
 
     fun updateListeningMode(mode: ListeningMode) {
@@ -1179,6 +1190,11 @@ class VoiceAsrEngine @Inject constructor(
         if (!isRetainedCapture) return
         cloudAnswerBargeIn?.releaseHandedOverHold(captureId)
     }
+
+    /** The engine id of the invocation that claimed the handed-over hold, or -1. Its
+     *  settlement releases the claim if no registration adopted it. Atomic: the claim happens
+     *  on the pipeline coroutine, the settlement on the dispatcher's IO executor. */
+    private val handoverClaimTokenId = java.util.concurrent.atomic.AtomicLong(-1L)
 
     /** Whether the capture currently in transcribeSegmentBody is the handover's retained
      *  capture. Confined to the pipeline coroutine (see transcribeSegment). */

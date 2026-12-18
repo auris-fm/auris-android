@@ -460,6 +460,10 @@ class CloudRouteSink internal constructor(
         sourceLanguage: String?,
         /** PER-SPEECH IDENTITY of the utterance, carried from the engine onto the built turn. */
         speechStartedAtMs: Long?,
+        /** The retained capture this turn dispatches for, when the engine claimed a handed-over
+         *  hold at its dispatch entry (voice-intents.md). Carried so the registration can bind the
+         *  claim to ITS OWN turn. */
+        retainedCaptureId: java.util.UUID?,
     ): CloudRouteTurn? {
         return conversationAdmission.retainOrPrepare(
             logicalRequestId,
@@ -498,6 +502,7 @@ class CloudRouteSink internal constructor(
                 conversationMode = admission.mode,
                 capturedOrigin = origin,
                 speechStartedAtMs = speechStartedAtMs,
+                retainedCaptureId = retainedCaptureId,
             )
         }
     }
@@ -854,11 +859,16 @@ class CloudRouteSink internal constructor(
                 playingRequestId = null
                 playingConversationId = null
                 bargeInStoppedRequestId = null
-                // THIS REGISTRATION ADOPTS A PENDING CLAIM (voice-intents.md, "A barge-in takes
-                // over the hold"): from here only THIS turn's exits release the claim or adopt
-                // it at commitment -- a cancelled predecessor's finally cannot touch it, and a
-                // pre-commitment failure of THIS turn releases it hereunder.
-                if (handover is HandoverState.Claimed) handover = HandoverState.Owned(myId)
+                // THIS REGISTRATION ADOPTS A PENDING CLAIM -- only ITS OWN (voice-intents.md,
+                // "A barge-in takes over the hold"): the claimed capture id must be the capture
+                // this turn dispatches for. Another turn registering first (a live-grace turn, a
+                // retry) leaves the claim unowned -- the engine releases it when that capture's
+                // invocation ends. From here only THIS turn's exits release the claim or adopt
+                // it at commitment.
+                val ho = handover
+                if (ho is HandoverState.Claimed && ho.captureId != null && ho.captureId == prepared?.retainedCaptureId) {
+                    handover = HandoverState.Owned(myId)
+                }
                 previousTurn
             }
             // The live origin is declared here ONLY when the caller supplied no captured window. With
@@ -938,8 +948,11 @@ class CloudRouteSink internal constructor(
                         // INTERRUPTED turn's -- the was-playing state the hold was taken under
                         // must not be re-sampled past what happened since. No second pause: the
                         // player is already held. This turn's normal exits release the hold.
+                        // ONLY an OWNED handover commits (voice-intents.md): a Waiting handover
+                        // belongs to the retained capture, whose dispatch claims it at entry --
+                        // a turn that never claimed must not silently take the hold.
                         val ho = handover
-                        if ((ho is HandoverState.Owned && ho.turnId == myId || ho is HandoverState.Waiting) &&
+                        if (ho is HandoverState.Owned && ho.turnId == myId &&
                             playerAutoPaused && activeTurnId == myId
                         ) {
                             handover = null
@@ -1702,6 +1715,20 @@ class CloudRouteSink internal constructor(
             handover = HandoverState.Claimed(captureId)
         }
         return true
+    }
+
+    override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+        turnMutex.withLock {
+            // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): the
+            // engine calls this when the claimed capture's invocation ENDS. If a turn registered,
+            // the claim is Owned and this is a no-op -- that turn's exits rule. If the dispatch was
+            // refused BEFORE registration (prepare refused, claim refused, superseded), the claim
+            // is still Claimed and THIS releases it: no refusal can strand the episode paused.
+            val ho = handover
+            if (ho !is HandoverState.Claimed || ho.captureId != captureId) return@withLock
+            handover = null
+            restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
+        }
     }
 
     override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {

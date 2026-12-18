@@ -57,6 +57,7 @@ class EngineHandoverReleaseTest {
         var stopCalls = 0
         var releases = 0
         var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
         val claimedIds = mutableListOf<java.util.UUID?>()
         var handoverWaiting = false
         var handoversRemaining = Int.MAX_VALUE
@@ -67,6 +68,10 @@ class EngineHandoverReleaseTest {
                 return true
             }
             return false
+        }
+
+        override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
         }
 
         override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
@@ -88,6 +93,7 @@ class EngineHandoverReleaseTest {
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?,
         handsOver: Boolean = true,
         intents: List<au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?>? = null,
+        onIntent: (au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent, VoiceAsrEngine.InvocationToken?, String?) -> Unit = { _, _, _ -> },
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -171,7 +177,7 @@ class EngineHandoverReleaseTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = onIntent,
         )
         return engine
     }
@@ -502,4 +508,78 @@ class EngineHandoverReleaseTest {
         )
         engine.stop()
     }
+    /** (review round 5, item 1) A claim whose dispatch is REFUSED before it registers is not
+     *  stranded: the claimed capture's invocation settlement releases it. */
+    @Test
+    fun `a refused cloud dispatch releases the claimed hold at the invocation's settlement`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // The dispatch refuses before running anything: the handler throws instead of routing.
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { intent, _, _ ->
+                if (intent is au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute) {
+                    throw IllegalStateException("dispatch refused before registration")
+                }
+            },
+        )
+        advanceUntilIdle()
+        assertTrue("the retained capture's dispatch claimed the hold", bargeIn.claimedCount >= 1)
+        assertEquals(
+            "the claim's settlement releases the unclaimed handover for the claimed capture",
+            1,
+            bargeIn.unclaimedReleases.size,
+        )
+        engine.stop()
+    }
+
+    /** (review round 5, item 1) The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
+     *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
+     *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */
+    @Test
+    fun `an invocation settled without a registration releases the claimed hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        val token = kotlinx.coroutines.CompletableDeferred<VoiceAsrEngine.InvocationToken?>()
+        // The handler refuses WITHOUT executing: it records its token and returns (the
+        // dispatcher then settles the invocation, as its finally does in production).
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, t, _ -> token.complete(t) },
+        )
+        advanceUntilIdle()
+        val settled = token.await()
+        assertTrue("the dispatch carried a token and claimed the hold", settled != null && bargeIn.claimedCount >= 1)
+        engine.settleInvocation(settled!!)
+        advanceUntilIdle()
+        assertEquals(
+            "the settlement releases the unclaimed handover exactly once",
+            listOf(settled.captureId),
+            bargeIn.unclaimedReleases,
+        )
+        engine.stop()
+    }
 }
+

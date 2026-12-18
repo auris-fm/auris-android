@@ -12,7 +12,7 @@ import org.mockito.kotlin.mock
 abstract class ObservingCloudRouteTestAdapter : VoiceCloudRouteSink by mock<VoiceCloudRouteSink>() {
     abstract suspend fun reportRoute(request: String, context: PlaybackContext): VoiceResponse
 
-    override suspend fun prepareTurn(request: String, context: PlaybackContext, isLiveGraceTurn: Boolean, capturedOrigin: Long?, isWakeOriginated: Boolean, hint: CloudRouteHint?, logicalRequestId: String?, isRetry: Boolean, sourceLanguage: String?, speechStartedAtMs: Long?): CloudRouteTurn = CloudRouteTurn(
+    override suspend fun prepareTurn(request: String, context: PlaybackContext, isLiveGraceTurn: Boolean, capturedOrigin: Long?, isWakeOriginated: Boolean, hint: CloudRouteHint?, logicalRequestId: String?, isRetry: Boolean, sourceLanguage: String?, speechStartedAtMs: Long?, retainedCaptureId: java.util.UUID?): CloudRouteTurn = CloudRouteTurn(
         request = request,
         context = CloudRouteContext(),
         requestId = logicalRequestId ?: java.util.UUID.randomUUID().toString(),

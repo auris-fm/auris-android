@@ -70,6 +70,7 @@ class VoiceAsrEngineBargeInTest {
         val asked = CompletableDeferred<Unit>()
         var calls = 0
         var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
         val claimedIds = mutableListOf<java.util.UUID?>()
         var handoverWaiting = false
         override suspend fun stopForSpeechOnset(): Boolean {
@@ -78,7 +79,11 @@ class VoiceAsrEngineBargeInTest {
             return false
         }
 
-        override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+                override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
+        }
+
+override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             claimedCount += 1
             claimedIds += captureId
             return handoverWaiting

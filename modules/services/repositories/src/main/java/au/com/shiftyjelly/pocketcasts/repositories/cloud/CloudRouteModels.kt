@@ -77,6 +77,11 @@ data class CloudRouteTurn(
      * unknown: the turn is not identifiable as a tail, so it submits.
      */
     val speechStartedAtMs: Long? = null,
+
+    /** The retained capture this dispatch belongs to, when the engine claimed a handed-over
+     *  barge-in hold for it (voice-intents.md, "A barge-in takes over the hold"). Null when no
+     *  handover binds to this capture. */
+    val retainedCaptureId: java.util.UUID? = null,
     /** Optional ASR source language; absence is unknown, not the UI locale. */
     val sourceLanguage: String? = null,
     /**

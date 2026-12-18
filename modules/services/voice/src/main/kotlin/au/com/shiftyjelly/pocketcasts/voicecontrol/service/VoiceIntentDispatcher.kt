@@ -96,7 +96,16 @@ class VoiceIntentDispatcher @Inject constructor() {
                         // between there and this call has an owner in name only, and the record stays
                         // live. From this point the executor's finally runs on every exit.
                         executorOwnsRecord.set(true)
-                        executor.execute(intent, outcome = turnOutcome, onOutcome = onOutcome, timingRequestId = timingRequestId)
+                        executor.execute(
+                            intent,
+                            outcome = turnOutcome,
+                            onOutcome = onOutcome,
+                            timingRequestId = timingRequestId,
+                            // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
+                            // which capture this dispatch answers for, so a claimed hold binds to
+                            // ITS OWN turn at registration.
+                            retainedCaptureId = token?.captureId,
+                        )
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not
                         // happen": work may already have run. No fact is invented; the settle

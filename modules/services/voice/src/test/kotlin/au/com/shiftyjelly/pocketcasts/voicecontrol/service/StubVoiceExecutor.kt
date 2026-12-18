@@ -63,5 +63,6 @@ class StubVoiceExecutor(
         outcome: VoicePlaybackIntentExecutor.TurnOutcome,
         onOutcome: ((VoiceActionOutcome) -> Unit)?,
         timingRequestId: String?,
+        retainedCaptureId: java.util.UUID?,
     ): VoiceResponse = executeBehavior(intent, outcome, onOutcome)
 }

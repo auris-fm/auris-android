@@ -54,7 +54,7 @@ class VoiceIntentDispatcherLifecycleTest {
     private fun token() = VoiceAsrEngine.InvocationToken(id = 1L, captureId = UUID.randomUUID())
 
     private fun executor(behavior: (VoiceIntent, ((VoiceActionOutcome) -> Unit)?) -> VoiceResponse) = org.mockito.kotlin.mock<VoicePlaybackIntentExecutor> {
-        on { runBlocking { execute(any(), any(), any(), anyOrNull()) } }.thenAnswer { inv ->
+        on { runBlocking { execute(any(), any(), any(), anyOrNull(), anyOrNull()) } }.thenAnswer { inv ->
             @Suppress("UNCHECKED_CAST")
             val intent = inv.getArgument<VoiceIntent>(0)
             // execute(intent, outcome, onOutcome, timingRequestId): the REQUEST-OWNED outcome is

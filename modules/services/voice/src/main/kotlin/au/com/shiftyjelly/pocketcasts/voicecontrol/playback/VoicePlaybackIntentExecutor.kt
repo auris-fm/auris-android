@@ -141,6 +141,9 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // Local actions mark the timing table under it; a cloud turn's action is the server's, so
         // its timing belongs to the sink instead.
         timingRequestId: String? = null,
+        /** The retained capture this cloud dispatch answers for, when the engine claimed a
+         *  handed-over hold at its dispatch entry (voice-intents.md). Null otherwise. */
+        retainedCaptureId: java.util.UUID? = null,
     ): VoiceResponse {
         // AUXILIARY vs PRIMARY (reviewer 8c77f5aa): a cloud turn's audio FOCUS is an AUXILIARY
         // operation — its success says nothing about whether the turn's own actions ran. So
@@ -163,7 +166,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // saying so is what prevents the auxiliary success from being published as the turn's
         // outcome. Known facts are never overwritten: this only ADDS an observation.
         return try {
-            executeIntent(intent, outcome, observed, timingRequestId)
+            executeIntent(intent, outcome, observed, timingRequestId, retainedCaptureId)
         } finally {
             if (onOutcome != null && !primaryReported) onOutcome(VoiceActionOutcome.NotObserved)
         }
@@ -174,6 +177,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         outcome: TurnOutcome,
         onOutcome: ((VoiceActionOutcome) -> Unit)?,
         timingRequestId: String? = null,
+        retainedCaptureId: java.util.UUID? = null,
     ): VoiceResponse {
         fun report(outcome: VoiceActionOutcome) = onOutcome?.invoke(outcome)
         // SINK OWNERSHIP: a cloud turn's timing record is finished by the route sink at the turn's
@@ -315,6 +319,10 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         sourceLanguage = intent.sourceLanguage,
                         // PER-SPEECH IDENTITY, carried from the engine onto the turn.
                         speechStartedAtMs = intent.speechStartedAtMs,
+                        // THE HANDOVER'S CAPTURE (voice-intents.md, "A barge-in takes over the
+                        // hold"): carried so the registration binds a pending claim to ITS OWN
+                        // turn, not to whichever turn registers next.
+                        retainedCaptureId = retainedCaptureId,
                     ) ?: return VoiceResponse.Silent
                     // DISPATCHED THROUGH THE ALREADY-PREPARED TURN, so the first attempt and a retry take
                     // the SAME path and the identity is the one fixed above rather than a second one minted
@@ -810,6 +818,10 @@ interface VoiceCloudRouteSink {
         sourceLanguage: String? = null,
         /** PER-SPEECH IDENTITY of the utterance, stamped onto the prepared turn. */
         speechStartedAtMs: Long? = null,
+        /** The retained capture this turn dispatches for, when the engine claimed a handed-over
+         *  hold at its dispatch entry (voice-intents.md). Carried so the registration binds the
+         *  claim to ITS OWN turn. */
+        retainedCaptureId: java.util.UUID? = null,
     ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn?
 
     /**

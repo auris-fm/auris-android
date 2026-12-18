@@ -10,23 +10,23 @@ import java.net.URL
  * dex check (`release-artifact-debuglog-guard`) is the compile-time exclusion proof.
  */
 interface DebugLogTransport {
-    /** POSTs [body] with [bearerToken]; returns the status code, throws on transport failure. */
+    /** POSTs [body] with no Authorization header (the staging route is unauthenticated);
+     * returns the status code, throws on transport failure. */
     @Throws(IOException::class)
-    fun post(body: String, bearerToken: String): Int
+    fun post(body: String): Int
 }
 
 class HttpDebugLogTransport(
     private val baseUrl: String,
 ) : DebugLogTransport {
 
-    override fun post(body: String, bearerToken: String): Int {
+    override fun post(body: String): Int {
         val connection = URL(baseUrl + ROUTE).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS
-            connection.setRequestProperty("Authorization", "Bearer $bearerToken")
             connection.setRequestProperty("Content-Type", "application/json")
             val bytes = body.toByteArray(Charsets.UTF_8)
             connection.setFixedLengthStreamingMode(bytes.size)

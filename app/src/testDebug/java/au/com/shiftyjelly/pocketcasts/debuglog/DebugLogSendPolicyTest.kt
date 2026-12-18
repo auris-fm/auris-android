@@ -27,7 +27,7 @@ class DebugLogSendPolicyTest {
     }
 
     @Test
-    fun `a 401 refreshes and retries`() {
-        assertEquals(DebugLogSendDecision.REFRESH_AND_RETRY, DebugLogSendPolicy.decide(401))
+    fun `a 401 is dropped like any other 4xx`() {
+        assertEquals(DebugLogSendDecision.DROP, DebugLogSendPolicy.decide(401))
     }
 }

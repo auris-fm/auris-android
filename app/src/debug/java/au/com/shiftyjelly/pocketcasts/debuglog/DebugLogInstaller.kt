@@ -4,13 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import au.com.shiftyjelly.pocketcasts.BuildConfig
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceTurnRequestId
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
 import java.util.UUID
-import kotlinx.coroutines.runBlocking
 import timber.log.Timber
 
 /**
@@ -21,19 +16,11 @@ import timber.log.Timber
  */
 object DebugLogInstaller {
 
-    @dagger.hilt.EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface DebugLogEntryPoint {
-        fun aurisToken(): AurisScopedTokenProviding
-    }
-
     fun install(app: Application) {
         // Only a build pointed at the staging cloud installs the uploader: debugProd and
         // prototype keep the blank default and carry no upload loop.
         if (BuildConfig.AURIS_GATEWAY_URL.isBlank()) return
         val queue = DebugLogQueue()
-        val token = EntryPointAccessors.fromApplication(app, DebugLogEntryPoint::class.java).aurisToken()
-
         Timber.plant(
             DebugLogSink(
                 queue = queue,
@@ -60,8 +47,6 @@ object DebugLogInstaller {
                     dropped = 0,
                 )
             },
-            currentToken = { runBlocking { token.currentToken() } },
-            refreshToken = { runBlocking { token.refreshToken(); token.currentToken() } },
         )
 
         app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {

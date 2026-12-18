@@ -14,12 +14,10 @@ class DebugLogUploaderTest {
         private val answers: MutableList<Int?> = mutableListOf(204),
     ) : DebugLogTransport {
         val bodies = mutableListOf<String>()
-        val tokens = mutableListOf<String>()
 
         @Throws(java.io.IOException::class)
-        override fun post(body: String, bearerToken: String): Int {
+        override fun post(body: String): Int {
             bodies.add(body)
-            tokens.add(bearerToken)
             if (answers.isEmpty()) return 204
             val next = answers.removeFirst()
             if (next == null) throw java.io.IOException("no connection")
@@ -31,7 +29,7 @@ class DebugLogUploaderTest {
         val released = CountDownLatch(1)
         val enteredPost = CountDownLatch(1)
 
-        override fun post(body: String, bearerToken: String): Int {
+        override fun post(body: String): Int {
             enteredPost.countDown()
             released.await()
             return 204
@@ -46,14 +44,10 @@ class DebugLogUploaderTest {
     private fun uploader(
         queue: DebugLogQueue,
         transport: DebugLogTransport,
-        token: () -> String? = { "tok" },
-        refresh: () -> String? = { "tok2" },
     ): DebugLogUploader = DebugLogUploader(
         queue = queue,
         transport = transport,
         batchFields = ::fields,
-        currentToken = token,
-        refreshToken = refresh,
         clock = clock::get,
         sleeper = { sleeps.add(it) },
     )
@@ -66,13 +60,12 @@ class DebugLogUploaderTest {
     }
 
     @Test
-    fun `an accepted batch sends with the access token and every batch field`() {
+    fun `an accepted batch sends with every batch field`() {
         val transport = FakeTransport()
         val queue = DebugLogQueue()
         queue.add(line("hello"))
         uploader(queue, transport).drainAndSend()
         assertEquals(1, transport.bodies.size)
-        assertEquals("tok", transport.tokens[0])
         assertTrue(transport.bodies[0].contains("\"install_id\":\"i\""))
         assertTrue(transport.bodies[0].contains("\"commit\":\"c\""))
         assertTrue(transport.bodies[0].contains("\"message\":\"hello\""))
@@ -110,69 +103,20 @@ class DebugLogUploaderTest {
     }
 
     @Test
-    fun `a 401 refreshes the token and re-sends once`() {
+    fun `a 401 is dropped without a retry`() {
         val transport = FakeTransport(mutableListOf(401, 204))
         val queue = DebugLogQueue()
         queue.add(line("one"))
-        var refreshes = 0
-        val uploader = uploader(
-            queue,
-            transport,
-            token = { if (refreshes > 0) "tok2" else "tok" },
-            refresh = { refreshes++; "tok2" },
-        )
+        val uploader = uploader(queue, transport)
         tick()
         uploader.drainAndSend()
-        assertEquals(1, refreshes)
-        assertEquals(2, transport.bodies.size)
-        assertEquals("tok2", transport.tokens[1])
-    }
-
-    @Test
-    fun `signed out nothing is sent, the drain never happens`() {
-        val transport = FakeTransport()
-        val queue = DebugLogQueue(capacity = 2)
-        repeat(3) { queue.add(line("l$it")) } // one dropped
-        uploader(queue, transport, token = { null }).drainAndSend()
-        assertEquals(0, transport.bodies.size)
-        // Newest lines intact, drop count intact for the next signed-in tick.
-        assertEquals(2, queue.size())
-        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
-        assertEquals(listOf("l1", "l2"), kept.map { it.message })
-        assertEquals(1L, dropped)
-    }
-
-    @Test
-    fun `a token that vanishes mid-send puts the batch back, it is not dropped`() {
-        // A gated transport: the entry check sees a token, the attempt sees none — the
-        // sign-out race (or a failed refresh after a 401).
-        var tokensLeft = 1
-        val transport = FakeTransport()
-        val queue = DebugLogQueue()
-        repeat(3) { queue.add(line("l$it")) }
-        uploader(queue, transport, token = { if (tokensLeft-- > 0) "tok" else null }).drainAndSend()
-        assertEquals("nothing was sent", 0, transport.bodies.size)
-        // The whole batch is back at the head, none of it dropped: the drain happened,
-        // so only the queue holds it now.
-        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
-        assertEquals(listOf("l0", "l1", "l2"), kept.map { it.message })
-        assertEquals(0L, dropped)
-    }
-
-    @Test
-    fun `a mid-send sign-out restores the drop count with the batch`() {
-        var tokensLeft = 1
-        val transport = FakeTransport()
-        val queue = DebugLogQueue(capacity = 2)
-        repeat(4) { queue.add(line("l$it")) } // two evicted at add time
-        uploader(queue, transport, token = { if (tokensLeft-- > 0) "tok" else null }).drainAndSend()
-        assertEquals("nothing was sent", 0, transport.bodies.size)
-        // The next, signed-in tick must carry the batch WITH the two drops it owes.
-        uploader(queue, transport).drainAndSend()
+        // No token path exists any more: a 401 is a plain 4xx drop, one attempt only.
         assertEquals(1, transport.bodies.size)
-        assertTrue(transport.bodies[0].contains("\"dropped\":2"))
     }
 
+    
+    
+    
     @Test
     fun `the dropped count travels with the batch`() {
         val transport = FakeTransport()
@@ -247,19 +191,7 @@ class DebugLogUploaderTest {
         assertEquals(listOf("m0", "m1", "m2", "m3", "m4"), kept.takeLast(5).map { it.message })
     }
 
-    @Test
-    fun `a token that goes null before the next tick leaves the queue untouched`() {
-        val transport = FakeTransport()
-        val queue = DebugLogQueue(capacity = 2)
-        repeat(3) { queue.add(line("l$it")) } // one dropped
-        uploader(queue, transport, token = { null }).drainAndSend()
-        assertEquals(0, transport.bodies.size)
-        assertEquals(2, queue.size())
-        val (kept, dropped) = queue.drain(DebugLogQueue.MAX_LINES)
-        assertEquals(listOf("l1", "l2"), kept.map { it.message })
-        assertEquals(1L, dropped)
-    }
-
+    
     @Test
     fun `a full queue during the send keeps the newest lines`() {
         // Byte-heavy lines make the batch split, so a drained-but-unsent tail exists for
@@ -269,7 +201,7 @@ class DebugLogUploaderTest {
             var first = true
             var taken = -1
             val postCount: Int get() = if (first) 0 else 1
-            override fun post(body: String, bearerToken: String): Int {
+            override fun post(body: String): Int {
                 if (first) {
                     first = false
                     throw java.io.IOException("no connection")
@@ -284,8 +216,6 @@ class DebugLogUploaderTest {
             queue = queue,
             transport = transport,
             batchFields = { DebugLogBatchFields("i", "android", "1.0", "42", "c", 0) },
-            currentToken = { "tok" },
-            refreshToken = { "tok2" },
             clock = { 0L }, // frozen: the retry spacing never passes, so the send stalls
             sleeper = {
                 // While the sender waits out its spacing, the logger fills the queue.

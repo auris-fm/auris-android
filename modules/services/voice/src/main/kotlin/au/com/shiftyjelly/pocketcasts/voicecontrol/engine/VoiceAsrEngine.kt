@@ -284,7 +284,6 @@ class VoiceAsrEngine @Inject constructor(
         val observations = mutableListOf<ExecutionOutcome>()
 
         /** True when this invocation dispatched a cloud turn: that turn owns the hold's release. */
-        var cloudRoute: Boolean = false
     }
 
     /** Open invocations awaiting finalization; guarded by [invocationLock]. */
@@ -699,16 +698,6 @@ class VoiceAsrEngine @Inject constructor(
         val token = record.token
         if (outcome != null) segmentObserver.noteExecutionOutcome(token.captureId, outcome)
         joinOutcome(CollectionOutcome.Executed(token.captureId, dispatchedWithoutThrowing = true))
-        // THE ONE PER-UTTERANCE END. A barge-in handed the answer's hold to THIS utterance; if
-        // it did NOT dispatch to the cloud (handled locally, rejected, or abandoned), no turn
-        // adopted the hold, so the engine's single release point gives the player back. The sink
-        // owner-checks, so a cloud successor's hold is never released here, and it is a no-op
-        // when nothing was handed over.
-        if (!record.cloudRoute) {
-            cloudAnswerBargeIn?.let { bargeIn ->
-                scope.launch { bargeIn.releaseHandedOverHold() }
-            }
-        }
     }
 
     /**
@@ -739,7 +728,7 @@ class VoiceAsrEngine @Inject constructor(
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
-        if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token).also { it.cloudRoute = intent is VoiceIntent.CloudRoute } }
+        if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
         try {
             handler(intent, token, admittedId)
         } catch (t: Throwable) {
@@ -1089,9 +1078,13 @@ class VoiceAsrEngine @Inject constructor(
         // settles. Marking only at routing still let the deadline fire during ASR/translation.
         gracePeriodSignal.noteUtteranceInRecognition()
         var dispatched = false
+        var dispatchedToCloud = false
         var cancelled = false
         try {
-            transcribeSegmentBody(segment, request, timing) { dispatched = true }
+            transcribeSegmentBody(segment, request, timing) { toCloud ->
+                dispatched = true
+                if (toCloud) dispatchedToCloud = true
+            }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
@@ -1100,6 +1093,16 @@ class VoiceAsrEngine @Inject constructor(
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }
+            // THE ONE RELEASE POINT (core voice-intents.md, "A barge-in takes over the hold").
+            // The barge-in onset was fired from THIS capture's windows, so this is the retained
+            // utterance's end -- whatever it turned out to be. If the capture did not reach the
+            // cloud (handled locally, rejected, discarded, never transcribed, or cancelled), no
+            // turn adopted the hold, so the player gets it back here. A cloud turn adopts the
+            // hold at its commitment, and the sink owner-checks the release, so this is a no-op
+            // once the hold is no longer waiting.
+            if (!dispatchedToCloud) {
+                cloudAnswerBargeIn?.let { bargeIn -> bargeIn.releaseHandedOverHold() }
+            }
         }
     }
 
@@ -1107,7 +1110,7 @@ class VoiceAsrEngine @Inject constructor(
         segment: VoiceSegmenterResult.SpeechEnded,
         request: TranscribeRequest,
         timing: TurnTimingRecord,
-        onDispatch: () -> Unit,
+        onDispatch: (toCloud: Boolean) -> Unit,
     ) {
         val b = backend ?: return
         val sampleRateHz = segment.frames.firstOrNull()?.sampleRateHz ?: 16000
@@ -1356,7 +1359,7 @@ class VoiceAsrEngine @Inject constructor(
         capture: CaptureContext?,
         admittedId: String,
         timing: TurnTimingRecord? = null,
-        onDispatch: () -> Unit = {},
+        onDispatch: (toCloud: Boolean) -> Unit = {},
     ) {
         val recognizer = intentRecognizer
         val handler = onIntent ?: run {
@@ -1433,7 +1436,7 @@ class VoiceAsrEngine @Inject constructor(
             // that window's identity and cannot extend a later one.
             routed(intentCategory(intent))
             pendingExecutionContext = capture
-            onDispatch()
+            onDispatch(intent is VoiceIntent.CloudRoute)
             invokeHandler(
                 handler,
                 // Bind the immutable input for this recognition, not model-authored cloud text.
@@ -1548,7 +1551,7 @@ class VoiceAsrEngine @Inject constructor(
                 routed("cloud_escalation")
                 pendingExecutionContext = capture
                 Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
-                onDispatch()
+                onDispatch(true)
                 invokeHandler(
                     handler,
                     VoiceIntent.CloudRoute(

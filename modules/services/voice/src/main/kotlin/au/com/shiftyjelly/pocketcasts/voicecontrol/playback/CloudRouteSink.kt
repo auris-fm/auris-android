@@ -354,7 +354,7 @@ class CloudRouteSink internal constructor(
     private var pauseReleasedAtMs: Long? = null
 
     /**
-     * The episode the hold paused, recorded AT the hold (spec 350: a change to another episode
+     * The episode the hold paused, recorded AT the hold (voice-intents.md, "A barge-in takes over the hold": a change to another episode
      * during the hold ends the hold as a no-op). The release resumes only this episode -- a bare
      * resume could start a recording the user selected while the answer played. Null when the
      * turn carried no episode, which releases as an episode-independent resume.
@@ -370,6 +370,10 @@ class CloudRouteSink internal constructor(
      * Guarded by [turnMutex].
      */
     private var holdHandedOver = false
+
+    /** A server `pause` action over an open hold: the release is the server's, not ours -- the
+     *  turn's end must not resume, and the cap clock stays stopped until playback can run. */
+    private var serverPausedOverHold = false
 
     /** The command revision in force when this turn chain took the pause. */
     private var pauseCommandRevision: Long = 0L
@@ -932,7 +936,7 @@ class CloudRouteSink internal constructor(
                             pauseCommandRevision = playbackCommandRevision()
                             // The obligation goes first, so a turn that dies mid-pause still
                             // releases the hold it claimed. The episode is recorded WITH the hold,
-                            // so the release resumes only what the hold paused (spec 350: a change
+                            // so the release resumes only what the hold paused (voice-intents.md, "A barge-in takes over the hold": a change
                             // to another episode ends the hold as a no-op).
                             playerAutoPaused = true
                             heldEpisodeId = context.episodeId?.takeIf { it.isNotEmpty() }
@@ -940,10 +944,16 @@ class CloudRouteSink internal constructor(
                             // deadline the turn proceeds and the answer plays -- losing the answer
                             // is worse than playing it over a not-yet-paused episode. The hold
                             // stays claimed, so the release is still owed and still guarded.
+                            // The ACTUAL wait is measured, not assumed: the deadline is the
+                            // bound, but what the log reports is how long the pause really ran.
+                            val pauseStartedAtNanos = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos()
                             if (withTimeoutOrNull(HOLD_PAUSE_DEADLINE_MS) { playbackSink.pauseAsHold(onHold) } == null) {
+                                val waitedMs =
+                                    (au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos() - pauseStartedAtNanos) / 1_000_000L
                                 Timber.w(
-                                    "[VoicePipeline] hold pause exceeded %d ms (request %.8s, episode %s); proceeding without the pause",
+                                    "[VoicePipeline] hold pause exceeded %d ms (waited %d ms) (request %.8s, episode %s); proceeding without the pause",
                                     HOLD_PAUSE_DEADLINE_MS,
+                                    waitedMs,
                                     turn.requestId,
                                     heldEpisodeId ?: "-",
                                 )
@@ -962,20 +972,21 @@ class CloudRouteSink internal constructor(
                     holdSettled.complete(Unit)
                 }
             }
-            // The route opens at once: the hold's SUSPENSION is what may hang, never the socket.
+            // The route opens at once, and the COLLECT starts at once: the flow is cold, so the
+            // socket connect only happens when collection begins. The hold's SUSPENSION is what
+            // may hang, never the connect.
             val events = openRoute(turn)
-
-            // THE HOLD DECISION SETTLES BEFORE THE FIRST EVENT IS READ -- one dispatch hop at
-            // worst on the turn's own scheduler, never the route's. It is not a wait for the SOCKET:
-            // the route is already open, and the hold's suspension is what the deadline bounds.
-            // What this buys is determinism: the hold's metadata is sampled before the stream's
-            // first event can move the state it reads, and a turn that dies mid-stream still
-            // releases the hold it claimed instead of skipping the decision entirely.
-            holdSettled.await()
 
             // Flow.collect's action is crossinline — cannot return@routeTurn from it.
             try {
                 events.collect { event ->
+                // THE HOLD DECISION SETTLES BEFORE THE FIRST EVENT IS HANDLED. The wait lives
+                // INSIDE the collector, not before it: collecting at once is what opens the
+                // socket without waiting on the pause, and awaiting here keeps the ordering
+                // guarantee -- the hold's metadata is sampled before any event can move the
+                // state it reads, and a turn that dies mid-stream still releases the hold it
+                // claimed instead of skipping the decision entirely.
+                holdSettled.await()
                 if (outcome != null) return@collect
                 when (event) {
                     // A structured results frame carries nothing this client renders: no result
@@ -1673,9 +1684,12 @@ class CloudRouteSink internal constructor(
             val conversationId = playingConversationId
             val positionMs = player.playbackPositionMs()
             player.stopForSpeechInterruption()
-            // THE HANDOVER HAPPENS AT THE INTERRUPT: from here the interrupted turn releases
-            // nothing, whichever terminal arrives; the hold passes to the retained utterance.
-            holdHandedOver = true
+            // THE HANDOVER HAPPENS AT THE INTERRUPT -- but only of a hold that EXISTS: if the
+            // episode was already paused before the question, there is no hold to hand over,
+            // and a stale flag here would make a later turn's restore skip a hold it owns
+            // (the episode would stay paused for good). Clearing also lives in
+            // releaseAutoPause(), the one place every hold ends.
+            if (playerAutoPaused) holdHandedOver = true
             playingRequestId = null
             playingConversationId = null
             // Frames still in flight for this turn must not restart the silenced answer.
@@ -1809,6 +1823,9 @@ class CloudRouteSink internal constructor(
         pauseReleasedAtMs = elapsedNowMs()
         playerAutoPaused = false
         heldEpisodeId = null
+        // EVERY hold ends here: a handover marker that outlived its hold would make a later
+        // turn's restore skip the release of a hold that turn legitimately owns.
+        holdHandedOver = false
     }
 
     /** Owner-only: resume the player if this turn chain auto-paused it. */
@@ -1824,6 +1841,15 @@ class CloudRouteSink internal constructor(
         // THE EPISODE IS READ BEFORE THE HOLD IS RELEASED: releasing clears the binding, and the
         // resume must still be aimed at what the hold paused.
         val resumeEpisode = heldEpisodeId
+        if (serverPausedOverHold) {
+            // The SERVER asked for this pause: ending the turn must not undo it. Drop the hold
+            // without resuming (and without stamping a release -- playback did not restart).
+            serverPausedOverHold = false
+            playerAutoPaused = false
+            heldEpisodeId = null
+            holdHandedOver = false
+            return
+        }
         releaseAutoPause()
         // The turn is a long suspension, and playback can move underneath it.
         // Ownership is a question about commands, not state: a user who pressed
@@ -1848,7 +1874,7 @@ class CloudRouteSink internal constructor(
         // THE RESUME IS BOUND TO THE EPISODE THE HOLD PAUSED. The selection can move while the
         // answer plays; resuming whatever is selected now would start audio the user never asked
         // for under this answer. A change to another episode therefore ends the hold as a no-op
-        // (spec 350): the resume call itself refuses the moved selection.
+        // (voice-intents.md, "A barge-in takes over the hold"): the resume call itself refuses the moved selection.
         playbackSink.resume(resumeEpisode)
         Timber.i("[VoicePipeline] cloud turn restored playback (resumed what it paused)")
     }
@@ -2023,7 +2049,12 @@ class CloudRouteSink internal constructor(
                     // Explicit pause is not ours to undo later — clear the
                     // obligation before the suspending call so a throw cannot
                     // leave us thinking we still own a pause the user asked for.
-                    releaseAutoPause()
+                    // The hold STAYS CLAIMED: the episode is paused exactly as the hold left
+                    // it, so the correction cap (which counts only once playback can run again)
+                    // must not start here. What changes is ownership of the release: the server
+                    // asked for the pause, so the turn's end must NOT resume -- the suppression
+                    // flag records that, and the server's resume (or a user play) lifts it.
+                    serverPausedOverHold = true
                     // CALL BOUNDARY, same contract as the seeks: the line proves the sink
                     // REACHED the pause call. A successful pause emits no outcome line of its
                     // own, so marker-absence-of-later-lines does not by itself mean the call
@@ -2053,6 +2084,7 @@ class CloudRouteSink internal constructor(
                     }
                     // Cleared before the suspending call so a throw cannot leave
                     // the flag describing a state we failed to reach.
+                    serverPausedOverHold = false
                     releaseAutoPause()
                     // CALL BOUNDARY, same contract as the seeks: this line without a later
                     // outcome line means the resume call itself never came back.

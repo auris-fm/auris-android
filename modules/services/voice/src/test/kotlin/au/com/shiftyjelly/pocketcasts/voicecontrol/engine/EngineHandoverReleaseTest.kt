@@ -37,7 +37,7 @@ import org.mockito.kotlin.whenever
  * The engine's ONE per-utterance end is where a barge-in handed-over hold is released when the
  * utterance ends WITHOUT a cloud dispatch (handled locally, rejected, or discarded): the sink
  * owner-checks, so this is a no-op unless a hold is actually waiting, and a cloud turn's hold is
- * never touched (spec 350 > the coordinator's release point).
+ * never touched (voice-intents.md, "A barge-in takes over the hold"; single coordinator release point).
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EngineHandoverReleaseTest {
@@ -59,7 +59,7 @@ class EngineHandoverReleaseTest {
     }
 
     @Test
-    fun `an utterance that ends without a dispatch releases a handed-over hold once`() = runTest {
+    fun `a discarded utterance after a refused interrupt releases a handed-over hold once`() = runTest {
         val bargeIn = RecordingBargeIn()
 
         val context = mock<Context>()
@@ -155,6 +155,100 @@ class EngineHandoverReleaseTest {
 
         assertTrue(
             "an utterance that ends without a dispatch must release a handed-over hold at the engine's per-utterance end",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+
+    /** (review item 4b) The retained utterance is a LOCAL command ("skip 30 seconds"): the
+     *  command dispatches to the app's handler, the capture ends WITHOUT a cloud turn, and the
+     *  handed-over hold is released at the capture's end -- never kept waiting. */
+    @Test
+    fun `a local skip command's capture end releases a handed-over hold once`() = runTest {
+        val bargeIn = RecordingBargeIn()
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        // The router places a LOCAL playback command: handled by the app, no cloud turn.
+        val recognizer = object : VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult = VoiceRecognizeResult(
+                intent = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.Playback.SeekRelative(
+                    deltaSeconds = 30,
+                    direction = "forward",
+                ),
+                diagnostic = null,
+            )
+
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+                    speechOnsetSample = 0,
+                    speechEndSample = 48_000,
+                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+                    segmentEndStreamPosition = 48_000,
+                ),
+            ),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "skip forward thirty seconds", detectedLanguage = "en"),
+        )
+
+        gracePeriodSignal.onWakeWordDetected()
+
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "a locally handled command's capture end must release the handed-over hold",
             bargeIn.releases >= 1,
         )
         engine.stop()

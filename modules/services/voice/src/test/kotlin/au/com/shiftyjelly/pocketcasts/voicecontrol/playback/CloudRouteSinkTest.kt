@@ -967,7 +967,7 @@ class CloudRouteSinkTest {
         // The turn's own hold pause is not the action's: the ACTION's resume is what must be
         // refused. At the end the release is bound to the episode the hold paused (A); the user
         // has moved to B, so the release is a no-op too -- it must not start B under an answer
-        // about A (spec 350), and the player is left exactly as the user left it.
+        // about A (voice-intents.md, "A barge-in takes over the hold"), and the player is left exactly as the user left it.
         assertEquals(
             "a resume whose episode was replaced must not reach the player (calls=${deps.playback.calls})",
             listOf("pause", "resumeRefused"),
@@ -4263,7 +4263,9 @@ class CloudRouteSinkTest {
                 kotlinx.coroutines.flow.flow {
                     // The hold is the client's own, taken at commitment; while it is in flight the
                     // user presses pause, and the turn FAILS instead of completing. Both terminations
-                    // share the restore path.
+                    // share the restore path. The action rides the event stream, after Connected --
+                    // the hold decision settles before the first event is handled.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
                     deps.commandRevision += 1
                     throw RuntimeException("provider error")
                 }
@@ -4330,6 +4332,9 @@ class CloudRouteSinkTest {
             hostPlaying = true,
             routeInvoker = { _ ->
                 kotlinx.coroutines.flow.flow {
+                    // The hold decision settles before the FIRST event is handled, so the user's
+                    // action must ride the event stream -- the same place it arrives in production.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
                     deps.commandRevision += 1
                     emit(CloudRouteEvent.Done(1, 0))
                 }
@@ -4353,7 +4358,9 @@ class CloudRouteSinkTest {
             routeInvoker = { _ ->
                 kotlinx.coroutines.flow.flow {
                     // The user presses play while the cloud turn is in flight:
-                    // a command, and a state change.
+                    // a command, and a state change. It rides the event stream, after the
+                    // Connected frame -- the hold decision settles before the first event.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
                     deps.commandRevision += 1
                     deps.host.playing = true
                     emit(CloudRouteEvent.Done(1, 0))
@@ -7752,5 +7759,174 @@ class CloudRouteSinkTest {
             audibleLine!!.contains("elapsed_ms=4000"),
         )
         assertTrue("the published table carries the committed outcome: '$text'", text.contains("outcome=committed"))
+    }
+@Test
+    fun `a server resume ending a long pause still leaves the correction alive`() = runTest {
+        // THE OTHER RELEASE PATH. A turn does not only hand the player back when it ends: a server
+        // `resume` action clears the pause in the middle of the turn. That clear has to stamp the
+        // release too -- otherwise a correction pending when the resume ends a pause longer than the
+        // cap still anchors at the seek and gives up. This case fails under the bare flag clear.
+        val fingerprint = mock<FingerprintTimingManager>()
+        val mappingVersion = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        whenever(fingerprint.playbackTimeMs(1_130.0)).thenReturn(null)
+        whenever(fingerprint.mappingVersion).thenReturn(mappingVersion)
+        whenever(fingerprint.mappingSnapshot).thenReturn(
+            listOf(
+                FingerprintTimingManager.TimeMappingEntry(
+                    playbackTime = 100.0,
+                    referenceTime = 60.0,
+                ),
+            ),
+        )
+        val resumeDelivered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val deps = TestDeps(
+            fingerprintTimingManager = fingerprint,
+            seekCorrectionScope = backgroundScope,
+            events = kotlinx.coroutines.flow.flow {
+                // Connected first: the hold decision settles before the first event is handled.
+                emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                emit(CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap(), turnId = testWireId))
+                emit(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 1_130_000L),
+                        turnId = testWireId,
+                    ),
+                )
+                // THE SERVER RESUMES: the pause ends here, not at the turn's end. The case moves the
+                // virtual clock, and the sink's wall clock with it, before this frame is handled.
+                resumeDelivered.await()
+                emit(CloudRouteEvent.Action(tool = "playback", action = "resume", params = emptyMap(), turnId = testWireId))
+            },
+            hostPlaying = true,
+        )
+        val sink = deps.sink()
+
+        val turn = async { sink.routeToCloud("go back", playbackContext, admitted = testWireId).feedback }
+        runCurrent()
+        assertTrue(
+            "the estimate seek must have run (calls=${deps.playback.calls})",
+            deps.playback.calls.contains("seekTo:1170"),
+        )
+        assertTrue("precondition: the turn's own pause is held", !deps.host.playing)
+        // THE PAUSE LASTS PAST THE CAP, then the server's resume ends it.
+        advanceTimeBy(250)
+        runCurrent()
+        deps.wallClockMs = 130_000L
+        advanceTimeBy(130_000)
+        runCurrent()
+        resumeDelivered.complete(Unit)
+        advanceTimeBy(0)
+        runCurrent()
+        assertTrue("precondition: the turn issued a resume (calls=${deps.playback.calls})", deps.playback.calls.contains("resume"))
+        // Convergence 40 s after the RESUME, inside the cap that now runs from that release.
+        whenever(fingerprint.matchedReferenceTime(1_170_000)).thenReturn(1_115.0)
+        deps.host.playing = true
+        deps.wallClockMs = 175_000L
+        advanceTimeBy(40_000)
+        runCurrent()
+        mappingVersion.value = 1L
+        advanceTimeBy(500)
+        runCurrent()
+
+        assertEquals(
+            "the server resume's release must anchor the cap (calls=${deps.playback.calls})",
+            listOf("seekTo:1170", "seekTo:1185"),
+            deps.playback.calls.filter { it.startsWith("seekTo:") },
+        )
+        turn.cancel()
+    }
+
+    @Test
+    fun `an in-flight frame mutation completes before the successor's transfer stop, never after`() = runTest {
+        // OWNERSHIP-SERIALIZED MUTATION: the predecessor's frame mutation runs inside the turn
+        // mutex, so the successor's transfer stop cannot land in the middle of it -- a stop that
+        // interrupts a half-submitted frame would leave the player between states. The case parks
+        // the predecessor INSIDE its frame mutation and lets the successor arrive; the stop must
+        // wait for the mutation to complete.
+        val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val playEntered = CompletableDeferred<Unit>()
+        val releasePlay = java.util.concurrent.CountDownLatch(1)
+        whenever(player.play()).thenAnswer {
+            order.add("play")
+            playEntered.complete(Unit)
+            // Park INSIDE the mutation, the way a slow player would.
+            releasePlay.await()
+            Unit
+        }
+        whenever(player.stop()).thenAnswer {
+            order.add("stop")
+            Unit
+        }
+        val firstTurnConnected = CompletableDeferred<Unit>()
+        val frame = CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2))
+        val routeFor = { list: List<CloudRouteEvent> -> kotlinx.coroutines.flow.flow { list.forEach { emit(it) } } }
+        var routeCall = 0
+        val deps = TestDeps(
+            audioPlayer = player,
+            routeInvoker = { _ ->
+                if (routeCall++ == 0) {
+                    kotlinx.coroutines.flow.flow {
+                        emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                        firstTurnConnected.complete(Unit)
+                        kotlinx.coroutines.yield()
+                        emit(frame)
+                        kotlinx.coroutines.awaitCancellation()
+                    }
+                } else {
+                    routeFor(
+                        listOf(
+                            CloudRouteEvent.Connected("pcm_s16le@24k"),
+                            CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(3, 4)),
+                            CloudRouteEvent.Done(1, 1),
+                        ),
+                    )
+                }
+            },
+        )
+        val sink = deps.sink()
+
+        val aError = CompletableDeferred<Throwable?>()
+        val turnA = launch(kotlinx.coroutines.Dispatchers.Default) {
+            aError.complete(
+                runCatching {
+                    sink.routeToCloud("first question", playbackContext, admitted = testWireId)
+                }.exceptionOrNull(),
+            )
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(5_000) { firstTurnConnected.await() }
+                kotlinx.coroutines.withTimeout(5_000) { playEntered.await() }
+            }
+        }
+
+        // The successor transfers while the predecessor is parked inside its frame mutation.
+        val turnB = launch(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                sink.routeToCloud("second question", playbackContext, admitted = testWireId)
+            }
+        }
+        releasePlay.countDown()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(10_000) {
+                    turnB.join()
+                    turnA.cancel()
+                    turnA.join()
+                }
+            }
+        }
+        aError.await()?.let { if (it !is kotlinx.coroutines.CancellationException) throw it }
+
+        val mutationOrder = order.toList()
+        assertTrue(
+            "expected the predecessor's play to complete BEFORE any stop, got: " + mutationOrder,
+            mutationOrder.indexOf("play") != -1 &&
+                (mutationOrder.indexOf("stop") == -1 || mutationOrder.indexOf("play") < mutationOrder.indexOf("stop")),
+        )
     }
 }

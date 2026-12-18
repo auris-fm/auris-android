@@ -285,7 +285,7 @@ class ModelDownloadController @Inject constructor(
         } else {
             // A refused schedule is not a download. Saying nothing is right — the user did
             // nothing wrong and Settings shows no error — but leaving a Downloading behind is
-            // not: no job owns it, so the "Getting voice ready . N%" line would wait forever
+            // not: no job owns it, so the "Getting voice ready · N%" line would wait forever
             // with nothing to retry. Fall back to the state the next foreground schedules
             // from, and log the refusal.
             if (_state.value is ModelDownloadState.Downloading) {

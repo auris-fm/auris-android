@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
@@ -187,18 +188,11 @@ class ModelDownloadControllerTest {
 
     @Test
     fun `a refused schedule leaves no downloading state behind`() = runTest {
-        // The path Merlin hit: the job ran (so the state says Downloading), then the platform
-        // stopped it and the follow-up schedule was REFUSED — the refusal branch only logged.
-        // Nothing then owns the download, yet the line keeps reporting it.
-        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
-        c.onAppForegrounded()
-        advanceUntilIdle()
-        assertTrue("the first schedule starts a download: ${c.state.value}", c.state.value is ModelDownloadState.Downloading)
-
-        // The job ends (stopped by the platform) and its replacement is refused. A refused
-        // schedule is not a download: the state must not keep saying Downloading.
+        // The job ran, so the state says Downloading; the platform then stops it and the
+        // follow-up schedule is refused. A refused schedule is not a download: nothing owns
+        // it, so the state must not keep reporting one.
         val refused = mock<JobScheduler> {
-            on { schedule(org.mockito.kotlin.any()) } doReturn JobScheduler.RESULT_FAILURE
+            on { schedule(any()) } doReturn JobScheduler.RESULT_FAILURE
             on { getPendingJob(ModelDownloadController.JOB_ID) } doReturn null
         }
         val refusedController = ModelDownloadController(

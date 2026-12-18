@@ -613,5 +613,4 @@ class EngineHandoverReleaseTest {
             bargeIn.unclaimedReleases.size,
         )
     }
-}
-
+}}

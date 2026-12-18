@@ -356,7 +356,12 @@ class FingerprintTimingManager @Inject constructor(
                     fingerprintSource(episodeUuid, source = "cloud", reason = "refetch", status = "ok")
                     return resolved(refetched.payload)
                 }
-                fingerprintSource(episodeUuid, source = "fallback", reason = "refetch-failed", status = "no-reference")
+                fingerprintSource(
+                    episodeUuid,
+                    source = "fallback",
+                    reason = "refetch-" + ((refetched as? CloudFingerprintReferenceFetcher.Fetch.Unavailable)?.reason ?: "no-reference"),
+                    status = "no-reference",
+                )
             }
 
             is CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {

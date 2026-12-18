@@ -193,6 +193,52 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
     }
 
+    /** The budget that actually fires is the CALL timeout: it must be reported as `timeout`,
+     *  not as a generic I/O failure, or the staging question stays unanswered. */
+    @Test
+    fun `a fetch the budget cancels logs reason timeout`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+        server.start()
+        val auth = MockWebServer()
+        // A verified token needs the account exchange to answer; the fetch path is what is
+        // under test, so the exchange mints a token that never expires.
+        auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"access_token":"access-1","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+        }
+        auth.start()
+        val fetcher = CloudFingerprintReferenceFetcher(
+            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
+                clientProvider = {
+                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
+                },
+                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
+                    override fun credential(): String = "session"
+                },
+            ),
+            client = okhttp3.OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build(),
+            fetchBudgetMs = 300L,
+        )
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            val outcome = kotlinx.coroutines.runBlocking {
+                fetcher.fetchReference(server.url("/").toString().trimEnd('/'), "ep_timeout", "pod_1", null)
+            }
+            assertEquals(
+                "the budget fires as a call timeout: $outcome",
+                "timeout",
+                (outcome as CloudFingerprintReferenceFetcher.Fetch.Unavailable).reason,
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+            server.shutdown()
+            auth.shutdown()
+        }
+    }
+
     /** Minimal tree that records the formatted message of every logged line. */
     private class RecordingLogTree : timber.log.Timber.Tree() {
         val lines = mutableListOf<String>()

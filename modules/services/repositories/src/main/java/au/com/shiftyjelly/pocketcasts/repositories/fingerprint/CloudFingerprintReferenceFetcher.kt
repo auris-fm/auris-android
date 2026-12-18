@@ -207,7 +207,9 @@ class CloudFingerprintReferenceFetcher(
                     }
                 }
             }
-        } catch (e: java.net.SocketTimeoutException) {
+        } catch (e: java.io.InterruptedIOException) {
+            // The budget is an OkHttp CALL timeout, which fires as InterruptedIOException("timeout")
+            // -- SocketTimeoutException (the 10 s connect timeout) is a subclass of it.
             Timber.w(e, "CloudFingerprintReferenceFetcher: fetch timed out for $episodeUuid")
             deadAttempt("timeout")
         } catch (e: IOException) {

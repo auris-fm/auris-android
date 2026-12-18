@@ -68,11 +68,17 @@ check yes "debugKey holds the repo debug keystore" \
 # working on a machine without the staging key.
 check yes "staging signing is resolved only for :app" \
   "$(has 'val stagingSigning = if (path == ":app")')"
-check yes "the guard is limited to :app" \
-  "$(has 'if (path == ":app") {')"
+# Resolved ONCE: the signing config and the guard both read the same value. A second
+# `resolveStagingSigning` call would read the properties file twice and could disagree with
+# itself if the file changes mid-configuration.
+RESOLVES="$(grep -c 'resolveStagingSigning(rootProject, project)' build.gradle.kts)"
+check yes "the staging signing is resolved exactly once" \
+  "$([ "$RESOLVES" -eq 1 ] && echo yes || echo no)"
 APP_GUARDS="$(grep -c 'path == ":app"' build.gradle.kts)"
-check yes "exactly two :app guards, one per concern" \
+check yes "one :app gate for the resolution, one for the guard task" \
   "$([ "$APP_GUARDS" -eq 2 ] && echo yes || echo no)"
+check yes "the guard reads the shared value, not a fresh lookup" \
+  "$(has 'val stagingKeySupplied = stagingSigning != null')"
 
 # --- 6. No key material in the build file ------------------------------------
 check no "build.gradle.kts carries no keystore password literal" \

@@ -251,6 +251,19 @@ subprojects {
 
     val canSignRelease = project.property("canSignRelease") == true
 
+    // The staging app is signed with the real staging key, so a build can install over an
+    // existing `fm.auris.debug` and keep its data. The key is never in the repo: the properties
+    // file path comes from `stagingSigningProperties`, set in `~/.gradle/gradle.properties` for a
+    // developer machine. Packaging the debug APK without it fails (see the guard) instead of
+    // producing a debug-key APK that Android refuses to install over the staging one.
+    //
+    // Only `:app` produces the staging app. The other app modules (wear, automotive, tv) build
+    // against their own ids and keep the plain debug key, so they build on a machine without it.
+    //
+    // Resolved once here: the configuration cache forbids reaching for `project` while a task
+    // runs, so the guard captures this value rather than looking it up again.
+    val stagingSigning = if (path == ":app") resolveStagingSigning(rootProject, project) else null
+
     plugins.withType<BasePlugin>().configureEach {
         configure<CommonExtension> {
             compileSdk = project.property("compileSdkVersion") as Int
@@ -309,18 +322,6 @@ subprojects {
                 // Fixes issue running './gradlew connectedDebugAndroidTest' with clashing testing libraries.
                 "**/attach_hotspot_windows.dll",
             )
-
-            // The staging app is signed with the real staging key, so a build can install over
-            // an existing `fm.auris.debug` and keep its data. The key is never in the repo: the
-            // properties file path comes from `stagingSigningProperties`, set in
-            // `~/.gradle/gradle.properties` for a developer machine. Packaging the debug APK
-            // without it fails (see the check below) instead of producing a debug-key APK that
-            // Android refuses to install over the staging one.
-            //
-            // Only `:app` produces the staging app. The other app modules (wear, automotive, tv)
-            // build against their own ids and keep the plain debug key, so they build on a
-            // machine without the staging key.
-            val stagingSigning = if (path == ":app") resolveStagingSigning(rootProject, project) else null
 
             signingConfigs {
                 // The plain debug key, kept under its own name so a build type that must NOT
@@ -432,11 +433,8 @@ subprojects {
         // The check runs when the task EXECUTES, not while the project configures: CI runs
         // `testDebugUnitTest` with no key, and failing at configuration would break every build
         // there. CI never packages a debug APK, so it never reaches this.
-        // Resolved at configuration time because the configuration cache forbids reaching for
-        // `project` while the task runs. The same resolution the signing config above uses: only
-        // `:app` produces the staging app.
         if (path == ":app") {
-            val stagingKeySupplied = resolveStagingSigning(rootProject, project) != null
+            val stagingKeySupplied = stagingSigning != null
             tasks.matching { it.name == "packageDebug" }.configureEach {
                 doFirst {
                     check(stagingKeySupplied) {

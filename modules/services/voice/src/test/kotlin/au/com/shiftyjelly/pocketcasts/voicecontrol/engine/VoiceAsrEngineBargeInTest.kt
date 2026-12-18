@@ -69,11 +69,27 @@ class VoiceAsrEngineBargeInTest {
     private class RecordingBargeIn : CloudAnswerBargeIn {
         val asked = CompletableDeferred<Unit>()
         var calls = 0
+        var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
+        val claimedIds = mutableListOf<java.util.UUID?>()
+        var handoverWaiting = false
         override suspend fun stopForSpeechOnset(): Boolean {
             calls += 1
             asked.complete(Unit)
             return false
         }
+
+                override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
+        }
+
+override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+            claimedCount += 1
+            claimedIds += captureId
+            return handoverWaiting
+        }
+
+        override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {}
     }
 
     /** The reference PCM the device is currently playing (a deterministic pseudo-noise answer). */

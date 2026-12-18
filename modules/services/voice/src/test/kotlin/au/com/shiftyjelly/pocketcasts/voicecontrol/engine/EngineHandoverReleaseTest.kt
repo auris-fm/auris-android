@@ -1,0 +1,655 @@
+package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
+
+import android.content.Context
+import android.media.AudioManager
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
+import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
+import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
+import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason
+import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+
+/**
+ * The engine's ONE per-utterance end is where a barge-in handed-over hold is released when the
+ * utterance ends WITHOUT a cloud dispatch (handled locally, rejected, or discarded): the sink
+ * owner-checks, so this is a no-op unless a hold is actually waiting, and a cloud turn's hold is
+ * never touched (voice-intents.md, "A barge-in takes over the hold"; single coordinator release point).
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class EngineHandoverReleaseTest {
+
+    private companion object {
+        val REASON = RejectionReason.TooShort
+    }
+
+    @get:Rule
+    val mainCoroutineRule = MainCoroutineRule()
+
+    private class RecordingBargeIn : CloudAnswerBargeIn {
+        var stopCalls = 0
+        var releases = 0
+        var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
+        val claimedIds = mutableListOf<java.util.UUID?>()
+        var handoverWaiting = false
+        /** When false, the claim attempt itself is refused (no waiting handover at the sink). */
+        var claimAccepted = true
+        var handoversRemaining = Int.MAX_VALUE
+        override suspend fun stopForSpeechOnset(): Boolean {
+            stopCalls += 1
+            if (handoverWaiting && handoversRemaining > 0) {
+                handoversRemaining -= 1
+                return true
+            }
+            return false
+        }
+
+        override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
+        }
+
+        override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+            claimedCount += 1
+            claimedIds += captureId
+            return claimAccepted
+        }
+
+        override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
+            releases += 1
+        }
+    }
+
+    /** Shared harness: the segmenter emits [events]; the fake barge-in reports a handover at
+     *  onset when [handsOver]; the recognizer places [intent]. */
+    private suspend fun TestScope.harness(
+        bargeIn: RecordingBargeIn,
+        events: kotlinx.coroutines.flow.Flow<VoiceSegmenterResult>,
+        intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?,
+        handsOver: Boolean = true,
+        intents: List<au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?>? = null,
+        onIntent: (au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent, VoiceAsrEngine.InvocationToken?, String?) -> Unit = { _, _, _ -> },
+    ): VoiceAsrEngine {
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        val intentList = intents
+        val intentIndex = java.util.concurrent.atomic.AtomicInteger(0)
+        val recognizer = object : VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult = VoiceRecognizeResult(
+                intent = intentList?.getOrNull(intentIndex.getAndIncrement()) ?: intent,
+                diagnostic = null,
+            )
+
+            override fun release() {}
+        }
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(events)
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "noise words", detectedLanguage = "en"),
+        )
+        // A REAL admission, so the dispatch carries an InvocationToken (the claim's vehicle).
+        val segmentObserver = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
+        whenever(
+            segmentObserver.speechStartedAdmitting(
+                any(), any(), any(), any(), any(),
+            ),
+        ).thenAnswer {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
+                context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
+                    java.util.UUID.randomUUID(),
+                    captureSession = 1L,
+                    routeClass = "Speaker",
+                    issuedAuthority = null,
+                    asrModel = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
+                    wakeRequired = false,
+                ),
+                initialToken = null,
+                selectedMaxClipBytes = 1L shl 20,
+                selectedMaxMetadataBytes = 4096,
+            )
+        }
+        gracePeriodSignal.onWakeWordDetected()
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = segmentObserver,
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = onIntent,
+        )
+        return engine
+    }
+
+    private fun startedCapture(): VoiceSegmenterResult.SpeechStarted = VoiceSegmenterResult.SpeechStarted(startedAtMs = 5_000_000L)
+
+    private fun endedCapture(): VoiceSegmenterResult.SpeechEnded = VoiceSegmenterResult.SpeechEnded(
+        listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+        speechOnsetSample = 0,
+        speechEndSample = 48_000,
+        captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+        segmentEndStreamPosition = 48_000,
+    )
+
+    /** The release is bound to the capture whose onset handed the
+     *  hold over: a SECOND capture's local end must not release it again. */
+    @Test
+    fun `another capture's local end does not release the handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                endedCapture(),
+                startedCapture(),
+                endedCapture(),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertTrue("both captures were recognised", bargeIn.stopCalls >= 1)
+        assertEquals(
+            "only the interrupted capture's end releases the handed-over hold",
+            1,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
+    /** ONE handover, ONE capture: another capture's cloud dispatch
+     *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
+    @Test
+    fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // Capture 1 (the retained one) ends with a LOCAL command (a null intent would cloud-
+        // escalate, which IS a cloud dispatch); capture 2 dispatches to the cloud.
+        val localSkip = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.Playback.SeekRelative(
+            deltaSeconds = 30,
+            direction = "forward",
+        )
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                endedCapture(),
+                startedCapture(),
+                endedCapture(),
+            ),
+            intent = null,
+            intents = listOf(localSkip, cloudRoute),
+        )
+        advanceUntilIdle()
+        assertTrue("the first capture barge-ins", bargeIn.stopCalls >= 1)
+        assertEquals(
+            "a later capture's cloud dispatch must not claim the hold",
+            0,
+            bargeIn.claimedCount,
+        )
+        engine.stop()
+    }
+
+    /** The retained capture is still in flight when ANOTHER capture is
+     *  rejected: that rejection must not release the retained capture's hold. */
+    @Test
+    fun `another capture's rejection leaves the retained capture's hold in place`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                startedCapture(),
+                VoiceSegmenterResult.Rejected(REASON),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertEquals(
+            "a capture that is not the handover's must not release the hold",
+            0,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
+    /** A capture the segmenter REJECTS (too short / timeout) never
+     *  reaches transcribeSegment: its end must still release a handed-over hold. */
+    @Test
+    fun `a rejected capture releases a handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        bargeIn.handoverWaiting = true
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                VoiceSegmenterResult.Rejected(REASON),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertTrue(
+            "a rejected capture's end releases the handed-over hold (releases=${bargeIn.releases})",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+
+    /** stop() mid-capture: the capture never reaches its end, so the
+     *  engine releases the handed-over hold at stop. */
+    @Test
+    fun `an engine stop mid-capture releases a handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        bargeIn.handoverWaiting = true
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = null,
+        )
+        advanceUntilIdle()
+        engine.stop()
+        advanceUntilIdle()
+        assertTrue(
+            "stopping mid-capture releases the handed-over hold (releases=${bargeIn.releases})",
+            bargeIn.releases >= 1,
+        )
+    }
+
+    @Test
+    fun `a discarded utterance after a refused interrupt releases a handed-over hold once`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        // The router places NOTHING: the utterance ends without a dispatch (discarded).
+        val recognizer = object : VoiceRecognizer {
+            var recognizeCalls = 0
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult {
+                recognizeCalls += 1
+                return VoiceRecognizeResult(
+                    intent = null,
+                    diagnostic = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic(
+                    modelRelease = null, quant = null, inputFormat = null,
+                    sourceLanguage = "en", translationKind = "none",
+                    classifierLabel = null,
+                    finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
+                    failedStage = null,
+                    reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_NO_MATCH,
+                    stageLatencyMs = emptyMap(),
+                    totalLatencyMs = 1,
+                    requestId = "test-request",
+                    )
+                )
+            }
+
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(startedCapture(), endedCapture()),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "noise words", detectedLanguage = "en"),
+        )
+
+        gracePeriodSignal.onWakeWordDetected()
+
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "an utterance that ends without a dispatch must release a handed-over hold at the engine's per-utterance end",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+
+    /** The retained utterance is a LOCAL command ("skip 30 seconds"): the
+     *  command dispatches to the app's handler, the capture ends WITHOUT a cloud turn, and the
+     *  handed-over hold is released at the capture's end -- never kept waiting. */
+    @Test
+    fun `a local skip command's capture end releases a handed-over hold once`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        // The router places a LOCAL playback command: handled by the app, no cloud turn.
+        val recognizer = object : VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult = VoiceRecognizeResult(
+                intent = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.Playback.SeekRelative(
+                    deltaSeconds = 30,
+                    direction = "forward",
+                ),
+                diagnostic = null,
+            )
+
+            override fun release() {}
+        }
+
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(
+            flowOf(startedCapture(), endedCapture()),
+        )
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "skip forward thirty seconds", detectedLanguage = "en"),
+        )
+
+        gracePeriodSignal.onWakeWordDetected()
+
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+
+        assertTrue(
+            "a locally handled command's capture end must release the handed-over hold",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+    /** A claim whose dispatch is REFUSED before it registers is not
+     *  stranded: the claimed capture's invocation settlement releases it. */
+    @Test
+    fun `a refused cloud dispatch releases the claimed hold at the invocation's settlement`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // The dispatch refuses before running anything: the handler throws instead of routing.
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { intent, _, _ ->
+                if (intent is au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute) {
+                    throw IllegalStateException("dispatch refused before registration")
+                }
+            },
+        )
+        advanceUntilIdle()
+        assertTrue("the retained capture's dispatch claimed the hold", bargeIn.claimedCount >= 1)
+        assertEquals(
+            "the claim's settlement releases the unclaimed handover for the claimed capture",
+            1,
+            bargeIn.unclaimedReleases.size,
+        )
+        engine.stop()
+    }
+
+    /** The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
+     *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
+     *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */
+    @Test
+    fun `an invocation settled without a registration releases the claimed hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        val token = kotlinx.coroutines.CompletableDeferred<VoiceAsrEngine.InvocationToken?>()
+        // The handler refuses WITHOUT executing: it records its token and returns (the
+        // dispatcher then settles the invocation, as its finally does in production).
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, t, _ -> token.complete(t) },
+        )
+        advanceUntilIdle()
+        val settled = token.await()
+        assertTrue("the dispatch carried a token and claimed the hold", settled != null && bargeIn.claimedCount >= 1)
+        engine.settleInvocation(settled!!)
+        advanceUntilIdle()
+        assertEquals(
+            "the settlement releases the unclaimed handover exactly once",
+            listOf(settled.captureId),
+            bargeIn.unclaimedReleases,
+        )
+        engine.stop()
+    }
+    /** A claim made by an invocation a STOP abandons is not stranded: stop finalizes every
+     *  open invocation, and that finalization releases the hold the abandoned claim made. */
+    @Test
+    fun `a stop abandoning the claimed capture's invocation releases the claimed hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // The capture stays open (the dispatch never registers a turn), then the engine stops.
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+        assertTrue("the dispatch claimed the waiting handover", bargeIn.claimedCount >= 1)
+        engine.stop()
+        advanceUntilIdle()
+        assertEquals(
+            "the abandoned invocation's finalization releases the claimed hold exactly once",
+            1,
+            bargeIn.unclaimedReleases.size,
+        )
+    }
+    /** A REFUSED claim (no waiting handover -- a release or supersession got there first)
+     *  records no invocation token: the settlement then has nothing to release, and a real
+     *  pending claim's ledger entry cannot be overwritten. */
+    @Test
+    fun `a refused claim records no token and the settlement releases nothing`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true; it.claimAccepted = false }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        var settledToken: VoiceAsrEngine.InvocationToken? = null
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, token, _ -> settledToken = token },
+        )
+        advanceUntilIdle()
+        assertTrue("the dispatch attempted the claim", bargeIn.claimedCount >= 1)
+        assertTrue("the claim was refused", !bargeIn.claimAccepted)
+        val token = settledToken ?: error("the dispatch carried no token")
+        engine.settleInvocation(token)
+        advanceUntilIdle()
+        assertEquals(
+            "the refused claim's settlement releases nothing",
+            0,
+            bargeIn.unclaimedReleases.size,
+        )
+        engine.stop()
+        advanceUntilIdle()
+    }
+}

@@ -56,13 +56,13 @@
         <meta-data android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
-        <!-- Main activity. Uses standard launch mode as if you go into a episode list and then exit the app, then open using recents the back button was broken. Also when on the updates tab if you click a notification and then you have to back twice. -->
         <activity
                 android:name=".ui.GuidedTryActivity"
                 android:exported="false"
                 android:theme="@style/Theme.Auris.GuidedTry"
                 android:windowSoftInputMode="adjustResize"/>
 
+        <!-- Main activity. Uses standard launch mode as if you go into a episode list and then exit the app, then open using recents the back button was broken. Also when on the updates tab if you click a notification and then you have to back twice. -->
         <activity
                 android:name=".ui.MainActivity"
                 android:configChanges="screenSize|smallestScreenSize|screenLayout"

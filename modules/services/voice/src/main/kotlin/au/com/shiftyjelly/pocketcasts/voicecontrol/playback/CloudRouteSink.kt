@@ -378,6 +378,10 @@ class CloudRouteSink internal constructor(
      *  turn's end must not resume, and the cap clock stays stopped until playback can run. */
     private var serverPausedOverHold = false
 
+    /** TEST SEAM: when set, a turn parks on it after registration and before its hold
+     *  decision, so a test can cancel inside the registration-to-commitment window. */
+    @JvmField internal var preCommitmentGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     /** The command revision in force when this turn chain took the pause. */
     private var pauseCommandRevision: Long = 0L
 
@@ -942,6 +946,10 @@ class CloudRouteSink internal constructor(
             coroutineScope {
             launch {
                 try {
+                    // TEST SEAM: parks the turn after its registration (the handover adoption)
+                    // and before the hold decision, widening the cancel window a test can
+                    // land in deterministically. Always null in production.
+                    preCommitmentGate?.await()
                     turnMutex.withLock {
                         // THE COMMITMENT ADOPTS AN OWNED HANDOVER: the registration bound the
                         // claim to this turn, so only THIS turn's hold decision reaches it. The
@@ -966,6 +974,11 @@ class CloudRouteSink internal constructor(
                             // to another episode ends the hold as a no-op).
                             playerAutoPaused = true
                             heldEpisodeId = context.episodeId?.takeIf { it.isNotEmpty() }
+                            // One hold, one suppression: a server `pause` from an EARLIER turn (a
+                            // turn with no hold of its own) must not leak into THIS turn's restore
+                            // -- it would keep the episode paused after a normal answer. A hold THIS
+                            // turn takes starts its own ownership of the release.
+                            serverPausedOverHold = false
                             // A pause that never returns must not swallow the answer: past the
                             // deadline the turn proceeds and the answer plays -- losing the answer
                             // is worse than playing it over a not-yet-paused episode. The hold
@@ -1352,23 +1365,6 @@ class CloudRouteSink internal constructor(
             Trace.record(Event(Kind.Turn, Reason.TurnRetired, Source.Cloud, generation = diagnosticOrigin, owner = myId, requestId = diagnosticRequestId, errorCode = "exception"))
             throw failure
         } finally {
-            // A dispatch that CLAIMED the handed-over hold and died BEFORE its commitment (the
-            // hold decision never adopted it) releases it here: every pre-commitment exit --
-            // claim refusal, prepare failure, transport failure, cancellation -- gives the
-            // player back exactly once, so a failed dispatch cannot strand the episode paused.
-            turnMutex.withLock {
-                // ONLY THIS TURN'S CLAIM (voice-intents.md, "A barge-in takes over the hold"): a
-                // cancelled predecessor, or a terminal that lands while the successor is between
-                // claim and commitment, must not release the successor's hold -- that is the
-                // resume-between-answers blip. A claim THIS registration adopted and never
-                // carried to commitment (admission refusal, prepare failure, transport throw,
-                // cancellation) releases here, exactly once.
-                val ho = handover
-                if (ho is HandoverState.Owned && ho.turnId == myId) {
-                    handover = null
-                    restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
-                }
-            }
             // Any exit path — normal return, upstream cancellation, timeouts,
             // unexpected throws — must not leave playback paused silently.
             // NonCancellable: the resume path itself suspends (play-queue loads),
@@ -1380,6 +1376,26 @@ class CloudRouteSink internal constructor(
             // its own registration as it goes.
             try {
                 withContext(NonCancellable) {
+                    // A dispatch that CLAIMED the handed-over hold and died BEFORE its commitment
+                    // (the hold decision never adopted it) releases it here: every pre-commitment
+                    // exit -- claim refusal, prepare failure, transport failure, cancellation --
+                    // gives the player back exactly once, so a failed dispatch cannot strand the
+                    // episode paused. Inside the NonCancellable section: a cancelled turn's first
+                    // suspending call would otherwise throw and skip this release AND the cleanup
+                    // below, leaving a handover turn's restore half-done.
+                    turnMutex.withLock {
+                        // ONLY THIS TURN'S CLAIM (voice-intents.md, "A barge-in takes over the hold"): a
+                        // cancelled predecessor, or a terminal that lands while the successor is between
+                        // claim and commitment, must not release the successor's hold -- that is the
+                        // resume-between-answers blip. A claim THIS registration adopted and never
+                        // carried to commitment (admission refusal, prepare failure, transport throw,
+                        // cancellation) releases here, exactly once.
+                        val ho = handover
+                        if (ho is HandoverState.Owned && ho.turnId == myId) {
+                            handover = null
+                            restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
+                        }
+                    }
                     turnMutex.withLock {
                         if (activeTurnId == myId) {
                             // Stop cloud audio if it was playing but the turn ended abnormally
@@ -1706,17 +1722,19 @@ class CloudRouteSink internal constructor(
         }
     }
 
-    override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+    override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean =
         turnMutex.withLock {
-            if (handover !is HandoverState.Waiting) return@withLock false
-            // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
-            // over the hold"): a release for the retained capture that arrives while the dispatch
-            // is still in flight cannot hand the player back mid-answer. The NEXT REGISTRATION
-            // adopts the claim, and only that turn's exits release it or commit it.
-            handover = HandoverState.Claimed(captureId)
+            if (handover !is HandoverState.Waiting) {
+                false
+            } else {
+                // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
+                // over the hold"): a release for the retained capture that arrives while the dispatch
+                // is still in flight cannot hand the player back mid-answer. The NEXT REGISTRATION
+                // adopts the claim, and only that turn's exits release it or commit it.
+                handover = HandoverState.Claimed(captureId)
+                true
+            }
         }
-        return true
-    }
 
     override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
         turnMutex.withLock {

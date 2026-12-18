@@ -7878,6 +7878,44 @@ class CloudRouteSinkTest {
             deps.playback.calls.count { it.startsWith("resume") },
         )
     }
+    /** A server `pause` over a turn with NO hold (nothing was playing, so no hold was taken)
+     *  must not mark the sink for the NEXT turn: the stale suppression flag would eat the next
+     *  hold's normal release and strand the episode paused after a normal answer. */
+    @Test
+    fun `a server pause over a holdless turn does not eat a later hold's release`() = runTest {
+        val which = java.util.concurrent.atomic.AtomicInteger(0)
+        val deps = TestDeps(
+            events = kotlinx.coroutines.flow.flow {
+                if (which.getAndIncrement() == 0) {
+                    // Turn 1: no hold (the host is NOT playing), but the server still asks for a pause.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap(), turnId = testWireId))
+                    emit(CloudRouteEvent.Done(1, 1))
+                } else {
+                    // Turn 2: a normal held turn; its release must resume.
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+                    emit(CloudRouteEvent.Done(1, 1))
+                }
+            },
+            hostPlaying = false,
+        )
+        val sink = deps.sink()
+        sink.routeToCloud("question", playbackContext, admitted = testWireId)
+        assertEquals(
+            "the holdless turn itself resumes nothing",
+            0,
+            deps.playback.calls.count { it.startsWith("resume") },
+        )
+        // The user starts playback, then asks a follow-up: a fresh hold, released normally.
+        deps.host.playing = true
+        sink.routeToCloud("follow-up", playbackContext, admitted = testWireId)
+        assertEquals(
+            "the later hold's release resumes exactly once (a stale server-pause flag would eat it)",
+            1,
+            deps.playback.calls.count { it.startsWith("resume") },
+        )
+    }
 
     @Test
     fun `an in-flight frame mutation completes before the successor's transfer stop, never after`() = runTest {

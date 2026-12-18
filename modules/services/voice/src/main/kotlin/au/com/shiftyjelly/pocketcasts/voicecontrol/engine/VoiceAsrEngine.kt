@@ -300,8 +300,6 @@ class VoiceAsrEngine @Inject constructor(
      */
     internal class InvocationRecord(val token: InvocationToken) {
         val observations = mutableListOf<ExecutionOutcome>()
-
-        /** True when this invocation dispatched a cloud turn: that turn owns the hold's release. */
     }
 
     /** Open invocations awaiting finalization; guarded by [invocationLock]. */
@@ -789,8 +787,12 @@ class VoiceAsrEngine @Inject constructor(
         // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
         // its settlement can release an un-adopted claim.
         if (intent is VoiceIntent.CloudRoute && token != null && handoverOfPendingCapture) {
-            cloudAnswerBargeIn?.claimHandedOverHold(token.captureId)
-            handoverClaimTokenId.set(token.id)
+            // The token is recorded ONLY for a claim that happened: a refusal (no waiting handover
+            // -- a release or a supersession got there first) must leave the ledger alone, so it
+            // cannot overwrite a real pending claim's token and strand that claim at settlement.
+            if (cloudAnswerBargeIn?.claimHandedOverHold(token.captureId) == true) {
+                handoverClaimTokenId.set(token.id)
+            }
         }
         try {
             handler(intent, token, admittedId)

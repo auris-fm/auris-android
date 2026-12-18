@@ -60,6 +60,8 @@ class EngineHandoverReleaseTest {
         val unclaimedReleases = mutableListOf<java.util.UUID?>()
         val claimedIds = mutableListOf<java.util.UUID?>()
         var handoverWaiting = false
+        /** When false, the claim attempt itself is refused (no waiting handover at the sink). */
+        var claimAccepted = true
         var handoversRemaining = Int.MAX_VALUE
         override suspend fun stopForSpeechOnset(): Boolean {
             stopCalls += 1
@@ -77,7 +79,7 @@ class EngineHandoverReleaseTest {
         override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             claimedCount += 1
             claimedIds += captureId
-            return handoverWaiting
+            return claimAccepted
         }
 
         override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
@@ -613,4 +615,42 @@ class EngineHandoverReleaseTest {
             bargeIn.unclaimedReleases.size,
         )
     }
-}}
+    /** A REFUSED claim (no waiting handover -- a release or supersession got there first)
+     *  records no invocation token: the settlement then has nothing to release, and a real
+     *  pending claim's ledger entry cannot be overwritten. */
+    @Test
+    fun `a refused claim records no token and the settlement releases nothing`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true; it.claimAccepted = false }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        var settledToken: VoiceAsrEngine.InvocationToken? = null
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, token, _ -> settledToken = token },
+        )
+        advanceUntilIdle()
+        assertTrue("the dispatch attempted the claim", bargeIn.claimedCount >= 1)
+        assertTrue("the claim was refused", !bargeIn.claimAccepted)
+        val token = settledToken ?: error("the dispatch carried no token")
+        engine.settleInvocation(token)
+        advanceUntilIdle()
+        assertEquals(
+            "the refused claim's settlement releases nothing",
+            0,
+            bargeIn.unclaimedReleases.size,
+        )
+        engine.stop()
+        advanceUntilIdle()
+    }
+}
+

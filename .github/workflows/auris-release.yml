@@ -49,6 +49,9 @@ jobs:
       # the link, so a regression there breaks the test steps and gates the release.
       - run: bash .buildkite/scripts/robolectric-home-link.test.sh
       - run: bash .buildkite/scripts/keystore-decode.test.sh
+      # A staging build must be signed with the staging key; the debug-key fallback is what
+      # produces an APK Android refuses to install over the staging app.
+      - run: bash .buildkite/scripts/staging-signing.test.sh
       # A review that produces no summary must fail rather than record a clean
       # round; run 49972159710 went green while posting nothing.
       - run: bash .github/scripts/claude-review-summary.test.sh

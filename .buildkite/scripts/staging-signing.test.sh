@@ -30,8 +30,11 @@ has() { grep -q "$1" build.gradle.kts && echo yes || echo no; }
 # --- 1. The staging properties are read from a Gradle property -----------------
 check yes "resolves the staging signing from -PstagingSigningProperties" \
   "$(has 'findProperty("stagingSigningProperties")')"
-check yes "reads the four signing properties" \
-  "$(has 'signingStagingKeyStorePassword')"
+# All four, one at a time: grepping one would pass with the other three dropped.
+for prop in signingStagingKeyStoreFile signingStagingKeyStorePassword \
+            signingStagingKeyAlias signingStagingKeyPassword; do
+    check yes "reads $prop" "$(has "$prop")"
+done
 check yes "checks the properties file exists" \
   "$(has 'which does not exist')"
 
@@ -48,6 +51,10 @@ check yes "the check is an execution action (doFirst)" \
   "$(awk '/it.name == "packageDebug"/{f=1} f && /doFirst/{print "yes"; exit} f && /^        \}/{exit}' build.gradle.kts | grep -q yes && echo yes || echo no)"
 check no "no flag gates the check" \
   "$(grep -q 'stagingBuild' build.gradle.kts && echo yes || echo no)"
+# The AAB signs with the same `debug` config as the APK, and this AGP version has no separate
+# sign task for it, so bundleDebug has to carry the guard too.
+check yes "the guard covers the debug bundle" \
+  "$(has 'it.name == "bundleDebug"')"
 
 # --- 4. debugProd signs with the plain debug key, never the staging key ------
 # debugProd talks to the production API while sharing `fm.auris.debug` with the staging

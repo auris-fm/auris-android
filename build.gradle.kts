@@ -435,7 +435,11 @@ subprojects {
         // there. CI never packages a debug APK, so it never reaches this.
         if (path == ":app") {
             val stagingKeySupplied = stagingSigning != null
-            tasks.matching { it.name == "packageDebug" }.configureEach {
+            // packageDebug writes the APK and bundleDebug the AAB, and each signs with the same
+            // `debug` config, so both need the guard: guarding only the APK would leave a bundle
+            // silently signed with the debug key. There is no separate sign task for an AAB in
+            // this AGP version -- bundleDebug does the signing itself.
+            tasks.matching { it.name == "packageDebug" || it.name == "bundleDebug" }.configureEach {
                 doFirst {
                     check(stagingKeySupplied) {
                         "the staging debug build needs the staging signing key: set " +

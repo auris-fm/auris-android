@@ -114,6 +114,61 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
     }
 
+    /** The source decision line the diagnostics read: every resolve must say which source
+     *  won -- cloud, or the transcript-sync fallback -- and why. */
+    @Test
+    fun `a skipped cloud fetch logs the fallback source decision`() = runBlocking {
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            // No credential, nothing stored: the fetch is skipped before any request leaves.
+            kotlinx.coroutines.runBlocking {
+                val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_skip", "pod_1")
+                assertNull(kept)
+            }
+            assertTrue(
+                "the skip must be logged as a fallback decision, with the reason",
+                logs.lines.any { it.startsWith("fingerprint source=fallback reason=no-token") },
+            )
+            assertTrue(
+                "the resolve must end with the cloud-unavailable fallback decision",
+                logs.lines.any { it.startsWith("fingerprint source=fallback reason=cloud-unavailable status=no-reference") },
+            )
+            assertTrue(
+                "no decision line may carry a token or URL",
+                logs.lines.none { it.contains("Bearer") || it.contains("https://") },
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+        }
+    }
+
+    @Test
+    fun `a kept stored reference logs the cloud source decision`() = runBlocking {
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            store.save("ep_src_keep", compactV3Payload(), "\"v1\"")
+            kotlinx.coroutines.runBlocking {
+                val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_keep", "pod_1")
+                assertNotNull(kept)
+            }
+            assertTrue(
+                logs.lines.any { it.startsWith("fingerprint source=cloud reason=revalidation-failed status=kept-stored") },
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+        }
+    }
+
+    /** Minimal tree that records the formatted message of every logged line. */
+    private class RecordingLogTree : timber.log.Timber.Tree() {
+        val lines = mutableListOf<String>()
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            lines.add(message)
+        }
+    }
+
     @Test
     fun `a stored reference in another format is not kept by a failed revalidation`() {
         kotlinx.coroutines.runBlocking {

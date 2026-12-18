@@ -338,12 +338,14 @@ class FingerprintTimingManager @Inject constructor(
             is CloudFingerprintReferenceFetcher.Fetch.Fresh -> {
                 cloudReferenceStore.save(episodeUuid, fetched.payload, fetched.etag)
                 Timber.d("FingerprintTimingManager: cloud reference loaded (${fetched.payload.size} bytes) for $episodeUuid")
+                Timber.i("fingerprint source=cloud reason=fetch status=ok")
                 return resolved(fetched.payload)
             }
 
             is CloudFingerprintReferenceFetcher.Fetch.NotModified -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: cloud reference revalidated (304) for $episodeUuid")
+                    Timber.i("fingerprint source=cloud reason=revalidated status=ok")
                     return resolved(stored.payload)
                 }
                 // 304 but the stored payload is missing or corrupt: one unconditional refetch.
@@ -351,16 +353,20 @@ class FingerprintTimingManager @Inject constructor(
                 if (refetched is CloudFingerprintReferenceFetcher.Fetch.Fresh) {
                     cloudReferenceStore.save(episodeUuid, refetched.payload, refetched.etag)
                     Timber.d("FingerprintTimingManager: cloud reference refetched (${refetched.payload.size} bytes) for $episodeUuid")
+                    Timber.i("fingerprint source=cloud reason=refetch status=ok")
                     return resolved(refetched.payload)
                 }
+                Timber.i("fingerprint source=fallback reason=refetch-failed status=no-reference")
             }
 
             CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: revalidation failed; keeping stored cloud reference for $episodeUuid")
+                    Timber.i("fingerprint source=cloud reason=revalidation-failed status=kept-stored")
                     return resolved(stored.payload)
                 }
                 // No refetch here: with nothing stored, offline / 404 / persistent 401 ends now.
+                Timber.i("fingerprint source=fallback reason=cloud-unavailable status=no-reference")
             }
         }
         Timber.d("FingerprintTimingManager: cloud reference unavailable for $episodeUuid")
@@ -1197,6 +1203,7 @@ class FingerprintTimingManager @Inject constructor(
             }
         } else {
             Timber.d("FingerprintTimingManager: cloud alignment off — no gateway URL (cutover inactive) for $episodeUuid")
+            Timber.i("fingerprint source=fallback reason=cloud-disabled status=skipped")
         }
 
         // Try loading cached reference from disk. A reference cached while streaming is still valid

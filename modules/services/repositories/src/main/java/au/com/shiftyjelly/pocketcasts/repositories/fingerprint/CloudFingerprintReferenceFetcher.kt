@@ -94,6 +94,7 @@ class CloudFingerprintReferenceFetcher(
         // FAIL CLOSED: no usable token means no request at all.
         val token = tokenProvider.currentToken() ?: run {
             Timber.d("CloudFingerprintReferenceFetcher: skipped fetch — no verified token for $episodeUuid")
+            Timber.i("fingerprint source=fallback reason=no-token status=skipped")
             return Fetch.Unavailable
         }
         val first = withContext(Dispatchers.IO) { fetchReferenceOnce(baseUrl, episodeUuid, podcastUuid, token, cachedEtag) }
@@ -105,6 +106,7 @@ class CloudFingerprintReferenceFetcher(
         tokenProvider.refreshToken()
         val replacement = tokenProvider.currentToken() ?: run {
             Timber.d("CloudFingerprintReferenceFetcher: skipped retry — no replacement token for $episodeUuid")
+            Timber.i("fingerprint source=fallback reason=no-replacement-token status=skipped")
             return Fetch.Unavailable
         }
         val second = withContext(Dispatchers.IO) { fetchReferenceOnce(baseUrl, episodeUuid, podcastUuid, replacement, cachedEtag) }

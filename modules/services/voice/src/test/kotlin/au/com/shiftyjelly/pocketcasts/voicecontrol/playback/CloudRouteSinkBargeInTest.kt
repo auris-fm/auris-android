@@ -50,6 +50,8 @@ private val playbackContext = PlaybackContext(
     clientPositionMs = 50_000L,
 )
 private const val FIRST_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964ff"
+
+private val RETAINED_CAPTURE_ID: java.util.UUID = java.util.UUID.fromString(FIRST_WIRE_ID)
 private const val SECOND_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fe"
 private const val THIRD_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fd"
 private const val FOURTH_WIRE_ID = "6f9619ff-8b86-d011-b42d-00c04fc964fc"
@@ -1719,10 +1721,93 @@ private class HangingPauseSink(
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
         }
-        sink.releaseHandedOverHold()
+        sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         assertEquals("one release for the handed-over hold", 1, resumes.get())
-        sink.releaseHandedOverHold()
+        sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         assertEquals("a second release is a no-op", 1, resumes.get())
+    }
+
+    /** (review round 3, amended ruling) A cloud dispatch CLAIMS the handed-over hold at its
+     *  entry; a release for the retained capture that arrives while the dispatch is still in
+     *  flight (commitment delayed past the capture's end) must NOT hand the player back
+     *  mid-answer. The committed turn releases at its own end. */
+    @Test
+    fun `a claimed dispatch whose commitment is delayed past the capture's end does not resume`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA)
+        withTimeout(10_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+            // The dispatch claims synchronously at its entry...
+            assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
+            // ...the retained capture's finally fires while the commitment is still pending...
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
+            assertEquals("no resume in between: the claimed dispatch owns the hold", 0, resumes.get())
+            // ...and the committed turn adopts the hold, releasing it at its own end.
+            sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID)
+        }
+        assertEquals("the committed turn releases the hold ONCE, at its end", 1, resumes.get())
+    }
+
+    /** (review round 3, amended ruling) A dispatch that dies BEFORE its commitment (claim
+     *  refused, prepare failed, transport threw) releases the hold it claimed, exactly once. */
+    @Test
+    fun `a dispatch refused before commitment releases the claimed hold once`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val player = mock<CloudAudioPlayer>()
+        whenever(player.audioWritten).thenReturn(true)
+        whenever(player.isPlaying).thenReturn(true)
+        whenever(player.playbackPositionMs()).thenReturn(50_000L)
+        whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Consumed)
+        val playbackSink = mock<VoicePlaybackSink>()
+        val resumes = java.util.concurrent.atomic.AtomicInteger()
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+        }
+        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+        }
+        val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
+        val interrupts = mutableListOf<Pair<String, Long?>>()
+        val order = Collections.synchronizedList(mutableListOf<String>())
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = kotlinx.coroutines.flow.emptyFlow(),
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
+        )
+        var dials = 0
+        val sink = deps.sinkWithFactory { _, _, _ ->
+            if (dials++ == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
+            else RecordingTransport(
+                kotlinx.coroutines.flow.flow {
+                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                    throw java.io.IOException("prepare failed before commitment")
+                },
+                authFrames, interrupts, order, interruptAccepted = true,
+            )
+        }
+        withTimeout(10_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+            assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
+            // The dispatch's transport dies before any commitment: the sink's own exit
+            // releases the claimed hold. The failure surfaces to the caller; the release
+            // happens in the sink's exit path either way.
+            runCatching { sink.routeToCloud("doomed follow-up", playbackContext, admitted = SECOND_WIRE_ID) }
+            assertEquals("the failed dispatch released the claimed hold", 1, resumes.get())
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
+            assertEquals("the engine's later release for the same capture is a no-op", 1, resumes.get())
+        }
     }
 
     /** (voice-intents.md, "A barge-in takes over the hold") A REFUSED interrupt still hands the hold over; the coordinator's release
@@ -1739,7 +1824,7 @@ private class HangingPauseSink(
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
         }
-        sink.releaseHandedOverHold()
+        sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         assertEquals("one release after the refused interrupt's handover", 1, resumes.get())
     }
 
@@ -1796,7 +1881,7 @@ private class HangingPauseSink(
             assertEquals("the interrupted turn releases NOTHING; the handover holds", 0, resumes.get())
             // The local command runs, THEN its utterance end releases the hold (the engine's
             // per-utterance release point calls releaseHandedOverHold on the sink).
-            sink.releaseHandedOverHold()
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         }
         assertEquals("one release for the handed-over hold, after the local command", 1, resumes.get())
     }
@@ -1815,7 +1900,7 @@ private class HangingPauseSink(
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             // The utterance is discarded as noise; the engine's release point fires.
-            sink.releaseHandedOverHold()
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         }
         assertEquals("the playing episode resumes exactly once", 1, resumes.get())
     }

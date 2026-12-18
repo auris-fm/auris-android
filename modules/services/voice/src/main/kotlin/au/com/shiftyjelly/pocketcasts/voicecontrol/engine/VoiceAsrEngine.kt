@@ -237,6 +237,16 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
+    /**
+     * THE HANDOVER'S CAPTURE BINDING (voice-intents.md, "A barge-in takes over the hold").
+     * [captureSeq] increments at every SpeechStarted; a TRUE barge-in onset stamps
+     * [handoverCaptureSeq] with the capture it interrupted. Only THAT capture's end releases the
+     * handed-over hold: another segment's local end, and another capture's dispatch, leave it
+     * waiting for the retained capture.
+     */
+    private var captureSeq: Long = 0L
+    private var handoverCaptureSeq: Long? = null
+
     /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
      *  raised the event (and stamped it) on the audio thread, so the value is the physical
      *  onset even if a previous segment's recognition delays this event's processing. */
@@ -245,6 +255,9 @@ class VoiceAsrEngine @Inject constructor(
 
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
+
+    /** The no-reader onset job: tracked so the capture's release waits for its verdict. */
+    private var bargeInOnsetJob: kotlinx.coroutines.Job? = null
 
     private var backend: AsrBackend? = null
 
@@ -387,6 +400,8 @@ class VoiceAsrEngine @Inject constructor(
                             // render time: an utterance whose speech started at or before the
                             // failure's render is the late tail; later speech submits.
                             utteranceSpeechOnsetMs = result.startedAtMs
+                            // A new capture begins: the handover binding is per capture.
+                            captureSeq += 1L
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -412,7 +427,10 @@ class VoiceAsrEngine @Inject constructor(
                                     // EVERY route — wired, Bluetooth and USB routes carry echo
                                     // too; only the anchored delay window differs (the route's
                                     // reported output latency, re-read every window).
-                                    val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
+                                    val bargeInJob = scope.launch {
+                                        if (bargeIn.stopForSpeechOnset()) handoverCaptureSeq = captureSeq
+                                    }
+                                    bargeInOnsetJob = bargeInJob
                                     unfinished.add(bargeInJob)
                                     bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
                                 } else {
@@ -428,7 +446,9 @@ class VoiceAsrEngine @Inject constructor(
                                         outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
                                     val bargeInJob = scope.launch {
-                                        if (gate.isAcceptedSpeech()) bargeIn.stopForSpeechOnset()
+                                        if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset()) {
+                                            handoverCaptureSeq = captureSeq
+                                        }
                                     }
                                     unfinished.add(bargeInJob)
                                     bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
@@ -611,6 +631,12 @@ class VoiceAsrEngine @Inject constructor(
                             Timber.w("[VoicePipeline] vad rejected - %s", result.reason)
                             segmentObserver.cancelled(openContext, result.reason.name)
                             openContext = null
+                            // THE CAPTURE ENDED WITHOUT transcribeSegment (too short, timeout):
+                            // if the barge-in handed the hold to THIS capture, its end still
+                            // releases it -- a rejected capture must not strand the pause. The
+                            // onset verdict is joined first; the sink owner-checks the release.
+                            bargeInOnsetJob?.join()
+                            releaseHandoverForCapture(captureId = null, isRetainedCapture = true)
                         }
 
                         VoiceSegmenterResult.Silence -> { /* no speech */ }
@@ -724,17 +750,32 @@ class VoiceAsrEngine @Inject constructor(
      * join arms publication — finalizing before publication is what lets the record carry a
      * result instead of a permanent unknown.
      */
-    private fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Unit), intent: VoiceIntent, admittedId: String?) {
+    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Unit), intent: VoiceIntent, admittedId: String?) {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
         if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
+        // THE DISPATCH CLAIMS THE HANDED-OVER HOLD SYNCHRONOUSLY, BEFORE CONTROL RETURNS TO THE
+        // ENGINE (voice-intents.md, "A barge-in takes over the hold"): the retained capture's
+        // finally cannot release the hold out from under a dispatch still in flight. The claim
+        // is lifted when the turn adopts the hold at commitment; a dispatch that fails before
+        // commitment releases it -- here on a synchronous throw, and on the sink's own
+        // pre-commitment exits (claim/prepare/admission failures).
+        if (intent is VoiceIntent.CloudRoute && token != null) {
+            cloudAnswerBargeIn?.claimHandedOverHold(token.captureId)
+        }
         try {
             handler(intent, token, admittedId)
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
-            // invocation finalizes (recorded fact or explicit unknown) exactly once.
-            if (token != null) settleInvocation(token)
+            // invocation finalizes (recorded fact or explicit unknown) exactly once. A claimed
+            // handed-over hold is released: the dispatch died before any commitment.
+            if (token != null) {
+                settleInvocation(token)
+                if (intent is VoiceIntent.CloudRoute) {
+                    cloudAnswerBargeIn?.releaseHandedOverHold(token.captureId)
+                }
+            }
             throw t
         }
     }
@@ -1077,14 +1118,14 @@ class VoiceAsrEngine @Inject constructor(
         // run inside the body — so the expiry recheck defers from here, and the matching finally
         // settles. Marking only at routing still let the deadline fire during ASR/translation.
         gracePeriodSignal.noteUtteranceInRecognition()
+        // THE HANDOVER'S CAPTURE BINDING: only the capture whose onset handed the hold over
+        // releases it; another segment's local end must leave it waiting.
+        val myCaptureSeq = captureSeq
+        val retainedCaptureId = request.capture?.captureId
         var dispatched = false
-        var dispatchedToCloud = false
         var cancelled = false
         try {
-            transcribeSegmentBody(segment, request, timing) { toCloud ->
-                dispatched = true
-                if (toCloud) dispatchedToCloud = true
-            }
+            transcribeSegmentBody(segment, request, timing) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
@@ -1093,17 +1134,21 @@ class VoiceAsrEngine @Inject constructor(
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }
-            // THE ONE RELEASE POINT (core voice-intents.md, "A barge-in takes over the hold").
-            // The barge-in onset was fired from THIS capture's windows, so this is the retained
-            // utterance's end -- whatever it turned out to be. If the capture did not reach the
-            // cloud (handled locally, rejected, discarded, never transcribed, or cancelled), no
-            // turn adopted the hold, so the player gets it back here. A cloud turn adopts the
-            // hold at its commitment, and the sink owner-checks the release, so this is a no-op
-            // once the hold is no longer waiting.
-            if (!dispatchedToCloud) {
-                cloudAnswerBargeIn?.let { bargeIn -> bargeIn.releaseHandedOverHold() }
-            }
+            // THE ONE RELEASE POINT (voice-intents.md, "A barge-in takes over the hold"): the
+            // retained capture's end, whatever its outcome, named by its capture id. The onset
+            // verdict is joined first: the binding must be settled before it is read. The sink
+            // owner-checks the rest: a claimed dispatch owns the hold until its own exits, and
+            // a committed turn's hold is that turn's own.
+            bargeInOnsetJob?.join()
+            releaseHandoverForCapture(captureId = retainedCaptureId, isRetainedCapture = handoverCaptureSeq == myCaptureSeq)
         }
+    }
+
+    /** THE ONE RELEASE CALL, bound to the capture whose onset handed the hold over. */
+    private suspend fun releaseHandoverForCapture(captureId: java.util.UUID?, isRetainedCapture: Boolean) {
+        if (handoverCaptureSeq != null && isRetainedCapture) handoverCaptureSeq = null
+        if (!isRetainedCapture) return
+        cloudAnswerBargeIn?.releaseHandedOverHold(captureId)
     }
 
     private suspend fun transcribeSegmentBody(
@@ -1491,9 +1536,6 @@ class VoiceAsrEngine @Inject constructor(
         // played and no `first_audible` stage was ever recorded. Only a turn that ends locally
         // (rejection, earcon, spoken fallback, error) publishes at this point.
         if (escalation != CloudEscalation.DISPATCH) {
-            // THE UTTERANCE ENDS WITHOUT A DISPATCH: if a barge-in handed the hold over, this
-            // is the end of its handling -- release it (no-op when nothing was handed over).
-            cloudAnswerBargeIn?.let { bargeIn -> bargeIn.releaseHandedOverHold() }
             // The router ran and produced no intent, and the turn ENDS here: no action was executed,
             // and the table says so rather than leaving the reader to infer it from a missing stage.
             // A turn that escalates has not ended -- the cloud answers it, so recording a failed
@@ -1732,6 +1774,14 @@ class VoiceAsrEngine @Inject constructor(
     )
 
     fun stop() {
+        // A capture interrupted by stop() may never reach its SpeechEnded, so its `finally`
+        // never runs: the engine releases any handed-over hold here, so stopping mid-utterance
+        // cannot strand the player paused. The sink owner-checks; engine scope outlives stop().
+        cloudAnswerBargeIn?.let { bargeIn ->
+            // LAST-RESORT binding: a capture cancelled by stop() never reaches its end, so the
+            // seq-bound release cannot run. The sink owner-checks whatever is still waiting.
+            scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
+        }
         // Listening closure: discard ONLY the current partial through the same serialized
         // observer lifecycle (one monitor guards pipeline events and external signals alike);
         // never resume capture to complete an example. Completed contributions survive.

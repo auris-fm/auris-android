@@ -1,5 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
+import java.util.UUID
+
 /**
  * The barge-in contract's client side (cloud-assistant.md > Interruption): genuine user speech
  * during a playing cloud answer stops that answer, whatever the utterance goes on to do.
@@ -20,11 +22,19 @@ interface CloudAnswerBargeIn {
     suspend fun stopForSpeechOnset(): Boolean
 
     /**
-     * Releases a hold handed over by a barge-in, when the retained utterance's handling ended
-     * WITHOUT a cloud dispatch (handled locally, rejected, or discarded): the coordinator calls
-     * this once at the end of that utterance's handling. A cloud turn adopts the hold at its own
-     * dispatch and releases it under its normal exit rules, so this is a no-op then, and a no-op
-     * when no handed-over hold exists.
+     * CLAIMS the handed-over hold for a cloud dispatch, synchronously at the dispatch entry
+     * (voice-intents.md, "A barge-in takes over the hold"): from this moment the dispatch owns
+     * the hold, so a release for the retained capture that arrives while the dispatch is still
+     * in flight cannot hand the player back mid-answer. Returns true when a waiting handover
+     * was claimed. A dispatch that fails before its commitment releases the hold it claimed.
      */
-    suspend fun releaseHandedOverHold()
+    suspend fun claimHandedOverHold(captureId: UUID?): Boolean
+
+    /**
+     * Releases a hold handed over by a barge-in, bound to the retained capture: the coordinator
+     * calls this once at that capture's end, whatever its outcome. A claimed dispatch owns the
+     * hold, so this is a no-op for it — the dispatch releases on a pre-commitment failure and a
+     * committed turn releases under its own exit rules. A no-op when no handed-over hold exists.
+     */
+    suspend fun releaseHandedOverHold(captureId: UUID?)
 }

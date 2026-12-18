@@ -22,9 +22,13 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,25 +46,197 @@ import org.mockito.kotlin.whenever
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EngineHandoverReleaseTest {
 
+    private companion object {
+        val REASON = RejectionReason.TooShort
+    }
+
     @get:Rule
     val mainCoroutineRule = MainCoroutineRule()
 
     private class RecordingBargeIn : CloudAnswerBargeIn {
         var stopCalls = 0
         var releases = 0
+        var claimedCount = 0
+        val claimedIds = mutableListOf<java.util.UUID?>()
+        var handoverWaiting = false
+        var handoversRemaining = Int.MAX_VALUE
         override suspend fun stopForSpeechOnset(): Boolean {
             stopCalls += 1
+            if (handoverWaiting && handoversRemaining > 0) {
+                handoversRemaining -= 1
+                return true
+            }
             return false
         }
 
-        override suspend fun releaseHandedOverHold() {
+        override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+            claimedCount += 1
+            claimedIds += captureId
+            return handoverWaiting
+        }
+
+        override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
             releases += 1
         }
     }
 
+    /** Shared harness: the segmenter emits [events]; the fake barge-in reports a handover at
+     *  onset when [handsOver]; the recognizer places [intent]. */
+    private suspend fun TestScope.harness(
+        bargeIn: RecordingBargeIn,
+        events: kotlinx.coroutines.flow.Flow<VoiceSegmenterResult>,
+        intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?,
+        handsOver: Boolean = true,
+    ): VoiceAsrEngine {
+        val context = mock<Context>()
+        val audioManager = mock<AudioManager>()
+        val audioProcessor = mock<VoiceAudioProcessor>()
+        val utteranceFilter = mock<UtteranceFilter>()
+        val wakeWordDetector = mock<WakeWordDetector>()
+        val gracePeriodSignal = GracePeriodSignal(timeoutMs = 100L)
+        val feedback = mock<AudioFeedbackRenderer>()
+        val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
+        val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        val recognizer = object : VoiceRecognizer {
+            override suspend fun ensureReady() = Result.success(Unit)
+            override suspend fun recognize(
+                input: IntentRoutingInput,
+                context: VoiceRecognitionContext,
+                logicalRequestId: String,
+            ): VoiceRecognizeResult = VoiceRecognizeResult(
+                intent = intent,
+                diagnostic = null,
+            )
+
+            override fun release() {}
+        }
+        whenever(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        whenever(audioProcessor.attachCapture()).thenReturn(true)
+        whenever(audioProcessor.startProcessing()).thenReturn(events)
+        whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = true, confidence = 0.9f, completionSample = 9_600, threshold = 0.812f),
+        )
+        whenever(backend.ensureReady()).thenReturn(Result.success(Unit))
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(backend.capabilities).thenReturn(au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(setOf("en")))
+        whenever(backend.transcribe(any(), any())).thenReturn(
+            AsrResult(text = "noise words", detectedLanguage = "en"),
+        )
+        gracePeriodSignal.onWakeWordDetected()
+        val engine = VoiceAsrEngine(
+            voiceAudioProcessor = audioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = feedback,
+            translationStage = translationStage,
+            collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            retentionSink = mock(),
+            segmentObserver = mock(),
+            context = context,
+            elapsedClockMs = { 5_000_000L },
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        engine.start(
+            backend = backend,
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.WakeWord,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        return engine
+    }
+
+    private fun startedCapture(): VoiceSegmenterResult.SpeechStarted = VoiceSegmenterResult.SpeechStarted(startedAtMs = 5_000_000L)
+
+    private fun endedCapture(): VoiceSegmenterResult.SpeechEnded = VoiceSegmenterResult.SpeechEnded(
+        listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
+        speechOnsetSample = 0,
+        speechEndSample = 48_000,
+        captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
+        segmentEndStreamPosition = 48_000,
+    )
+
+    /** (review round 3, item 1) The release is bound to the capture whose onset handed the
+     *  hold over: a SECOND capture's local end must not release it again. */
+    @Test
+    fun `another capture's local end does not release the handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        bargeIn.handoversRemaining = 1
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                endedCapture(),
+                startedCapture(),
+                endedCapture(),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertTrue("both captures were recognised", bargeIn.stopCalls >= 1)
+        assertEquals(
+            "only the interrupted capture's end releases the handed-over hold",
+            1,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
+    /** (review round 3, item 3) A capture the segmenter REJECTS (too short / timeout) never
+     *  reaches transcribeSegment: its end must still release a handed-over hold. */
+    @Test
+    fun `a rejected capture releases a handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        bargeIn.handoverWaiting = true
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flowOf(
+                startedCapture(),
+                VoiceSegmenterResult.Rejected(REASON),
+            ),
+            intent = null,
+        )
+        advanceUntilIdle()
+        assertTrue(
+            "a rejected capture's end releases the handed-over hold (releases=${bargeIn.releases})",
+            bargeIn.releases >= 1,
+        )
+        engine.stop()
+    }
+
+    /** (review round 3, item 3) stop() mid-capture: the capture never reaches its end, so the
+     *  engine releases the handed-over hold at stop. */
+    @Test
+    fun `an engine stop mid-capture releases a handed-over hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        bargeIn.handoverWaiting = true
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = null,
+        )
+        advanceUntilIdle()
+        engine.stop()
+        advanceUntilIdle()
+        assertTrue(
+            "stopping mid-capture releases the handed-over hold (releases=${bargeIn.releases})",
+            bargeIn.releases >= 1,
+        )
+    }
+
     @Test
     fun `a discarded utterance after a refused interrupt releases a handed-over hold once`() = runTest {
-        val bargeIn = RecordingBargeIn()
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
 
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -104,15 +280,7 @@ class EngineHandoverReleaseTest {
         whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         whenever(audioProcessor.attachCapture()).thenReturn(true)
         whenever(audioProcessor.startProcessing()).thenReturn(
-            flowOf(
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
-                    speechOnsetSample = 0,
-                    speechEndSample = 48_000,
-                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
-                    segmentEndStreamPosition = 48_000,
-                ),
-            ),
+            flowOf(startedCapture(), endedCapture()),
         )
         whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(
@@ -165,7 +333,7 @@ class EngineHandoverReleaseTest {
      *  handed-over hold is released at the capture's end -- never kept waiting. */
     @Test
     fun `a local skip command's capture end releases a handed-over hold once`() = runTest {
-        val bargeIn = RecordingBargeIn()
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
 
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -198,15 +366,7 @@ class EngineHandoverReleaseTest {
         whenever(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
         whenever(audioProcessor.attachCapture()).thenReturn(true)
         whenever(audioProcessor.startProcessing()).thenReturn(
-            flowOf(
-                VoiceSegmenterResult.SpeechEnded(
-                    listOf(PcmAudioFrame(ShortArray(48_000) { (it % 251).toShort() }, 16_000)),
-                    speechOnsetSample = 0,
-                    speechEndSample = 48_000,
-                    captureClock = longArrayOf(48_000, 1_000_000_000L, 16_000, 1),
-                    segmentEndStreamPosition = 48_000,
-                ),
-            ),
+            flowOf(startedCapture(), endedCapture()),
         )
         whenever(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
         whenever(wakeWordDetector.detect(any(), any(), any())).thenReturn(

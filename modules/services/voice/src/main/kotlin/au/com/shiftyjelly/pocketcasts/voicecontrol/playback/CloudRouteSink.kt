@@ -371,6 +371,11 @@ class CloudRouteSink internal constructor(
      */
     private var holdHandedOver = false
 
+    /** The dispatch that CLAIMED the handed-over hold (voice-intents.md, "A barge-in takes over
+     *  the hold"): set synchronously at the dispatch entry, cleared when the turn adopts the hold
+     *  at commitment or the hold ends any other way. A claimed hold releases only for its claimant. */
+    private var handoverClaimId: java.util.UUID? = null
+
     /** A server `pause` action over an open hold: the release is the server's, not ours -- the
      *  turn's end must not resume, and the cap clock stays stopped until playback can run. */
     private var serverPausedOverHold = false
@@ -924,6 +929,11 @@ class CloudRouteSink internal constructor(
             launch {
                 try {
                     turnMutex.withLock {
+                        if (handoverClaimId != null) {
+                            // THE COMMITMENT ADOPTS A CLAIMED HOLD: from here the hold is this
+                            // turn's own, released under its normal exits.
+                            handoverClaimId = null
+                        }
                         if (holdHandedOver && playerAutoPaused && activeTurnId == myId) {
                             // ADOPT the handed-over hold: the episode binding, the command
                             // revision and the privacy latch are the INTERRUPTED turn's -- the
@@ -1326,6 +1336,16 @@ class CloudRouteSink internal constructor(
             Trace.record(Event(Kind.Turn, Reason.TurnRetired, Source.Cloud, generation = diagnosticOrigin, owner = myId, requestId = diagnosticRequestId, errorCode = "exception"))
             throw failure
         } finally {
+            // A dispatch that CLAIMED the handed-over hold and died BEFORE its commitment (the
+            // hold decision never adopted it) releases it here: every pre-commitment exit --
+            // claim refusal, prepare failure, transport failure, cancellation -- gives the
+            // player back exactly once, so a failed dispatch cannot strand the episode paused.
+            turnMutex.withLock {
+                if (handoverClaimId != null) {
+                    handoverClaimId = null
+                    restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
+                }
+            }
             // Any exit path — normal return, upstream cancellation, timeouts,
             // unexpected throws — must not leave playback paused silently.
             // NonCancellable: the resume path itself suspends (play-queue loads),
@@ -1663,13 +1683,29 @@ class CloudRouteSink internal constructor(
         }
     }
 
-    override suspend fun releaseHandedOverHold() {
+    override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
         turnMutex.withLock {
+            if (!holdHandedOver) return@withLock false
+            // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
+            // over the hold"): a release for the retained capture that arrives while the dispatch
+            // is still in flight cannot hand the player back mid-answer. The claim is lifted when
+            // the turn adopts the hold at commitment, or released on a pre-commitment failure.
+            holdHandedOver = false
+            handoverClaimId = captureId
+        }
+        return true
+    }
+
+    override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
+        turnMutex.withLock {
+            // OWNER-CHECK: only a hold still WAITING is this call's to release. A CLAIMED hold
+            // belongs to its dispatch -- the engine's release for the retained capture must not
+            // hand the player back while that dispatch is in flight; the dispatch releases it on
+            // its own pre-commitment exits, and a committed turn releases it under its own exit
+            // rules. Because the handover leaves the waiting state exactly once -- at the
+            // retained capture's claim or that capture's own release -- any later capture's
+            // release is structurally a no-op.
             if (!holdHandedOver) return@withLock
-            // A handed-over hold belongs to no turn any more: the interrupted turn released
-            // nothing, and no successor adopted it. Release it as the interrupted turn would
-            // have -- the same gates, the same episode binding -- so a local, rejected or
-            // discarded utterance still gives the player back exactly once.
             holdHandedOver = false
             restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
         }
@@ -1826,6 +1862,8 @@ class CloudRouteSink internal constructor(
         // EVERY hold ends here: a handover marker that outlived its hold would make a later
         // turn's restore skip the release of a hold that turn legitimately owns.
         holdHandedOver = false
+        handoverClaimId = null
+        serverPausedOverHold = false
     }
 
     /** Owner-only: resume the player if this turn chain auto-paused it. */

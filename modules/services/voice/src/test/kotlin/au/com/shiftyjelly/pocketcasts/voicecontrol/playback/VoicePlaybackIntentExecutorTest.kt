@@ -216,13 +216,10 @@ class VoicePlaybackIntentExecutorTest {
         // is still live, and finishing it cancelled is the sink's job.
         val dispatchStarted = CompletableDeferred<Unit>()
         val hangingSink = object : VoiceCloudRouteSink by FakeCloudRouteSink() {
-            // OVERRIDE THE REPORTING ENTRY: the executor's first-attempt path calls
-            // dispatchPreparedReporting, and Kotlin `by` delegation routes interface-default
-            // methods to the delegate, so overriding dispatchPrepared alone would be bypassed.
             override suspend fun dispatchPreparedReporting(
                 prepared: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn,
                 isRetry: Boolean,
-                onDuck: ((VoiceActionOutcome) -> Unit)?,
+                onHold: ((VoiceActionOutcome) -> Unit)?,
             ): CloudTurnResult {
                 dispatchStarted.complete(Unit)
                 kotlinx.coroutines.suspendCancellableCoroutine<Unit> { }
@@ -1493,7 +1490,7 @@ class VoicePlaybackIntentExecutorTest {
             return VoiceResponse.Silent
         }
 
-        override suspend fun pauseAsHold(): VoiceResponse = pause()
+        override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = pause()
         override suspend fun pause(): VoiceResponse {
             calls += "pause"
             onCall?.invoke("pause")
@@ -1823,14 +1820,26 @@ class VoicePlaybackIntentExecutorTest {
     private class RealCloudRouteSink(private val playback: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackManagerPlaybackSink) : ObservingCloudRouteTestAdapter() {
         val calls = mutableListOf<String>()
 
+        /** The executor's auxiliary channel, handed down through the dispatch path. */
+        var onHold: ((VoiceActionOutcome) -> Unit)? = null
+
+        override suspend fun dispatchPreparedReporting(
+            prepared: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn,
+            isRetry: Boolean,
+            onHold: ((VoiceActionOutcome) -> Unit)?,
+        ): CloudTurnResult {
+            this.onHold = onHold
+            return super.dispatchPreparedReporting(prepared, isRetry, onHold)
+        }
+
         override suspend fun reportRoute(
             request: String,
             context: PlaybackContext,
-            onDuck: ((VoiceActionOutcome) -> Unit)?,
         ): VoiceResponse {
             calls += "routeToCloud"
-            // The SAME decision production makes: duck through the per-call channel.
-            playback.duckReporting(onDuck)
+            // The SAME decision production makes: pause on the turn's own behalf, reporting the
+            // hold's auxiliary fact through the executor's per-call channel.
+            playback.pauseAsHold(onHold)
             return VoiceResponse.Silent
         }
     }

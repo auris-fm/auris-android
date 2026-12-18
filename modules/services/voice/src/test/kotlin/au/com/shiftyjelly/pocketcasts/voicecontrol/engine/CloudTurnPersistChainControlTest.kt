@@ -39,8 +39,8 @@ import org.mockito.kotlin.whenever
  * `execute(intent, onOutcome)` channel, and the engine applies the aggregate to the
  * retained capture.
  *
- * EVIDENCE SCOPE (corrected after reviewer f175ac72): the duck runs on the real sink over a mocked
- * AudioManager, and the cloud route is a TEST adapter that calls it. The reported facts then travel
+ * EVIDENCE SCOPE (corrected after reviewer f175ac72): the hold's pause runs on the real sink over a
+ * mocked PlaybackManager, and the cloud route is a TEST adapter that calls it. The reported facts then travel
  * the same mapping the dispatcher uses and are applied to a test-opened invocation. This is NOT
  * the production dispatch path, and it does not reach persisted bytes; that composition is
  * [au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.ServiceToPersistedRecordControlTest].
@@ -59,7 +59,7 @@ class CloudTurnPersistChainControlTest {
     }
 
     @Test
-    fun `a granted duck on the real executor path persists unknown, never success`() {
+    fun `a completed hold pause on the real executor path persists unknown, never success`() {
         val sink = grantingSink()
         val engine = CloudHarness.newEngine()
         val observed = mutableListOf<ExecutionOutcome>()
@@ -72,7 +72,7 @@ class CloudTurnPersistChainControlTest {
             sleepSink = mock(),
             chapterSink = mock(),
             bookmarkSink = mock(),
-            cloudRouteSink = DuckingCloudRoute(sink),
+            cloudRouteSink = HoldingCloudRoute(sink),
             playbackContextProvider = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.PlaybackContextProvider {
                 override fun current(): PlaybackContext = PlaybackContext()
             },
@@ -95,9 +95,9 @@ class CloudTurnPersistChainControlTest {
         }
         engine.settleInvocation(token)
 
-        // The auxiliary grant IS observed, AND the primary action is explicitly unobserved —
-        // so the aggregate is the unknown, not success.
-        assertTrue("the duck grant must be observed", observed.contains(ExecutionOutcome.Success))
+        // The hold's pause IS observed, AND the primary action is explicitly unobserved — so the
+        // aggregate is the unknown, not success.
+        assertTrue("the hold pause must be observed", observed.contains(ExecutionOutcome.Success))
         assertTrue("the primary action must be explicitly unobserved", observed.contains(ExecutionOutcome.NotObserved))
         assertNull(
             "success may not be aggregated from an auxiliary fact alone",
@@ -105,14 +105,13 @@ class CloudTurnPersistChainControlTest {
         )
     }
 
-    /** The production cloud sink's ducking step, with the per-call channel passed straight through. */
-    private class DuckingCloudRoute(private val playback: PlaybackManagerPlaybackSink) : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.ObservingCloudRouteTestAdapter() {
+    /** The production cloud sink's hold step: pause the host, with the per-call channel passed through. */
+    private class HoldingCloudRoute(private val playback: PlaybackManagerPlaybackSink) : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.ObservingCloudRouteTestAdapter() {
         override suspend fun reportRoute(
             request: String,
             context: PlaybackContext,
-            onDuck: ((VoiceActionOutcome) -> Unit)?,
         ): VoiceResponse {
-            playback.duckReporting(onDuck)
+            playback.pauseAsHold(holdChannel)
             return VoiceResponse.Silent
         }
     }

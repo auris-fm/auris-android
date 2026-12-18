@@ -1529,13 +1529,19 @@ internal class CloudRouteSinkBargeInTest {
         followUp.cancel()
     }
 
-    /** The owner restores exactly once even when the drain cannot confirm consumption. */
+    /** The owner releases its hold once even when the drain cannot confirm consumption. */
     @Test
-    fun `the current owner restores once when the drain reports Unconsumed`() = runBlocking<Unit> {
+    fun `the current owner releases the hold once when the drain reports Unconsumed`() = runBlocking<Unit> {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
         whenever(player.drainAndAwaitCompletion()).thenReturn(Completion.Unconsumed)
         val playbackSink = mock<VoicePlaybackSink>()
+        // The REAL pause leaves the host not playing; the mock models that by flipping the state
+        // the sink reads, so the hold is taken while playing and released while paused.
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+        }
         val deps = CloudRouteSinkBargeInDeps(
             audioPlayer = player,
             events = flowOf(
@@ -1544,25 +1550,29 @@ internal class CloudRouteSinkBargeInTest {
                 CloudRouteEvent.Done(3, 4),
             ),
             playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
         )
         val sink = deps.sink(mutableListOf(), mutableListOf())
 
         withTimeout(5_000) {
             sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
         }
+        // The release follows the drain, and happens once: the answer's tail is heard before the
+        // episode comes back.
         org.mockito.kotlin.inOrder(player, playbackSink) {
             verify(player).drainAndAwaitCompletion()
-            verify(playbackSink).restore()
+            verify(playbackSink).resume(null)
         }
-        org.mockito.kotlin.verify(playbackSink, times(1)).restore()
+        org.mockito.kotlin.verify(playbackSink, times(1)).resume(null)
+        org.mockito.kotlin.verify(playbackSink, times(1)).pauseAsHold()
     }
     /**
      * THE HANDOFF CONTRACT: while A's drain is HELD (entry signalled from inside the fake), B
-     * registers and ducks. When A's drain is released across that handoff, A must not release
-     * the focus B holds; B restores exactly once for its own turn.
+     * takes ownership of the paused player. When A's drain is released across that handoff, A must
+     * not resume over B; B releases the chain's single hold exactly once for its own turn.
      */
     @Test
-    fun `a superseded turn's drain cannot restore a successor's duck focus`() = runBlocking<Unit> {
+    fun `a superseded turn's drain cannot resume under a successor's hold`() = runBlocking<Unit> {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
         val drainEntered = CompletableDeferred<Unit>()
@@ -1580,10 +1590,15 @@ internal class CloudRouteSinkBargeInTest {
             Completion.Consumed
         }
         val playbackSink = mock<VoicePlaybackSink>()
-        val ducks = java.util.concurrent.atomic.AtomicInteger()
-        val restores = java.util.concurrent.atomic.AtomicInteger()
-        whenever(playbackSink.duck()).thenAnswer { ducks.incrementAndGet(); VoiceResponse.Silent }
-        whenever(playbackSink.restore()).thenAnswer { restores.incrementAndGet(); VoiceResponse.Silent }
+        val pauses = java.util.concurrent.atomic.AtomicInteger()
+        val resumes = java.util.concurrent.atomic.AtomicInteger()
+        // Like the real player: the hold pause leaves the host not playing, which is the state the
+        // release guard reads.
+        val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
+        whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            pauses.incrementAndGet(); hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+        }
+        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer { resumes.incrementAndGet(); EpisodeOperationResult.Accepted(null, null) }
 
         val eventsA = flowOf(
             CloudRouteEvent.Connected("pcm_s16le@24k"),
@@ -1601,7 +1616,12 @@ internal class CloudRouteSinkBargeInTest {
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
         val interrupts = mutableListOf<Pair<String, Long?>>()
         val order = Collections.synchronizedList(mutableListOf<String>())
-        val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = eventsA, playbackSinkOverride = playbackSink)
+        val deps = CloudRouteSinkBargeInDeps(
+            audioPlayer = player,
+            events = eventsA,
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
+        )
         val sink = deps.sinkWithFactory { _, _, _ ->
             if (dials++ == 0) RecordingTransport(eventsA, authFrames, interrupts, order, interruptAccepted = false)
             else RecordingTransport(eventsB, authFrames, interrupts, order, interruptAccepted = false)
@@ -1612,7 +1632,7 @@ internal class CloudRouteSinkBargeInTest {
         try {
             first = launch(Dispatchers.Default) { sink.routeToCloud("question a", playbackContext, admitted = FIRST_WIRE_ID) }
             withTimeout(5_000) { drainEntered.await() }
-            assertEquals("PREMISE: A is inside its held drain, after ducking", 1, ducks.get())
+            assertEquals("PREMISE: A is inside its held drain, holding the paused player", 1, pauses.get())
 
             // B takes ownership while A's drain is still held and ducks at its own first frame:
             // its stream is pre-loaded with connect + first frame, then held open.
@@ -1621,12 +1641,13 @@ internal class CloudRouteSinkBargeInTest {
             bJob = launch(Dispatchers.Default) {
                 sink.routeToCloud("question b", playbackContext, admitted = "b2f5e9a1-7c34-4d80-9e11-6a4b8c0d2f35")
             }
-            withTimeout(5_000) { while (ducks.get() < 2) delay(25) }
+            // The hold is the chain's: B inherits the paused player instead of pausing again.
+            withTimeout(5_000) { while (dials < 2) delay(25) }
 
-            // A's drain returns ACROSS the handoff: A must not touch B's focus.
+            // A's drain returns ACROSS the handoff: A must not resume over B.
             gateA.complete(Unit)
             withTimeout(5_000) { first.join() }
-            assertEquals("a superseded turn's drain must not restore the successor's focus", 0, restores.get())
+            assertEquals("a superseded turn's drain must not resume the successor's hold", 0, resumes.get())
 
             // B finishes its own turn: it reaches its own drain, which is released, and
             // restores exactly once.
@@ -1634,7 +1655,8 @@ internal class CloudRouteSinkBargeInTest {
             withTimeout(5_000) { while (drains.get() < 2) delay(25) }
             gateB.complete(Unit)
             withTimeout(5_000) { bJob.join() }
-            assertEquals("the current owner restores exactly once", 1, restores.get())
+            assertEquals("the current owner releases the hold exactly once", 1, resumes.get())
+            assertEquals("the hold is taken once for the chain", 1, pauses.get())
         } finally {
             // Cleanup covers EVERY failure point, including a premise failure before B launched.
             gateA.complete(Unit)
@@ -1665,6 +1687,8 @@ private class CloudRouteSinkBargeInDeps(
     val playbackSinkOverride: VoicePlaybackSink? = null,
     /** Override so a case can spy on admission and pin WHEN a turn reaches the settlement gate. */
     admissionOverride: CloudConversationAdmission? = null,
+    /** The host's playing state, read live: a hold test flips it as the mock pause lands. */
+    val hostPlaying: () -> Boolean = { true },
 ) {
     val conversationAdmission = admissionOverride ?: CloudConversationAdmission()
 
@@ -1717,7 +1741,7 @@ private class CloudRouteSinkBargeInDeps(
         analytics = analyticsOverride ?: mock<CloudRouteAnalytics>(),
         templateResolver = SpokenTemplateResolver(emptyMap()),
         currentLocale = { java.util.Locale.ENGLISH },
-        isHostPlaying = { true },
+        isHostPlaying = hostPlaying,
         elapsedNowMs = { sinkElapsedNowMs() },
                     onsetClockNowMs = { sinkElapsedNowMs() },
         currentPlaybackPositionMs = { 50_000 },

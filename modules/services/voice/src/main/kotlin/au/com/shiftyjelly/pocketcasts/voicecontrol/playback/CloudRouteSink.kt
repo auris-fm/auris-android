@@ -363,18 +363,6 @@ class CloudRouteSink internal constructor(
      */
     private var pauseReserved = false
 
-    /**
-     * True while this turn CHAIN owes the host player the restore of a duck it applied.
-     *
-     * Ownership-scoped like [pauseReserved] (reviewer 4356625394): a turn's own `ducked` flag dies
-     * with the turn, so a successor that supersedes a mid-answer turn inherits a ducked player with
-     * no one to restore it -- the user's podcast stays quiet until another app takes audio focus.
-     * The chain obligation transfers with ownership: whoever is the active turn at its finally
-     * restores it, even when that turn never played audio itself.
-     */
-    @Volatile
-    private var duckReserved = false
-
     /** The command revision in force when this turn chain took the pause. */
     private var pauseCommandRevision: Long = 0L
     private val turnCounter = AtomicLong(0)
@@ -519,9 +507,18 @@ class CloudRouteSink internal constructor(
         conversationAdmission.forgetRetained(logicalRequestId)
     }
 
-    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult = dispatchPreparedReporting(prepared, isRetry, null)
+    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult =
+        dispatchPreparedReporting(prepared, isRetry, null)
 
-    override suspend fun dispatchPreparedReporting(prepared: CloudRouteTurn, isRetry: Boolean, onDuck: ((VoiceActionOutcome) -> Unit)?): CloudTurnResult {
+    /**
+     * The first-attempt entry that also carries the AUXILIARY outcome channel: the hold pause is a
+     * real observation, reported distinctly so the caller still records its own action as unobserved.
+     */
+    override suspend fun dispatchPreparedReporting(
+        prepared: CloudRouteTurn,
+        isRetry: Boolean,
+        onHold: ((VoiceActionOutcome) -> Unit)?,
+    ): CloudTurnResult {
         val claim = conversationAdmission.claimDispatch(prepared, isRetry)
             ?: run {
                 // Refused BEFORE a route opened, so routeTurn's own end-of-turn finish never runs:
@@ -568,7 +565,7 @@ class CloudRouteSink internal constructor(
                 capturedOrigin = owned.capturedOrigin,
                 isWakeOriginated = false,
                 prepared = owned,
-                onDuck = onDuck,
+                onHold = onHold,
             ).also { claim.completion.complete(Unit) }
         } catch (failure: Throwable) {
             claim.completion.completeExceptionally(failure)
@@ -587,7 +584,8 @@ class CloudRouteSink internal constructor(
         /** True when the captured window was opened by a wake: the turn begins a conversation. */
         isWakeOriginated: Boolean = false,
         hint: CloudRouteHint?,
-        onDuck: ((VoiceActionOutcome) -> Unit)? = null,
+        /** Receives the hold pause's auxiliary fact, when a caller reports it. */
+        onHold: ((VoiceActionOutcome) -> Unit)? = null,
         /**
          * An ALREADY PREPARED turn to dispatch instead of building one -- the retry path.
          *
@@ -787,7 +785,6 @@ class CloudRouteSink internal constructor(
         }
         var handledResult = false
         var audioPlayed = false
-        var ducked = false
         // Latched: once a privacy event ends this turn, a later wake must not re-authorise it. Kept
         // per-turn so an unrelated turn's closure cannot block this one either. Compared as a count
         // taken when the turn commits to suspending, because a closure during the suspension is not
@@ -895,13 +892,11 @@ class CloudRouteSink internal constructor(
             // The pair this turn carries is now the LIVE one: a create establishes the conversation, and
             // recording it here covers both entry paths, including a replacement after a failed create.
             conversationAdmission.noteSending(turn)
-            val events = openRoute(turn)
 
-            // Hold the user's place: pause the host for the turn, and remember the obligation
-            // to restore it. Taken under the same mutex as registration so a predecessor's
-            // suspending restore cannot land between them — and only once the route is open,
-            // so a turn that fails before it can run does not pause the user's playback only
-            // to resume it.
+            // Hold the user's place: pause the host at commitment, BEFORE the route opens, so the
+            // hold is in place before any answer frame can arrive — an answer is heard with the
+            // episode paused, never ducked. Taken under the same mutex as registration so a
+            // predecessor's suspending restore cannot land between them.
             //
             // Ownership-scoped rather than per-turn: a successor inherits the already-paused
             // player instead of pausing twice, so the obligation transfers with ownership.
@@ -911,29 +906,30 @@ class CloudRouteSink internal constructor(
             // the revision is sampled before it so a command that arrives during the suspension
             // is not swallowed into the value expected at restore.
             turnMutex.withLock {
-                // RECORD the pre-stream state, and DO NOT PAUSE.
+                // RECORD the pre-stream state, THEN PAUSE.
                 //
-                // The resume decision needs what playback was doing BEFORE the stream, which is only
-                // knowable here -- so the metadata is captured at turn start. The PAUSE does not belong
-                // here: the owning policy distinguishes short-answer ducking from
-                // server-selected long-answer holding, and pausing unconditionally at turn start
-                // prevents the ducking a short answer is entitled to. No pause happens until the
-                // matching hold frame arrives, and a reservation the server never activates is not
-                // auto-resumed.
+                // The resume decision needs what playback was doing BEFORE the turn, which is only
+                // knowable here -- so the metadata is captured at commitment, before the pause
+                // itself. An episode paused before the question stays paused: no hold is claimed,
+                // so nothing resumes it.
                 //
                 // The closure count is sampled under the same mutex that serializes registration and
                 // cleanup: a closure that lands while this turn is suspended is invisible to a live
                 // flag once a wake clears it, but stays visible as a count difference. A turn that
                 // starts after a closure samples the new count, so the closure neither blocks it nor
                 // excuses a resume it did not take.
-                if (activeTurnId == myId && !playerAutoPaused && !pauseReserved && isHostPlaying() && !isPrivacyClosed()) {
+                if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
                     privacyClosuresAtPause = privacyClosureCount()
                     pauseCommandRevision = playbackCommandRevision()
-                    // Reserved, NOT activated: `playerAutoPaused` stays false so nothing restores a
-                    // pause that never happened, and the frame is what turns this into a real hold.
+                    // The obligation goes first, so a turn that dies before its route opens — or
+                    // mid-pause — still releases the hold it claimed.
                     pauseReserved = true
+                    playerAutoPaused = true
+                    playbackSink.pauseAsHold(onHold)
                 }
             }
+
+            val events = openRoute(turn)
 
             // Flow.collect's action is crossinline — cannot return@routeTurn from it.
             events.collect { event ->
@@ -998,31 +994,12 @@ class CloudRouteSink internal constructor(
                                 feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}/ep=$boundEpisode",
                             )
                         )
-                        if (event.turnId != null && event.action == "pause") {
-                            var holdTaken = false
-                            turnMutex.withLock {
-                                if (activeTurnId == myId && pauseReserved && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
-                                    pauseReserved = false
-                                    playerAutoPaused = true
-                                    // Declared as an ownership fact, not inferred from the tag: the
-                                    // user's own pause reaches the player through the same
-                                    // VOICE_COMMANDS interface.
-                                    playbackSink.pauseAsHold()
-                                    holdTaken = true
-                                }
-                            }
-                            if (!holdTaken) {
-                                Trace.record(
-                                    Event(
-                                        Kind.Turn, Reason.ActionRefused, Source.Cloud,
-                                        generation = diagnosticOrigin, owner = myId,
-                                        requestId = diagnosticRequestId,
-                                        feedbackKind = "pause_hold_skipped",
-                                    )
-                                )
-                            }
-                            return@collect
-                        }
+                        // A `pause` action is a pause the LISTENER asked for, routed through the
+                        // same executeAction path as every other operation. The answer's own hold
+                        // is the client's, taken at commitment -- the server never sends one for
+                        // it -- so a pause arriving mid-turn releases this turn's obligation: the
+                        // episode stays paused at the turn's end, and a resume the listener asks
+                        // for keeps playing at release.
                         // Only a *performed* action counts: executeAction ignores an unknown tool,
                         // an unknown action, missing parameters and superseded turns, and an ignored
                         // action followed by a blank Done must not pass for a turn that delivered
@@ -1052,10 +1029,11 @@ class CloudRouteSink internal constructor(
                     is CloudRouteEvent.AudioFrame -> {
                         // Binary audio on the turn socket: submit to the player for buffered
                         // playback (the assistant's reply is delivered as audio, not tokens).
-                        // Duck the host player on the first frame; restore on Done.
+                        // The host is already PAUSED -- the hold went in at commitment -- so the
+                        // answer is heard over silence, never over ducked audio.
                         //
                         // OWNERSHIP-SERIALIZED MUTATION (reviewer faeb2546): the ownership check
-                        // AND the duck/submit/play mutation run inside the same turnMutex block
+                        // AND the submit/play mutation run inside the same turnMutex block
                         // the successor's transfer uses, so a predecessor already processing a
                         // frame cannot submit or play AFTER the successor's transfer stop and
                         // restart stale buffered audio. Holding the lock for a standalone check
@@ -1064,16 +1042,10 @@ class CloudRouteSink internal constructor(
                             if (activeTurnId != myId) return@collect
                             // The user's speech already stopped THIS answer while its socket
                             // was live: the server has been told, and the frames still in flight
-                            // must not restart — or re-duck around — what the user silenced.
+                            // must not restart what the user silenced.
                             if (bargeInStoppedRequestId == turn.requestId) return@collect
                             if (!audioPlayed) {
                                 audioPlayed = true
-                                (playbackSink as? PlaybackManagerPlaybackSink)?.duckReporting(onDuck)
-                                    ?: playbackSink.duck()
-                                ducked = true
-                                // The obligation outlives this invocation: a successor inherits it.
-                                duckReserved = true
-                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.markFor(turn.requestId, au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.DuckFinished, au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos())
                             }
                             audioPlayer?.submitFrame(event.bytes)
                             audioPlayer?.play()
@@ -1117,20 +1089,11 @@ class CloudRouteSink internal constructor(
                         // The terminal `done` — interrupted or a racing completed one — is the
                         // settlement acknowledgement: it releases a waiting successor.
                         settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false)
-                        // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: restore the host
-                        // player to full volume only once the answer's own audio has drained, so
-                        // the episode never plays over the answer's buffered tail. An interrupted
-                        // turn (or one whose audio never started) discards without draining and
-                        // restores here, at the terminal.
-                        turnMutex.withLock {
-                            // Only the CURRENT owner retires the duck: a superseded turn's
-                            // terminal must not release the focus its successor holds.
-                            if (activeTurnId == myId && ducked && (interrupted || !audioPlayed)) {
-                                playbackSink.restore()
-                                ducked = false
-                                duckReserved = false
-                            }
-                        }
+                        // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: the host player
+                        // stays held until the answer's own audio has drained, so the episode never
+                        // plays over the answer's buffered tail. An interrupted turn (or one whose
+                        // audio never started) discards without draining and releases the hold
+                        // in the finally.
                         // Wait for the output to be OBSERVED to have played the submitted frames.
                         // drainAndStop submitted the frames and stopped immediately -- submission is
                         // not playback, and the tail still in the device buffer was cut off. Per the
@@ -1150,19 +1113,10 @@ class CloudRouteSink internal constructor(
                                     CloudAudioPlayer.Completion.Unknown
                                 }
                             } ?: CloudAudioPlayer.Completion.Unknown
-                            // The drain suspends; ownership can move across it. Check CURRENT
-                            // turn ownership under the same mutex that serializes the successor's
-                            // registration and duck, so a drain returning across a handoff can
-                            // never release the focus the successor now holds.
-                            if (ducked) {
-                                turnMutex.withLock {
-                                    if (activeTurnId == myId) {
-                                        playbackSink.restore()
-                                        ducked = false
-                                        duckReserved = false
-                                    }
-                                }
-                            }
+                            // The drain suspends; ownership can move across it. Nothing to release
+                            // here any more: the hold is the chain's, and only the CURRENT owner's
+                            // finally releases it, under the same mutex that serializes the
+                            // successor's registration.
                             if (completion != CloudAudioPlayer.Completion.Consumed &&
                                 completion != CloudAudioPlayer.Completion.Interrupted
                             ) {
@@ -1331,16 +1285,8 @@ class CloudRouteSink internal constructor(
                             // (cancellation, timeout, error). The PLAYER belongs to the chain, not
                             // to this invocation: a silent successor must still stop a predecessor's
                             // still-buffered answer when it takes ownership (reviewer 4356625394).
-                            if (audioPlayed || duckReserved) {
+                            if (audioPlayed) {
                                 audioPlayer?.stop()
-                            }
-                            // Restore the duck the CHAIN applied (Done already restores): a
-                            // predecessor ducked and was superseded before its own cleanup could
-                            // run, so this owner restores on its way out.
-                            if (ducked || duckReserved) {
-                                playbackSink.restore()
-                                ducked = false
-                                duckReserved = false
                             }
                             restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
                             // The reservation is per turn-CHAIN, like the pause it claims: a turn that

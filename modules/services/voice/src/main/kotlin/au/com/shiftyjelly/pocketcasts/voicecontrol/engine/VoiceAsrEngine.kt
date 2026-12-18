@@ -728,16 +728,6 @@ class VoiceAsrEngine @Inject constructor(
         }
         record?.let {
             finalizePublication(it, aggregateObservations(it.observations))
-            // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): if
-            // THIS invocation claimed the handed-over hold and no registration adopted it (the
-            // dispatch was refused -- prepare, claim, superseded -- before routeTurn), the
-            // settlement releases it: no refusal can strand the episode paused. A registered
-            // turn has made the claim its own (Owned), so this is a no-op for it.
-            val claimedHere = handoverClaimTokenId.compareAndSet(token.id, -1L)
-            if (claimedHere) {
-                val bargeIn = cloudAnswerBargeIn
-                if (bargeIn != null) scope.launch { bargeIn.releaseUnclaimedHandover(token.captureId) }
-            }
             return true
         }
         return false
@@ -747,6 +737,16 @@ class VoiceAsrEngine @Inject constructor(
         val token = record.token
         if (outcome != null) segmentObserver.noteExecutionOutcome(token.captureId, outcome)
         joinOutcome(CollectionOutcome.Executed(token.captureId, dispatchedWithoutThrowing = true))
+        // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): if THIS
+        // invocation claimed the handed-over hold and no registration adopted it (the dispatch
+        // was refused -- prepare, claim, superseded -- before routeTurn, or the invocation was
+        // abandoned by a stop/restart), the finalization releases it: every exit funnels through
+        // here, so no refusal can strand the episode paused. A registered turn has made the
+        // claim its own (Owned), so this is a no-op for it.
+        if (handoverClaimTokenId.compareAndSet(token.id, -1L)) {
+            val bargeIn = cloudAnswerBargeIn
+            if (bargeIn != null) scope.launch { bargeIn.releaseUnclaimedHandover(token.captureId) }
+        }
     }
 
     /**

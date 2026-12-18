@@ -4248,7 +4248,7 @@ class CloudRouteSinkTest {
     }
 
 
-    // ===== The hold's own contract (PR 215 review round 1) =====
+    // ===== The hold's own contract =====
 
     @Test
     fun `a user pause during an answer hold survives a FAILED termination`() = runTest {
@@ -7840,7 +7840,7 @@ class CloudRouteSinkTest {
 
     @Test
     fun `a server pause over one hold does not eat the next hold's release`() = runTest {
-        // (review round 2, item 4 reset) A server `pause` over the hold ends the turn WITHOUT a
+        // A server `pause` over the hold ends the turn WITHOUT a
         // resume; the flag that records that must not survive into the NEXT hold -- a stale flag
         // would make the next turn's normal release drop without resuming, stranding the episode
         // paused for good.

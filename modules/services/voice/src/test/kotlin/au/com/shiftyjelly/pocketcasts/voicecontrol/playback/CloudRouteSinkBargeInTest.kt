@@ -1532,7 +1532,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
 
-    /** (review item 1) The transport's exchange must start while the hold's pause is still
+    /** The transport's exchange must start while the hold's pause is still
      *  parked: the connect never waits on the pause -- only playback-touching handling does. */
     @Test
     fun `the route's exchange starts before the hold's pause settles`() = runBlocking<Unit> {
@@ -1577,7 +1577,7 @@ internal class CloudRouteSinkBargeInTest {
         }
     }
 
-    /** (review item 2) A barge-in over an answer whose episode was ALREADY paused (no hold was
+    /** A barge-in over an answer whose episode was ALREADY paused (no hold was
      *  taken) must not strand a stale handover: a later question's fresh hold must still release. */
     @Test
     fun `a barge-in with no hold to hand over leaves no stale marker and a later hold releases`() = runBlocking<Unit> {
@@ -1674,8 +1674,7 @@ internal class CloudRouteSinkBargeInTest {
     }
 
     /** Dispatches a successor turn the way the engine does: prepared WITH the retained capture,
-     *  so the registration can bind the claim to its own turn (review round 5: adoption is
-     *  capture-matched). */
+     *  so the registration can bind the claim to its own turn (adoption is capture-matched). */
     private suspend fun CloudRouteSink.dispatchRetainedTurn(
         request: String,
         isLiveGraceTurn: Boolean = false,
@@ -1692,7 +1691,7 @@ internal class CloudRouteSinkBargeInTest {
             isRetry = false,
             sourceLanguage = null,
             speechStartedAtMs = null,
-            retainedCaptureId = RETAINED_CAPTURE_ID,
+            captureId = RETAINED_CAPTURE_ID,
         ) ?: error("prepare refused for successor")
         return dispatchPrepared(prepared).feedback
     }
@@ -1714,8 +1713,8 @@ internal class CloudRouteSinkBargeInTest {
             assertEquals("the interrupted turn releases NOTHING; the handover holds", 0, resumes.get())
 
             // The retained utterance's dispatch claims the waiting hold at its entry (the engine's
-            // invokeHandler), then registers, adopting it (review round 5: adoption is
-            // capture-matched), and commits -- the hold is released at ITS end.
+            // invokeHandler), then registers, adopting it (adoption is capture-matched), and
+            // commits -- the hold is released at ITS end.
             assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
             val successor = sink.dispatchRetainedTurn("follow-up", isLiveGraceTurn = true)
             assertEquals(VoiceResponse.Silent, successor)
@@ -1743,7 +1742,7 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("a second release is a no-op", 1, resumes.get())
     }
 
-    /** (review round 4, item 2) The claim belongs to the turn that registered after it: a
+    /** The claim belongs to the turn that registered after it: a
      *  CANCELLED predecessor (or a terminal landing while the successor is between claim and
      *  commitment) must not release the successor's hold -- no resume between the answers, one
      *  resume at the successor's end. */
@@ -1808,7 +1807,7 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("the successor releases the hold ONCE, at its end", 1, resumes.get())
     }
 
-    /** (review round 3, amended ruling) A cloud dispatch CLAIMS the handed-over hold at its
+    /** A cloud dispatch CLAIMS the handed-over hold at its
      *  entry; a release for the retained capture that arrives while the dispatch is still in
      *  flight (commitment delayed past the capture's end) must NOT hand the player back
      *  mid-answer. The committed turn releases at its own end. */
@@ -1834,7 +1833,7 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("the committed turn releases the hold ONCE, at its end", 1, resumes.get())
     }
 
-    /** (review round 3, amended ruling) A dispatch that dies BEFORE its commitment (claim
+    /** A dispatch that dies BEFORE its commitment (claim
      *  refused, prepare failed, transport threw) releases the hold it claimed, exactly once. */
     @Test
     fun `a dispatch refused before commitment releases the claimed hold once`() = runBlocking<Unit> {
@@ -2171,7 +2170,7 @@ internal class CloudRouteSinkBargeInTest {
         }
     }
 
-    /** (review round 5, item 1) A claim whose dispatch is refused BEFORE it registers is not
+    /** A claim whose dispatch is refused BEFORE it registers is not
      *  stranded: the claimed capture's invocation settlement (releaseUnclaimedHandover) hands
      *  the player back, exactly once. */
     @Test
@@ -2195,7 +2194,7 @@ internal class CloudRouteSinkBargeInTest {
         }
     }
 
-    /** (review round 5, item 2) ONE claim, ONE capture: a registration for ANOTHER capture must
+    /** ONE claim, ONE capture: a registration for ANOTHER capture must
      *  not adopt the claimed hold -- the claim stays the retained capture's, and its settlement
      *  releases it. */
     @Test
@@ -2223,7 +2222,7 @@ internal class CloudRouteSinkBargeInTest {
                 isRetry = false,
                 sourceLanguage = null,
                 speechStartedAtMs = null,
-                retainedCaptureId = java.util.UUID.randomUUID(),
+                captureId = java.util.UUID.randomUUID(),
             ) ?: error("prepare refused for the other capture's turn")
             sink.dispatchPrepared(prepared)
             assertEquals(
@@ -2238,6 +2237,49 @@ internal class CloudRouteSinkBargeInTest {
     }
 
 
+
+
+
+    /** ONE claim, ONE capture, END TO END: a different capture's cloud turn that COMMITS must
+     *  not take a WAITING handed-over hold -- only the retained capture's dispatch does. The
+     *  retained capture's release then ends the hold once. */
+    @Test
+    fun `a committing turn for another capture leaves a waiting handover for the retained capture`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA)
+        withTimeout(10_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+            // A DIFFERENT capture's turn prepares and dispatches to completion: its commitment
+            // must not take the waiting hold.
+            val prepared = sink.prepareTurn(
+                request = "follow-up",
+                context = playbackContext,
+                isLiveGraceTurn = false,
+                capturedOrigin = null,
+                isWakeOriginated = false,
+                hint = null,
+                logicalRequestId = SECOND_WIRE_ID,
+                isRetry = false,
+                sourceLanguage = null,
+                speechStartedAtMs = null,
+                captureId = java.util.UUID.randomUUID(),
+            ) ?: error("prepare refused for the other capture's turn")
+            sink.dispatchPrepared(prepared)
+            assertEquals(
+                "the other capture's committed turn released nothing: the hold is not its own",
+                0,
+                resumes.get(),
+            )
+            // The retained capture's end releases the hold it owns.
+            sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
+            assertEquals("the retained capture's release ends the hold once", 1, resumes.get())
+        }
+    }
 
 
 
@@ -2335,5 +2377,4 @@ private class HangingPauseSink(
         hostPaused.set(true)
         gate.await()
         return VoiceResponse.Earcon(EarconId.SUCCESS)
-    }
-}
+    }}

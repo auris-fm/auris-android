@@ -192,7 +192,7 @@ class EngineHandoverReleaseTest {
         segmentEndStreamPosition = 48_000,
     )
 
-    /** (review round 3, item 1) The release is bound to the capture whose onset handed the
+    /** The release is bound to the capture whose onset handed the
      *  hold over: a SECOND capture's local end must not release it again. */
     @Test
     fun `another capture's local end does not release the handed-over hold`() = runTest {
@@ -219,7 +219,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review round 4, item 3) ONE handover, ONE capture: another capture's cloud dispatch
+    /** ONE handover, ONE capture: another capture's cloud dispatch
      *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
     @Test
     fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest {
@@ -259,7 +259,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review round 4, item 1) The retained capture is still in flight when ANOTHER capture is
+    /** The retained capture is still in flight when ANOTHER capture is
      *  rejected: that rejection must not release the retained capture's hold. */
     @Test
     fun `another capture's rejection leaves the retained capture's hold in place`() = runTest {
@@ -284,7 +284,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review round 3, item 3) A capture the segmenter REJECTS (too short / timeout) never
+    /** A capture the segmenter REJECTS (too short / timeout) never
      *  reaches transcribeSegment: its end must still release a handed-over hold. */
     @Test
     fun `a rejected capture releases a handed-over hold`() = runTest {
@@ -306,7 +306,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review round 3, item 3) stop() mid-capture: the capture never reaches its end, so the
+    /** stop() mid-capture: the capture never reaches its end, so the
      *  engine releases the handed-over hold at stop. */
     @Test
     fun `an engine stop mid-capture releases a handed-over hold`() = runTest {
@@ -423,7 +423,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review item 4b) The retained utterance is a LOCAL command ("skip 30 seconds"): the
+    /** The retained utterance is a LOCAL command ("skip 30 seconds"): the
      *  command dispatches to the app's handler, the capture ends WITHOUT a cloud turn, and the
      *  handed-over hold is released at the capture's end -- never kept waiting. */
     @Test
@@ -508,7 +508,7 @@ class EngineHandoverReleaseTest {
         )
         engine.stop()
     }
-    /** (review round 5, item 1) A claim whose dispatch is REFUSED before it registers is not
+    /** A claim whose dispatch is REFUSED before it registers is not
      *  stranded: the claimed capture's invocation settlement releases it. */
     @Test
     fun `a refused cloud dispatch releases the claimed hold at the invocation's settlement`() = runTest {
@@ -544,7 +544,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** (review round 5, item 1) The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
+    /** The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
      *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
      *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */
     @Test
@@ -580,6 +580,38 @@ class EngineHandoverReleaseTest {
             bargeIn.unclaimedReleases,
         )
         engine.stop()
+    }
+    /** A claim made by an invocation a STOP abandons is not stranded: stop finalizes every
+     *  open invocation, and that finalization releases the hold the abandoned claim made. */
+    @Test
+    fun `a stop abandoning the claimed capture's invocation releases the claimed hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // The capture stays open (the dispatch never registers a turn), then the engine stops.
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+        assertTrue("the dispatch claimed the waiting handover", bargeIn.claimedCount >= 1)
+        engine.stop()
+        advanceUntilIdle()
+        assertEquals(
+            "the abandoned invocation's finalization releases the claimed hold exactly once",
+            1,
+            bargeIn.unclaimedReleases.size,
+        )
     }
 }
 

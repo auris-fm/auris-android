@@ -99,7 +99,7 @@ class VoiceIntentDispatcherLifecycleTest {
             invocationToken = token(),
         )
         job?.join()
-        // THE PRE-BODY EXIT (reviewer dab802ec): a launch finally would never run; the
+        // THE PRE-BODY EXIT: a launch finally would never run; the
         // completion handler must.
         verify(engine, times(1)).settleInvocation(any())
         Unit

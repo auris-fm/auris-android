@@ -24,11 +24,11 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 /**
- * EVERY EXIT CARRIES THE PRIMARY UNKNOWN (reviewer 00b0d7a9): the answer hold can report its
+ * EVERY EXIT CARRIES THE PRIMARY UNKNOWN: the answer hold can report its
  * auxiliary pause and then the stream throws or is cancelled. In both cases the turn's own result
  * is unobserved, so the aggregate must be the explicit unknown — never the auxiliary success.
  *
- * EVIDENCE SCOPE (corrected after reviewer f175ac72): this drives the real
+ * EVIDENCE SCOPE: this drives the real
  * [VoicePlaybackIntentExecutor] and the real [PlaybackManagerPlaybackSink] over a MOCKED
  * PlaybackManager, with a TEST cloud-route adapter standing at that boundary. It then
  * applies the dispatcher's mapping and the static aggregation directly. It does NOT cover

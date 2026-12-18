@@ -141,11 +141,12 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // Local actions mark the timing table under it; a cloud turn's action is the server's, so
         // its timing belongs to the sink instead.
         timingRequestId: String? = null,
-        /** The retained capture this cloud dispatch answers for, when the engine claimed a
-         *  handed-over hold at its dispatch entry (voice-intents.md). Null otherwise. */
-        retainedCaptureId: java.util.UUID? = null,
+        /** The engine capture this dispatch belongs to; null for a dispatch from outside the
+         *  engine's pipeline. A handed-over hold's adoption matches this against the claimed
+         *  capture (voice-intents.md). */
+        captureId: java.util.UUID? = null,
     ): VoiceResponse {
-        // AUXILIARY vs PRIMARY (reviewer 8c77f5aa): a cloud turn's audio FOCUS is an AUXILIARY
+        // AUXILIARY vs PRIMARY: a cloud turn's audio FOCUS is an AUXILIARY
         // operation — its success says nothing about whether the turn's own actions ran. So
         // primary results are tracked SEPARATELY from auxiliary ones: with no primary fact, the
         // explicit NotObserved is appended even when a duck fact WAS reported. Treating "any
@@ -153,20 +154,20 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         var primaryReported = false
         val observed: ((VoiceActionOutcome) -> Unit)? = onOutcome?.let { cb ->
             { fact: VoiceActionOutcome ->
-                // DISPATCH IS NOT A RESULT (reviewer 00b0d7a9): Dispatched says the call was made,
+                // DISPATCH IS NOT A RESULT: Dispatched says the call was made,
                 // never that it took effect, so it must not clear the unobserved fallback — the
                 // dispatcher maps it to nothing, which would otherwise drop the only unknown marker.
                 if (fact.isObservedPrimaryResult()) primaryReported = true
                 cb(fact)
             }
         }
-        // GUARANTEED COMPLETION (reviewer 00b0d7a9): the fallback runs on EVERY exit — a normal
+        // GUARANTEED COMPLETION: the fallback runs on EVERY exit — a normal
         // return, a throw, or cancellation. A cloud duck can report its auxiliary grant and then
         // the stream throws or cancels; the primary action's result is still unobserved then, and
         // saying so is what prevents the auxiliary success from being published as the turn's
         // outcome. Known facts are never overwritten: this only ADDS an observation.
         return try {
-            executeIntent(intent, outcome, observed, timingRequestId, retainedCaptureId)
+            executeIntent(intent, outcome, observed, timingRequestId, captureId)
         } finally {
             if (onOutcome != null && !primaryReported) onOutcome(VoiceActionOutcome.NotObserved)
         }
@@ -177,7 +178,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         outcome: TurnOutcome,
         onOutcome: ((VoiceActionOutcome) -> Unit)?,
         timingRequestId: String? = null,
-        retainedCaptureId: java.util.UUID? = null,
+        captureId: java.util.UUID? = null,
     ): VoiceResponse {
         fun report(outcome: VoiceActionOutcome) = onOutcome?.invoke(outcome)
         // SINK OWNERSHIP: a cloud turn's timing record is finished by the route sink at the turn's
@@ -322,7 +323,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         // THE HANDOVER'S CAPTURE (voice-intents.md, "A barge-in takes over the
                         // hold"): carried so the registration binds a pending claim to ITS OWN
                         // turn, not to whichever turn registers next.
-                        retainedCaptureId = retainedCaptureId,
+                        captureId = captureId,
                     ) ?: return VoiceResponse.Silent
                     // DISPATCHED THROUGH THE ALREADY-PREPARED TURN, so the first attempt and a retry take
                     // the SAME path and the identity is the one fixed above rather than a second one minted
@@ -821,7 +822,7 @@ interface VoiceCloudRouteSink {
         /** The retained capture this turn dispatches for, when the engine claimed a handed-over
          *  hold at its dispatch entry (voice-intents.md). Carried so the registration binds the
          *  claim to ITS OWN turn. */
-        retainedCaptureId: java.util.UUID? = null,
+        captureId: java.util.UUID? = null,
     ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn?
 
     /**

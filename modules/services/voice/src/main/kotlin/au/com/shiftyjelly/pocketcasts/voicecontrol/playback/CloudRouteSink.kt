@@ -463,7 +463,7 @@ class CloudRouteSink internal constructor(
         /** The retained capture this turn dispatches for, when the engine claimed a handed-over
          *  hold at its dispatch entry (voice-intents.md). Carried so the registration can bind the
          *  claim to ITS OWN turn. */
-        retainedCaptureId: java.util.UUID?,
+        captureId: java.util.UUID?,
     ): CloudRouteTurn? {
         return conversationAdmission.retainOrPrepare(
             logicalRequestId,
@@ -502,7 +502,7 @@ class CloudRouteSink internal constructor(
                 conversationMode = admission.mode,
                 capturedOrigin = origin,
                 speechStartedAtMs = speechStartedAtMs,
-                retainedCaptureId = retainedCaptureId,
+                captureId = captureId,
             )
         }
     }
@@ -757,12 +757,12 @@ class CloudRouteSink internal constructor(
         // A server Error terminal (or an empty/unanswerable turn) is a REFUSAL: the turn did
         // nothing for the user, so it must not earn recognition downstream.
         var refusedTerminal = false
-        // POSITIVE success (reviewer73ea2ad5): success is derived from the ACTUAL completed DONE
+        // POSITIVE success: success is derived from the ACTUAL completed DONE
         // terminal — never from the absence of a known failure. A flow that ends without Done
         // (EOF), or a turn that never reaches a terminal, is not successful.
         var sawDone = false
         var sawError = false
-        // POSITIVE success (reviewer 73ea2ad5): recorded only at an actual Done terminal whose
+        // POSITIVE success: recorded only at an actual Done terminal whose
         // outcome is Completed — an Interrupted Done or a transport failure must derive false,
         // never success-by-absence-of-failure.
         var sawDoneCompleted = false
@@ -866,7 +866,7 @@ class CloudRouteSink internal constructor(
                 // invocation ends. From here only THIS turn's exits release the claim or adopt
                 // it at commitment.
                 val ho = handover
-                if (ho is HandoverState.Claimed && ho.captureId != null && ho.captureId == prepared?.retainedCaptureId) {
+                if (ho is HandoverState.Claimed && ho.captureId != null && ho.captureId == prepared?.captureId) {
                     handover = HandoverState.Owned(myId)
                 }
                 previousTurn
@@ -1097,7 +1097,7 @@ class CloudRouteSink internal constructor(
                         // The host is already PAUSED -- the hold went in at commitment -- so the
                         // answer is heard over silence, never over ducked audio.
                         //
-                        // OWNERSHIP-SERIALIZED MUTATION (reviewer faeb2546): the ownership check
+                        // OWNERSHIP-SERIALIZED MUTATION: the ownership check
                         // AND the submit/play mutation run inside the same turnMutex block
                         // the successor's transfer uses, so a predecessor already processing a
                         // frame cannot submit or play AFTER the successor's transfer stop and
@@ -1463,7 +1463,7 @@ class CloudRouteSink internal constructor(
             // could not be established, which is exactly the distinction the three-valued type exists to
             // carry out of the sink.
             action = outcomeOfTurn(actionOutcome),
-            // A LOCAL PLAYBACK FAILURE IS NOT SUCCESS (reviewer 664f82d0): the server may have
+            // A LOCAL PLAYBACK FAILURE IS NOT SUCCESS: the server may have
             // completed its turn, but the user did not hear it. Recognition must require actual
             // delivery, not just a server-side terminal.
             succeeded = sawDoneCompleted && !refusedTerminal && !localPlaybackFailed && endReason == Reason.TurnEnded,

@@ -31,19 +31,19 @@ interface CloudAnswerBargeIn {
     suspend fun claimHandedOverHold(captureId: UUID?): Boolean
 
     /**
-     * Releases a hold handed over by a barge-in, bound to the retained capture: the coordinator
-     * calls this once at that capture's end, whatever its outcome. A claimed dispatch owns the
-     * hold, so this is a no-op for it — the dispatch releases on a pre-commitment failure and a
-     * committed turn releases under its own exit rules. A no-op when no handed-over hold exists.
-     */
-    suspend fun releaseUnclaimedHandover(captureId: UUID?)
-
-    /**
      * Releases a handed-over hold when the CAPTURE whose dispatch claimed it ends WITHOUT that
      * dispatch having registered a turn (prepare refused, claim refused, superseded): the engine
      * calls this when that capture's invocation finalizes. A registered turn has made the claim
      * its own, so this is a no-op then; every refusal, wherever it happens, gives the player
      * back. A no-op when nothing is claimed for this capture.
+     */
+    suspend fun releaseUnclaimedHandover(captureId: UUID?)
+
+    /**
+     * Releases a hold handed over by a barge-in, bound to the retained capture: the coordinator
+     * calls this once at that capture's end, whatever its outcome. A claimed dispatch owns the
+     * hold, so this is a no-op for it — the dispatch releases on a pre-commitment failure and a
+     * committed turn releases under its own exit rules. A no-op when no handed-over hold exists.
      */
     suspend fun releaseHandedOverHold(captureId: UUID?)
 }

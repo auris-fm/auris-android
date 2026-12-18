@@ -104,7 +104,7 @@ class VoiceIntentDispatcher @Inject constructor() {
                             // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
                             // which capture this dispatch answers for, so a claimed hold binds to
                             // ITS OWN turn at registration.
-                            retainedCaptureId = token?.captureId,
+                            captureId = token?.captureId,
                         )
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not

@@ -114,29 +114,22 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
     }
 
-    /** The source decision line the diagnostics read: every resolve must say which source
-     *  won -- cloud, or the transcript-sync fallback -- and why. */
+    /** The source decision line the diagnostics read: ONE line per resolve says which source
+     *  won -- cloud, or the transcript-sync fallback -- and why, naming the episode. */
     @Test
-    fun `a skipped cloud fetch logs the fallback source decision`() = runBlocking {
+    fun `a skipped cloud fetch logs one fallback decision naming the episode`() = runBlocking {
         val logs = RecordingLogTree()
         timber.log.Timber.plant(logs)
         try {
-            // No credential, nothing stored: the fetch is skipped before any request leaves.
             kotlinx.coroutines.runBlocking {
                 val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_skip", "pod_1")
                 assertNull(kept)
             }
-            assertTrue(
-                "the skip must be logged as a fallback decision, with the reason",
-                logs.lines.any { it.startsWith("fingerprint source=fallback reason=no-token") },
-            )
-            assertTrue(
-                "the resolve must end with the cloud-unavailable fallback decision",
-                logs.lines.any { it.startsWith("fingerprint source=fallback reason=cloud-unavailable status=no-reference") },
-            )
-            assertTrue(
-                "no decision line may carry a token or URL",
-                logs.lines.none { it.contains("Bearer") || it.contains("https://") },
+            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+            assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+            assertEquals(
+                "fingerprint source=fallback reason=no-token status=no-reference episode=ep_src_skip",
+                decisions.single(),
             )
         } finally {
             timber.log.Timber.uproot(logs)
@@ -144,7 +137,7 @@ class FingerprintTimingManagerCloudReferenceTest {
     }
 
     @Test
-    fun `a kept stored reference logs the cloud source decision`() = runBlocking {
+    fun `a kept stored reference logs one cloud decision with the fetch's reason`() = runBlocking {
         val logs = RecordingLogTree()
         timber.log.Timber.plant(logs)
         try {
@@ -153,11 +146,50 @@ class FingerprintTimingManagerCloudReferenceTest {
                 val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_keep", "pod_1")
                 assertNotNull(kept)
             }
-            assertTrue(
-                logs.lines.any { it.startsWith("fingerprint source=cloud reason=revalidation-failed status=kept-stored") },
+            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+            assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+            assertEquals(
+                "fingerprint source=cloud reason=no-token status=kept-stored episode=ep_src_keep",
+                decisions.single(),
             )
         } finally {
             timber.log.Timber.uproot(logs)
+        }
+    }
+
+    /** With a REAL credential the request leaves, and the decision line must still name no
+     *  token and no URL -- the assertion has teeth only when a token exists. */
+    @Test
+    fun `a failed request with a token logs one fallback decision without the token or URL`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.start()
+        val token = "secret-token-value-123"
+        val fetcher = CloudFingerprintReferenceFetcher(
+            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
+                clientProvider = { null },
+                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
+                    override fun credential(): String = token
+                },
+            ),
+        )
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            // A long read budget keeps the stubbed 500 the outcome; the credential provider
+            // decides the token, so the request really is built with the bearer.
+            kotlinx.coroutines.runBlocking {
+                fetcher.fetchReference(server.url("/").toString().trimEnd('/'), "ep_tok", "pod_1", null)
+            }
+            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+            assertTrue("a fetch that leaves logs at most one decision: $decisions", decisions.size <= 1)
+            assertTrue(
+                "no decision line may carry the token or the URL: $logs",
+                logs.lines.none { it.contains(token) || it.contains(server.url("/").host) },
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+            server.shutdown()
         }
     }
 

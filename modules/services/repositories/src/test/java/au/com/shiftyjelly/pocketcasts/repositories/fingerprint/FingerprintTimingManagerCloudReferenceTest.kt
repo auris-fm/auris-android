@@ -218,10 +218,12 @@ class FingerprintTimingManagerCloudReferenceTest {
                     assertNull("a 500 yields no reference", kept)
                 }
                 // The request really left, carrying the minted token: the premise of the check.
-                val request = server.takeRequest()
+                // A bounded wait, so a regression back to no-token FAILS here instead of hanging.
+                val request = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+                assertNotNull("the request must have left", request)
                 assertTrue(
                     "the request must carry the minted bearer",
-                    request.getHeader("Authorization") == "Bearer $minted",
+                    request!!.getHeader("Authorization") == "Bearer $minted",
                 )
                 val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
                 assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)

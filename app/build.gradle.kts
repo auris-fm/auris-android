@@ -210,6 +210,9 @@ dependencies {
     // variant under test (docs/specs/build-variants.md, Tests).
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    // The staging debug-log transport test asserts the real request carries no
+    // Authorization header (docs/specs/debug-log-upload.md).
+    testImplementation(libs.okHttp.mockwebserver)
 
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)

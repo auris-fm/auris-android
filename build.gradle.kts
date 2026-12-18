@@ -310,12 +310,27 @@ subprojects {
                 "**/attach_hotspot_windows.dll",
             )
 
+            // The staging app is signed with the real staging key, so a build can install over
+            // an existing `fm.auris.debug` and keep its data. The key is never in the repo: the
+            // properties file is passed as `-PstagingSigningProperties=<path>` for a local
+            // build. Asking for the staging debug build without it fails loudly instead of
+            // silently producing a debug-key APK that Android refuses to install over the
+            // staging one.
+            val stagingSigning = resolveStagingSigning(rootProject, project)
+
             signingConfigs {
                 maybeCreate("debug").apply {
-                    storeFile = rootProject.file("debug.keystore")
-                    storePassword = "debugkey"
-                    keyAlias = "debugkey"
-                    keyPassword = "debugkey"
+                    if (stagingSigning != null) {
+                        storeFile = stagingSigning.storeFile
+                        storePassword = stagingSigning.storePassword
+                        keyAlias = stagingSigning.keyAlias
+                        keyPassword = stagingSigning.keyPassword
+                    } else {
+                        storeFile = rootProject.file("debug.keystore")
+                        storePassword = "debugkey"
+                        keyAlias = "debugkey"
+                        keyPassword = "debugkey"
+                    }
                 }
 
                 if (canSignRelease) {
@@ -405,8 +420,21 @@ subprojects {
                     applicationIdSuffix = ".debug"
 
                     signingConfig = signingConfigs.getByName("debug")
+
+                    // A staging build has to be signed with the staging key: a debug-key APK is
+                    // refused over an existing staging install, and the only way in would be an
+                    // uninstall that wipes the user's data. Fail here, where the reason is clear,
+                    // rather than at `adb install` with INSTALL_FAILED_UPDATE_INCOMPATIBLE.
+                    if (project.findProperty("stagingBuild")?.toString()?.toBoolean() == true && resolveStagingSigning(rootProject, project) == null) {
+                        throw GradleException(
+                            "stagingBuild needs the staging signing key: pass " +
+                                "-PstagingSigningProperties=<path to the staging properties file>",
+                        )
+                    }
                 }
 
+                // debugProd is a local debugging build that never replaces the staging app, so
+                // it keeps the plain debug key and works on a machine without the staging one.
                 maybeCreate("debugProd").apply {
                     isDebuggable = true
                     applicationIdSuffix = ".debug"
@@ -559,4 +587,39 @@ tasks.register("aggregatedLintRelease") {
     description = "Run Lint tasks for application modules"
 
     dependsOn(":app:lintRelease")
+}
+
+/**
+ * The staging signing key, when the local properties file is supplied.
+ *
+ * Staging builds share the `debug` signing config, so a build signed with the repo's debug key
+ * cannot be installed over an existing staging app: Android rejects it with
+ * INSTALL_FAILED_UPDATE_INCOMPATIBLE and the only way in is an uninstall, which wipes the
+ * user's data. The staging key lives outside the repo; pass it for a local staging build with
+ * `-PstagingSigningProperties=<path>`. Nothing about the key is ever committed.
+ */
+data class StagingSigning(
+    val storeFile: java.io.File,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String,
+)
+
+/** Reads the staging properties file when its path is a Gradle property; otherwise null. */
+fun resolveStagingSigning(rootProject: Project, project: Project): StagingSigning? {
+    val path = project.findProperty("stagingSigningProperties") as String? ?: return null
+    val file = rootProject.file(path)
+    check(file.isFile) {
+        "stagingSigningProperties points at $path, which does not exist"
+    }
+    val properties = java.util.Properties().apply { file.inputStream().use { load(it) } }
+    fun required(name: String): String = requireNotNull(properties.getProperty(name)) {
+        "$path is missing $name"
+    }
+    return StagingSigning(
+        storeFile = rootProject.file(required("signingStagingKeyStoreFile")),
+        storePassword = required("signingStagingKeyStorePassword"),
+        keyAlias = required("signingStagingKeyAlias"),
+        keyPassword = required("signingStagingKeyPassword"),
+    )
 }

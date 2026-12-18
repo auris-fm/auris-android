@@ -45,14 +45,11 @@ class DebugLogQueue(private val capacity: Int = MAX_LINES) {
      * send was in flight and the queue is full, the tail's oldest lines are dropped and
      * counted, and the newest queued lines survive — the same keep-newest rule as add().
      */
-    fun pushBack(unsent: List<DebugLogLine>, restoreDropped: Long = 0) {
+    fun pushBack(unsent: List<DebugLogLine>) {
         synchronized(lock) {
             val keep = maxOf(0, capacity - lines.size)
             val droppedTail = unsent.size - keep
-            // restoreDropped: drops the caller already counted (a drain zeroes the count
-            // when it hands them out) come back with the lines they belong to, so a batch
-            // put back whole still carries what was lost before it.
-            droppedCount += droppedTail.toLong().coerceAtLeast(0) + restoreDropped.coerceAtLeast(0)
+            droppedCount += droppedTail.toLong().coerceAtLeast(0)
             for (line in unsent.takeLast(keep).reversed()) {
                 lines.addFirst(line)
             }

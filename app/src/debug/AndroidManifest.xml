@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- Staging-only log upload (docs/specs/debug-log-upload.md): merge the initializer
+             into the InitializationProvider main declares. The release variant has no such
+             meta-data, and the release dex guard proves the class is absent too. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="au.com.shiftyjelly.pocketcasts.debuglog.DebugLogStartupInitializer"
+                android:value="androidx.startup" />
+        </provider>
+    </application>
+
+</manifest>

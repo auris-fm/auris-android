@@ -72,6 +72,11 @@ jobs:
       - run: bash .buildkite/scripts/release-sentry-contract.test.sh
       # The signing-path control: the lane-written keystore path must be the one Gradle reads.
       - run: bash .buildkite/scripts/release-signing-path.test.sh
+      # The staging variant identity control: the release AAB must never say "Auris Staging",
+      # and the debug AAB must say nothing else. Gates like the other controls.
+      - run: bash .buildkite/scripts/release-variant-check.test.sh
+      # The debug-log release guard: the gated sources must not compile into the release AAB.
+      - run: bash .buildkite/scripts/debuglog-release-guard.test.sh
 
 
   play-api-surface:

@@ -187,6 +187,14 @@ jobs:
         run: bash .buildkite/scripts/release-signing-path.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Staging variant artifact control
+        run: bash .buildkite/scripts/release-variant-check.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Debug log release guard control
+        run: bash .buildkite/scripts/debuglog-release-guard.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Sentry contract control
         run: bash .buildkite/scripts/release-sentry-contract.test.sh
 

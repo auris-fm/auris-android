@@ -87,6 +87,7 @@ class EngineHandoverReleaseTest {
         events: kotlinx.coroutines.flow.Flow<VoiceSegmenterResult>,
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?,
         handsOver: Boolean = true,
+        intents: List<au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?>? = null,
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -97,6 +98,8 @@ class EngineHandoverReleaseTest {
         val feedback = mock<AudioFeedbackRenderer>()
         val translationStage = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage>()
         val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
+        val intentList = intents
+        val intentIndex = java.util.concurrent.atomic.AtomicInteger(0)
         val recognizer = object : VoiceRecognizer {
             override suspend fun ensureReady() = Result.success(Unit)
             override suspend fun recognize(
@@ -104,7 +107,7 @@ class EngineHandoverReleaseTest {
                 context: VoiceRecognitionContext,
                 logicalRequestId: String,
             ): VoiceRecognizeResult = VoiceRecognizeResult(
-                intent = intent,
+                intent = intentList?.getOrNull(intentIndex.getAndIncrement()) ?: intent,
                 diagnostic = null,
             )
 
@@ -124,6 +127,27 @@ class EngineHandoverReleaseTest {
         whenever(backend.transcribe(any(), any())).thenReturn(
             AsrResult(text = "noise words", detectedLanguage = "en"),
         )
+        // A REAL admission, so the dispatch carries an InvocationToken (the claim's vehicle).
+        val segmentObserver = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
+        whenever(
+            segmentObserver.speechStartedAdmitting(
+                any(), any(), any(), any(), any(),
+            ),
+        ).thenAnswer {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
+                context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
+                    java.util.UUID.randomUUID(),
+                    captureSession = 1L,
+                    routeClass = "Speaker",
+                    issuedAuthority = null,
+                    asrModel = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
+                    wakeRequired = false,
+                ),
+                initialToken = null,
+                selectedMaxClipBytes = 1L shl 20,
+                selectedMaxMetadataBytes = 4096,
+            )
+        }
         gracePeriodSignal.onWakeWordDetected()
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = audioProcessor,
@@ -135,7 +159,7 @@ class EngineHandoverReleaseTest {
             translationStage = translationStage,
             collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
             retentionSink = mock(),
-            segmentObserver = mock(),
+            segmentObserver = segmentObserver,
             context = context,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
@@ -196,6 +220,18 @@ class EngineHandoverReleaseTest {
         val bargeIn = RecordingBargeIn()
         bargeIn.handoverWaiting = true
         bargeIn.handoversRemaining = 1
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // Capture 1 (the retained one) ends with a LOCAL command (a null intent would cloud-
+        // escalate, which IS a cloud dispatch); capture 2 dispatches to the cloud.
+        val localSkip = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.Playback.SeekRelative(
+            deltaSeconds = 30,
+            direction = "forward",
+        )
         val engine = harness(
             bargeIn = bargeIn,
             events = flowOf(
@@ -204,12 +240,8 @@ class EngineHandoverReleaseTest {
                 startedCapture(),
                 endedCapture(),
             ),
-            intent = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
-                request = "play something",
-                sourceLanguage = "en",
-                tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
-                windowGeneration = 0L,
-            ),
+            intent = null,
+            intents = listOf(localSkip, cloudRoute),
         )
         advanceUntilIdle()
         assertTrue("the first capture barge-ins", bargeIn.stopCalls >= 1)

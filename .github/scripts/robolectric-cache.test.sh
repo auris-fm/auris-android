@@ -5,7 +5,7 @@
 # Maven outage fails it.
 #
 # The PR-test pipeline runs NATIVELY on the Mac mini (.buildkite/pipeline.hosted.yml,
-# queue auris-android). The agent's persistent gradle-home and ~/.m2 ARE the cross-run
+# queue auris-android-release). The agent's persistent gradle-home and ~/.m2 ARE the cross-run
 # cache; what there is NO persistent store for is the android-all jar specifically --
 # it is not in gradle-home, so the equivalent of "the cache is in place" is "the seed
 # script runs before the suite, every time".
@@ -253,14 +253,14 @@ check "the hosted voice step points the seed at the mirror" 0 $rc_seed_mirror
 
 # 6. THE MEMORY BUDGET FITS THE QUEUE. gradle.properties is tuned for laptops (10 GB
 #    Gradle heap, 4 GB Kotlin heap, 8 workers). The CI queues have hard caps (the mini's
-#    auris-android = 8 GB RAM, linux-la = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
+#    auris-android-release = 8 GB RAM, linux-la = 8 GB RAM): asking for more gets the daemon OOM-killed mid-build (build
 #    #12's lint step died at 7m51s exactly this way). hosted-gradle.sh must override the
 #    heaps and the worker count so the total stays under the queue's memory; laptops keep
 #    their gradle.properties untouched. An unknown queue name must fail the control.
 PIPE="$DIR/.buildkite/pipeline.hosted.yml"
 QUEUE_GB=0
 case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
-  *auris-android*) QUEUE_GB=8 ;;  # the mini: 8 GB RAM, spawn=1
+  auris-android-release) QUEUE_GB=8 ;;  # the mini: 8 GB RAM, spawn=1
   *linux-la*) QUEUE_GB=8 ;;  # la-ci: 8 GB RAM, one job at a time
   *linux-small*) QUEUE_GB=4 ;;
   *linux-medium*) QUEUE_GB=8 ;;

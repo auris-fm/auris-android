@@ -283,8 +283,14 @@ class ModelDownloadController @Inject constructor(
                 _state.value = ModelDownloadState.Downloading(progressPercent = 0)
             }
         } else {
-            // A refused schedule (e.g. app not visible) is silent: the user did nothing
-            // wrong and Settings must not show an error — the next foreground retries.
+            // A refused schedule is not a download. Saying nothing is right — the user did
+            // nothing wrong and Settings shows no error — but leaving a Downloading behind is
+            // not: no job owns it, so the "Getting voice ready . N%" line would wait forever
+            // with nothing to retry. Fall back to the state the next foreground schedules
+            // from, and log the refusal.
+            if (_state.value is ModelDownloadState.Downloading) {
+                _state.value = ModelDownloadState.NotStarted
+            }
             timber.log.Timber.w("model download schedule refused; the next foreground retries")
         }
     }

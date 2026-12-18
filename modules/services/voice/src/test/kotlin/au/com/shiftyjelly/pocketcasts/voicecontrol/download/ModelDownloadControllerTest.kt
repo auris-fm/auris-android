@@ -183,6 +183,47 @@ class ModelDownloadControllerTest {
         assertEquals(62, (c.state.value as ModelDownloadState.Downloading).progressPercent)
     }
 
+    // -- the state never claims a download the platform is not running ------
+
+    @Test
+    fun `a refused schedule leaves no downloading state behind`() = runTest {
+        // The path Merlin hit: the job ran (so the state says Downloading), then the platform
+        // stopped it and the follow-up schedule was REFUSED — the refusal branch only logged.
+        // Nothing then owns the download, yet the line keeps reporting it.
+        val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(2))
+        c.onAppForegrounded()
+        advanceUntilIdle()
+        assertTrue("the first schedule starts a download: ${c.state.value}", c.state.value is ModelDownloadState.Downloading)
+
+        // The job ends (stopped by the platform) and its replacement is refused. A refused
+        // schedule is not a download: the state must not keep saying Downloading.
+        val refused = mock<JobScheduler> {
+            on { schedule(org.mockito.kotlin.any()) } doReturn JobScheduler.RESULT_FAILURE
+            on { getPendingJob(ModelDownloadController.JOB_ID) } doReturn null
+        }
+        val refusedController = ModelDownloadController(
+            verifyReadyOnDisk = DiskVerifier(
+                modelsVerified = { false },
+                sourceLanguage = { "en" },
+                translationAvailability = translation,
+            ),
+            missingBytes = { gb(1) },
+            freeSpaceBytes = { gb(2) },
+            languageSupport = languageSupport,
+            jobScheduler = refused,
+            serviceComponent = ComponentName(context, ModelDownloadService::class.java),
+            managerState = { managerState },
+            scope = scope,
+        )
+        refusedController.onJobStarted(totalBytes = gb(1))
+        refusedController.onAppForegrounded()
+        advanceUntilIdle()
+        assertTrue(
+            "a refused schedule must not report Downloading: ${refusedController.state.value}",
+            refusedController.state.value !is ModelDownloadState.Downloading,
+        )
+    }
+
     @Test
     fun `a failure after repeated retries is reported with a retry path`() = runTest {
         val c = controller(verifiedOnDisk = false, missingBytes = gb(1), freeBytes = gb(1))

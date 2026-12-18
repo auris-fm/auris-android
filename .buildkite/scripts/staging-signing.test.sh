@@ -64,8 +64,8 @@ check yes "debugKey holds the repo debug keystore" \
   "$(echo "$DEBUGKEY_BLOCK" | grep -q 'debug.keystore' && echo yes || echo no)"
 
 # --- 5. The staging signing and the guard are limited to :app ---------------
-# The other app modules (wear, automotive, tv) build against their own ids and must keep
-# working on a machine without the staging key.
+# Only :app is the phone app that becomes the staging install. The other app modules keep
+# the debug key and must keep working on a machine without the staging key.
 check yes "staging signing is resolved only for :app" \
   "$(has 'val stagingSigning = if (path == ":app")')"
 # Resolved ONCE: the signing config and the guard both read the same value. A second

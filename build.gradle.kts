@@ -257,8 +257,8 @@ subprojects {
     // developer machine. Packaging the debug APK without it fails (see the guard) instead of
     // producing a debug-key APK that Android refuses to install over the staging one.
     //
-    // Only `:app` produces the staging app. The other app modules (wear, automotive, tv) build
-    // against their own ids and keep the plain debug key, so they build on a machine without it.
+    // Only `:app` is the phone app that becomes the staging install. The other app modules keep
+    // the plain debug key, so they build on a machine without the staging key.
     //
     // Resolved once here: the configuration cache forbids reaching for `project` while a task
     // runs, so the guard captures this value rather than looking it up again.

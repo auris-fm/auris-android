@@ -1367,4 +1367,36 @@ Language: nb_NO
     <string name="archive">Arkiver</string>
     <string name="add_to_up_next">Legg til i Neste</string>
     <string name="in_progress">Pågår</string>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Gjør talen klar</string>
+    <string name="onboarding_voice_getting_ready_progress">Gjør talen klar · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Trenger %1$s ledig plass</string>
+    <string name="onboarding_voice_download_failed">Nedlasting av talemodellen mislyktes</string>
+    <string name="onboarding_what_is_title">Hva Auris er</string>
+    <string name="onboarding_what_is_tab_ask">Spør</string>
+    <string name="onboarding_what_is_tab_jump">Hopp til</string>
+    <string name="onboarding_what_is_tab_find">Finn</string>
+    <string name="onboarding_what_is_ask_request">Hvor lang tid tar det før en vane fester seg?</string>
+    <string name="onboarding_what_is_ask_reply">Omtrent to måneder, sier hun. Ikke 21 dager.</string>
+    <string name="onboarding_what_is_jump_request">Gå tilbake til delen om morgnene.</string>
+    <string name="onboarding_what_is_jump_reply">Her kommer hun til morgnene.</string>
+    <string name="onboarding_what_is_find_request">Spill noe om antikkens Roma.</string>
+    <string name="onboarding_what_is_find_reply">Her er en om romerske veier.</string>
+    <string name="onboarding_next">Neste</string>
+    <string name="onboarding_mic_privacy_title">Mikrofon og personvern</string>
+    <string name="onboarding_mic_privacy_on_device">Talegjenkjenning skjer på telefonen din.</string>
+    <string name="onboarding_mic_privacy_cloud">Et spørsmål som trenger skyen sender teksten sin og det som spilles — aldri lyd.</string>
+    <string name="onboarding_mic_privacy_earbuds">Stemmen fungerer med ørepropper eller headset i.</string>
+    <string name="onboarding_mic_privacy_continue">Fortsett</string>
+    <string name="onboarding_sign_in_to_ask">Logg inn for å spørre</string>
+    <string name="onboarding_language_offer_line">Stemmen er ikke tilgjengelig på telefonens språk. Bruke stemmen på ett av disse språkene?</string>
+    <string name="onboarding_language_offer_title">Velg stemmespråk</string>
+
+    <string name="onboarding_guided_try_title">Prøv stemmen din</string>
+    <string name="onboarding_voice_channel">Tale</string>
+    <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
+    <string name="onboarding_guided_try_waiting">Venter på ørepluggene eller headsettet ditt…</string>
+    <string name="onboarding_guided_try_listening">Lytter…</string>
+    <string name="onboarding_guided_try_confirmed">Det fungerer. Si “Auris” når du vil spørre.</string>
 </resources>

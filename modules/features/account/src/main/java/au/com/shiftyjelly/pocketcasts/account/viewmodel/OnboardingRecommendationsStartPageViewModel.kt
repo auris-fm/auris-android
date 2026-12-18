@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.account.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.account.onboarding.StepFivePicks
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.localization.helper.tryToLocalise
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
@@ -216,12 +217,14 @@ class OnboardingRecommendationsStartPageViewModel @Inject constructor(
     fun updateSubscribed(podcast: Podcast) {
         val event = if (podcast.isSubscribed) {
             podcastManager.unsubscribeAsync(podcastUuid = podcast.uuid, SourceView.ONBOARDING_RECOMMENDATIONS)
+            StepFivePicks.remove(settings, podcast.uuid)
             PodcastUnsubscribedEvent(
                 uuid = podcast.uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS.analyticsValue,
             )
         } else {
             podcastManager.subscribeToPodcast(podcastUuid = podcast.uuid, sync = true)
+            StepFivePicks.add(settings, podcast.uuid)
             PodcastSubscribedEvent(
                 uuid = podcast.uuid,
                 source = SourceView.ONBOARDING_RECOMMENDATIONS.analyticsValue,

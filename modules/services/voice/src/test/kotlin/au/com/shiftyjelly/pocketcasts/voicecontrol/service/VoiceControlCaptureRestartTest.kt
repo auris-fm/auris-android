@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.EpisodeReferenceEligibility
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.TestModelDownloadFixtures
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult
@@ -632,6 +633,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
         whenever(modelManager.isLfmModelReady()).thenReturn(true)
         whenever(modelManager.ensureModel(any())).thenReturn(Result.success(Unit))
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
+        setField(h.service, "modelDownloadController", TestModelDownloadFixtures.readyController())
         setField(h.service, "modelManager", modelManager)
         setField(h.service, "modelsReadyCondition", modelsReady)
         setField(h.service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))

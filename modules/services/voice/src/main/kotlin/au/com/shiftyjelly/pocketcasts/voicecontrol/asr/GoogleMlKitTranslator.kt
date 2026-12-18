@@ -2,7 +2,10 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.common.model.RemoteModelManager
+import com.google.mlkit.common.model.DownloadConditions
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -24,7 +27,7 @@ import timber.log.Timber
  * fallback (same script, closest supported model) rather than failing.
  */
 @Singleton
-class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
+class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shiftyjelly.pocketcasts.voicecontrol.download.TranslationModelAvailability {
 
     private val translators = ConcurrentHashMap<String, Translator>()
 
@@ -40,6 +43,21 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
         } catch (e: Exception) {
             Timber.e(e, "ML Kit translation model download failed for %s", sourceLanguage)
             Result.failure(e)
+        }
+    }
+
+    /** Onboarding: the gate may only say Ready on a zh/ja/ko/yue phone when the translation
+     *  model is actually downloaded. */
+    override suspend fun isDownloaded(sourceLanguage: String): Boolean {
+        val mlKitLang = mapLanguage(sourceLanguage) ?: return false
+        return try {
+            val downloaded: Set<TranslateRemoteModel> = awaitTask(
+                RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java),
+            )
+            downloaded.any { it.language == mlKitLang }
+        } catch (e: Exception) {
+            Timber.w(e, "ML Kit downloaded-model query failed for %s", sourceLanguage)
+            false
         }
     }
 

@@ -94,7 +94,7 @@ class StoriesActivity : ComponentActivity() {
 
     private val onboardingLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(OnboardingActivityContract()) { result ->
         when (result) {
-            is OnboardingFinish.Done, is OnboardingFinish.DoneGoToDiscover -> {
+            is OnboardingFinish.Done, is OnboardingFinish.DoneGoToDiscover, is OnboardingFinish.DoneIntoApp -> {
                 settings.setHasDoneInitialOnboarding()
             }
 

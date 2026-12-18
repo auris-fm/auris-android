@@ -2658,4 +2658,36 @@ Language: pt_BR
         <item quantity="one">%1$d ano</item>
         <item quantity="other">%1$d anos</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparando a voz</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparando a voz · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Precisa de %1$s de espaço livre</string>
+    <string name="onboarding_voice_download_failed">Falha ao baixar o modelo de voz</string>
+    <string name="onboarding_what_is_title">O que é o Auris</string>
+    <string name="onboarding_what_is_tab_ask">Perguntar</string>
+    <string name="onboarding_what_is_tab_jump">Ir para</string>
+    <string name="onboarding_what_is_tab_find">Encontrar</string>
+    <string name="onboarding_what_is_ask_request">Quanto tempo leva para um hábito se firmar?</string>
+    <string name="onboarding_what_is_ask_reply">Cerca de dois meses, diz ela. Não 21 dias.</string>
+    <string name="onboarding_what_is_jump_request">Volte para a parte sobre as manhãs.</string>
+    <string name="onboarding_what_is_jump_reply">Aqui é onde ela chega às manhãs.</string>
+    <string name="onboarding_what_is_find_request">Reproduza algo sobre a Roma antiga.</string>
+    <string name="onboarding_what_is_find_reply">Aqui vai um sobre as estradas romanas.</string>
+    <string name="onboarding_next">Avançar</string>
+    <string name="onboarding_mic_privacy_title">Microfone e privacidade</string>
+    <string name="onboarding_mic_privacy_on_device">O reconhecimento de voz acontece no seu telefone.</string>
+    <string name="onboarding_mic_privacy_cloud">Uma pergunta que precisa da nuvem envia o texto dela e o que está tocando — nunca áudio.</string>
+    <string name="onboarding_mic_privacy_earbuds">A voz funciona com fones ou headset conectados.</string>
+    <string name="onboarding_mic_privacy_continue">Continuar</string>
+    <string name="onboarding_sign_in_to_ask">Entre para perguntar</string>
+    <string name="onboarding_language_offer_line">A voz não está disponível no idioma do seu telefone. Usar a voz em um destes idiomas?</string>
+    <string name="onboarding_language_offer_title">Escolha um idioma de voz</string>
+
+    <string name="onboarding_guided_try_title">Experimente sua voz</string>
+    <string name="onboarding_voice_channel">Voz</string>
+    <string name="onboarding_guided_try_instruction">Coloque seus fones e diga: “Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">Aguardando seus fones ou headset…</string>
+    <string name="onboarding_guided_try_listening">Ouvindo…</string>
+    <string name="onboarding_guided_try_confirmed">Funcionou. Diga “Auris” quando quiser perguntar.</string>
 </resources>

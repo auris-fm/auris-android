@@ -638,6 +638,19 @@ class VoiceControlModeObserverAvailabilityTest {
         whenever(modelManager.ensureModel(any())).thenReturn(Result.success(Unit))
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
         setField(service, "modelManager", modelManager)
+        // The download no longer lives in the service: the gate admits listening when the
+        // first-launch download controller reports verified-ready.
+        val downloadController = mock(au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController::class.java)
+        whenever(downloadController.state).thenReturn(
+            kotlinx.coroutines.flow.MutableStateFlow(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
+            ),
+        )
+        // The gate awaits the first disk check instead of reading state once.
+        whenever(downloadController.awaitDiskState()).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
+        )
+        setField(service, "modelDownloadController", downloadController)
         setField(service, "modelsReadyCondition", modelsReady)
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
         setField(service, "gracePeriodSignal", graceSignal)

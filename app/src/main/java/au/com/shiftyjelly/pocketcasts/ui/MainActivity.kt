@@ -183,6 +183,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.VideoSurfaceState
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.Playlist
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
+import au.com.shiftyjelly.pocketcasts.repositories.podcast.StepFiveEpisodeQuery
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -202,6 +203,8 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
 import au.com.shiftyjelly.pocketcasts.utils.Util
@@ -278,6 +281,19 @@ class MainActivity :
     CoroutineScope,
     NotificationPermissionChecker {
 
+    private fun Int.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
+
+
+    /** The one place onboarding is marked finished: the setting, and the
+     *  guided-try in-app offer's completed flag (its flow re-seeds from the
+     *  setting at each collection, but MainActivity can short-circuit the
+     *  step-7 landing where the collector already ran with the flag false and
+     *  the download state never re-emits). */
+    private fun finishInitialOnboarding() {
+        settings.setHasDoneInitialOnboarding()
+        guidedTryInAppOffer.markOnboardingCompleted()
+    }
+
     companion object {
         private const val INITIAL_KEY = "initial"
         private const val SOURCE_KEY = "source"
@@ -306,6 +322,15 @@ class MainActivity :
 
     @Inject
     lateinit var settings: Settings
+
+    @Inject
+    lateinit var guidedTryInAppOffer: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
+
+    @Inject
+    lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
+
+    @Inject
+    lateinit var voiceLanguageSupport: au.com.shiftyjelly.pocketcasts.voicecontrol.download.VoiceLanguageSupport
 
     @Inject
     lateinit var userEpisodeManager: UserEpisodeManager
@@ -384,15 +409,24 @@ class MainActivity :
 
     private val onboardingLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(OnboardingActivityContract()) { result ->
         when (result) {
+            is OnboardingFinish.DoneIntoApp -> {
+                // Step 7: into the app with the chosen episode ready to play.
+                lifecycleScope.launch {
+                    openLandingTabAfterOnboarding()
+                    finishInitialOnboarding()
+                    playChosenEpisodeFromStepFive()
+                }
+            }
+
             is OnboardingFinish.Done -> {
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
             }
 
             is OnboardingFinish.DoneGoToDiscover -> {
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
             }
 
@@ -401,7 +435,7 @@ class MainActivity :
                     if (!settings.hasCompletedOnboarding()) {
                         openLandingTabAfterOnboarding()
                     }
-                    settings.setHasDoneInitialOnboarding()
+                    finishInitialOnboarding()
                     OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
                 }
             }
@@ -519,6 +553,74 @@ class MainActivity :
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // The guided first try's in-app surface (spec onboarding.md, guided
+        // first try): whenever the app is open — landing at step 7, the models
+        // finishing while the app is open, or the next open after a background
+        // finish without notification permission — and GuidedTryOffer.decide
+        // says offer, the try is shown over the app. The flow only reports
+        // readiness; the offer is spent where the try is launched.
+        lifecycleScope.launch {
+            // RESUMED, not STARTED: while the app is animating away (HOME)
+            // the collector would still run, and a launch from a stopping
+            // activity is blocked — spending the offer with nothing shown.
+            // The flow only reports readiness; the offer is spent here, at
+            // the launch, so nothing is spent unless the try is shown.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                guidedTryInAppOffer.offerReadyFlow().collect { ready ->
+                    if (ready && guidedTryInAppOffer.spend()) {
+                        startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                    }
+                }
+            }
+        }
+
+        // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
+        // after the intro it sits in the app until the models are verified-ready.
+        // Byte-weighted controller state, the same numbers the download
+        // notification uses, so the percentage only ever rises across a file
+        // boundary.
+        val gettingReadyView = android.widget.TextView(this).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
+            visibility = android.view.View.GONE
+        }
+        binding.root.addView(
+            gettingReadyView,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            },
+        )
+        // Below the system status bar, and pushing the app content down while visible.
+        ViewCompat.setOnApplyWindowInsetsListener(gettingReadyView) { view, windowInsets ->
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            }
+            windowInsets
+        }
+        lifecycleScope.launch {
+            modelDownloadController.state.collect { state ->
+                val ui = au.com.shiftyjelly.pocketcasts.voicecontrol.download.GettingReadyLine.update(
+                    state = state,
+                    onboardingDone = settings.hasCompletedOnboarding(),
+                    languageSupported = voiceLanguageSupport.isSupported(),
+                )
+                if (ui.visible) {
+                    gettingReadyView.text = getString(
+                        au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready_progress,
+                        ui.progressPercent ?: 0,
+                    )
+                    gettingReadyView.visibility = android.view.View.VISIBLE
+                    binding.mainFragment.updatePadding(top = gettingReadyView.height.takeIf { it > 0 } ?: gettingReadyView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED).let { gettingReadyView.measuredHeight })
+                } else {
+                    gettingReadyView.visibility = android.view.View.GONE
+                    binding.mainFragment.updatePadding(top = 0)
+                }
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -1534,6 +1636,34 @@ class MainActivity :
         navigator.switchTab(tabId)
     }
 
+    /** Step 7: the chosen episode — the newest episode of the podcasts the user
+     *  picked (or imported) at step 5 ONLY, never other synced subscriptions
+     *  (spec ruling) — loaded into the player, PAUSED: pressing play is the user's
+     *  choice. Nothing is loaded when step 5 picked nothing or the picks have no
+     *  episodes in the database yet. */
+    private suspend fun playChosenEpisodeFromStepFive() {
+        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
+        if (picks.isEmpty()) {
+            Timber.i("Step 7: no podcasts picked at step 5, loading nothing")
+            settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
+            return
+        }
+        val episode = withContext(Dispatchers.IO) {
+            episodeManager.findEpisodesWhereBlocking(
+                queryAfterWhere = StepFiveEpisodeQuery.chosenEpisodeQueryAfterWhere(picks)!!,
+                forSubscribedPodcastsOnly = true,
+            ).firstOrNull()
+        }
+        if (episode == null) {
+            Timber.i("Step 7: picked podcasts (%d) have no episodes in the database yet, loading nothing", picks.size)
+        } else {
+            // The chosen episode becomes the current one, paused, at the top of the
+            // queue — whatever a synced queue from another device holds.
+            playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)
+        }
+        settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
+    }
+
     private suspend fun openLandingTabAfterOnboarding() {
         val podcastCount = podcastManager.countSubscribed()
         val landingTab = if (podcastCount == 0) VR.id.navigation_discover else VR.id.navigation_podcasts
@@ -1941,7 +2071,17 @@ class MainActivity :
 
                 is OpmlImportDeepLink -> {
                     closePlayer()
-                    OpmlImportTask.run(deepLink.uri, this)
+                    // Step 5's "open the exported file in Auris" path comes back
+                    // through this deep link; while the intro flow is in progress
+                    // the imported podcasts are step-5 picks.
+                    OpmlImportTask.run(
+                        deepLink.uri,
+                        this,
+                        recordOnboardingPicks = OpmlImportTask.shouldRecordOnboardingPicks(
+                            storedIntroStep = settings.onboardingIntroStep.value,
+                            onboardingDone = settings.hasCompletedOnboarding(),
+                        ),
+                    )
                 }
 
                 is ImportDeepLink -> {

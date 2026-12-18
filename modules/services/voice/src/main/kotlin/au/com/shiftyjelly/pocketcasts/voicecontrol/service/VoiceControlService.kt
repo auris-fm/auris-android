@@ -121,6 +121,8 @@ class VoiceControlService : Service() {
 
     @Inject lateinit var asrBackendSelector: AsrBackendSelector
 
+    @Inject lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
+
     @Inject lateinit var playbackBufferRecorder: PlaybackBufferRecorder
 
     @Inject lateinit var modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -879,20 +881,22 @@ class VoiceControlService : Service() {
         }
         Timber.i("Selected ASR backend: %s", backend::class.simpleName)
 
-        // Digest verification runs on IO: hashing a cached model never
-        // blocks the main/audio path.
-        val needDownload = !modelManager.isModelReadyVerified(backend.requiredModel) ||
-            !modelManager.isLfmModelReady()
-
-        if (needDownload) {
-            modelsReadyCondition.update(isReady = false)
+        // THE DOWNLOAD IS NOT OURS ANYMORE (Onboarding): it runs in ModelDownloadService from
+        // first launch, independent of listening. The service only consumes its verified
+        // result; a listening request before the download finished is blocked, not downloaded.
+        // AWAITS the first disk check: a listening start seconds after
+        // process start waits for the verification, it does not read NotStarted and stop.
+        val decision = au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelReadinessGate
+            .decideFor(modelDownloadController)
+        when (decision) {
+            is au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelReadinessGate.Decision.Admit -> Unit
+            is au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelReadinessGate.Decision.Block -> {
+                Timber.w("[VoicePipeline] models not ready (%s); stopping", decision.reason)
+                serviceScope.launch(Dispatchers.Main) { stopSelf() }
+                return
+            }
         }
 
-        if (modelManager.ensureModel(backend.requiredModel).isFailure) {
-            Timber.e("ASR model download failed")
-            serviceScope.launch(Dispatchers.Main) { stopSelf() }
-            return
-        }
         wireBackend(backend, backend.requiredModel)
         // The backend outlives individual listening sessions: the engine keeps it warm across
         // stop/start (releasing it there would force a model reload on every resume), so the
@@ -905,13 +909,7 @@ class VoiceControlService : Service() {
             return
         }
 
-        if (modelManager.ensureLfmModel().isFailure) {
-            Timber.e("LFM model download failed")
-            serviceScope.launch(Dispatchers.Main) { stopSelf() }
-            return
-        }
-
-        Timber.i("LFM model ready, initializing intent router")
+        Timber.i("Models verified ready, initializing intent router")
         val routerResult = voiceRecognizer.ensureReady()
         if (routerResult.isFailure) {
             Timber.e(routerResult.exceptionOrNull(), "Intent router initialization failed")

@@ -3107,4 +3107,36 @@
     <string name="device_approve_expired_message">Please go back to your device to generate a new one.</string>
     <string name="device_approve_error_title">Device approval failed</string>
     <string name="device_approve_error_message">Please try again later.</string>
+
+    <!-- Onboarding model download (spec onboarding.md): notification / in-app progress line and
+         the Settings free-space refusal. The size is preformatted by the caller. -->
+    <string name="onboarding_voice_getting_ready">Getting voice ready</string>
+    <string name="onboarding_voice_getting_ready_progress">Getting voice ready · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Needs %1$s free space</string>
+    <string name="onboarding_voice_download_failed">Voice model download failed</string>
+    <string name="onboarding_what_is_title">What Auris is</string>
+    <string name="onboarding_what_is_tab_ask">Ask</string>
+    <string name="onboarding_what_is_tab_jump">Jump</string>
+    <string name="onboarding_what_is_tab_find">Find</string>
+    <string name="onboarding_what_is_ask_request">How long does a habit take to stick?</string>
+    <string name="onboarding_what_is_ask_reply">About two months, she says. Not 21 days.</string>
+    <string name="onboarding_what_is_jump_request">Go back to the part about mornings.</string>
+    <string name="onboarding_what_is_jump_reply">Here\'s where she gets to mornings.</string>
+    <string name="onboarding_what_is_find_request">Play something on ancient Rome.</string>
+    <string name="onboarding_what_is_find_reply">Here\'s one on Roman roads.</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_mic_privacy_title">Microphone and privacy</string>
+    <string name="onboarding_mic_privacy_on_device">Speech is recognised on your phone.</string>
+    <string name="onboarding_mic_privacy_cloud">A question that needs the cloud sends its text and what is playing — never audio.</string>
+    <string name="onboarding_mic_privacy_earbuds">Voice works with earbuds or a headset in.</string>
+    <string name="onboarding_mic_privacy_continue">Continue</string>
+    <string name="onboarding_sign_in_to_ask">Sign in to ask</string>
+    <string name="onboarding_language_offer_title">Choose a voice language</string>
+    <string name="onboarding_guided_try_title">Try your voice</string>
+    <string name="onboarding_voice_channel">Voice</string>
+    <string name="onboarding_guided_try_instruction">Put your earbuds in and say: \u201cAuris, pause.\u201d</string>
+    <string name="onboarding_guided_try_waiting">Waiting for your earbuds or headset…</string>
+    <string name="onboarding_guided_try_listening">Listening…</string>
+    <string name="onboarding_guided_try_confirmed">It works. Say \u201cAuris\u201d any time to ask.</string>
+    <string name="onboarding_language_offer_line">Voice isn\u2019t available in your phone\u2019s language. Use voice in one of these languages?</string>
 </resources>

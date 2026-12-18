@@ -108,7 +108,9 @@ object OnboardingImportFlow {
                 OnboardingImportOpmlUrl(
                     isImporting = isImporting,
                     onImport = {
-                        OpmlImportTask.run(it, context.applicationContext)
+                        // Imported podcasts count as step-5 picks only
+                        // during the initial onboarding flow.
+                        OpmlImportTask.run(it, context.applicationContext, recordOnboardingPicks = flow is OnboardingFlow.InitialOnboarding)
                     },
                     onBackPress = { navController.popBackStack() },
                     onUpdateSystemBars = onUpdateSystemBars,

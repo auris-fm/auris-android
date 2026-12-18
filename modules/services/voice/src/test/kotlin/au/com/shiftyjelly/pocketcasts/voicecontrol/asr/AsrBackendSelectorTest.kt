@@ -19,11 +19,25 @@ class AsrBackendSelectorTest {
         override fun get(): T = value
     }
 
-    private fun buildSelector(locale: Locale = locale("en")): AsrBackendSelector = AsrBackendSelector(
+    private fun buildSelector(
+        locale: Locale = locale("en"),
+        languageOverride: String = "",
+    ): AsrBackendSelector = AsrBackendSelector(
         senseVoiceBackend = lazyOf(senseVoiceBackend),
         canaryFlashBackend = lazyOf(canaryFlashBackend),
         currentLocale = { locale },
+        languageOverride = { languageOverride },
     )
+
+    @Test
+    fun `the intro offer's language override wins over the OS locale`() {
+        // Italian phone, Japanese chosen in the offer: the Japanese-capable backend.
+        assertSame(senseVoiceBackend, buildSelector(locale = locale("it"), languageOverride = "ja").select())
+        // Italian phone, no override: unsupported, no backend.
+        assertNull(buildSelector(locale = locale("it")).select())
+        // Override must be a supported language to take effect.
+        assertNull(buildSelector(locale = locale("it"), languageOverride = "pt").select())
+    }
 
     private fun locale(tag: String): Locale = Locale.forLanguageTag(tag)
 

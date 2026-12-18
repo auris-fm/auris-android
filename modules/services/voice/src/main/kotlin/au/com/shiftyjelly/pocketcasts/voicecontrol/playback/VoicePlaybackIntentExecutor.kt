@@ -32,6 +32,8 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
      */
     private val playbackManager: PlaybackManager,
     private val playbackContextMonitor: PlaybackContextMonitor,
+    private val guidedTryObserver: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver =
+        au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver(),
 ) {
     /** The turn retained for [logicalRequestId], if any. Delegates to the sink's store. */
     private fun retainedForLogical(
@@ -425,7 +427,15 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // DISPATCH, not effect: the suspend call returning proves the manager was asked, and these
         // sinks render Silent either way. Reporting Dispatched (not Performed) keeps the fact to
         // what this call site actually observes (spec 3ed49695).
-        VoiceIntent.Playback.Pause -> playbackSink.pause().also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
+        VoiceIntent.Playback.Pause -> {
+            // The guided first try confirms when its phrase's command ("Auris,
+            // pause") ACTUALLY RUNS (spec onboarding.md): report after the sink
+            // returns, not on recognition — a pause that fails or throws must
+            // not confirm the try.
+            val response = playbackSink.pause()
+            guidedTryObserver.onCommandMatched()
+            response.also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
+        }
 
         VoiceIntent.Playback.Resume -> playbackSink.resume().asLocalResponse().also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
 

@@ -2700,4 +2700,36 @@ Language: ru
         <item quantity="few">%1$d года</item>
         <item quantity="many">%1$d лет</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Подготовка голоса</string>
+    <string name="onboarding_voice_getting_ready_progress">Подготовка голоса · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Требуется %1$s свободного места</string>
+    <string name="onboarding_voice_download_failed">Не удалось скачать голосовую модель</string>
+    <string name="onboarding_what_is_title">Что такое Auris</string>
+    <string name="onboarding_what_is_tab_ask">Спросить</string>
+    <string name="onboarding_what_is_tab_jump">Перейти</string>
+    <string name="onboarding_what_is_tab_find">Найти</string>
+    <string name="onboarding_what_is_ask_request">Сколько времени нужно, чтобы привычка закрепилась?</string>
+    <string name="onboarding_what_is_ask_reply">Около двух месяцев, говорит она. Не 21 день.</string>
+    <string name="onboarding_what_is_jump_request">Вернись к части про утра.</string>
+    <string name="onboarding_what_is_jump_reply">Вот где она переходит к утрам.</string>
+    <string name="onboarding_what_is_find_request">Включи что-нибудь про Древний Рим.</string>
+    <string name="onboarding_what_is_find_reply">Вот выпуск про римские дороги.</string>
+    <string name="onboarding_next">Далее</string>
+    <string name="onboarding_mic_privacy_title">Микрофон и конфиденциальность</string>
+    <string name="onboarding_mic_privacy_on_device">Распознавание речи происходит на вашем телефоне.</string>
+    <string name="onboarding_mic_privacy_cloud">Вопрос, требующий облака, отправляет его текст и то, что играет, — но никогда аудио.</string>
+    <string name="onboarding_mic_privacy_earbuds">Голос работает при подключённых наушниках или гарнитуре.</string>
+    <string name="onboarding_mic_privacy_continue">Продолжить</string>
+    <string name="onboarding_sign_in_to_ask">Войдите, чтобы спросить</string>
+    <string name="onboarding_language_offer_line">Голос недоступен на языке вашего телефона. Использовать голос на одном из этих языков?</string>
+    <string name="onboarding_language_offer_title">Выберите язык голоса</string>
+
+    <string name="onboarding_guided_try_title">Попробуйте голос</string>
+    <string name="onboarding_voice_channel">Голос</string>
+    <string name="onboarding_guided_try_instruction">Наденьте наушники и скажите: «Auris, пауза.»</string>
+    <string name="onboarding_guided_try_waiting">Ожидаем ваши наушники…</string>
+    <string name="onboarding_guided_try_listening">Слушаем…</string>
+    <string name="onboarding_guided_try_confirmed">Работает. Скажите «Auris», чтобы задать вопрос.</string>
 </resources>

@@ -2794,4 +2794,36 @@ Language: ar
         <item quantity="many">⁦%1$d⁩ من الأعوام</item>
         <item quantity="other">⁦%1$d⁩ من الأعوام</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">جارٍ تجهيز الصوت</string>
+    <string name="onboarding_voice_getting_ready_progress">جارٍ تجهيز الصوت · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">يحتاج إلى %1$s من المساحة الحرة</string>
+    <string name="onboarding_voice_download_failed">فشل تنزيل نموذج الصوت</string>
+    <string name="onboarding_what_is_title">ما هو Auris</string>
+    <string name="onboarding_what_is_tab_ask">اسأل</string>
+    <string name="onboarding_what_is_tab_jump">انتقل</string>
+    <string name="onboarding_what_is_tab_find">اعثر</string>
+    <string name="onboarding_what_is_ask_request">كم يستغرق ترسخ العادة؟</string>
+    <string name="onboarding_what_is_ask_reply">نحو شهرين، كما تقول. ليست 21 يومًا.</string>
+    <string name="onboarding_what_is_jump_request">عُد إلى الجزء الخاص بالصباحات.</string>
+    <string name="onboarding_what_is_jump_reply">هنا تصل إلى الحديث عن الصباحات.</string>
+    <string name="onboarding_what_is_find_request">شغّل شيئًا عن روما القديمة.</string>
+    <string name="onboarding_what_is_find_reply">هذه حلقة عن الطرق الرومانية.</string>
+    <string name="onboarding_next">التالي</string>
+    <string name="onboarding_mic_privacy_title">الميكروفون والخصوصية</string>
+    <string name="onboarding_mic_privacy_on_device">يتم التعرف على الكلام على هاتفك.</string>
+    <string name="onboarding_mic_privacy_cloud">السؤال الذي يحتاج إلى السحابة يرسل نصه وما قيد التشغيل — ولا يرسل الصوت أبدًا.</string>
+    <string name="onboarding_mic_privacy_earbuds">تعمل ميزة الصوت مع سماعات الرأس أو الأذن المتصلة.</string>
+    <string name="onboarding_mic_privacy_continue">متابعة</string>
+    <string name="onboarding_sign_in_to_ask">سجّل الدخول للسؤال</string>
+    <string name="onboarding_language_offer_line">الصوت غير متاح بلغة هاتفك. استخدام الصوت بإحدى هذه اللغات؟</string>
+    <string name="onboarding_language_offer_title">اختر لغة الصوت</string>
+
+    <string name="onboarding_guided_try_title">جرّب صوتك</string>
+    <string name="onboarding_voice_channel">صوتي</string>
+    <string name="onboarding_guided_try_instruction">ضع سماعاتك وقل: “Auris، إيقاف مؤقت.”</string>
+    <string name="onboarding_guided_try_waiting">في انتظار سماعاتك…</string>
+    <string name="onboarding_guided_try_listening">أستمع…</string>
+    <string name="onboarding_guided_try_confirmed">إنها تعمل. قل “Auris” في أي وقت لتسأل.</string>
 </resources>

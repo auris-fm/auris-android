@@ -112,6 +112,10 @@ class PocketCastsApplication :
 
     @Inject lateinit var userEpisodeManager: UserEpisodeManager
 
+    @Inject lateinit var modelDownloadLauncher: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadLauncher
+
+    @Inject lateinit var guidedTryStartup: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStartup
+
     @Inject @ProcessLifecycle
     lateinit var processLifecycleOwner: LifecycleOwner
 
@@ -196,6 +200,21 @@ class PocketCastsApplication :
         setupAnalytics()
 
         setupApp()
+        // First-launch model download (Onboarding): starts before any UI, independent of
+        // the microphone permission and of the voice service.
+        modelDownloadLauncher.onAppStarted()
+        // Guided first try (Onboarding): watch for the models finishing in the
+        // background to offer the try by notification.
+        guidedTryStartup.start()
+        processLifecycleOwner.lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    // A user-initiated download job can only be scheduled while visible; the
+                    // first visible moment schedules (or retries a refused schedule).
+                    modelDownloadLauncher.onAppForegrounded()
+                }
+            },
+        )
         cleanupDatabaseExportFileIfExists()
     }
 

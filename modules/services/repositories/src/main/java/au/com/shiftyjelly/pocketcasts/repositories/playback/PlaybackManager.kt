@@ -1132,6 +1132,18 @@ open class PlaybackManager @Inject constructor(
         }
     }
 
+    /** Loads [episode] as the current episode, PAUSED, at the top of the queue;
+     *  the rest of the queue is left alone. Used by the intro's step 7: the
+     *  chosen episode is ready to play whatever the synced queue holds. */
+    suspend fun loadEpisodePausedAtTop(episode: BaseEpisode, source: SourceView) = withContext(Dispatchers.Default) {
+        // The PlayNow action (not PlayNext): PlayNow inserts at POSITION 0 so the chosen
+        // episode becomes the current one even when a synced queue already has a loaded
+        // current episode; PlayNext would insert at position 1, behind it
+        // (UpNextQueueImpl.saveChangesBlocking).
+        upNextQueue.playNow(episode, automaticUpNextSource = null, isUserInitiated = true, onAdd = {})
+        loadCurrentEpisode(play = false)
+    }
+
     fun changeUpNext(episodes: List<BaseEpisode>) {
         launch {
             upNextQueue.changeList(episodes)
@@ -1637,7 +1649,7 @@ open class PlaybackManager @Inject constructor(
         if (seekTarget.first.episodeUuid != episodeUuid) return false
 
         // THE MUTATION IS GUARDED, NOT AUDITED. A refusal AFTER `seekToTimeMs` returns has already let the
-        // seek happen on whatever the player came to address -- @reviewer's strengthened control observes
+        // seek happen on whatever the player came to address -- the strengthened control observes
         // exactly that, and a returned `false` cannot undo a mutation. Detecting the damage is not
         // preventing it.
         //

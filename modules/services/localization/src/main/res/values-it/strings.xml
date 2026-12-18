@@ -2657,4 +2657,36 @@ Language: it
         <item quantity="one">%1$d anno</item>
         <item quantity="other">%1$d anni</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
+    <string name="onboarding_mic_privacy_title">Microfono e privacy</string>
+    <string name="onboarding_mic_privacy_on_device">Il riconoscimento vocale avviene sul tuo telefono.</string>
+    <string name="onboarding_mic_privacy_cloud">Una domanda che richiede il cloud invia il suo testo e cosa è in riproduzione — mai l\'audio.</string>
+    <string name="onboarding_mic_privacy_earbuds">La funzione vocale funziona con cuffie o auricolari inseriti.</string>
+    <string name="onboarding_mic_privacy_continue">Continua</string>
+    <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
+    <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>
+    <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
+    <string name="onboarding_what_is_title">Cos\'è Auris</string>
+    <string name="onboarding_what_is_tab_ask">Chiedi</string>
+    <string name="onboarding_what_is_tab_jump">Vai a</string>
+    <string name="onboarding_what_is_tab_find">Trova</string>
+    <string name="onboarding_what_is_ask_request">Quanto tempo serve perché un\'abitudine resti?</string>
+    <string name="onboarding_what_is_ask_reply">Circa due mesi, dice lei. Non 21 giorni.</string>
+    <string name="onboarding_what_is_jump_request">Torna alla parte sulle mattine.</string>
+    <string name="onboarding_what_is_jump_reply">Ecco dove arriva alle mattine.</string>
+    <string name="onboarding_what_is_find_request">Riproduci qualcosa sulla Roma antica.</string>
+    <string name="onboarding_what_is_find_reply">Eccone uno sulle strade romane.</string>
+    <string name="onboarding_next">Avanti</string>
+    <string name="onboarding_language_offer_title">Scegli una lingua vocale</string>
+
+    <string name="onboarding_guided_try_title">Prova la voce</string>
+    <string name="onboarding_voice_channel">Voce</string>
+    <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">In attesa degli auricolari o del cuffietto…</string>
+    <string name="onboarding_guided_try_listening">In ascolto…</string>
+    <string name="onboarding_guided_try_confirmed">Funziona. Di\' “Auris” quando vuoi chiedere.</string>
 </resources>

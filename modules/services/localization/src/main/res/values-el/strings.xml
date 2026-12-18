@@ -2630,4 +2630,36 @@ Language: el_GR
         <item quantity="one">%1$d έτος</item>
         <item quantity="other">%1$d έτη</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Προετοιμασία φωνής</string>
+    <string name="onboarding_voice_getting_ready_progress">Προετοιμασία φωνής · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Χρειάζονται %1$s ελεύθερου χώρου</string>
+    <string name="onboarding_voice_download_failed">Η λήψη του φωνητικού μοντέλου απέτυχε</string>
+    <string name="onboarding_what_is_title">Τι είναι το Auris</string>
+    <string name="onboarding_what_is_tab_ask">Ερώτηση</string>
+    <string name="onboarding_what_is_tab_jump">Μετάβαση</string>
+    <string name="onboarding_what_is_tab_find">Εύρεση</string>
+    <string name="onboarding_what_is_ask_request">Πόσο χρειάζεται να γίνει μια συνήθεια σταθερή;</string>
+    <string name="onboarding_what_is_ask_reply">Περίπου δύο μήνες, λέει. Όχι 21 μέρες.</string>
+    <string name="onboarding_what_is_jump_request">Πήγαινε πίσω στο σημείο για τα πρωινά.</string>
+    <string name="onboarding_what_is_jump_reply">Εδώ μιλάει για τα πρωινά.</string>
+    <string name="onboarding_what_is_find_request">Άνοιξε κάτι για την αρχαία Ρώμη.</string>
+    <string name="onboarding_what_is_find_reply">Ορίστε ένα για τους ρωμαϊκούς δρόμους.</string>
+    <string name="onboarding_next">Επόμενο</string>
+    <string name="onboarding_mic_privacy_title">Μικρόφωνο και απόρρητο</string>
+    <string name="onboarding_mic_privacy_on_device">Η αναγνώριση ομιλίας γίνεται στο τηλέφωνό σου.</string>
+    <string name="onboarding_mic_privacy_cloud">Μια ερώτηση που χρειάζεται το cloud στέλνει το κείμενό της και τι παίζει — ποτέ ήχο.</string>
+    <string name="onboarding_mic_privacy_earbuds">Η φωνή λειτουργεί με συνδεδεμένα ακουστικά ή headset.</string>
+    <string name="onboarding_mic_privacy_continue">Συνέχεια</string>
+    <string name="onboarding_sign_in_to_ask">Συνδεθείτε για να ρωτήσετε</string>
+    <string name="onboarding_language_offer_line">Η φωνή δεν είναι διαθέσιμη στη γλώσσα του τηλεφώνου σου. Να χρησιμοποιηθεί φωνή σε μία από αυτές τις γλώσσες;</string>
+    <string name="onboarding_language_offer_title">Επιλέξτε γλώσσα φωνής</string>
+
+    <string name="onboarding_guided_try_title">Δοκίμασε τη φωνή σου</string>
+    <string name="onboarding_voice_channel">Φωνή</string>
+    <string name="onboarding_guided_try_instruction">Βάλε τα ακουστικά σου και πες: “Auris, παύση.”</string>
+    <string name="onboarding_guided_try_waiting">Αναμονή για τα ακουστικά σου…</string>
+    <string name="onboarding_guided_try_listening">Ακούω…</string>
+    <string name="onboarding_guided_try_confirmed">Λειτουργεί. Πες “Auris” όποτε θέλεις να ρωτήσεις.</string>
 </resources>

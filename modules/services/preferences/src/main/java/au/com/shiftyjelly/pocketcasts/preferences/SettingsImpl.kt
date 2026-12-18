@@ -1243,6 +1243,36 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
+    override val voiceControlMicDeclinedOnce = UserSetting.BoolPref(
+        sharedPrefKey = "voiceControlMicDeclinedOnce",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val voiceLanguageOverride = UserSetting.StringPref(
+        sharedPrefKey = "voiceLanguageOverride",
+        defaultValue = "",
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val onboardingIntroStep = UserSetting.StringPref(
+        sharedPrefKey = "onboardingIntroStep",
+        defaultValue = "",
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val onboardingGuidedTryOffered = UserSetting.BoolPref(
+        sharedPrefKey = "onboardingGuidedTryOffered",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
+    override val onboardingStepFivePodcastUuids = UserSetting.StringPref(
+        sharedPrefKey = "onboardingStepFivePodcastUuids",
+        defaultValue = "",
+        sharedPrefs = sharedPreferences,
+    )
+
     override val showArchivedDefault = UserSetting.BoolPref(
         sharedPrefKey = "default_show_archived",
         defaultValue = false,

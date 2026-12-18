@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding
 
 import androidx.compose.runtime.Composable
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
@@ -14,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.bars.SystemBarsStyles
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
+import au.com.shiftyjelly.pocketcasts.preferences.voice.OnboardingLaunchGate
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
@@ -28,6 +30,11 @@ fun OnboardingFlowComposable(
     exitOnboarding: (OnboardingExitInfo) -> Unit,
     signInState: SignInState,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
+    /** True when the phone's language has voice support (VoiceLanguages). */
+    voiceSupported: Boolean = true,
+    /** Step 1's advance signal; null outside the intro flow. */
+    launchGate: OnboardingLaunchGate? = null,
+    introStepTracker: IntroStepTracker = hiltViewModel(),
     navController: NavHostController = rememberNavController(),
 ) {
     if (flow is OnboardingFlow.PlusAccountUpgrade) {
@@ -40,6 +47,9 @@ fun OnboardingFlowComposable(
             signInState = signInState,
             navController = navController,
             onUpdateSystemBars = onUpdateSystemBars,
+            voiceSupported = voiceSupported,
+            launchGate = launchGate,
+            introStepTracker = introStepTracker,
         )
     } else {
         AppThemeWithBackground(theme) {
@@ -52,6 +62,9 @@ fun OnboardingFlowComposable(
                 signInState = signInState,
                 navController = navController,
                 onUpdateSystemBars = onUpdateSystemBars,
+                voiceSupported = voiceSupported,
+                launchGate = launchGate,
+                introStepTracker = introStepTracker,
             )
         }
     }
@@ -67,6 +80,9 @@ private fun Content(
     signInState: SignInState,
     navController: NavHostController,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
+    voiceSupported: Boolean,
+    launchGate: OnboardingLaunchGate?,
+    introStepTracker: IntroStepTracker,
 ) {
     fun onAccountCreated(rootDestination: String) {
         fun goToUpsell() {
@@ -93,6 +109,9 @@ private fun Content(
 
             is OnboardingFlow.DeviceApproval, is OnboardingFlow.EpisodeChatSignIn -> exitOnboarding(OnboardingExitInfo.Simple)
 
+            // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+            is OnboardingFlow.InitialOnboarding -> exitOnboarding(OnboardingExitInfo.IntoApp)
+
             else -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
         }
     }
@@ -118,7 +137,13 @@ private fun Content(
                 navController.popBackStack()
             },
             onComplete = {
-                navController.navigate(OnboardingFlowRoutes.ROUTE_SIGN_UP)
+                // Intro flow: recommendations are step 5, so completion lands on
+                // step 6 (the sign-in page), persisted so a resume can reach it.
+                // Other flows keep their sign-up path. The decision lives in
+                // [recommendationsCompletionInfo] and is unit-tested there.
+                val (stepToSave, destination) = recommendationsCompletionInfo(flow)
+                stepToSave?.let(introStepTracker::save)
+                navController.navigate(destination)
             },
             navController = navController,
             onUpdateSystemBars = onUpdateSystemBars,
@@ -136,9 +161,22 @@ private fun Content(
             exitOnboarding = exitOnboarding,
             finishOnboardingFlow = ::finishOnboardingFlow,
             onLoginToExistingAccount = { flow, subscription, exitInfo -> onLoginToExistingAccount(flow, subscription, exitInfo, navController) },
+            voiceSupported = voiceSupported,
+            launchGate = launchGate,
+            introStepTracker = if (flow is OnboardingFlow.InitialOnboarding) introStepTracker else null,
         )
     }
 }
+
+/** Where the intro's step-5 (recommendations) completion goes, and which step
+ *  to persist: the intro flow lands on step 6 (the sign-in page, saved so a
+ *  resume reaches it); every other flow keeps its sign-up path. */
+internal fun recommendationsCompletionInfo(flow: OnboardingFlow): Pair<IntroStep?, String> =
+    if (flow is OnboardingFlow.InitialOnboarding) {
+        IntroStep.Account to OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP
+    } else {
+        null to OnboardingFlowRoutes.ROUTE_SIGN_UP
+    }
 
 private fun onLoginToExistingAccount(
     flow: OnboardingFlow,
@@ -146,21 +184,14 @@ private fun onLoginToExistingAccount(
     exitOnboarding: (OnboardingExitInfo) -> Unit,
     navController: NavHostController,
 ) {
+    val directExit = loginToExistingAccountExitInfo(flow)
+    if (directExit != null) {
+        exitOnboarding(directExit)
+        return
+    }
+
+    // Upgrade flows navigate to the upsell instead of exiting.
     when (flow) {
-        is OnboardingFlow.AccountEncouragement,
-        is OnboardingFlow.InitialOnboarding,
-        is OnboardingFlow.LoggedOut,
-        is OnboardingFlow.EngageSdk,
-        -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-
-        is OnboardingFlow.ReferralLoginOrSignUp,
-        is OnboardingFlow.DeviceApproval,
-        is OnboardingFlow.EpisodeChatSignIn,
-        -> exitOnboarding(OnboardingExitInfo.Simple)
-
-        // this should never happens, login is not initiated from welcome screen
-        is OnboardingFlow.Welcome -> Unit
-
         is OnboardingFlow.PlusAccountUpgrade,
         is OnboardingFlow.PatronAccountUpgrade,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
@@ -182,8 +213,33 @@ private fun onLoginToExistingAccount(
                 exitOnboarding(exitInfo)
             }
         }
+
+        // this should never happen, login is not initiated from welcome screen
+        else -> Unit
     }
 }
+
+/** Where signing in to an EXISTING account leaves the onboarding. The intro flow
+ *  goes into the app for step 7 (like the new-account and Not-now paths); the
+ *  other direct flows keep their upsell or simple exits. Returns null for the
+ *  upgrade flows, which navigate to the upsell instead of exiting. */
+internal fun loginToExistingAccountExitInfo(flow: OnboardingFlow): OnboardingExitInfo? =
+    when (flow) {
+        is OnboardingFlow.AccountEncouragement,
+        is OnboardingFlow.LoggedOut,
+        is OnboardingFlow.EngageSdk,
+        -> OnboardingExitInfo.ShowPlusPromotion
+
+        // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+        is OnboardingFlow.InitialOnboarding -> OnboardingExitInfo.IntoApp
+
+        is OnboardingFlow.ReferralLoginOrSignUp,
+        is OnboardingFlow.DeviceApproval,
+        is OnboardingFlow.EpisodeChatSignIn,
+        -> OnboardingExitInfo.Simple
+
+        else -> null
+    }
 
 val forcedPurchaseSources = listOf(
     OnboardingUpgradeSource.BLOGS,

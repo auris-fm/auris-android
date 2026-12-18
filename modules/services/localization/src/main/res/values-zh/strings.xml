@@ -2616,4 +2616,36 @@ Language: zh_CN
     <plurals name="year_with_count">
         <item quantity="other">%1$d 年</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">正在准备语音</string>
+    <string name="onboarding_voice_getting_ready_progress">正在准备语音 · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空间</string>
+    <string name="onboarding_voice_download_failed">语音模型下载失败</string>
+    <string name="onboarding_what_is_title">Auris 是什么</string>
+    <string name="onboarding_what_is_tab_ask">问一问</string>
+    <string name="onboarding_what_is_tab_jump">跳转</string>
+    <string name="onboarding_what_is_tab_find">查找</string>
+    <string name="onboarding_what_is_ask_request">一个习惯要多久才能养成？</string>
+    <string name="onboarding_what_is_ask_reply">她说大约两个月，不是21天。</string>
+    <string name="onboarding_what_is_jump_request">回到讲早晨的那一段。</string>
+    <string name="onboarding_what_is_jump_reply">她讲到早晨的部分就在这里。</string>
+    <string name="onboarding_what_is_find_request">播放一个关于古罗马的节目。</string>
+    <string name="onboarding_what_is_find_reply">这里有一个关于罗马道路的。</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_mic_privacy_title">麦克风与隐私</string>
+    <string name="onboarding_mic_privacy_on_device">语音识别在你的手机上完成。</string>
+    <string name="onboarding_mic_privacy_cloud">需要云端的问题只发送其文字和正在播放的内容——绝不发送音频。</string>
+    <string name="onboarding_mic_privacy_earbuds">插入耳机或耳麦后即可使用语音功能。</string>
+    <string name="onboarding_mic_privacy_continue">继续</string>
+    <string name="onboarding_sign_in_to_ask">登录即可提问</string>
+    <string name="onboarding_language_offer_line">语音不支持你手机的语言。用以下语言之一使用语音吗？</string>
+    <string name="onboarding_language_offer_title">选择语音语言</string>
+
+    <string name="onboarding_guided_try_title">试试语音</string>
+    <string name="onboarding_voice_channel">语音</string>
+    <string name="onboarding_guided_try_instruction">戴上耳机，说：“Auris，暂停。”</string>
+    <string name="onboarding_guided_try_waiting">正在等待你的耳机或耳麦…</string>
+    <string name="onboarding_guided_try_listening">正在聆听…</string>
+    <string name="onboarding_guided_try_confirmed">成功了。随时说“Auris”即可提问。</string>
 </resources>

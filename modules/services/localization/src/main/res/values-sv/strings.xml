@@ -2658,4 +2658,36 @@ Language: sv_SE
         <item quantity="one">%1$d år</item>
         <item quantity="other">%1$d år</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Förbereder rösten</string>
+    <string name="onboarding_voice_getting_ready_progress">Förbereder rösten · %1$d%%</string>
+    <string name="onboarding_voice_needs_free_space">Behöver %1$s ledigt utrymme</string>
+    <string name="onboarding_voice_download_failed">Hämtningen av röstmodellen misslyckades</string>
+    <string name="onboarding_what_is_title">Vad Auris är</string>
+    <string name="onboarding_what_is_tab_ask">Fråga</string>
+    <string name="onboarding_what_is_tab_jump">Hoppa</string>
+    <string name="onboarding_what_is_tab_find">Hitta</string>
+    <string name="onboarding_what_is_ask_request">Hur lång tid tar det för en vana att fastna?</string>
+    <string name="onboarding_what_is_ask_reply">Ungefär två månader, säger hon. Inte 21 dagar.</string>
+    <string name="onboarding_what_is_jump_request">Gå tillbaka till delen om morgnarna.</string>
+    <string name="onboarding_what_is_jump_reply">Här kommer hon in på morgnarna.</string>
+    <string name="onboarding_what_is_find_request">Spela något om antikens Rom.</string>
+    <string name="onboarding_what_is_find_reply">Här är en om romerska vägar.</string>
+    <string name="onboarding_next">Nästa</string>
+    <string name="onboarding_mic_privacy_title">Mikrofon och integritet</string>
+    <string name="onboarding_mic_privacy_on_device">Taligenkänningen sker på din telefon.</string>
+    <string name="onboarding_mic_privacy_cloud">En fråga som behöver molnet skickar sin text och vad som spelas — aldrig ljud.</string>
+    <string name="onboarding_mic_privacy_earbuds">Rösten fungerar med hörlurar eller headset i.</string>
+    <string name="onboarding_mic_privacy_continue">Fortsätt</string>
+    <string name="onboarding_sign_in_to_ask">Logga in för att fråga</string>
+    <string name="onboarding_language_offer_line">Rösten är inte tillgänglig på telefonens språk. Använda rösten på något av dessa språk?</string>
+    <string name="onboarding_language_offer_title">Välj röstspråk</string>
+
+    <string name="onboarding_guided_try_title">Prova din röst</string>
+    <string name="onboarding_voice_channel">Röst</string>
+    <string name="onboarding_guided_try_instruction">Sätt på dig hörlurarna och säg: ”Auris, pausa.”</string>
+    <string name="onboarding_guided_try_waiting">Väntar på dina hörlurar eller headset…</string>
+    <string name="onboarding_guided_try_listening">Lyssnar…</string>
+    <string name="onboarding_guided_try_confirmed">Det fungerar. Säg ”Auris” när du vill fråga något.</string>
 </resources>

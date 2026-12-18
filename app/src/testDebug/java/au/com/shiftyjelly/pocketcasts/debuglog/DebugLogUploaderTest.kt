@@ -91,6 +91,18 @@ class DebugLogUploaderTest {
         queue.add(line("one"))
         uploader(queue, transport).drainAndSend()
         assertEquals(2, transport.bodies.size)
+        // Dropped, not put back: the batch must not be re-sent on every tick.
+        assertEquals(0, queue.size())
+    }
+
+    @Test
+    fun `a transient failure followed by a 413 drops the batch`() {
+        val transport = FakeTransport(mutableListOf(null, 413))
+        val queue = DebugLogQueue()
+        queue.add(line("one"))
+        uploader(queue, transport).drainAndSend()
+        assertEquals(2, transport.bodies.size)
+        assertEquals(0, queue.size())
     }
 
     @Test
@@ -114,9 +126,6 @@ class DebugLogUploaderTest {
         assertEquals(1, transport.bodies.size)
     }
 
-    
-    
-    
     @Test
     fun `the dropped count travels with the batch`() {
         val transport = FakeTransport()
@@ -191,7 +200,6 @@ class DebugLogUploaderTest {
         assertEquals(listOf("m0", "m1", "m2", "m3", "m4"), kept.takeLast(5).map { it.message })
     }
 
-    
     @Test
     fun `a full queue during the send keeps the newest lines`() {
         // Byte-heavy lines make the batch split, so a drained-but-unsent tail exists for

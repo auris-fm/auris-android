@@ -7,8 +7,8 @@ import timber.log.Timber
 /**
  * The sender (docs/specs/debug-log-upload.md). All the expensive work lives here, on the
  * sender's own thread: redaction, the 2 KiB cut, serialisation, the 5-second timer, the
- * background flush, the ≥1 s send spacing, the single retry of a transient failure, and
- * the 401 refresh-and-resend-once. Never retries more than once, never surfaces anything.
+ * background flush, the ≥1 s send spacing, and the single retry of a transient failure.
+ * Never retries more than once, never surfaces anything.
  *
  * The staging route is unauthenticated: no token is looked up and no Authorization
  * header is ever sent, signed in or not.
@@ -59,30 +59,24 @@ class DebugLogUploader(
         val (lines, dropped) = queue.drain(DebugLogBatcher.MAX_LINES)
         if (lines.isEmpty()) return
         val (body, taken) = DebugLogBatcher.firstBatch(batchFields().copy(dropped = dropped), lines)
-        val sent = sendWithRetry(body)
-        if (!sent) {
-            // The single retry failed too: the batch WAS drained, so it goes back whole —
-            // keep-newest — with the drop count the drain took out, so the next batch
-            // still reports it. A server 4xx still drops: a poison batch must not loop.
-            queue.pushBack(lines, restoreDropped = dropped)
-        } else if (lines.size > taken) {
+        // A failed send — entry retry or its one retry — drops the batch: a poison line
+        // must not loop, and re-sending through an offline spell would just spin.
+        sendWithRetry(body)
+        if (lines.size > taken) {
             // The tail was drained but not sent: back to the front, keep-newest.
             queue.pushBack(lines.subList(taken, lines.size))
         }
     }
 
     /**
-     * One batch: at most the single unchanged retry the spec allows.
+     * One batch: at most the single unchanged retry the spec allows. Whether the retry
+     * succeeds or not, the batch is done with.
      */
-    private fun sendWithRetry(body: String): Boolean {
+    private fun sendWithRetry(body: String) {
         spaceSends()
-        val first = attempt(body)
-        return when (first) {
-            DebugLogSendDecision.ACCEPTED, DebugLogSendDecision.DROP -> true
-            DebugLogSendDecision.RETRY -> {
-                spaceSends()
-                attempt(body) == DebugLogSendDecision.ACCEPTED
-            }
+        if (attempt(body) == DebugLogSendDecision.RETRY) {
+            spaceSends()
+            attempt(body)
         }
     }
 

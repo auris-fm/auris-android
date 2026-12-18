@@ -39,11 +39,15 @@ check yes "checks the properties file exists" \
 check yes "debug signingConfig takes the staging key when resolved" \
   "$(has 'if (stagingSigning != null)')"
 
-# --- 3. A staging build without the key FAILS, it does not fall back ----------
-check yes "stagingBuild without the key throws" \
-  "$(has 'stagingBuild needs the staging signing key')"
-check yes "the guard tests for a true stagingBuild" \
-  "$(has 'stagingBuild")?.toString()?.toBoolean() == true')"
+# --- 3. Packaging the debug APK without the key FAILS, it does not fall back ---
+check yes "packaging without the key throws" \
+  "$(has 'the staging debug build needs the staging signing key')"
+# The check must run when packageDebug EXECUTES: CI runs testDebugUnitTest with no key, and a
+# configuration-time check would break every CI build.
+check yes "the check is an execution action (doFirst)" \
+  "$(awk '/it.name == "packageDebug"/{f=1} f && /doFirst/{print "yes"; exit} f && /^        \}/{exit}' build.gradle.kts | grep -q yes && echo yes || echo no)"
+check no "no flag gates the check" \
+  "$(grep -q 'stagingBuild' build.gradle.kts && echo yes || echo no)"
 
 # --- 4. debugProd is untouched: no staging guard on it ------------------------
 # The guard sits in the debug build type; debugProd keeps the plain debug key so a

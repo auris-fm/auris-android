@@ -312,10 +312,10 @@ subprojects {
 
             // The staging app is signed with the real staging key, so a build can install over
             // an existing `fm.auris.debug` and keep its data. The key is never in the repo: the
-            // properties file is passed as `-PstagingSigningProperties=<path>` for a local
-            // build. Asking for the staging debug build without it fails loudly instead of
-            // silently producing a debug-key APK that Android refuses to install over the
-            // staging one.
+            // properties file path comes from `stagingSigningProperties`, set in
+            // `~/.gradle/gradle.properties` for a developer machine. Packaging the debug APK
+            // without it fails (see the check below) instead of producing a debug-key APK that
+            // Android refuses to install over the staging one.
             val stagingSigning = resolveStagingSigning(rootProject, project)
 
             signingConfigs {
@@ -409,6 +409,27 @@ subprojects {
     }
 
     plugins.withType<AppPlugin>().configureEach {
+        // Packaging the staging debug APK without the staging key would produce an APK that
+        // Android refuses to install over an existing staging app -- and getting past that
+        // means an uninstall, which wipes the user's data. So the debug APK is not packaged at
+        // all without the key.
+        //
+        // The check runs when the task EXECUTES, not while the project configures: CI runs
+        // `testDebugUnitTest` with no key, and failing at configuration would break every build
+        // there. CI never packages a debug APK, so it never reaches this.
+        // Resolved here, at configuration time, so the action captures a plain value: the
+        // configuration cache forbids reaching for `project` while the task runs.
+        val stagingKeySupplied = resolveStagingSigning(rootProject, project) != null
+        tasks.matching { it.name == "packageDebug" }.configureEach {
+            doFirst {
+                check(stagingKeySupplied) {
+                    "the staging debug build needs the staging signing key: set " +
+                        "stagingSigningProperties in ~/.gradle/gradle.properties to the staging " +
+                        "properties file (or pass -PstagingSigningProperties=<path>)"
+                }
+            }
+        }
+
         configure<ApplicationExtension> {
             defaultConfig.versionCode = project.property("versionCode") as Int
             defaultConfig.versionName = project.property("versionName") as String
@@ -420,17 +441,6 @@ subprojects {
                     applicationIdSuffix = ".debug"
 
                     signingConfig = signingConfigs.getByName("debug")
-
-                    // A staging build has to be signed with the staging key: a debug-key APK is
-                    // refused over an existing staging install, and the only way in would be an
-                    // uninstall that wipes the user's data. Fail here, where the reason is clear,
-                    // rather than at `adb install` with INSTALL_FAILED_UPDATE_INCOMPATIBLE.
-                    if (project.findProperty("stagingBuild")?.toString()?.toBoolean() == true && resolveStagingSigning(rootProject, project) == null) {
-                        throw GradleException(
-                            "stagingBuild needs the staging signing key: pass " +
-                                "-PstagingSigningProperties=<path to the staging properties file>",
-                        )
-                    }
                 }
 
                 // debugProd is a local debugging build that never replaces the staging app, so

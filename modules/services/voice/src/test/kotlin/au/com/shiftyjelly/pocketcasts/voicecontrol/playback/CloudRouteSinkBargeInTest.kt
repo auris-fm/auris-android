@@ -1531,7 +1531,6 @@ internal class CloudRouteSinkBargeInTest {
         followUp.cancel()
     }
 
-
     /** The transport's exchange must start while the hold's pause is still
      *  parked: the connect never waits on the pause -- only playback-touching handling does. */
     @Test
@@ -2236,10 +2235,6 @@ internal class CloudRouteSinkBargeInTest {
         }
     }
 
-
-
-
-
     /** ONE claim, ONE capture, END TO END: a different capture's cloud turn that COMMITS must
      *  not take a WAITING handed-over hold -- only the retained capture's dispatch does. The
      *  retained capture's release then ends the hold once. */
@@ -2280,8 +2275,6 @@ internal class CloudRouteSinkBargeInTest {
             assertEquals("the retained capture's release ends the hold once", 1, resumes.get())
         }
     }
-
-
 
 }
 
@@ -2377,4 +2370,5 @@ private class HangingPauseSink(
         hostPaused.set(true)
         gate.await()
         return VoiceResponse.Earcon(EarconId.SUCCESS)
-    }}
+    }
+}

@@ -460,9 +460,10 @@ class CloudRouteSink internal constructor(
         sourceLanguage: String?,
         /** PER-SPEECH IDENTITY of the utterance, carried from the engine onto the built turn. */
         speechStartedAtMs: Long?,
-        /** The retained capture this turn dispatches for, when the engine claimed a handed-over
-         *  hold at its dispatch entry (voice-intents.md). Carried so the registration can bind the
-         *  claim to ITS OWN turn. */
+        /** The dispatching capture: the engine capture this turn belongs to, carried on every
+         *  engine dispatch; a handover adoption matches it against the claimed hold's capture.
+         *  Null when the dispatch came from outside the engine's pipeline (a controller retry, a
+         *  dialog caller). */
         captureId: java.util.UUID?,
     ): CloudRouteTurn? {
         return conversationAdmission.retainOrPrepare(

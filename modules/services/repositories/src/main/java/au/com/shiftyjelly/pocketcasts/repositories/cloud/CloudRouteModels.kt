@@ -78,10 +78,10 @@ data class CloudRouteTurn(
      */
     val speechStartedAtMs: Long? = null,
 
-    /** The retained capture this dispatch belongs to, when the engine claimed a handed-over
-     *  capture identity travels on EVERY engine dispatch; a handover adoption matches it
-     *  against the claimed hold's capture. Null when the dispatch came from outside the
-     *  engine's pipeline (a controller retry, a dialog caller). */
+    /** The dispatching capture: the engine capture this turn belongs to, carried on every
+     *  engine dispatch; a handover adoption matches it against the claimed hold's capture.
+     *  Null when the dispatch came from outside the engine's pipeline (a controller retry, a
+     *  dialog caller). */
     val captureId: java.util.UUID? = null,
     /** Optional ASR source language; absence is unknown, not the UI locale. */
     val sourceLanguage: String? = null,

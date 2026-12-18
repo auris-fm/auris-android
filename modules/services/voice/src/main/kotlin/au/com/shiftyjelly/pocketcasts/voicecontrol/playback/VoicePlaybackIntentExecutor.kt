@@ -819,9 +819,10 @@ interface VoiceCloudRouteSink {
         sourceLanguage: String? = null,
         /** PER-SPEECH IDENTITY of the utterance, stamped onto the prepared turn. */
         speechStartedAtMs: Long? = null,
-        /** The retained capture this turn dispatches for, when the engine claimed a handed-over
-         *  hold at its dispatch entry (voice-intents.md). Carried so the registration binds the
-         *  claim to ITS OWN turn. */
+        /** The dispatching capture: the engine capture this turn belongs to, carried on every
+         *  engine dispatch; a handover adoption matches it against the claimed hold's capture.
+         *  Null when the dispatch came from outside the engine's pipeline (a controller retry, a
+         *  dialog caller). */
         captureId: java.util.UUID? = null,
     ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn?
 

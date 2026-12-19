@@ -12,6 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -44,6 +45,8 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
     @Volatile private var loadedDownloaded = false
     // Languages with a download in flight, so repeated unready utterances start one, not many.
     private val downloading = ConcurrentHashMap.newKeySet<String>()
+    // The in-flight download per language, so a repeat request joins it instead of starting one.
+    private val downloads = ConcurrentHashMap<String, Job>()
 
     init {
         // Load the downloaded set at startup so [isReady] answers from real state, not the
@@ -71,12 +74,15 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
         return loadedDownloaded && mlKitLang in downloaded
     }
 
-    override fun startDownload(sourceLanguage: String) {
-        val mlKitLang = mapLanguage(sourceLanguage) ?: return
-        if (mlKitLang in downloaded) return
-        if (!downloading.add(mlKitLang)) return
-        // Deliberately not awaited: recognition must not wait for the download.
-        downloadScope.launch(Dispatchers.IO) {
+    override fun startDownload(sourceLanguage: String): Job {
+        val mlKitLang = mapLanguage(sourceLanguage) ?: return Job().apply { complete() }
+        val existing = downloads[mlKitLang]
+        if (existing != null) return existing
+        if (mlKitLang in downloaded) return Job().apply { complete() }
+        // Deliberately not awaited by recognition: the recognition path must not wait for the
+        // download. Onboarding's first-launch job does await it, because there Ready means
+        // installed. The job is kept so a repeat call joins the download already in flight.
+        val job = downloadScope.launch(Dispatchers.IO) {
             try {
                 awaitTask(translatorFor(mlKitLang).downloadModelIfNeeded())
                 downloaded.add(mlKitLang)
@@ -85,23 +91,12 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
                 Timber.w(e, "ML Kit translation model download failed for %s", sourceLanguage)
             } finally {
                 downloading.remove(mlKitLang)
+                downloads.remove(mlKitLang)
             }
         }
-    }
-
-    /** Onboarding: the gate may only say Ready on a zh/ja/ko/yue phone when the translation
-     *  model is actually downloaded. */
-    override suspend fun isDownloaded(sourceLanguage: String): Boolean {
-        val mlKitLang = mapLanguage(sourceLanguage) ?: return false
-        return try {
-            val downloaded: Set<TranslateRemoteModel> = awaitTask(
-                RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java),
-            )
-            downloaded.any { it.language == mlKitLang }
-        } catch (e: Exception) {
-            Timber.w(e, "ML Kit downloaded-model query failed for %s", sourceLanguage)
-            false
-        }
+        downloading.add(mlKitLang)
+        downloads[mlKitLang] = job
+        return job
     }
 
     override suspend fun translate(text: String, sourceLanguage: String): Result<String> {

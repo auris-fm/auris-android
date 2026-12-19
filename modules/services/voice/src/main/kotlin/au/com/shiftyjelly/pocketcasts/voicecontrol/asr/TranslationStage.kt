@@ -1,5 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
+import kotlinx.coroutines.Job
+
 /**
  * Converts a native-language transcript to English when the source language is not
  * English and the ASR backend did not already translate.
@@ -20,9 +22,11 @@ interface TranslationStage {
      *
      * Called instead of blocking when [isReady] answers `false`, so the next utterance can
      * use the model. Must not suspend the caller and must be safe to call repeatedly: at
-     * most one download per language is in flight.
+     * most one download per language is in flight. The returned job is that in-flight
+     * download (the existing one when a download is already running); recognition ignores it,
+     * and only onboarding's first-launch job awaits it, because there Ready means installed.
      */
-    fun startDownload(sourceLanguage: String)
+    fun startDownload(sourceLanguage: String): Job
 
     /** Translate UTF-8 text from [sourceLanguage] to English. */
     suspend fun translate(text: String, sourceLanguage: String): Result<String>

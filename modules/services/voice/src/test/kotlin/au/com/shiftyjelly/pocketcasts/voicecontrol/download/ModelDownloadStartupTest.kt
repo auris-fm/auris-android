@@ -42,7 +42,7 @@ class ModelDownloadStartupTest {
     private lateinit var scope: kotlinx.coroutines.CoroutineScope
 
     private val translation = object : TranslationModelAvailability {
-        override suspend fun isDownloaded(sourceLanguage: String): Boolean = true
+        override fun isReady(sourceLanguage: String): Boolean = true
     }
 
     @Before

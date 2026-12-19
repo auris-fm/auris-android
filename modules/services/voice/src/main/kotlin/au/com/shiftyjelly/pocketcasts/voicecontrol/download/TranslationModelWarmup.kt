@@ -15,15 +15,23 @@ object TranslationModelWarmup {
     val warmLanguages = setOf("zh", "yue", "ja", "ko")
 
     /**
-     * STARTS the download and returns: the model installs beside recognition, so a slow ML Kit
-     * download can never hold the first-launch job's Ready gate open. An already-installed model
-     * starts nothing, and a language outside the warm set is a no-op.
+     * Awaits the model install: on the first-launch job Ready means INSTALLED (spec 366's
+     * never-wait rule covers recognition only, which ignores the returned download). An
+     * already-installed model starts nothing and returns at once, and a language outside the
+     * warm set is a no-op.
      */
     suspend fun warm(stage: TranslationStage, sourceLanguage: String): Result<Unit> {
         if (sourceLanguage.lowercase() !in warmLanguages) {
             return Result.success(Unit) // no translation model for this language
         }
-        if (!stage.isReady(sourceLanguage)) stage.startDownload(sourceLanguage)
-        return Result.success(Unit)
+        if (stage.isReady(sourceLanguage)) return Result.success(Unit)
+        stage.startDownload(sourceLanguage).join()
+        // The download reports its own failure only through the cache it leaves untouched, so
+        // the gate reads the same answer recognition would.
+        return if (stage.isReady(sourceLanguage)) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("translation model for $sourceLanguage is not installed"))
+        }
     }
 }

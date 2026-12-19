@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,17 +22,31 @@ import org.mockito.kotlin.whenever
 class TranslationModelWarmupTest {
 
     @Test
-    fun `a zh phone starts the translation download during the first-launch warmup`() = runTest {
+    fun `ready arrives only after the translation download completes`() = runTest {
         val stage = mock<TranslationStage>()
+        var installed = false
+        val download = launch { installed = true }
+        whenever(stage.isReady(any())).thenAnswer { installed }
+        whenever(stage.startDownload(any())).thenReturn(download)
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "zh").isSuccess)
         verify(stage).startDownload("zh")
+        assertTrue("the warmup waited for the install", installed)
     }
 
     @Test
-    fun `an already-installed model starts no second download`() = runTest {
+    fun `a failed download does not report ready`() = runTest {
+        val stage = mock<TranslationStage>()
+        whenever(stage.isReady(any())).thenReturn(false)
+        whenever(stage.startDownload(any())).thenReturn(launch { /* install failed */ })
+        val result = TranslationModelWarmup.warm(stage, sourceLanguage = "ja")
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun `an installed model starts no download and reports ready at once`() = runTest {
         val stage = mock<TranslationStage>()
         whenever(stage.isReady(any())).thenReturn(true)
-        assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "ja").isSuccess)
+        assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "zh").isSuccess)
         verify(stage, never()).startDownload(any())
     }
 

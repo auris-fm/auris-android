@@ -47,7 +47,7 @@ class ModelDownloadControllerTest {
     }
 
     private val translation = object : TranslationModelAvailability {
-        override suspend fun isDownloaded(sourceLanguage: String): Boolean = true
+        override fun isReady(sourceLanguage: String): Boolean = true
     }
 
     private val managerState = MutableStateFlow(ModelDownloadController.DownloadProgress(bytesDone = 0, bytesTotal = 0))
@@ -265,7 +265,7 @@ class ModelDownloadControllerLoggingTest {
                     modelsVerified = { false },
                     sourceLanguage = { "en" },
                     translationAvailability = object : TranslationModelAvailability {
-                        override suspend fun isDownloaded(sourceLanguage: String) = true
+                        override fun isReady(sourceLanguage: String) = true
                     },
                 ),
                 missingBytes = { 1000L },

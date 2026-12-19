@@ -21,7 +21,7 @@ class DiskVerifier(
         if (!modelsVerified()) return false
         val language = sourceLanguage().lowercase()
         if (language in TranslationModelWarmup.warmLanguages) {
-            if (!translationAvailability.isDownloaded(language)) return false
+            if (!translationAvailability.isReady(language)) return false
         }
         return true
     }
@@ -39,7 +39,8 @@ fun interface FreeSpaceFn {
 /** Whether the platform's translation model is present (Onboarding: Ready must not be
  *  reported before it is, on the languages that use one). */
 interface TranslationModelAvailability {
-    suspend fun isDownloaded(sourceLanguage: String): Boolean
+    /** The SAME answer recognition uses, so the gate and the engine can never disagree. */
+    fun isReady(sourceLanguage: String): Boolean
 }
 
 /** The downloader's byte-weighted progress flow across the whole model set. */

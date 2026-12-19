@@ -15,7 +15,66 @@ set -uo pipefail
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="${ROBOLECTRIC_MAVEN_REPO:-https://repo1.maven.org/maven2}"
 M2="${ROBOLECTRIC_M2_DIR:-$HOME/.m2/repository}"
+
+# ROBOLECTRIC MUST LOOK WHERE THE SEED WROTE, AND THE STEP MUST FAIL IF IT DOESN'T.
+#
+# The container runs as the agent's uid with no home, so HOME=/tmp/home, while this script writes
+# to $ROBOLECTRIC_M2_DIR (/m2/repository, the mounted cache). Robolectric reads neither: it
+# resolves $HOME/.m2/repository. Two directories that never met, so the seeded jars were invisible,
+# Robolectric found an empty repository and fell back to a ~200 MB Maven download, and that failed
+# -- BK 577, where every Robolectric class died at classMethod while the compile step passed.
+#
+# The link is made here, once, because this script is what owns $ROBOLECTRIC_M2_DIR. It points at
+# the repository directory itself, not its parent: the parent is only the mount while the variable
+# happens to end in /repository.
+#
+# AND IT IS CHECKED. A link that silently does not happen leaves the build to fail later in a class
+# that names nothing useful, which is the diagnosis BK 577 cost two rounds to reach. If
+# $HOME/.m2/repository exists and is not already the same directory, this is a misconfiguration:
+# say so and fail.
+ensure_robolectric_home() {
+  [ -n "${ROBOLECTRIC_M2_DIR:-}" ] || return 0
+  local want="$ROBOLECTRIC_M2_DIR" home_m2="$HOME/.m2" got
+  mkdir -p "$home_m2"
+  if [ -e "$home_m2/repository" ] && [ ! -L "$home_m2/repository" ]; then
+    # A real directory here is either the same place (a machine that made .m2 the mount) or a
+    # local cache the seed did not write. Only the first is usable.
+    if [ "$(cd "$home_m2/repository" && pwd -P)" = "$(cd "$want" && pwd -P)" ]; then
+      got="$(cd "$home_m2/repository" && pwd -P)"
+    else
+      fail "$HOME/.m2/repository is a real directory, not a link to $want, so Robolectric would read the wrong jars"
+    fi
+  else
+    [ -L "$home_m2/repository" ] && rm -f "$home_m2/repository"
+    ln -s "$want" "$home_m2/repository" || fail "cannot link $home_m2/repository to $want"
+    got="$(cd "$home_m2/repository" && pwd -P)"
+  fi
+  [ "$got" = "$(cd "$want" && pwd -P)" ] \
+    || fail "Robolectric would read $got but the seed wrote $want"
+  echo "--- robolectric resolution ---"
+  echo "user.home=$HOME"
+  echo "seed cache=$want"
+  echo "linked $home_m2/repository -> $got"
+  ls -1 "$home_m2/repository/org/robolectric" 2>/dev/null | head -10 || echo "  (nothing under org/robolectric yet)"
+}
+mkdir -p "$M2"
 ATTEMPTS="${ROBOLECTRIC_SEED_ATTEMPTS:-4}"
+# Transfer bounds. The speed floor is the important one: a curl with only --max-time holds the
+# step for the full timeout on a connection that stays open but stops sending bytes (seen live
+# on the runner: 31 minutes at 0 bytes through a flaky proxy). --speed-limit/--speed-time abort
+# a transfer that averages below the floor for that many seconds, so a stalled download fails
+# in minutes, not in max-time.
+#
+# The two bounds answer different failures, and BOTH are needed. A healthy but slow transfer is
+# what the mini's proxy gives (~150 KB/s measured in BK 454): the largest jar (220 MB) needs
+# 220*1024/150 = 1502 s = 25 min, so --max-time 900 cut every attempt off at ~130 MB. That is why
+# --max-time is 3000 s (50 min, 2x the 25 min) AND why attempts resume: a slow proxy that drops a
+# connection mid-transfer would otherwise restart at zero each time. A stalled transfer is still
+# aborted by the speed floor in ~60 s, so the longer limit does not reintroduce the hang. All three
+# are overridable so the controls can exercise the bounding and the resumption with small values.
+SPEED_LIMIT="${ROBOLECTRIC_SEED_SPEED_LIMIT:-1024}"
+SPEED_TIME="${ROBOLECTRIC_SEED_SPEED_TIME:-60}"
+MAX_TIME="${ROBOLECTRIC_SEED_MAX_TIME:-3000}"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -29,6 +88,9 @@ fail() {
 if ! command -v shasum >/dev/null 2>&1 && ! command -v sha512sum >/dev/null 2>&1; then
   fail "no SHA-512 digest tool available: install either 'shasum' or 'sha512sum'"
 fi
+
+# After fail() exists, and before anything is downloaded: a wrong $HOME is not worth a fetch.
+ensure_robolectric_home
 
 # The digest tool is NOT assumed: macOS ships Perl's `shasum`, Ubuntu-based Linux images ship
 # coreutils' `sha512sum` and often not the former (the hosted Linux image is the case in point).
@@ -59,21 +121,55 @@ report_present() { # report_present <yes|no>
 fetch() {
   local rel="$1" stem="$2" dest="$3" ext="${4:-jar}" attempt=1
   mkdir -p "$dest" || return 1
+  # Whether the artifact transfer has already finished. This has to be remembered, not inferred from
+  # the file being non-empty: once the jar is complete, requesting it again with -C - asks for
+  # bytes=<size>-, and a server answers that with 416. Curl builds before 8.6 treat that as an error
+  # under -f, so the loop would fail every attempt even though the jar on disk was already right.
+  local have_artifact=0
   while [ "$attempt" -le "$ATTEMPTS" ]; do
-    if curl -fsS --retry 2 --connect-timeout 20 --max-time 900 \
-         -o "$dest/$stem.$ext" "$REPO/$rel.$ext" \
-       && curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
-         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
-      local want got
-      want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
-      got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
-      if [ "$want" = "$got" ]; then
-        return 0
+    # -C - resumes the partial file a timed-out attempt left behind, so the attempts add up instead
+    # of each restarting at zero. --max-time alone is not enough on a slow proxy: a 220 MB jar at
+    # ~150 KB/s (measured on the mini's proxy, BK 454) needs about 25 minutes, so every attempt hit
+    # the 900 s limit having downloaded 130 MB and threw it away.
+    echo "--- ${stem}.${ext}: attempt $attempt/$ATTEMPTS" >&2
+    if [ "$have_artifact" = 0 ]; then
+      if ! curl -fsS --retry 2 --connect-timeout 20 --max-time "$MAX_TIME" \
+           --speed-limit "$SPEED_LIMIT" --speed-time "$SPEED_TIME" \
+           -C - -o "$dest/$stem.$ext" "$REPO/$rel.$ext"; then
+        # The transfer did not finish, so the file on disk is a partial prefix: keep it for -C - to
+        # resume from. Only this branch may keep a partial file.
+        echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+        rm -f "$dest/$stem.$ext.sha512"
+        attempt=$((attempt + 1))
+        sleep $((attempt * 3))
+        continue
       fi
-      echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt" >&2
+      have_artifact=1
     fi
-    echo "--- attempt $attempt/$ATTEMPTS for $stem.$ext failed; retrying" >&2
+    # The artifact is complete, so it is not requested again this pass or the next. Fetch the digest
+    # in its own step: a digest failure must NOT look like a failed transfer, which would send the
+    # loop back to -C - against a complete file and 416 forever.
+    if ! curl -fsS --retry 2 --connect-timeout 20 --max-time 120 \
+         -o "$dest/$stem.$ext.sha512" "$REPO/$rel.$ext.sha512"; then
+      echo "--- could not fetch the SHA-512 for $stem.$ext on attempt $attempt; keeping the jar" >&2
+      # The complete artifact stays; only the digest is fetched again next attempt.
+      attempt=$((attempt + 1))
+      sleep $((attempt * 3))
+      continue
+    fi
+    local want got
+    want="$(tr -d ' \t\r\n' < "$dest/$stem.$ext.sha512")"
+    got="$(sha512_line "$dest/$stem.$ext" | awk '{print $1}')"
+    if [ "$want" = "$got" ]; then
+      return 0
+    fi
+    # A mismatched file is complete-length but wrong, so resuming it gets nowhere: the next
+    # attempt would append nothing (or answer 416) and fail the same way forever. Delete it and
+    # start clean. Only an INCOMPLETE transfer is worth keeping -- that is what -C - resumes.
+    echo "--- SHA-512 mismatch for $stem.$ext on attempt $attempt; discarding it and refetching" >&2
     rm -f "$dest/$stem.$ext" "$dest/$stem.$ext.sha512"
+    # The artifact is gone, so the next attempt must transfer it again.
+    have_artifact=0
     attempt=$((attempt + 1))
     sleep $((attempt * 3))
   done
@@ -148,23 +244,30 @@ DEST="$M2/$(dirname "$REL")"
 # optimisation, not a guard; the comparison below is the guard. The POM is Maven metadata and is not
 # needed to load classes.
 base="android-all-instrumented-$VERSION"
-if [ -s "$DEST/$base.jar" ] && [ -s "$DEST/$base.jar.sha512" ]; then
-  want="$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")"
-  got="$(sha512_line "$DEST/$base.jar" | awk '{print $1}')"
-  if [ "$want" = "$got" ]; then
+# THIS VERSION ONLY. The cache is shared by runs that need different versions (the all-modules step
+# seeds several side by side), so nothing here may read, rewrite or delete a version other than the
+# one derived above: a sibling's state is another run's business.
+#
+# A verified jar for exactly this VERSION is what "warm" means. Missing or unmatched, the run fetches
+# this version (and only this version) and verifies the result; a fetch that does not verify fails the
+# step loudly rather than handing the tests a jar nobody checked.
+STAGE="$TMP/stage"
+mkdir -p "$STAGE"
+if [ -s "$DEST/$base.jar" ]; then
+  if [ -s "$DEST/$base.jar.sha512" ] \
+     && [ "$(tr -d ' \t\r\n' < "$DEST/$base.jar.sha512")" = "$(sha512_line "$DEST/$base.jar" | awk '{print $1}')" ]; then
     echo "--- already present, nothing to fetch"
     report_present yes
     exit 0
   fi
-  echo "--- cached jar fails its checksum; refetching" >&2
+  echo "--- cached jar fails its checksum; refetching $VERSION only" >&2
 fi
+
 echo "--- seeding $ARTIFACT $VERSION into $DEST"
 
 mkdir -p "$DEST" || fail "cannot create $DEST"
 # Fetch to a staging directory and move only after the checksum matches, so an interrupted download
 # can never leave a truncated jar that Robolectric would treat as cached.
-STAGE="$TMP/stage"
-mkdir -p "$STAGE"
 # The jar (verified inside fetch), then the POM and its digest. Robolectric reads all four files
 # from this directory, so all four are installed -- but only after every one of them is complete.
 fetch "$REL" "$ARTIFACT-$VERSION" "$STAGE" jar \

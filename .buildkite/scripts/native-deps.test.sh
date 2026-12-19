@@ -453,8 +453,12 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   root = ARGV[0]
   native_tasks = /bundleRelease|assembleRelease|externalNativeBuild|configureCMake|assembleDebug/
   offenders = []
+  # A pipeline that falls OUT of the queue scope is never examined, so an out-of-date queue name
+  # here would make this guard pass vacuously -- exactly the silent skip it exists to catch. The
+  # release pipeline must be among the pipelines actually examined, and its steps must be seen.
+  examined = { "release" => 0 }
   Dir.glob(File.join(root, ".github/workflows/*.yml")).sort.each do |wf|
-    y = YAML.load_file(wf)
+    y = YAML.load_file(wf, aliases: true)
     (y["jobs"] || {}).each do |job, spec|
       runs = (spec["steps"] || []).map { |s| s["run"].to_s }.join("\n")
       next unless runs.match?(native_tasks)
@@ -463,13 +467,14 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
   end
   # Buildkite steps are enumerated from the PIPELINES, not from the commands directory: a script
   # that no pipeline invokes cannot clone anything, and demanding the helper there would be a
-  # guard against a build that never happens. Only pipelines running on OUR queue are in scope --
+  # guard against a build that never happens. Only pipelines running on OUR queues are in scope --
   # the inherited upstream pipeline targets Automattic's agents and secrets, not this runner.
+  # linux-la is the PR-test pipeline's queue (docker on la-ci); auris-android-release the mini's.
   Dir.glob(File.join(root, ".buildkite/*.yml")).sort.each do |pl|
-    y0 = YAML.load_file(pl)
+    y0 = YAML.load_file(pl, aliases: true)
     queue = (y0["agents"] || {})["queue"].to_s
-    next unless queue == "auris-android"
-    y = YAML.load_file(pl)
+    next unless %w[auris-android-release linux-la].include?(queue)
+    y = YAML.load_file(pl, aliases: true)
     steps = (y["steps"] || []).flat_map { |s| s.is_a?(Hash) ? [s, *(s["group"] && s["steps"] || [])] : [] }
     steps.each do |s|
       cmd = s["command"].to_s
@@ -478,11 +483,15 @@ ruby - "$DIR" <<'RUBY' > "$WORK/copies.out" 2>&1
       next unless File.file?(path)
       body = File.read(path)
       next unless body.match?(native_tasks)
+      examined["release"] += 1 if File.basename(pl) == "auris-pipeline.yml"
       offenders << "#{File.basename(pl)} -> #{cmd}" unless body.include?("native-deps.sh")
     end
   end
   abort "these build native code without preparing the trees: #{offenders.join(', ')}" unless offenders.empty?
-  puts "every native-building job prepares the trees"
+  # The release pipeline is on the mini's queue and its first step builds the AAB. If this guard
+  # examined none of it, it proved nothing -- fail rather than report a clean sweep over nothing.
+  abort "the release pipeline (auris-pipeline.yml) was not examined: check that its agents.queue is one of the queues in scope here (#{examined})" if examined["release"].zero?
+  puts "every native-building job prepares the trees (#{examined['release']} release step(s) examined)"
 RUBY
 check "no native-building job is left to clone at configure time" 0 $?
 sed 's/^/    /' "$WORK/copies.out"

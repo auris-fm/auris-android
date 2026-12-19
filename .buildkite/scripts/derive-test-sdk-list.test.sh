@@ -53,11 +53,12 @@ DEPS
 out="$(bash "$SCRIPT" "$ROOT" 2>&1)"; st=$?
 [ "$st" != 0 ]; check "a reworded targetSdkVersion fails" $?
 
-# 4. A Java suite's pin counts: it needs the same jar a Kotlin one does.
+# 4. A Java suite's pin counts: it needs the same jar a Kotlin one does -- and Java spells an
+# annotation's array with braces, so that is the spelling the fixture must use.
 mkdir -p "$ROOT/app/src/test/java/example"
 cat > "$ROOT/app/src/test/java/example/J.java" <<'JAVA'
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = [32])
+@Config(sdk = {32})
 public class J {}
 JAVA
 cat > "$ROOT/dependencies.gradle.kts" <<'DEPS'

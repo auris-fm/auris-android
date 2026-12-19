@@ -338,12 +338,14 @@ class FingerprintTimingManager @Inject constructor(
             is CloudFingerprintReferenceFetcher.Fetch.Fresh -> {
                 cloudReferenceStore.save(episodeUuid, fetched.payload, fetched.etag)
                 Timber.d("FingerprintTimingManager: cloud reference loaded (${fetched.payload.size} bytes) for $episodeUuid")
+                fingerprintSource(episodeUuid, source = "cloud", reason = "fetch", status = "ok")
                 return resolved(fetched.payload)
             }
 
             is CloudFingerprintReferenceFetcher.Fetch.NotModified -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: cloud reference revalidated (304) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "revalidated", status = "ok")
                     return resolved(stored.payload)
                 }
                 // 304 but the stored payload is missing or corrupt: one unconditional refetch.
@@ -351,20 +353,40 @@ class FingerprintTimingManager @Inject constructor(
                 if (refetched is CloudFingerprintReferenceFetcher.Fetch.Fresh) {
                     cloudReferenceStore.save(episodeUuid, refetched.payload, refetched.etag)
                     Timber.d("FingerprintTimingManager: cloud reference refetched (${refetched.payload.size} bytes) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "refetch", status = "ok")
                     return resolved(refetched.payload)
                 }
+                fingerprintSource(
+                    episodeUuid,
+                    source = "fallback",
+                    reason = "refetch-" + ((refetched as? CloudFingerprintReferenceFetcher.Fetch.Unavailable)?.reason ?: "no-reference"),
+                    status = "no-reference",
+                )
             }
 
-            CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
+            is CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: revalidation failed; keeping stored cloud reference for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = fetched.reason, status = "kept-stored")
                     return resolved(stored.payload)
                 }
                 // No refetch here: with nothing stored, offline / 404 / persistent 401 ends now.
+                fingerprintSource(episodeUuid, source = "fallback", reason = fetched.reason, status = "no-reference")
             }
         }
         Timber.d("FingerprintTimingManager: cloud reference unavailable for $episodeUuid")
         return null
+    }
+
+    /**
+     * THE one decision line per resolve: which reference source the episode used, and why.
+     * The fetcher reports its reason through [CloudFingerprintReferenceFetcher.Fetch.Unavailable]
+     * instead of logging its own decision, so a resolve can never log two contradicting lines.
+     * Carries the episode id (the same non-secret id the Timber.d lines above name) and never a
+     * token or a URL.
+     */
+    private fun fingerprintSource(episodeUuid: String, source: String, reason: String, status: String) {
+        Timber.i("fingerprint source=%s reason=%s status=%s episode=%s", source, reason, status, episodeUuid)
     }
 
     private fun resolved(payload: ByteArray): ResolvedCloudReference = ResolvedCloudReference(
@@ -487,9 +509,6 @@ class FingerprintTimingManager @Inject constructor(
     @Volatile
     private var currentIsStreaming: Boolean = false
 
-    @Volatile
-    private var playbackHasGeneratedChapters = false
-
     // When true, decode the whole file locally from the start instead of following the PCM tap,
     // so the full reference<->playback map is available for chapter alignment.
     @Volatile
@@ -502,39 +521,45 @@ class FingerprintTimingManager @Inject constructor(
     private fun observePlaybackForProactivePreparation() {
         scope.launch {
             var lastEpisodeUuid: String? = null
-            var lastHasGeneratedChapters = false
             playbackManager.playbackStateFlow.collect { state ->
-                if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) return@collect
+                // NOT gated on Feature.SYNCED_TRANSCRIPTS (upstream's transcript screen): the
+                // cloud assistant answers about "this moment" from this fingerprint, and its
+                // trigger is playback start. The flag defaults off outside debug builds, so gating
+                // here silently stopped episode registration in release builds.
+                // Chapters no longer take part: registration is ours now, for every listener and
+                // every episode, so only start and stop move it. A chapters change needs nothing.
                 val uuid = state.episodeUuid
-                val hasGeneratedChapters = generatedChaptersAvailability.isAllowed() && state.chapters.hasGeneratedChapters
-                playbackHasGeneratedChapters = state.chapters.hasGeneratedChapters
                 if (state.isPlaying && !uuid.isNullOrEmpty() && uuid != lastEpisodeUuid) {
                     lastEpisodeUuid = uuid
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
+                    updatePlaybackPreparation(uuid)
                 } else if (lastEpisodeUuid != null && (state.isEmpty || state.isStopped)) {
                     lastEpisodeUuid = null
-                    lastHasGeneratedChapters = false
                     stop()
-                } else if (uuid == lastEpisodeUuid && hasGeneratedChapters != lastHasGeneratedChapters) {
-                    lastHasGeneratedChapters = hasGeneratedChapters
-                    updatePlaybackPreparation(uuid, hasGeneratedChapters)
                 }
             }
         }
     }
 
-    private suspend fun updatePlaybackPreparation(episodeUuid: String, hasGeneratedChapters: Boolean) {
-        if (isPlaybackGateOpen(hasGeneratedChapters)) {
+    private suspend fun updatePlaybackPreparation(episodeUuid: String) {
+        // OUR TRIGGER, NOT UPSTREAM'S. Playback start registers the episode for the cloud
+        // assistant for every listener and every episode: the assistant answers "where am I" from
+        // this fingerprint, and nothing in the specs limits that to Plus subscribers or to episodes
+        // with generated chapters. Upstream's chapters/subscription gate still decides its own
+        // transcript preparation below; the metered-network guard is the one that applies here too.
+        if (!isPlaybackRegistrationBlocked()) {
             prepareCurrentEpisode(PrepareTrigger.PLAYBACK)
         } else {
             releasePlaybackPreparation(episodeUuid)
         }
     }
 
-    private fun isPlaybackGateOpen(hasGeneratedChapters: Boolean) = shouldPrepareOnPlayback(
-        isGeneratedChaptersAllowed = generatedChaptersAvailability.isAllowed(),
-        hasGeneratedChapters = hasGeneratedChapters,
+    /**
+     * The only thing that stops playback-start registration: a metered network the listener asked
+     * to be warned about. Deliberately ignores upstream's `isGeneratedChaptersAllowed` and
+     * `hasGeneratedChapters`, which scope upstream's generated-chapters feature, not ours.
+     */
+    private fun isPlaybackRegistrationBlocked(): Boolean = shouldBlockOnDemandResolve(
+        isDownloaded = false,
         warnOnMeteredNetwork = settings.warnOnMeteredNetwork.value,
         isUnmetered = { Network.isUnmeteredConnection(context) },
     )
@@ -670,7 +695,7 @@ class FingerprintTimingManager @Inject constructor(
                 val ownerEpisodeUuid = currentEpisodeUuid ?: preparingEpisodeUuid
                 if (ownerEpisodeUuid == episodeUuid && currentTrigger == PrepareTrigger.TRANSCRIPT_VIEW) {
                     currentTrigger = retainedTrigger ?: PrepareTrigger.PLAYBACK
-                    if (retainedTrigger == null && !isPlaybackGateOpen(playbackHasGeneratedChapters)) {
+                    if (retainedTrigger == null && isPlaybackRegistrationBlocked()) {
                         resetToIdle()
                     }
                 }
@@ -1117,12 +1142,6 @@ class FingerprintTimingManager @Inject constructor(
         durationSec: Double,
         trigger: PrepareTrigger,
     ) {
-        if (!FeatureFlag.isEnabled(Feature.SYNCED_TRANSCRIPTS)) {
-            markUnavailable(reason = "feature_disabled", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
-            Timber.d("FingerprintTimingManager: feature disabled")
-            return
-        }
-
         if (Util.getAppPlatform(context) != AppPlatform.Phone) {
             markUnavailable(reason = "unsupported_platform", isStreaming = !isDownloaded, episodeUuid = episodeUuid)
             Timber.d("FingerprintTimingManager: unsupported platform")
@@ -1200,6 +1219,7 @@ class FingerprintTimingManager @Inject constructor(
             }
         } else {
             Timber.d("FingerprintTimingManager: cloud alignment off — no gateway URL (cutover inactive) for $episodeUuid")
+            fingerprintSource(episodeUuid, source = "fallback", reason = "cloud-disabled", status = "skipped")
         }
 
         // Try loading cached reference from disk. A reference cached while streaming is still valid

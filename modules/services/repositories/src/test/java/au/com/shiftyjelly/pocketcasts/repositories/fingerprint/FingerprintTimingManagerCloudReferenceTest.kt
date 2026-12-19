@@ -114,6 +114,191 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
     }
 
+    /** The source decision line the diagnostics read: ONE line per resolve says which source
+     *  won -- cloud, or the transcript-sync fallback -- and why, naming the episode. */
+    @Test
+    fun `a skipped cloud fetch logs one fallback decision naming the episode`() = runBlocking {
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            kotlinx.coroutines.runBlocking {
+                val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_skip", "pod_1")
+                assertNull(kept)
+            }
+            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+            assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+            assertEquals(
+                "fingerprint source=fallback reason=no-token status=no-reference episode=ep_src_skip",
+                decisions.single(),
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+        }
+    }
+
+    @Test
+    fun `a kept stored reference logs one cloud decision with the fetch's reason`() = runBlocking {
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            store.save("ep_src_keep", compactV3Payload(), "\"v1\"")
+            kotlinx.coroutines.runBlocking {
+                val kept = manager.resolveCloudReferencePayload("https://offline.invalid", "ep_src_keep", "pod_1")
+                assertNotNull(kept)
+            }
+            val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+            assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+            assertEquals(
+                "fingerprint source=cloud reason=no-token status=kept-stored episode=ep_src_keep",
+                decisions.single(),
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+        }
+    }
+
+    /** With a REAL minted token the request leaves, and the manager's decision line must name
+     *  no token, no credential and no host -- the assertion has teeth only when a token exists
+     *  and a request was actually made. */
+    @Test
+    fun `a failed request with a token logs one decision line without token or host`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.start()
+        val credential = "session-credential-xyz"
+        val minted = "minted-access-token-123"
+        val auth = MockWebServer()
+        auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"access_token":"$minted","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+        }
+        auth.start()
+        try {
+            // A manager whose fetcher carries a real provider: the token comes from the auth
+            // server, so the request really leaves with a bearer.
+            val tokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
+                clientProvider = {
+                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
+                },
+                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
+                    override fun credential(): String = credential
+                },
+            )
+            val tokenFetcher = CloudFingerprintReferenceFetcher(tokenProvider)
+            val playbackManager = mock(PlaybackManager::class.java).also {
+                whenever(it.playbackStateFlow).thenReturn(MutableStateFlow(PlaybackState()))
+            }
+            val tokenManager = FingerprintTimingManager(
+                playbackManager = playbackManager,
+                referenceRetriever = mock(FingerprintReferenceRetriever::class.java),
+                eventHorizon = mock(EventHorizon::class.java),
+                context = mock(Context::class.java),
+                chapterManager = Lazy { mock(ChapterManager::class.java) },
+                settings = mock(Settings::class.java),
+                dataSourceFactory = Lazy { mock(ExoPlayerDataSourceFactory::class.java) },
+                pcmTap = FingerprintPcmTap(),
+                cloudConfig = mock(SharedPreferencesCloudConfig::class.java),
+                cloudFetcher = tokenFetcher,
+                cloudReferenceStore = FileCloudReferenceStore(RuntimeEnvironment.getApplication()),
+                decodePolicy = mock(FingerprintDecodePolicy::class.java),
+                generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
+                    on { isAllowed() } doReturn true
+                },
+            )
+            val logs = RecordingLogTree()
+            timber.log.Timber.plant(logs)
+            try {
+                kotlinx.coroutines.runBlocking {
+                    val kept = tokenManager.resolveCloudReferencePayload(
+                        server.url("/").toString().trimEnd('/'),
+                        "ep_tok",
+                        "pod_1",
+                    )
+                    assertNull("a 500 yields no reference", kept)
+                }
+                // The request really left, carrying the minted token: the premise of the check.
+                // A bounded wait, so a regression back to no-token FAILS here instead of hanging.
+                val request = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+                assertNotNull("the request must have left", request)
+                assertTrue(
+                    "the request must carry the minted bearer",
+                    request!!.getHeader("Authorization") == "Bearer $minted",
+                )
+                val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
+                assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
+                assertEquals(
+                    "fingerprint source=fallback reason=http-500 status=no-reference episode=ep_tok",
+                    decisions.single(),
+                )
+                val everything = logs.lines.joinToString("\n")
+                assertTrue("no line may carry the access token", !everything.contains(minted))
+                assertTrue("no line may carry the credential", !everything.contains(credential))
+                val hostAndPort = server.url("/").host + ":" + server.url("/").port
+                assertTrue("no line may carry the server host and port", !everything.contains(hostAndPort))
+            } finally {
+                timber.log.Timber.uproot(logs)
+            }
+        } finally {
+            server.shutdown()
+            auth.shutdown()
+        }
+    }
+
+    /** The budget that actually fires is the CALL timeout: it must be reported as `timeout`,
+     *  not as a generic I/O failure, or the staging question stays unanswered. */
+    @Test
+    fun `a fetch the budget cancels logs reason timeout`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+        server.start()
+        val auth = MockWebServer()
+        // A verified token needs the account exchange to answer; the fetch path is what is
+        // under test, so the exchange mints a token that never expires.
+        auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"access_token":"access-1","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+        }
+        auth.start()
+        val fetcher = CloudFingerprintReferenceFetcher(
+            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
+                clientProvider = {
+                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
+                },
+                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
+                    override fun credential(): String = "session"
+                },
+            ),
+            client = okhttp3.OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build(),
+            fetchBudgetMs = 300L,
+        )
+        val logs = RecordingLogTree()
+        timber.log.Timber.plant(logs)
+        try {
+            val outcome = kotlinx.coroutines.runBlocking {
+                fetcher.fetchReference(server.url("/").toString().trimEnd('/'), "ep_timeout", "pod_1", null)
+            }
+            assertEquals(
+                "the budget fires as a call timeout: $outcome",
+                "timeout",
+                (outcome as CloudFingerprintReferenceFetcher.Fetch.Unavailable).reason,
+            )
+        } finally {
+            timber.log.Timber.uproot(logs)
+            server.shutdown()
+            auth.shutdown()
+        }
+    }
+
+    /** Minimal tree that records the formatted message of every logged line. */
+    private class RecordingLogTree : timber.log.Timber.Tree() {
+        val lines = mutableListOf<String>()
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            lines.add(message)
+        }
+    }
+
     @Test
     fun `a stored reference in another format is not kept by a failed revalidation`() {
         kotlinx.coroutines.runBlocking {

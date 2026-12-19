@@ -15,6 +15,10 @@ bash .github/scripts/robolectric-seed.sh
 # blocks, and a red build without its evidence teaches nothing (#19 vs #21 took
 # round-trips to tell apart for exactly this reason).
 set +e
+# Marks the start of this step's Gradle run: only test reports newer than this count as
+# evidence (a persistent checkout keeps the last run's XML).
+TESTS_RAN_SENTINEL="$(mktemp)"
+trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
 bash .buildkite/commands/hosted-gradle.sh :modules:services:voice:testDebugUnitTest --info 2>&1 | tee voice-test-output.log
 suite_rc=$?
 set -e
@@ -23,5 +27,11 @@ echo "--- android-all files present under the local Maven repository ---"
 find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true
 echo "--- resolver lines from the test log ---"
 grep -iE "android-all|robolectric.*\.m2" voice-test-output.log | head -20 || true
+
+# The evidence is the JUnit XML, not BUILD SUCCESSFUL: this step exists to run the voice suite, and
+# a green run that executed none of it is the failure mode it must not have.
+bash .buildkite/commands/assert-tests-ran.sh . "the voice unit tests" /modules/services/voice \
+  --not-before "$TESTS_RAN_SENTINEL" \
+  || suite_rc=1
 
 exit "$suite_rc"

@@ -112,6 +112,13 @@ jobs:
         name: Keystore-decode control
         run: bash .buildkite/scripts/keystore-decode.test.sh
 
+      # A staging build must be signed with the staging key, and asking for one
+      # without the key must fail instead of producing an APK Android refuses to
+      # install over the staging app (an uninstall there wipes the user's data).
+      - if: steps.scope.outputs.run == 'true'
+        name: Staging signing control
+        run: bash .buildkite/scripts/staging-signing.test.sh
+
       - if: steps.scope.outputs.run == 'true'
         uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
         with:
@@ -120,6 +127,19 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Robolectric cache control
         run: bash .github/scripts/robolectric-cache.test.sh
+
+      # The guard is wired into the hosted test steps, so a pipeline change
+      # that drops it must be caught here.
+      - if: steps.scope.outputs.run == 'true'
+        name: Tests-ran guard control
+        run: bash .buildkite/scripts/assert-tests-ran.test.sh
+
+      # BK 577: the seed wrote to ROBOLECTRIC_M2_DIR and Robolectric read $HOME/.m2, so it saw
+      # an empty repository and fell back to a download that failed. This runs the link logic
+      # out of the real seed script.
+      - if: steps.scope.outputs.run == 'true'
+        name: Robolectric home-link control
+        run: bash .buildkite/scripts/robolectric-home-link.test.sh
 
       - if: steps.scope.outputs.run == 'true'
         name: Lint gate control
@@ -154,6 +174,10 @@ jobs:
         run: bash .github/scripts/claude-model-config.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Claude review summary control
+        run: bash .github/scripts/claude-review-summary.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Native dependency control
         run: bash .buildkite/scripts/native-deps.test.sh
 
@@ -168,6 +192,14 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         name: Release signing path control
         run: bash .buildkite/scripts/release-signing-path.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Staging variant artifact control
+        run: bash .buildkite/scripts/release-variant-check.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
+        name: Debug log release guard control
+        run: bash .buildkite/scripts/debuglog-release-guard.test.sh
 
       - if: steps.scope.outputs.run == 'true'
         name: Sentry contract control

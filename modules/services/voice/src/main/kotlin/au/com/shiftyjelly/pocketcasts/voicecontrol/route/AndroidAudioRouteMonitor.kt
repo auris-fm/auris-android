@@ -293,13 +293,14 @@ class AndroidAudioRouteMonitor @Inject constructor(
     }
 
     /**
-     * True when the LIVE capture input is positively identified as a wired or USB headset
+     * True when the LIVE capture input is positively identified as one the sharing rule keeps
      * (the voice-recording-uploads spec): the selected input device is resolved from the real
-     * platform enumeration and handed to the route rule. Every Bluetooth input is discarded — the
-     * app declares and requests no Bluetooth permission, so the class that would distinguish
-     * headphones from hands-free is unreadable, and the spec says an unreadable class is not
-     * identified. Anything that cannot be resolved — no observed capture device, unknown type,
-     * unreadable class — is NOT identified, so the answer is false: the rule fails closed.
+     * platform enumeration and handed to the route rule. A wired headset and any Bluetooth input
+     * (headset, SCO or BLE) are kept; a USB input is DISCARDED, like the built-in microphone and
+     * unknown types. The class that would narrow Bluetooth further is never read, so the app
+     * needs no Bluetooth permission to make this call. Anything that cannot be resolved — no
+     * observed capture device, unknown type — is NOT identified, so the answer is false: the rule
+     * fails closed.
      */
     fun identifiesShareableInput(): Boolean {
         val deviceId = captureRoutedDeviceId?.invoke() ?: return false

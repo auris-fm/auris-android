@@ -384,15 +384,32 @@ class VoiceAsrEngine @Inject constructor(
             // acquisition).
             try {
                 var openContext: CaptureContext? = null
-                // The selected input identity frozen at the CURRENT utterance's segment start; the
-                // per-chunk comparison below reports a mid-speech change to the retention sink.
+                // The selected input identity frozen at the CURRENT utterance's segment start.
                 var speechInputDeviceId: Int? = null
+                // Sticky for the open capture: once the selected input has changed at any point
+                // during the utterance, it stays changed even if the input returns to the id it
+                // started with, so an A -> B -> A segment is not mistaken for an untouched one.
+                var inputChangedDuringUtterance = false
+                // REPORT A MID-SPEECH INPUT CHANGE (Voice Sharing, collection): run on EVERY
+                // collected result, not only at the segment's end, because an input that changes
+                // away and back within one utterance is invisible to a start-versus-end compare.
+                // Runs before any collection step so the flag is set before the publication
+                // snapshot can be taken.
+                fun reportInputChangeIfAny() {
+                    if (inputChangedDuringUtterance) return
+                    val context = openContext ?: return
+                    val observed = captureInputDeviceId ?: return
+                    if (observed.current() == speechInputDeviceId) return
+                    inputChangedDuringUtterance = true
+                    segmentObserver.noteCaptureInputChanged(context)
+                }
                 // Samples of the CURRENT utterance's clip already collected. The clip starts from
                 // zero at SpeechStarted (the native counter there is the finished-utterance
                 // snapshot), so this is 0 until the segment at SpeechEnded commits the whole
                 // utterance; it is kept so the final commit's budget arithmetic stays explicit.
                 var accountedSamples = 0
                 voiceAudioProcessor.startProcessing().collect { result ->
+                    reportInputChangeIfAny()
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
                             // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
@@ -494,6 +511,7 @@ class VoiceAsrEngine @Inject constructor(
                             // later chunk is compared against it, so a mid-speech change of the
                             // selected input is caught on the chunk that carries it.
                             speechInputDeviceId = captureInputDeviceId?.current()
+                            inputChangedDuringUtterance = false
                             val admission = segmentObserver.speechStartedAdmitting(
                                 captureSessionIncarnation,
                                 currentRouteClass,
@@ -571,22 +589,9 @@ class VoiceAsrEngine @Inject constructor(
                             val totalSamples = result.frames.sumOf { it.samples.size }
                             val durationMs = totalSamples * 1000L / 16000
                             Timber.i("[VoicePipeline] vad ~%dms (%d samples)", durationMs, totalSamples)
-                            // Reserve-before-copy for the final tail too (blocker b3): the frames
+                            // Reserve-before-copy for the final tail too: the frames
                             // already exist (recognition owns them); collection copies ONLY after
                             // admitting the exact tail size, and releases on refusal/failure.
-                            // MID-SPEECH INPUT CHANGE (Voice Sharing, Collection): compare the
-                            // live capture input against the identity frozen at segment start. A
-                            // different id — or the observation disappearing — flags the open
-                            // capture, and its publication snapshot reads the route stage as
-                            // discarded.
-                            if (openContext != null && captureInputDeviceId != null) {
-                                val now = captureInputDeviceId.current()
-                                if (now != speechInputDeviceId) {
-                                    speechInputDeviceId = now
-                                    val context = openContext
-                                    if (context != null) segmentObserver.noteCaptureInputChanged(context)
-                                }
-                            }
                             if (openContext != null && totalSamples > accountedSamples &&
                                 segmentObserver.isRetaining(openContext!!.captureId)
                             ) {

@@ -227,8 +227,8 @@ class SegmentObserver(
 
     // Transfers the drained first chunk into the reserved prefix using ITS admit token; a
     // refusal/throw path must call releaseInitialChunk so that token's charge leaves exactly once
-    // (reviewer 23cae70e b4). [validSamples] = samples actually drained; array capacity may
-    // exceed the valid range and stays fully charged while adopted .
+    // (the whole-array charge rule). [validSamples] = samples actually drained; array capacity may
+    // exceed the valid range and stays fully charged while it is adopted.
     // Returns the SINK's actual transfer result — never hard true on refusal.
     fun adoptFirstChunk(admission: AdmissionHandle, firstChunk: ShortArray, validSamples: Int = firstChunk.size): Boolean = synchronized(lock) {
         val context = admission.context
@@ -258,7 +258,7 @@ class SegmentObserver(
 
     /** Producer drop for an initial allocation that never transferred. Addressed by the HANDLE
      * from [Admission] — valid AFTER revocation closed the capture or a successor opened: the
-     * sink releases THAT token, not "the current open capture's"  b2). */
+     * sink releases THAT token, not the currently open capture's. */
     fun releaseInitialChunk(admission: AdmissionHandle) {
         val token = admission.initialToken ?: return
         synchronized(lock) { if (admissionToken === token) admissionToken = null }
@@ -304,7 +304,7 @@ class SegmentObserver(
     }
 
     // Producer drop path: even when the capture is already closed/revoked, the sink MUST see the
-    // release so a lease-held charge leaves the budget exactly once (reviewer 8273382e b4).
+    // release so a lease-held charge leaves the budget exactly once (the lease charge rule).
     // Advances accounting ONLY when the sink actually adopted (reviewer 23cae70e b2).
     fun commitDelta(context: CaptureContext, drained: ShortArray, copied: Int, token: ReservationToken?): Boolean = synchronized(lock) {
         // BOTH the engine path and the compatibility path commit through HERE, so the capacity

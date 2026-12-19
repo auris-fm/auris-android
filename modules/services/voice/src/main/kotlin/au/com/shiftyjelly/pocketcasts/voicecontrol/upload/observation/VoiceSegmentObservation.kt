@@ -208,7 +208,7 @@ interface SegmentSink {
     /**
      * Pre-allocation admission: reserve EXACTLY [SegmentObservation.Admission.producerSamples]'s
      * bytes against the aggregate budget BEFORE the producer copies anything out, and register a
-     * PER-ALLOCATION reservation token carrying that capacity (reviewer 23cae70e b3/b4). The
+     * PER-ALLOCATION reservation token carrying that capacity (the whole-array charge rule). The
      * token — not any global counter — is what commit/release consume. Null = refused.
      */
     fun admit(observation: SegmentObservation.Admission): ReservationToken? = null
@@ -255,7 +255,7 @@ interface SegmentSink {
 }
 
 /**
- * Per-allocation reservation handle (reviewer 23cae70e b3): identifies ONE reserved capacity
+ * Per-allocation reservation handle (the whole-array charge rule): identifies ONE reserved capacity
  * window. Commit/release operations address THIS token; charges can never cross captures or
  * allocations through a shared counter.
  */

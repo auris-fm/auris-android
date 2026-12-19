@@ -441,6 +441,42 @@ class MidSpeechInputChangeTest {
     }
 
     @Test
+    fun `an input that changes away and back is still a mid-speech change`() {
+        // A -> B -> A within one segment. The first change is sticky, so ending on the input the
+        // segment started with does not undo it.
+        val (observer, sink) = observerWithSink()
+        val spy = FrameSpy()
+
+        val context = observer.speechStartedAdmitting(14L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(context)
+        observer.speechIncremental(context, ShortArray(50))
+        assertTrue(observer.noteCaptureInputChanged(context))
+        // Back to the original input: the flag stands (the sink refuses nothing, it keeps the fact).
+        observer.speechIncremental(context, ShortArray(50))
+        observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
+
+        val sealed = sink.sealedSnapshotForTest(context.captureId)
+        assertNotNull(sealed)
+        assertEquals(
+            "returning to the starting input does not undo the change",
+            false,
+            sealed!!.context.routeShareable,
+        )
+    }
+
+    @Test
+    fun `the pending mid-speech fact does not outlive the capture`() {
+        // A capture that never became a candidate must not leave its id behind: the sink is long
+        // lived, so a leaking set would grow for the whole process.
+        val (observer, sink) = observerWithSink()
+        val context = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(context)
+        assertTrue(observer.noteCaptureInputChanged(context))
+        assertTrue("the capture is forgotten when its collection ends", sink.forgetCapture(context.captureId))
+        assertFalse("and only once", sink.forgetCapture(context.captureId))
+    }
+
+    @Test
     fun `a note on a sealed capture is refused`() {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()

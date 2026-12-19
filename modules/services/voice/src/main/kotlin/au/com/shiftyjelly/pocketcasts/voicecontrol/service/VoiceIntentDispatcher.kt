@@ -145,7 +145,10 @@ class VoiceIntentDispatcher @Inject constructor() {
             }
         } catch (t: Throwable) {
             // The launch itself failed before a Job existed: this call site is the only observer.
+            // The engine already holds this utterance's no-queue slot on our ownership, so the
+            // launch failure must release it too — every dispatcher exit settles the signal.
             if (token != null) engine.settleInvocation(token)
+            engine.noteExecutionSettled(timingRequestId)
             null
         }
     }

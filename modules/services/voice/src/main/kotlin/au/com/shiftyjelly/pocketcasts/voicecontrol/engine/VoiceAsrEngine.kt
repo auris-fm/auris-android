@@ -852,6 +852,7 @@ class VoiceAsrEngine @Inject constructor(
      * returns. Reads the collector keeps serving capture/VAD/wake while this job runs; an
      * utterance that ends while the job is active is dropped without starting ASR.
      */
+    @Volatile
     private var recognitionJob: Job? = null
 
     /**

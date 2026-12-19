@@ -20,7 +20,7 @@ import timber.log.Timber
 /**
  * Google ML Kit on-device translation (source language -> English).
  *
- * ML Kit downloads a per-language model on first use; [ensureReady] triggers that
+ * ML Kit downloads a per-language model on first use; [startDownload] triggers that
  * download for a given source language. Translation is synchronous over the
  * ML Kit Task API, bridged to a suspend function.
  *

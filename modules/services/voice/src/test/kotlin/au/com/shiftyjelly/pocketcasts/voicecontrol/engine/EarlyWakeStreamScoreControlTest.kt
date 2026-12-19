@@ -236,7 +236,7 @@ class EarlyWakeStreamScoreControlTest {
             ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), sampleRateHz, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         scope.advanceUntilIdle()
     }

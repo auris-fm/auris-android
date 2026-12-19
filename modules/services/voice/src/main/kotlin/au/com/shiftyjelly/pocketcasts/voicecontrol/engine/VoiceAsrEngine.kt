@@ -748,17 +748,13 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     /**
-     * Dispatch through the token-binding seam. The token is bound BEFORE the handler runs, so a
-     * result can never beat the binding or be attributed by intent value. The Executed join is
-     * DEFERRED to the token's finalization (settle/report/stop-time abandonment), because that
-     * join arms publication — finalizing before publication is what lets the record carry a
-     * result instead of a permanent unknown.
-     */
-    /**
-     * Hands the intent to the wired handler. The return value is OWNERSHIP: true when the
-     * handler took responsibility for the utterance's no-queue execution signal (the real
-     * dispatcher settles it on every exit), false when it did not dispatch it — then the
-     * engine completes the signal itself. A synchronous throw still settles the token first.
+     * Dispatch through the token-binding seam: the token is bound BEFORE the handler runs, so a
+     * result can never beat the binding or be attributed by intent value, and the Executed join
+     * is DEFERRED to the token's finalization (settle/report/stop-time abandonment) — that join
+     * arms publication. The return value is OWNERSHIP: true when the handler took responsibility
+     * for the utterance's no-queue execution signal (the real dispatcher settles it on every
+     * exit), false when it did not dispatch it — then the engine completes the signal itself.
+     * A synchronous throw still settles the token first.
      */
     private fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?): Boolean {
         val capture = pendingExecutionContext
@@ -1501,26 +1497,26 @@ class VoiceAsrEngine @Inject constructor(
             // cancel so the map never leaks a wedge for a later utterance.
             try {
                 val handled = invokeHandler(
-                handler,
-                // Bind the immutable input for this recognition, not model-authored cloud text.
-                // Local intents keep their English routing protocol unchanged.
-                (
-                    if (intent is VoiceIntent.CloudRoute) {
-                        intent.copy(
-                            request = input.sourceTranscript ?: input.routerTranscript,
-                            sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                            // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
-                            speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
+                    handler,
+                    // Bind the immutable input for this recognition, not model-authored cloud text.
+                    // Local intents keep their English routing protocol unchanged.
+                    (
+                        if (intent is VoiceIntent.CloudRoute) {
+                            intent.copy(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                                // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
+                                speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
+                            )
+                        } else {
+                            intent
+                        }
                         )
-                    } else {
-                        intent
-                    }
-                    )
-                    .stampedForWindow(windowAtRequest)
-                    // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
-                    // prepared once and may be retried. A local intent has no wire identity to reuse.
-                    .let { it.withLogicalRequest(admittedId) },
-                admittedId,
+                        .stampedForWindow(windowAtRequest)
+                        // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
+                        // prepared once and may be retried. A local intent has no wire identity to reuse.
+                        .let { it.withLogicalRequest(admittedId) },
+                    admittedId,
                 )
                 if (!handled) executionSignal?.complete(Unit)
                 executionSignal?.await()

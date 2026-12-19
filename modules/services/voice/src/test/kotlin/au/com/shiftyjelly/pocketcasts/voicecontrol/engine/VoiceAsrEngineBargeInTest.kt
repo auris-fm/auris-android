@@ -186,7 +186,7 @@ class VoiceAsrEngineBargeInTest {
             playbackBufferProvider = reference,
             onsetReferenceProvider = onsetReferenceProvider,
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
     }
 

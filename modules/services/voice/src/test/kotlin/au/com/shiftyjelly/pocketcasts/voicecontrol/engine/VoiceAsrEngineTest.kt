@@ -176,7 +176,7 @@ class VoiceAsrEngineTest {
             listeningMode = mode,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
     }
 
@@ -194,7 +194,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
             onTerminated = { terminated = true },
         )
 
@@ -246,7 +246,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
             onTerminated = { terminated = true },
         )
 
@@ -1507,7 +1507,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1625,7 +1625,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1682,7 +1682,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1732,7 +1732,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1787,7 +1787,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -1853,7 +1853,7 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ ->; false },
+                onIntent = { _, _, _ -> false },
             )
             advanceUntilIdle()
 
@@ -1931,7 +1931,7 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ ->; false },
+                onIntent = { _, _, _ -> false },
             )
             advanceUntilIdle()
 
@@ -1986,7 +1986,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -2021,7 +2021,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -2050,7 +2050,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -2096,7 +2096,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         verify(voiceAudioProcessor, times(0)).drainSpeechPcm(org.mockito.kotlin.any<ShortArray>())
@@ -2204,7 +2204,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         verify(gracePeriodSignal).onWakeWordDetected()
@@ -2240,7 +2240,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         verify(gracePeriodSignal, never()).onWakeWordDetected()
@@ -2263,7 +2263,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         assertFalse("the pipeline never attached capture", attachment.await())
         verify(voiceAudioProcessor, never()).startProcessing()
@@ -2280,7 +2280,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         assertTrue("the pipeline attached capture", attachment.await())
 
@@ -2305,7 +2305,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
 
         assertFalse("the pipeline never attached capture", attachment.await())
@@ -2331,7 +2331,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
 
         assertTrue("the pipeline attached capture", attachment.await())
@@ -3122,7 +3122,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         assertEquals(2, gateChecks)
@@ -3175,7 +3175,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         pending.emit(VoiceSegmenterResult.SpeechStarted(0L))
@@ -3215,7 +3215,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         engine.stop()
@@ -3291,7 +3291,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
     }
 
@@ -3902,7 +3902,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -3943,7 +3943,7 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ ->; false },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         segments.tryEmit(

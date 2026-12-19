@@ -1144,7 +1144,7 @@ class VoiceControlService : Service() {
                             ?: playbackBufferRecorder.window()
                     },
                 micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
-                onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },  // returns ownership
+                onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
                 onTerminated = { engineStart.postEnded(session) },
                 // NATIVE ATTACH POSTS INTO THE OWNER, in the order it happened and BEFORE the
                 // attachment is reported complete: an Ended queued after this is a death with

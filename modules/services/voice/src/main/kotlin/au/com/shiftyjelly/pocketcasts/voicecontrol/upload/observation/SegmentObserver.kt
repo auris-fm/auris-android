@@ -72,6 +72,18 @@ class SegmentObserver(
         (sink as? ContributionRetentionSink)?.noteAsrInvocation(context.captureId, ref)
     }
 
+    /**
+     * The selected capture input changed while this segment was being spoken. The sink flags the
+     * open capture, and its publication snapshot reads the sharing route stage as discarded: the
+     * Voice Sharing spec keeps a segment only when the input did not change mid-speech.
+     */
+    fun noteCaptureInputChanged(context: CaptureContext): Boolean {
+        // A note is a mid-speech fact: it applies only while this capture is still open for
+        // collection. After the terminal it is a late observation, refused like any other.
+        if (!isOpen(context.captureId)) return false
+        return (sink as? ContributionRetentionSink)?.noteCaptureInputChanged(context.captureId) == true
+    }
+
     /** P1: identity of the router ACTUALLY invoked — loading a model is not routing. */
     fun noteRouterInvocation(
         context: CaptureContext,
@@ -136,7 +148,7 @@ class SegmentObserver(
             Timber.i("voice-capture admission: declined (gate-off reason=%s)", reason)
             return null
         }
-        // NO ALLOWANCE STEP HERE (core c74d7e30). Capture used to consult a prepaid allowance token
+        // NO ALLOWANCE STEP HERE (the sharing-admission rules). Capture used to consult a prepaid allowance token
         // and fail closed when it was absent; that reserve-before-capture rule is removed, and the
         // daily limit is metered server-side at acceptance instead. Admission is now gated only by
         // consent/policy (above) and the compiled per-clip ceiling (below).
@@ -159,7 +171,7 @@ class SegmentObserver(
             // invocation call site that reads the live grace signal synchronously.
             wakeRequired = wakeRequired,
         )
-        // INVALID SIZES refuse before any arithmetic or admission (reviewer fde5349e): a negative
+        // INVALID SIZES refuse before any arithmetic or admission (the frozen-metadata-binding rule): a negative
         // producer size would create a negative open charge and REDUCE the sink budget reservation.
         // ZERO stays legal: the empty-prefix admission is a real, retained capture (deltas grow it).
         if (producerSize < 0) {
@@ -169,7 +181,7 @@ class SegmentObserver(
         // The RETENTION CEILING binds BEFORE any allocation. It is a compiled constant now rather
         // than a server-selected bound, and it bounds what the pipeline may retain (prefix
         // included). The KEPT clip is smaller: publication trims to speech onset and discards
-        // speech beyond 5 seconds before anything is written (core PR 331). 2 bytes/sample, same
+        // speech beyond 5 seconds before anything is written (the wake-only sharing rules). 2 bytes/sample, same
         // accounting the sink uses.
         // 44-byte WAV header INCLUDED: MAX_CLIP_BYTES is an encoded-WAV bound.
         if (producerSize.toLong() * 2L + 44L > ContributionCeilings.MAX_CLIP_BYTES) {
@@ -216,7 +228,7 @@ class SegmentObserver(
     // Transfers the drained first chunk into the reserved prefix using ITS admit token; a
     // refusal/throw path must call releaseInitialChunk so that token's charge leaves exactly once
     // (reviewer 23cae70e b4). [validSamples] = samples actually drained; array capacity may
-    // exceed the valid range and stays fully charged while adopted (reviewer 79b2b5c9 b1/b3).
+    // exceed the valid range and stays fully charged while adopted .
     // Returns the SINK's actual transfer result — never hard true on refusal.
     fun adoptFirstChunk(admission: AdmissionHandle, firstChunk: ShortArray, validSamples: Int = firstChunk.size): Boolean = synchronized(lock) {
         val context = admission.context
@@ -246,7 +258,7 @@ class SegmentObserver(
 
     /** Producer drop for an initial allocation that never transferred. Addressed by the HANDLE
      * from [Admission] — valid AFTER revocation closed the capture or a successor opened: the
-     * sink releases THAT token, not "the current open capture's" (reviewer 79b2b5c9 b2). */
+     * sink releases THAT token, not "the current open capture's"  b2). */
     fun releaseInitialChunk(admission: AdmissionHandle) {
         val token = admission.initialToken ?: return
         synchronized(lock) { if (admissionToken === token) admissionToken = null }

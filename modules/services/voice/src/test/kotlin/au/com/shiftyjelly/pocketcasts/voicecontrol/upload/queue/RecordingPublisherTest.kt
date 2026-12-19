@@ -112,7 +112,7 @@ class RecordingPublisherTest {
 
     @Test
     fun `a capture with no wake measurement is not kept`() {
-        // Wake-only sharing (core PR 331): without a detector answer there is no `detected`
+        // Wake-only sharing (the wake-only sharing rules): without a detector answer there is no `detected`
         // decision, and a capture the wake rule cannot establish is discarded, not described.
         val q = FolderQueue(tmp.newFolder("q"))
         assertFalse(publisher(q).publish(sealed(measurement = null)))

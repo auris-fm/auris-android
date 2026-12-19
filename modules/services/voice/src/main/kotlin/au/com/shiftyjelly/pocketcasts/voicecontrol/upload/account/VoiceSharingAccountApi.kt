@@ -44,8 +44,9 @@ sealed interface VoiceSharingMutationResult {
     ) : VoiceSharingMutationResult
 
     /**
-     * The off answered with a projection body (Voice Sharing: PUT answers the new state); no
-     * to publish — the durable withdrawn choice and the cleared pending-off marker are the record.
+     * The off's `2xx` body is parsed only to fail closed on a malformed answer; it is never
+     * published as membership state — the durable withdrawn choice and the cleared pending-off
+     * marker are the record.
      */
     data object OffApplied : VoiceSharingMutationResult
 
@@ -107,10 +108,10 @@ class VoiceSharingAccountOperations(
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
         // A stale admission is refused at the boundary, before anything goes on the wire. The ONE
-        // exception is the sign-out send (@spec 906fdff8): the account has already left the device
+        // exception is the sign-out send (the sign-out rule): the account has already left the device
         // (currentAccountName() is null) but this is the departure itself, and the Auris bearer is
         // the leaving account's own. If anyone else had signed in, currentAccountName() would be
-        // non-null and different — refused, per reviewer B3.
+        // non-null and different — refused, per the account-binding rule.
         if (admittedAccount != null && currentAccountName()?.takeIf { it != admittedAccount } != null) {
             return VoiceSharingMutationResult.Failure
         }
@@ -123,11 +124,11 @@ class VoiceSharingAccountOperations(
     }
 
     /**
-     * [applyUnderGuard] is the calling surface's supersession fence (Reviewer, integrated control):
+     * [applyUnderGuard] is the calling surface's supersession fence (the supersession fence):
      * a withdrawal deliberately does not queue behind an in-flight enrollment, so a superseded
      * enrollment's PUT answer can land AFTER the withdrawal applied. The CALLER'S effects (publish +
      * persist) are handed THROUGH this guard, which runs them under the fence's own lock together
-     * with the currency decision (Reviewer on `561d3c5b6e`: no check-then-write gap) — not a bare
+     * with the currency decision (the no-check-then-write-gap rule: no check-then-write gap) — not a bare
      * boolean probe followed by unlocked effects.
      */
     suspend fun enroll(
@@ -153,7 +154,7 @@ class VoiceSharingAccountOperations(
         admittedAccount: String? = null,
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
-        // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
+        // The account binding is REFUSED, not rebased (the account-binding rule): a resend launched for one
         // account must never put another account's credential on the wire — withdrawing their
         // sharing on their behalf.
         val request = issue(Route.SWITCH, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
@@ -216,7 +217,7 @@ class VoiceSharingAccountOperations(
         if (admittedAccount != null && currentAccountName() != admittedAccount) {
             return false // the tap's account no longer owns the session: never apply onto it
         }
-        // ONE account read for the whole decision (bot review 5f2dd8e55b): a second read could
+        // ONE account read for the whole decision : a second read could
         // land after an account switch and persist the old account's answer under the new one.
         val account = currentAccountName()
         if (account != issued.accountName) {
@@ -238,7 +239,7 @@ class VoiceSharingAccountOperations(
         ) {
             return false
         }
-        // THE MUTATION EFFECTS RUN INSIDE THE GUARD (Reviewer on `561d3c5b6e`): publish and persist
+        // THE MUTATION EFFECTS RUN INSIDE THE GUARD (the no-check-then-write-gap rule): publish and persist
         // are handed to [applyUnderGuard], which for controller-driven mutations is the fence's
         // applyIfCurrent — decision and effects in ONE critical section, so a supersession cannot
         // land between validation and publication. A refresh (fence-free) applies directly.
@@ -264,7 +265,7 @@ class VoiceSharingAccountOperations(
             else -> store.recordNotEnrolled(account)
         }
         if (persisted == false) {
-            // Logged ONCE here (reviewer nit ddf08a2cc7-c): the persistence itself no longer logs
+            // Logged ONCE here : the persistence itself no longer logs
             // a failed commit. Prefs keep the new value in memory even on a failed commit, so
             // there is no latch to diagnose: this is observability only.
             android.util.Log.w("VoiceSharingChoice", "voice-sharing choice persist: commit failed; in-memory value stands")
@@ -273,7 +274,7 @@ class VoiceSharingAccountOperations(
 
     /**
      * Sends [account]'s OFF (`PUT {"enrolled": false}`) and, on the `2xx`, applies the same durable effects as the
-     * tap: the withdrawn record, so the pending-off flag is cleared (reviewer B2). This is the ONE
+     * tap: the withdrawn record, so the pending-off flag is cleared (the resend-completes-the-off rule). This is the ONE
      * path a resend uses — a Boolean-only send would leave the flag set forever and lock the
      * account out of turning sharing back on.
      */
@@ -300,9 +301,9 @@ class VoiceSharingAccountOperations(
         // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
         // live after the acquisition suspension — otherwise a switch in the gap would put another
         // account's credential on the wire for this account's request.
-        // `admittedAccount` with a NULL device account is the sign-out send (@spec 906fdff8): the
+        // `admittedAccount` with a NULL device account is the sign-out send (the sign-out rule): the
         // account has already left the device and this is the departure itself. Any NON-NULL and
-        // different device account is another identity — refused (reviewer B3).
+        // different device account is another identity — refused (the account-binding rule).
         fun stale(snapshotAccount: String?): Boolean =
             (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
                 (admittedSession != null && admittedSession != currentSession())

@@ -27,7 +27,7 @@ class AnswerTableTest {
 
     @Test
     fun `410 enrollment retired deletes the recording and is never retried`() {
-        // The spec's answers table (@spec 2ac8e233, core PR 343 `410 enrollment_retired`): the
+        // The Voice Sharing answers table (`410 enrollment_retired`): the
         // account's enrollment is gone, so this recording is deleted and never sent again — which
         // is the same decision as every other final refusal. Pinned by name so a future reordering
         // of the 4xx rule cannot start retrying it.

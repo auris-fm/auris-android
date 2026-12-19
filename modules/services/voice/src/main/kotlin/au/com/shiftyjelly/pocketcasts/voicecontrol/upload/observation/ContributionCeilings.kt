@@ -5,7 +5,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation
  *
  * These were previously carried on the server-issued allowance token, so a capture's bound was
  * whatever a provisioned batch selected. Core c74d7e30 removes the allowance entirely (spec
- * §"Actual upload usage"), and the contract keeps these bounds explicitly. Core PR 331 then
+ * §"Actual upload usage"), and the contract keeps these bounds explicitly. the wake-only sharing rules then
  * lowered the audio bound to the wake-only sharing shape:
  *
  * > Bound each kept clip: at most 5 seconds from speech onset — 160,044 WAV bytes
@@ -26,7 +26,7 @@ object ContributionCeilings {
      * at 16 kHz mono PCM16, plus the 44-byte WAV header. This is the retention ceiling only; the
      * KEPT clip is bounded at publication — 5 seconds from speech onset (160,044 bytes, the
      * server's bound), with the pre-speech prefix dropped and over-length speech discarded,
-     * never truncated (core PR 331). Not a reservation — a bound on what may be retained.
+     * never truncated (the wake-only sharing rules). Not a reservation — a bound on what may be retained.
      */
     const val MAX_CLIP_BYTES: Long = 1_920_044
 

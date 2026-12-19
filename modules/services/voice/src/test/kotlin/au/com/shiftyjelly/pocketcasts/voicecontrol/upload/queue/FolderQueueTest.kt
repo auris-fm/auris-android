@@ -59,7 +59,7 @@ class FolderQueueTest {
 
     @Test
     fun `the queue has no separate cap - the daily limit and expiry bound it`() {
-        // Core PR 331 removed the 32-recording cap: the daily keep limit and the 7-day expiry are
+        // the wake-only sharing rules removed the 32-recording cap: the daily keep limit and the 7-day expiry are
         // the queue's only bounds, so the 161st folder is admitted like any other.
         val logs = mutableListOf<String>()
         val q = queue(logs = logs)

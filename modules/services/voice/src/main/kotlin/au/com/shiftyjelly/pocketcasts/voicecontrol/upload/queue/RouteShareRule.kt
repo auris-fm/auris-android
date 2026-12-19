@@ -1,7 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 /**
- * The single route check a kept recording must pass (core PR 331 Collection: "the platform does
+ * The single route check a kept recording must pass (the wake-only sharing rules Collection: "the platform does
  * not identify the route as a car, mapped per platform").
  *
  * Android's route mapping (docs/specs/arch/android.md) classifies routes as Headset, Speaker,

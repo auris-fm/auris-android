@@ -108,7 +108,7 @@ class IntegratedTapOrderingTest {
             ),
         )
         runBlocking { operations.refreshProjection() }
-        // DRAIN AND ASSERT the seed GET (Reviewer on `561d3c5b6e`): it must not be mistaken for a
+        // DRAIN AND ASSERT the seed GET (the no-check-then-write-gap rule): it must not be mistaken for a
         // mutation PUT by any later takeRequest.
         val seed = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("GET", seed.method)

@@ -111,7 +111,8 @@ class VoiceSharingAccountOperationsTest {
         // credential-complete (the bearer SOURCE is asserted in VoiceSharingAurisBearerTest).
         owner.issueToken("fixture-bearer")
         // The off's durable effects (withdrawn + pending-off cleared) need the real store; core
-        // PR 335 makes the off's answer a body-less 204, so the saved choice IS its record.
+        // The off's own confirmed answer is what clears the pending marker, so the saved choice
+        // IS its record.
         savedChoice = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore(
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence(),
         )

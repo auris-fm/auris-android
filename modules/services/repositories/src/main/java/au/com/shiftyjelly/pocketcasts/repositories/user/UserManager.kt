@@ -181,7 +181,7 @@ class UserManagerImpl @Inject constructor(
         if (isSigningOut) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Signing out")
             signOutJob = applicationScope.launch {
-                // BEFORE the account is removed (@spec 1282b162): the credential still exists here.
+                // BEFORE the account is removed (the sign-out ordering rule): the credential still exists here.
                 beforeSignOutHooks.runAll()
                 syncManager.signOut {
                     whatsNewManager.get().forgetReadMessages()

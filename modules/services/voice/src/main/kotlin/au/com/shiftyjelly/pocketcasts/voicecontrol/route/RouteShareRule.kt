@@ -5,7 +5,7 @@ import android.media.AudioDeviceInfo
 /**
  * The single route check a kept recording must pass (Voice Sharing, Collection): the platform must
  * POSITIVELY identify the capture input as an external wired or Bluetooth microphone — headphones,
- * a headset, a USB headset or a car. The built-in microphone and any input the platform cannot
+ * a headset or a car. The built-in microphone and any input the platform cannot
  * identify are discarded. The rule applies to sharing only; listening and voice control on other
  * routes are unchanged.
  *

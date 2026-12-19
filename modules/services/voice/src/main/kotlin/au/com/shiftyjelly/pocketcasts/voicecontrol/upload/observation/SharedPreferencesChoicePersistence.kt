@@ -60,7 +60,7 @@ class SharedPreferencesChoicePersistence(
             editor.remove(key(choice.account, FIELD_PENDING_OFF))
         }
         // A failed commit is NOT logged here: the account API logs it once on the record path
-        // (reviewer nit ddf08a2cc7-c). This store is silent.
+        // . This store is silent.
         return editor.commit()
     }
 

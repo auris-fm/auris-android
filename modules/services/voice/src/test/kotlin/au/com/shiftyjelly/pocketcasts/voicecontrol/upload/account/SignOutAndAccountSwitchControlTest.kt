@@ -40,7 +40,7 @@ import retrofit2.Retrofit
  *    projection, so it must die with the session instead of rendering the previous account's
  *    enrollment for the next one.
  * 3. The pending off is sent from the app's own sign-out, before the account is removed
- *    (@spec 1282b162), and never from the removal-listener path.
+ *    (the sign-out ordering rule), and never from the removal-listener path.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -154,7 +154,7 @@ class SignOutAndAccountSwitchControlTest {
         return false
     }
 
-    // ---- The pending off goes BEFORE the account is removed (@spec 1282b162) ------------------
+    // ---- The pending off goes BEFORE the account is removed (the sign-out ordering rule) ------------------
 
     @Test
     fun `an app-initiated sign-out sends the PUT off under that account before removal`() {
@@ -236,6 +236,44 @@ class SignOutAndAccountSwitchControlTest {
         assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
         assertNull("no second request follows", server.takeRequest(1, TimeUnit.SECONDS))
         server.shutdown()
+    }
+
+    @Test
+    fun `a pending off survives a restart and is resent until a 2xx`() {
+        val auth = realAuth()
+        val account = "restart@example.com"
+        addAccount(auth, account)
+        val server = MockWebServer().apply { start() }
+        val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
+        // FIRST process: the resend answers 500, so the flag must stand.
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        val firstProcess = startupFor(server, store)
+        assertTrue("PREMISE: an off is pending from before the restart", store.recordPendingOff(account))
+        firstProcess.initializeOnAppStart()
+        server.takeRequest(5, TimeUnit.SECONDS) // the resent PUT, answered 500 above
+        assertTrue("the unconfirmed off stays pending", awaitFlagStillSet(store, account))
+
+        // SECOND process: a fresh app start (a new startup instance over the SAME persisted
+        // store) resends the off; this time the server confirms.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
+        val secondProcess = startupFor(server, store)
+        secondProcess.initializeOnAppStart()
+
+        val confirmed = server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals("the restart resends the off", "PUT", confirmed?.method)
+        assertEquals("/api/v1/account/voice-sharing", confirmed!!.path)
+        assertTrue("the confirmed 2xx clears the flag", awaitFlagCleared(store, account))
+        assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
+        server.shutdown()
+    }
+
+    private fun awaitFlagStillSet(store: SavedSharingChoiceStore, account: String): Boolean {
+        val deadline = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            if (store.read(account)?.pendingOff != true) return false
+        }
+        return true
     }
 
     @Test

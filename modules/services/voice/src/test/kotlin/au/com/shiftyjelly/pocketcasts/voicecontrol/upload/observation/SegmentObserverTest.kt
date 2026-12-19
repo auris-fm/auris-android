@@ -180,7 +180,7 @@ class SegmentObserverTest {
             },
         )
         val spy = FrameSpy()
-        val context = observer.speechStarted(12L, "Headset", ShortArray(0))!!
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
 
         observer.wakeCompleted(context, 0, 300, SegmentObservation.WakeState.NotDetected, null, spy.provider(listOf(shortArrayOf(1, 2)), 16000))
 
@@ -376,5 +376,87 @@ class SegmentObserverTest {
         observer.speechIncremental(a, ShortArray(100)) // reserved? no: sink default reserveDelta refuses -> ignored
         assertEquals(0, sink.retainedSnapshot().count { it.incrementalSamplesAccounted > 0 && it.context == a })
         assertTrue(observer.isOpen(a.captureId))
+    }
+}
+
+class MidSpeechInputChangeTest {
+
+    private class FrameSpy {
+        var invocations = 0
+        fun provider(frames: List<ShortArray>, rate: Int): () -> Pair<List<ShortArray>, Int> = {
+            invocations++
+            frames to rate
+        }
+    }
+
+    private fun observerWithSink(): Pair<SegmentObserver, ContributionRetentionSink> {
+        val sink = ContributionRetentionSink(lossEventObserver = { _, _ -> })
+        val observer = SegmentObserver(
+            CollectionGate { it.shouldRetainNewWork },
+            sink,
+            { LIVE },
+            { ISSUED },
+            CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement ->
+                scope.completeUnderOwner(context, onset, end, wake, provider, wakeMeasurement = measurement)
+            },
+        )
+        return observer to sink
+    }
+
+    @Test
+    fun `a mid-speech input change discards the kept recording`() {
+        val (observer, sink) = observerWithSink()
+        val spy = FrameSpy()
+
+        val context = observer.speechStartedAdmitting(11L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(context)
+        observer.speechIncremental(context, ShortArray(50))
+        // The selected input changed while the segment was being spoken: the platform reports a
+        // different capture device id.
+        assertTrue(observer.noteCaptureInputChanged(context))
+        observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
+
+        val sealed = sink.sealedSnapshotForTest(context.captureId)
+        assertNotNull(sealed)
+        assertEquals(
+            "the changed input reads as discarded whatever the identification said at start",
+            false,
+            sealed!!.context.routeShareable,
+        )
+    }
+
+    @Test
+    fun `an unchanged input keeps the shareable identification`() {
+        val (observer, sink) = observerWithSink()
+        val spy = FrameSpy()
+
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(context)
+        observer.speechIncremental(context, ShortArray(50))
+        observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
+
+        val sealed = sink.sealedSnapshotForTest(context.captureId)
+        assertNotNull(sealed)
+        assertEquals(true, sealed!!.context.routeShareable)
+    }
+
+    @Test
+    fun `a note on a sealed capture is refused`() {
+        val (observer, sink) = observerWithSink()
+        val spy = FrameSpy()
+
+        val context = observer.speechStartedAdmitting(13L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(context)
+        observer.speechIncremental(context, ShortArray(50))
+        observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
+        val sealedBefore = sink.sealedSnapshotForTest(context.captureId)
+        checkNotNull(sealedBefore)
+
+        assertFalse("a late note cannot touch a sealed capture", observer.noteCaptureInputChanged(context))
+        assertEquals(
+            "the sealed record stands as it was sealed",
+            true,
+            sink.sealedSnapshotForTest(context.captureId)!!.context.routeShareable,
+        )
     }
 }

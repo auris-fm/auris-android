@@ -103,7 +103,7 @@ class PlainRecord(
         /** The server's metadata bound, in UTF-8 bytes. */
         const val MAX_METADATA_BYTES = 65_536
 
-        /** The server's audio bound: 5 seconds of 16 kHz mono PCM16 plus the WAV header (core PR 331). */
+        /** The server's audio bound: 5 seconds of 16 kHz mono PCM16 plus the WAV header (the wake-only sharing rules). */
         const val MAX_AUDIO_BYTES = 160_044
 
         /** Every stage the record states, in the order the spec lists them. */

@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The sign-out seam (@spec 1282b162): a hook that needs the still-valid credential runs before the
+ * The sign-out seam (the sign-out ordering rule): a hook that needs the still-valid credential runs before the
  * account is removed, and no hook — slow, failing or cancelled — may stall or corrupt the sign-out.
  */
 class BeforeSignOutHooksTest {

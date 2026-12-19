@@ -31,7 +31,7 @@ class AurisTokenProviderTest {
 
     @Test
     fun `a token is never served once the account's credential is gone`() = runTest {
-        // The sign-out question (reviewer delta ab87bc815e): the Auris bearer is minted from the
+        // The sign-out question : the Auris bearer is minted from the
         // account session's refresh token, so with that credential gone the provider fails closed.
         // Voice sharing must not describe its pending-off attempt as guaranteed at sign-out.
         MockWebServer().use { server ->

@@ -114,7 +114,7 @@ class RetainedCandidate internal constructor(
      * The allowance metadata bound FROZEN at admission: copied from THIS capture's own admission
      * token/prefix under the same lock that transfers prefix ownership. NULL = never
      * allowance-admitted (or no-prefix completion): publication refuses fail-closed - missing
-     * metadata authority never means unconstrained (reviewer fde5349e / be120bf2).
+     * metadata authority never means unconstrained (the frozen-metadata-binding rule).
      */
     val allowanceMetadataCap: Int? = null,
 ) {
@@ -122,6 +122,8 @@ class RetainedCandidate internal constructor(
     var sampleRateHz: Int = 16000
     /** The frozen speech-onset index within [pcm] (see [SealedCapture.speechOnsetSample]). */
     var speechOnsetSample: Int = 0
+    /** The selected capture input changed while this segment was spoken (see noteCaptureInputChanged). */
+    var routeInputChanged: Boolean = false
     var wakeState: SegmentObservation.WakeState = SegmentObservation.WakeState.NotDetected
     var wakeMeasurement: SegmentObservation.WakeMeasurement? = null
     var outcome: CollectionOutcome? = null
@@ -424,7 +426,7 @@ open class ContributionRetentionSink(
                 return@synchronized false
             }
             // ADOPT the ORIGINAL array and its valid range — no second array, ONE charge for the
-            // WHOLE capacity (reviewer 79b2b5c9 b1): the array stays fully charged while live;
+            // WHOLE capacity  b1): the array stays fully charged while live;
             // "unused" tail bytes are pinned memory, not free budget. Valid audio length is
             // stored separately so readers never see zero padding (b3).
             prefix.buffer.add(drained)
@@ -681,7 +683,11 @@ open class ContributionRetentionSink(
      *  state. The candidate is never dispatched; async publication reads this only. */
     private fun snapshot(candidate: RetainedCandidate, cause: String): SealedCapture = SealedCapture(
         captureId = candidate.context.captureId,
-        context = candidate.context,
+        context = if (candidate.routeInputChanged || candidate.context.captureId in midSpeechInputChanges) {
+            candidate.context.copy(routeShareable = false)
+        } else {
+            candidate.context
+        },
         pcm = candidate.pcm ?: ShortArray(0),
         sampleRateHz = candidate.sampleRateHz,
         wakeState = candidate.wakeState,
@@ -778,7 +784,7 @@ open class ContributionRetentionSink(
     fun retainedCount(): Int = synchronized(lock) { candidates.size }
 
     /**
-     * Records the ACTUAL translation provenance observed for a capture (reviewer 8288ac15).
+     * Records the ACTUAL translation provenance observed for a capture .
      * The sink is the owner of retained state, so the observation is stored beside the candidate
      * rather than mutating an already-issued context identity.
      */
@@ -795,6 +801,27 @@ open class ContributionRetentionSink(
      * [noteTranslation]; refused after sealing. A backend replaced between the SpeechStarted
      * selection and this call cannot misattribute: THIS value is what the record claims.
      */
+    /**
+     * Flags the OPEN capture whose selected input changed while it was spoken. The publication
+     * snapshot then reads the sharing route stage as discarded, whatever the identification said
+     * at segment start; a sealed capture is refused like any late observation.
+     */
+    open fun noteCaptureInputChanged(captureId: UUID): Boolean = synchronized(lock) {
+        val candidate = candidates.firstOrNull { it.context.captureId == captureId }
+        if (candidate != null) {
+            if (candidate.sealed) return false
+            candidate.routeInputChanged = true
+        } else {
+            // The capture is still being collected: no candidate exists until its completion
+            // hands the frames over. Remember the fact; the completion's candidate picks it up.
+            midSpeechInputChanges += captureId
+        }
+        true
+    }
+
+    /** Captures whose selected input changed mid-speech, before their completion created the candidate. */
+    private val midSpeechInputChanges = mutableSetOf<UUID>()
+
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false
         if (candidate.sealed) return false

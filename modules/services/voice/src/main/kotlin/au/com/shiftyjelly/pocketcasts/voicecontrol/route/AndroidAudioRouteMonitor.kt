@@ -232,7 +232,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // stream reports what it is routed to, that overrides enumeration: enumeration says what COULD
         // be, the observation says what IS. When no stream reports -- the paired-but-inactive case --
         // the route is Unknown, because substituting availability for an observation would impose
-        // headset setup on a session that may be using the speaker. @spec's rule, and it is what makes
+        // headset setup on a session that may be using the speaker. the paired-vs-routed rule, and it is what makes
         // "paired" different from "routed".
         routedOutputObserver?.current()?.let { routed ->
             val devices = enumerated()
@@ -286,7 +286,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
         }
         // NO OBSERVATION, NO ANSWER. With no live routed stream, no selected communication device and no
         // open SCO link there is no routing the platform has established, and substituting ENUMERATION
-        // for that missing answer is exactly the availability-as-acquisition inference PR #56 removed.
+        // for that missing answer is exactly the availability-as-acquisition inference the availability-vs-acquisition fix removed.
         // The route stays Unknown; `availability` is the separate enumeration-based surface the setup
         // decision reads, so an acquisition that still needs to proceed reads THAT.
         return AudioRoute.Unknown
@@ -294,7 +294,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
 
     /**
      * True when the LIVE capture input is positively identified as a wired or USB headset
-     * (core PR 335, as ruled on #core:#161): the selected input device is resolved from the real
+     * (the voice-recording-uploads spec): the selected input device is resolved from the real
      * platform enumeration and handed to the route rule. Every Bluetooth input is discarded — the
      * app declares and requests no Bluetooth permission, so the class that would distinguish
      * headphones from hands-free is unreadable, and the spec says an unreadable class is not
@@ -307,6 +307,9 @@ class AndroidAudioRouteMonitor @Inject constructor(
             .firstOrNull { it.id == deviceId } ?: return false
         return RouteShareRule.isShareable(device.type)
     }
+
+    /** The live capture input device id the platform reports routed; null when unobserved. */
+    fun captureInputDeviceId(): Int? = captureRoutedDeviceId?.invoke()
 
     /** The injected enumeration when present, otherwise the platform's. */
     private fun enumerated(): EnumeratedDevices = enumeratedDeviceTypes?.invoke() ?: run {
@@ -342,7 +345,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
          * stream, a selected communication device, or an open SCO link), so the first matching observed
          * output names the route; whether its microphone is usable is answered by the OBSERVED capture
          * input alone -- an enumerated wired input must not promote an observed speaker or A2DP route to
-         * a headset, which is the availability-as-acquisition inference PR #56 removed.
+         * a headset, which is the availability-as-acquisition inference the availability-vs-acquisition fix removed.
          */
         private fun classifyObservedRoute(
             outputDeviceTypes: List<Int>,

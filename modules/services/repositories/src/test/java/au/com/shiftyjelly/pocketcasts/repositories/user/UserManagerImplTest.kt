@@ -71,7 +71,7 @@ class UserManagerImplTest {
 
     @Test
     fun `before-sign-out hooks run ahead of the account removal`() = runTest {
-        // @spec 1282b162: work that needs the still-valid credential (the voice-sharing pending
+        // the sign-out ordering rule: work that needs the still-valid credential (the voice-sharing pending
         // off) must happen before the account is removed.
         whenever(settings.getFullySignedOut()).thenReturn(false)
         val order = mutableListOf<String>()

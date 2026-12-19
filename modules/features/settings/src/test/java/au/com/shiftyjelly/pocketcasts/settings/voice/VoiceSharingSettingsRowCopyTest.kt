@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The FRAGMENT BINDING's copy mapping (reviewer 578bb62a: VM-only controls cannot prove the
+ * The FRAGMENT BINDING's copy mapping (the copy-mapping rule: VM-only controls cannot prove the
  * fragment's mapping). The mapping is extracted as a pure function and pinned here.
  */
 class VoiceSharingSettingsRowCopyTest {
@@ -70,7 +70,7 @@ class VoiceSharingSettingsRowCopyTest {
 
     @Test
     fun `the off is the switch - there is no separate delete row state`() {
-        // Core PR 335: turning sharing off IS the delete. The switch's own pending / failed copy
+        // the Voice Sharing spec: turning sharing off IS the delete. The switch's own pending / failed copy
         // is the only place the off is described, so a failed off can never claim the data is gone.
         val s = resolver()
         val offFailed = VoiceSharingSettingsRowCopy.switchSecondary(

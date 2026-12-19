@@ -68,7 +68,7 @@ class SavedSharingChoiceStore(
                 state = SharingChoiceState.NOT_ENROLLED,
                 epoch = null,
                 acceptedDisclosureVersion = null,
-                // A pending off survives a refresh (reviewer delta 06e3c94fd0): only the off's own
+                // A pending off survives a refresh (the pending-off-survives-a-refresh rule): only the off's own
                 // `204` clears it. Losing the marker here would silently drop the DELETE that
                 // deletes the recordings.
                 pendingOff = previous?.pendingOff == true,
@@ -107,7 +107,7 @@ class SavedSharingChoiceStore(
 
     /**
      * Record that an off is still to be sent for [account]: the durable local stop plus the
-     * pending marker, written BEFORE the request (core PR 335). Provenance is retained, as with
+     * pending marker, written BEFORE the request (the Voice Sharing spec). Provenance is retained, as with
      * [recordWithdrawn]. Returns false when the record could not be made durable.
      */
     fun recordPendingOff(account: String): Boolean {
@@ -162,7 +162,7 @@ data class SavedSharingChoice(
     val epoch: String?,
     val acceptedDisclosureVersion: String?,
     /**
-     * THE OFF STILL TO BE SENT (core PR 335): written BEFORE the off request goes out and kept
+     * THE OFF STILL TO BE SENT (the Voice Sharing spec): written BEFORE the off request goes out and kept
      * until the server answers `204`, so the off survives restarts and is resent until it lands.
      * Belongs to its account, like every other field here.
      */

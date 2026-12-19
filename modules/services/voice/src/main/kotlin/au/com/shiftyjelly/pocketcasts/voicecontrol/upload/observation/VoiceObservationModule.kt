@@ -80,7 +80,7 @@ object VoiceObservationModule {
         appBuild = { settings.getVersionCode().toString() },
         // THE PUBLISH WAKE (S4): a queued recording wakes the uploader to drain immediately.
         onPublished = { wakeSink.get().publishWake?.invoke() },
-        // The daily keep counter (core PR 331): charges each queued recording to its local day.
+        // The daily keep counter (the wake-only sharing rules): charges each queued recording to its local day.
         keptCounters = keptCounters,
     )
     @Provides

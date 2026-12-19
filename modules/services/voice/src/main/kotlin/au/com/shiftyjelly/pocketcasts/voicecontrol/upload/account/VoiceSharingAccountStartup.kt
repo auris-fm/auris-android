@@ -39,7 +39,7 @@ class VoiceSharingAccountStartup @Inject constructor(
     private val savedSharingChoice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore,
     /**
      * Sign-out hooks live in the repositories module (voice cannot be its dependency), so this
-     * startup registers the pending-off attempt there (@spec 1282b162).
+     * startup registers the pending-off attempt there (the sign-out ordering rule).
      */
     hooks: au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks,
 ) {
@@ -123,7 +123,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             if (tappedAccount.isNullOrBlank() || currentAccountName() != tappedAccount) {
                 false
             } else {
-                // THE OFF STILL TO BE SENT (core PR 335): the durable stop is written BEFORE the
+                // THE OFF STILL TO BE SENT (the Voice Sharing spec): the durable stop is written BEFORE the
                 // request, with the pending marker, so a failed request leaves an off the app
                 // resends until the server answers `204`.
                 savedSharingChoice.recordPendingOff(tappedAccount)
@@ -151,7 +151,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             operations.withdraw(applyUnderGuard, admittedAccount, admittedSession)
         },
         clearLocalPending = clearLocalPending,
-        // A later on is refused while this account's off is unanswered (core PR 335).
+        // A later on is refused while this account's off is unanswered (the Voice Sharing spec).
         pendingOffExists = { account -> account != null && savedSharingChoice.hasPendingOff(account) },
         recordLocalWithdrawal = localWithdrawalWriter(),
         liveAccount = ::currentAccountName,
@@ -180,14 +180,14 @@ class VoiceSharingAccountStartup @Inject constructor(
         val initial = lastSeenAccount
         if (initial != null) {
             refreshOrdinaryChoiceIfUnsaved(initial)
-            // An off that never got its `204` (restart, network failure) is resent (core PR 335).
+            // An off that never got its `204` (restart, network failure) is resent (the Voice Sharing spec).
             resendPendingOffIfDue(initial)
         }
         AccountManager.get(context).addOnAccountsUpdatedListener({
             val after = currentAccountName()
             if (after != lastSeenAccount) {
                 if (after == null) {
-                    // NO send here (@spec 1282b162): by the time this listener fires the account's
+                    // NO send here (the sign-out ordering rule): by the time this listener fires the account's
                     // refresh token is already gone, so the Auris bearer can never be minted. The
                     // attempt lives in the app's own sign-out action (`sendPendingOffBeforeSignOut`),
                     // while the token still exists; a removal from system settings simply waits for
@@ -198,7 +198,7 @@ class VoiceSharingAccountStartup @Inject constructor(
                     lastSeenAccount = after
                     sessionGenerationCounter.incrementAndGet()
                     // The old session's projection must not survive into the next account: the row
-                    // reads this projection, so it dies with the session (bot review 5f2dd8e55b).
+                    // reads this projection, so it dies with the session .
                     state.clear()
                     sessionEndedListener?.invoke()
                 }
@@ -232,7 +232,7 @@ class VoiceSharingAccountStartup @Inject constructor(
     }
 
     /**
-     * The app's own sign-out action calls this BEFORE it removes the account (@spec 1282b162):
+     * The app's own sign-out action calls this BEFORE it removes the account (the sign-out ordering rule):
      * one bounded attempt at the pending off, under the credential that is still valid. Blocking
      * is fine here because it runs on the sign-out coroutine (`SyncManager.signOut`), never on the
      * main looper — the OS listener's path does no send at all.
@@ -273,7 +273,8 @@ class VoiceSharingAccountStartup @Inject constructor(
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
-     * Resends this account's pending off (`DELETE /data`) until it is answered `204` (core PR
+     * Resends this account's pending off until its `PUT` is answered `2xx` (the Voice Sharing
+     * spec).
      * 335). Called on app start and on every account transition, so the off survives restarts;
      * a failed attempt leaves the flag in place for the next wake. The flag is cleared by the
      * withdrawal's own `204` effects (the saved-choice write), never here.
@@ -281,12 +282,12 @@ class VoiceSharingAccountStartup @Inject constructor(
     private fun resendPendingOffIfDue(account: String?): kotlinx.coroutines.Job? {
         if (account == null) return null
         if (!savedSharingChoice.hasPendingOff(account)) return null
-        // ONE in-flight resend per account (reviewer delta B1): putIfAbsent returning null means WE
+        // ONE in-flight resend per account (the one-in-flight-resend rule): putIfAbsent returning null means WE
         // inserted, so WE own the send; a non-null marker means someone else is sending and we
         // return nothing. The marker is removed in the job's finally, so it covers the running
         // send, not just the launch.
         if (resendsInFlight.putIfAbsent(account, pendingMarker) != null) return null
-        // BOUND TO ITS ACCOUNT (reviewer B3): the request is issued for this identity or refused, so
+        // BOUND TO ITS ACCOUNT (the account-binding rule): the request is issued for this identity or refused, so
         // a switch that lands before it runs can never withdraw someone else's membership.
         val sessionAtLaunch = sessionGenerationCounter.get()
         return resendScope.launch {
@@ -313,7 +314,7 @@ class VoiceSharingAccountStartup @Inject constructor(
     private val resendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private companion object {
-        /** Bounded sign-out wait for the pending-off attempt (@spec: "a few seconds"). */
+        /** Bounded sign-out wait for the pending-off attempt (bounded to a few seconds). */
         const val SIGN_OUT_RESEND_WAIT_MS = 4_000L
     }
 

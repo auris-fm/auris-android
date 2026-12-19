@@ -456,7 +456,7 @@ class EnrollmentControllerTest {
         val operations = FakeOperations(withdrawResult = VoiceSharingMutationResult.Failure)
         controller(operations).withdraw()
         assertEquals(
-            "turning sharing off is ONE request (core PR 335: DELETE /data); there is no separate delete",
+            "turning sharing off is ONE request (the Voice Sharing spec: DELETE /data); there is no separate delete",
             listOf("withdraw"),
             operations.calls,
         )
@@ -481,7 +481,7 @@ class EnrollmentControllerTest {
             ownerSession = { 1L },
         )
         assertTrue(
-            "a later on goes out only after the off is answered 204 (core PR 335)",
+            "a later on goes out only after the off is answered 204 (the Voice Sharing spec)",
             subject.enroll(acceptedDisclosureVersion = "voice-sharing-v2") is EnrollmentOutcome.Refused,
         )
         assertTrue("nothing reached the network", operations.calls.isEmpty())

@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The real counter against real SharedPreferences: one record per account, reset when the day
- * or the account differs, and the 20th keep allowed while the 21st is refused (core PR 331).
+ * or the account differs, and the 20th keep allowed while the 21st is refused (the wake-only sharing rules).
  */
 @RunWith(RobolectricTestRunner::class)
 class SharedPreferencesKeptCountersTest {

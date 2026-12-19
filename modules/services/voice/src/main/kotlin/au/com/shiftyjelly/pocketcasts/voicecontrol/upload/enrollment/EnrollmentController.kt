@@ -68,7 +68,7 @@ sealed interface EnrollmentOutcome {
  *    caller surfaces the conflict and requires a fresh user action, because silently retrying would
  *    enroll somebody who did not just ask again.
  *
- * The off is ONE operation (core PR 335): `DELETE /data` withdraws membership and deletes the
+ * The off is ONE operation (the Voice Sharing spec): `DELETE /data` withdraws membership and deletes the
  * accepted recordings together. There is no separate delete workflow.
  */
 class EnrollmentController(
@@ -84,7 +84,7 @@ class EnrollmentController(
     private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?, admittedSession: Long?) -> VoiceSharingMutationResult,
     private val clearLocalPending: () -> Unit,
     /**
-     * Whether an off is still to be sent for [account] (core PR 335): a later on is sent only
+     * Whether an off is still to be sent for [account] (the Voice Sharing spec): a later on is sent only
      * after the off is answered `204`, so an opt-in tap while the off is pending is refused
      * locally rather than racing the deletion.
      */
@@ -124,7 +124,7 @@ class EnrollmentController(
      * bypass the consent this whole surface exists to collect.
      */
     suspend fun enroll(acceptedDisclosureVersion: String): EnrollmentOutcome {
-        // A later on goes out only after the earlier off was answered `204` (core PR 335): the
+        // A later on goes out only after the earlier off was answered `204` (the Voice Sharing spec): the
         // pending off belongs to THIS account, and enrolling over it would race the deletion.
         if (pendingOffExists(liveAccount())) {
             return EnrollmentOutcome.Refused("an unanswered off is still pending for this account", fence.peek())
@@ -137,7 +137,7 @@ class EnrollmentController(
         }
         mutableState.value = EnrollmentState.Pending
         val attempt = fence.issue(ownerSession())
-        // THE GUARD IS THE CRITICAL SECTION (Reviewer on `561d3c5b6e`): the operations hand their
+        // THE GUARD IS THE CRITICAL SECTION (the no-check-then-write-gap rule): the operations hand their
         // publish+persist THROUGH this function, and applyIfCurrent runs the decision AND the
         // effects under the fence's own lock. A supersession issued between validation and
         // publication cannot interleave — it waits for the section, and the newer intent wins from

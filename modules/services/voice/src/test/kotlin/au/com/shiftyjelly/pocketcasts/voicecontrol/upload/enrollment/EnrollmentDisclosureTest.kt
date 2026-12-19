@@ -87,7 +87,8 @@ class EnrollmentDisclosureTest {
 
     @Test
     fun `the shipped disclosure version is v2`() {
-        // Core PR 335 changes the copy, so the consent version moves with it in the same commit.
+        // The v2 copy moved with its consent version, so the pair must move together in one
+        // commit; this control pins the version.
         assertEquals("voice-sharing-v2", EnrollmentDisclosure.VERSION)
     }
 

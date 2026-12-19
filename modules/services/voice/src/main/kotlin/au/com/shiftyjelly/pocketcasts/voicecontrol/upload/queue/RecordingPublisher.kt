@@ -26,7 +26,7 @@ class RecordingPublisher(
     private val appBuild: () -> String,
     private val platform: String = "android",
     private val conversionVersion: Int = 1,
-    /** The daily keep counter (core PR 331): at most 20 kept per device-local day. */
+    /** The daily keep counter (the wake-only sharing rules): at most 20 kept per device-local day. */
     private val keptCounters: KeptRecordingCounters,
     /** Called after a recording was actually queued: the uploader's publish wake. */
     private val onPublished: () -> Unit = {},
@@ -41,12 +41,12 @@ class RecordingPublisher(
     fun publish(sealed: SealedCapture): Boolean {
         val pcm = sealed.pcm
         if (pcm.isEmpty()) return false
-        // Wake-only sharing (core PR 331): every discard below happens on the phone, before
+        // Wake-only sharing (the wake-only sharing rules): every discard below happens on the phone, before
         // anything is written. A discard is silent to the queue; only the log records it.
         if (!wakeDetected(sealed)) return false
         // The signal filter's recorded overlap refusal discards echo-contaminated segments.
         if (filterRefused(sealed)) return false
-        // The route stage (core PR 335): kept only from an input positively identified as
+        // The route stage (the Voice Sharing spec): kept only from an input positively identified as
         // headphones or a headset; the identification is frozen at segment start.
         if (!sealed.context.routeShareable) return false
         // The record keeps only audio from speech onset; the pre-speech prefix is dropped here.

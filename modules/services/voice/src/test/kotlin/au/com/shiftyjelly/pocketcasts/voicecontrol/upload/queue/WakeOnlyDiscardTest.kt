@@ -17,7 +17,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * Sharing keeps only short wake-word commands, discarded on the phone before anything is
- * written (core PR 331). Each test pins one discard rule, the daily limit, and the fact that a
+ * written (the wake-only sharing rules). Each test pins one discard rule, the daily limit, and the fact that a
  * kept recording still holds only audio from speech onset.
  */
 class WakeOnlyDiscardTest {
@@ -50,7 +50,7 @@ class WakeOnlyDiscardTest {
                 captureId = id,
                 captureSession = 3,
                 routeClass = "ordinary",
-                // The fixture input is positively identified as headphones (core PR 335).
+                // The fixture input is positively identified as headphones (the Voice Sharing spec).
                 routeShareable = true,
                 wakeRequired = wakeRequired,
                 issuedAuthority = IssuedAuthority("a@b.c", "epoch-1", "voice-sharing-v2"),
@@ -172,7 +172,7 @@ class WakeOnlyDiscardTest {
 
     @Test
     fun `a segment whose route is not identified as headphones is not kept`() {
-        // Core PR 335: only an input POSITIVELY identified as headphones or a headset is kept.
+        // the Voice Sharing spec: only an input POSITIVELY identified as headphones or a headset is kept.
         // False (car kit, speaker, built-in mic, unknown) is discarded; the identification is
         // frozen on the context, and the mapping itself is RouteShareRule's (real constants).
         val q = FolderQueue(tmp.newFolder("q"))

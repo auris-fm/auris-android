@@ -10,7 +10,7 @@ import java.time.LocalDate
 import javax.inject.Singleton
 
 /**
- * The one counter the queue keeps (core PR 331): at most [RecordingPublisher.DAILY_KEEP_LIMIT]
+ * The one counter the queue keeps (the wake-only sharing rules): at most [RecordingPublisher.DAILY_KEEP_LIMIT]
  * recordings kept per account per device-local day. Exactly three stored values — the account,
  * the day, the count — and the count reads as zero whenever either the day or the account
  * differs, so no other account inherits a count and no per-day keys pile up.

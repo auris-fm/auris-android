@@ -77,7 +77,7 @@ class FolderQueue(
         metadataBytes: ByteArray,
         nowMs: Long = System.currentTimeMillis(),
     ): Recording? {
-        // No queue cap: the daily keep limit and the 7-day expiry bound the queue (core PR 331).
+        // No queue cap: the daily keep limit and the 7-day expiry bound the queue (the wake-only sharing rules).
         val temp = File(tempDir, "tmp-${UUID.randomUUID()}")
         val published = File(recordingsDir, captureId)
         return try {

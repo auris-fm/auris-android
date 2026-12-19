@@ -190,7 +190,7 @@ class MixedFactsPersistControlTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ -> },
+                onIntent = { _, _, _ ->; false },
             )
             testScope.advanceUntilIdle()
             println("MF-DEBUG snapshot=${retention.retainedSnapshot().size} admittedHook=$admittedSeen")

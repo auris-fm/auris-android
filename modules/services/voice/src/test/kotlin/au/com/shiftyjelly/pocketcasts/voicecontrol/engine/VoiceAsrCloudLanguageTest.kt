@@ -332,6 +332,7 @@ class VoiceAsrCloudLanguageTest {
                         finishedTurns.trySend(Unit)
                     }
                 }
+                    true
             },
         )
         return Fixture(engine, signal, client, inputs, intents, executor, playback, completed)

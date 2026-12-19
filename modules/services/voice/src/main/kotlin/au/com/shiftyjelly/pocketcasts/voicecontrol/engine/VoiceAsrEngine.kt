@@ -251,7 +251,7 @@ class VoiceAsrEngine @Inject constructor(
 
     /** Hands an intent to the executor, with the invocation token for its result attribution
      * and the admitted request id for its timing table. */
-    private var onIntent: ((VoiceIntent, InvocationToken?, String?) -> Unit)? = null
+    private var onIntent: ((VoiceIntent, InvocationToken?, String?) -> Boolean)? = null
     private var micExposureProvider: (() -> MicExposure)? = null
 
     @Volatile
@@ -304,7 +304,7 @@ class VoiceAsrEngine @Inject constructor(
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
         // The admitted request id rides along so the executor can mark the utterance's timing table.
-        onIntent: (VoiceIntent, InvocationToken?, String?) -> Unit,
+        onIntent: (VoiceIntent, InvocationToken?, String?) -> Boolean,
         // Invoked when the processing job ends for any reason, so the service can clear capture
         // state the pipeline no longer backs. The job ends on an intentional stop too; the caller
         // scopes the reaction to its start generation so only an unexpected end is acted on.
@@ -754,13 +754,19 @@ class VoiceAsrEngine @Inject constructor(
      * join arms publication — finalizing before publication is what lets the record carry a
      * result instead of a permanent unknown.
      */
-    private fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Unit), intent: VoiceIntent, admittedId: String?) {
+    /**
+     * Hands the intent to the wired handler. The return value is OWNERSHIP: true when the
+     * handler took responsibility for the utterance's no-queue execution signal (the real
+     * dispatcher settles it on every exit), false when it did not dispatch it — then the
+     * engine completes the signal itself. A synchronous throw still settles the token first.
+     */
+    private fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
         if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
         try {
-            handler(intent, token, admittedId)
+            return handler(intent, token, admittedId)
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
             // invocation finalizes (recorded fact or explicit unknown) exactly once.
@@ -1490,7 +1496,11 @@ class VoiceAsrEngine @Inject constructor(
             } else {
                 CompletableDeferred<Unit>().also { executionSignals[admittedId] = it }
             }
-            invokeHandler(
+            // STRUCTURAL COMPLETION: the handler reports ownership; if it did not take the
+            // signal, the engine completes it here. The finally removes the entry on throw or
+            // cancel so the map never leaks a wedge for a later utterance.
+            try {
+                val handled = invokeHandler(
                 handler,
                 // Bind the immutable input for this recognition, not model-authored cloud text.
                 // Local intents keep their English routing protocol unchanged.
@@ -1511,8 +1521,12 @@ class VoiceAsrEngine @Inject constructor(
                     // prepared once and may be retried. A local intent has no wire identity to reuse.
                     .let { it.withLogicalRequest(admittedId) },
                 admittedId,
-            )
-            executionSignal?.await()
+                )
+                if (!handled) executionSignal?.complete(Unit)
+                executionSignal?.await()
+            } finally {
+                executionSignals.remove(admittedId)
+            }
             // The record's lifetime transfers with the intent: the engine does NOT publish
             // here — publish() unregisters the admitted id, and the async arm downstream (the
             // executor for a local action, the route sink for a cloud turn, the audio player for
@@ -1807,6 +1821,9 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     fun stop() {
+        // A stopped pipeline releases every held no-queue slot: the recognition jobs are
+        // retired below, so no signal may survive a stop and wedge a later session.
+        executionSignals.clear()
         // Listening closure: discard ONLY the current partial through the same serialized
         // observer lifecycle (one monitor guards pipeline events and external signals alike);
         // never resume capture to complete an example. Completed contributions survive.

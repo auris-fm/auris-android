@@ -1144,7 +1144,7 @@ class VoiceControlService : Service() {
                             ?: playbackBufferRecorder.window()
                     },
                 micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
-                onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
+                onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },  // returns ownership
                 onTerminated = { engineStart.postEnded(session) },
                 // NATIVE ATTACH POSTS INTO THE OWNER, in the order it happened and BEFORE the
                 // attachment is reported complete: an Ended queued after this is a death with
@@ -1563,13 +1563,15 @@ class VoiceControlService : Service() {
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent,
     ) = handleIntent(intent, null)
 
+    // Returns OWNERSHIP (always true): the dispatcher settles the utterance's no-queue
+    // execution signal on every exit, including the debounced-refusal path.
     private fun handleIntent(
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent,
         invocationToken: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine.InvocationToken?,
         // The admitted request id the engine minted for this utterance, so the executor can mark
         // the timing table for the turn the intent belongs to.
         requestId: String? = null,
-    ) {
+    ): Boolean {
         // THE OBSERVABLE SEAM: the dispatch lifecycle (debounce settle, invocation-local fact
         // channel, all-exit one-shot settlement) lives in VoiceIntentDispatcher so REAL controls
         // can drive it — overlap→persist, pre-body cancellation, handler throw (spec 250ddcc3).
@@ -1587,6 +1589,7 @@ class VoiceControlService : Service() {
             invocationToken = invocationToken,
             timingRequestId = requestId,
         )
+        return true
     }
 
     private fun updateListeningState() {

@@ -7,8 +7,22 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
  * The sole implementation is Google ML Kit (on-device translation).
  */
 interface TranslationStage {
-    /** Download (if needed) the model for a source language and initialize. */
-    suspend fun ensureReady(sourceLanguage: String): Result<Unit>
+    /**
+     * Whether the model for [sourceLanguage] is already on the device.
+     *
+     * Answers without suspending or downloading: recognition must never wait on a model
+     * download. See [startDownload] for the case where it answers `false`.
+     */
+    fun isReady(sourceLanguage: String): Boolean
+
+    /**
+     * Begin downloading the model for [sourceLanguage] without waiting for it to finish.
+     *
+     * Called instead of blocking when [isReady] answers `false`, so the next utterance can
+     * use the model. Must not suspend the caller and must be safe to call repeatedly: at
+     * most one download per language is in flight.
+     */
+    fun startDownload(sourceLanguage: String)
 
     /** Translate UTF-8 text from [sourceLanguage] to English. */
     suspend fun translate(text: String, sourceLanguage: String): Result<String>

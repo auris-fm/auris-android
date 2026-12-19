@@ -565,7 +565,8 @@ private suspend fun buildCycleHarness(): CycleHarness {
             gracePeriodSignal = GracePeriodSignal(),
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
-                override suspend fun ensureReady(sourceLanguage: String) = Result.success(Unit)
+                override fun isReady(sourceLanguage: String): Boolean = true
+                override fun startDownload(sourceLanguage: String) = Unit
                 override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("unused"))
             },
             collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },

@@ -3411,11 +3411,12 @@ class VoiceAsrEngineTest {
     }
 
     @Test
-    fun `a fast follow-up loses neither command nor either clip`() = runTest {
-        // FAST FOLLOW (spec case 2): utterance 2 begins the moment utterance 1 ends — no
-        // continuing, no silence events in between, the very next event after utterance 1's end
-        // is utterance 2's start. Both utterances are still retained in full and both commands
-        // fire; nothing is carried over in either direction.
+    fun `a follow-up that begins after the first's routing returns keeps both commands and both clips`() = runTest {
+        // BOUNDARY CASE: under the no-queue rule a follow-up that ENDS while utterance 1 is in
+        // local recognition is dropped by design. This test pins the boundary — the follow-up
+        // begins only after utterance 1's routing has returned — so both commands fire and both
+        // clips are retained in full, and nothing is carried over in either direction. A fixed
+        // cooldown after recognition would drop this follow-up and fail.
         val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
         val (observer, retention, liveAuthority) = staleSnapshotObserverAndSink()
         // NO QUEUE: recognition no longer blocks the collector, so the follow-up utterance is
@@ -3563,12 +3564,17 @@ class VoiceAsrEngineTest {
     @Test
     fun `a translation model download in progress never blocks the engine`() = runTest {
         val intents = mutableListOf<VoiceIntent>()
-        val started = CompletableDeferred<Unit>()
+        var startDownloadCalls = 0
         // isReady answers "not ready" without suspending; startDownload returns immediately and
-        // the download it kicked off never completes.
+        // the download it kicked off NEVER completes.
+        val neverCompletes = CompletableDeferred<Unit>()
+        lateinit var downloadJob: kotlinx.coroutines.Job
         val stage = object : TranslationStage {
             override fun isReady(sourceLanguage: String): Boolean = false
-            override fun startDownload(sourceLanguage: String) { started.complete(Unit) }
+            override fun startDownload(sourceLanguage: String) {
+                startDownloadCalls++
+                downloadJob = launch { neverCompletes.await() }
+            }
             override suspend fun translate(text: String, sourceLanguage: String): Result<String> =
                 Result.failure(IllegalStateException("must not be reached for an unready model"))
         }
@@ -3620,11 +3626,17 @@ class VoiceAsrEngineTest {
         // Test-clock guard: the whole exchange must settle without the download ever finishing.
         advanceUntilIdle()
 
-        assertTrue("startDownload was never called for the unready model", started.isCompleted)
+        assertEquals("exactly one startDownload for the unready model", 1, startDownloadCalls)
         assertTrue("no intent may be routed from an unready translation model", intents.isEmpty())
-        // Exactly one ERROR for the dropped utterance, not none and not a repeated stream.
+        // Exactly one ERROR for the dropped utterance, not none and not a repeated stream, and
+        // the drop landed within the spec's test-clock bound even though the download is still
+        // in flight.
         verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.ERROR)
-        verify(translationStage, never()).startDownload(any())
+        assertTrue(
+            "the ERROR landed at test-clock ${testScheduler.currentTime}ms; the engine must not wait on the download",
+            testScheduler.currentTime <= 100,
+        )
+        downloadJob.cancel() // the download never completed; leave the test scope clean
     }
 
     // Spec: recognition-pipeline "No queue". A second utterance that ends while the first is in
@@ -3653,6 +3665,9 @@ class VoiceAsrEngineTest {
                 .thenReturn(WakeWordResult(detected = false, confidence = 0f))
                 .thenReturn(WakeWordResult(detected = true, confidence = 0.95f, completionSample = 4000))
             val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+            // DISTINCT samples per utterance: identical segments would make prepended audio
+            // invisible, so the boundary utterance's ASR input could not be checked for purity.
+            val asrInputs = mutableListOf<List<Int>>()
             engine = VoiceAsrEngine(
                 voiceAudioProcessor = voiceAudioProcessor,
                 utteranceFilter = utteranceFilter,
@@ -3672,7 +3687,8 @@ class VoiceAsrEngineTest {
                     override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
                     override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
                         asrCalls++
-                        return gate.await()
+                        asrInputs += samples.map { it.toInt() }
+                        return if (asrCalls == 1) gate.await() else AsrResult("pause")
                     }
                     override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
                     override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
@@ -3686,24 +3702,26 @@ class VoiceAsrEngineTest {
             )
             advanceUntilIdle()
 
-            fun seg() = VoiceSegmenterResult.SpeechEnded(
-                listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+            fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(samples, 16000)),
                 speechOnsetSample = 2,
             )
             // First utterance: enters local recognition and holds there (gated ASR).
-            segments.tryEmit(seg())
+            segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
             advanceUntilIdle()
             assertEquals("first utterance is in ASR", 1, asrCalls)
             // Second utterance ends while the first is in recognition: dropped, no second ASR call.
-            segments.tryEmit(seg())
+            segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500, 400)))
             advanceUntilIdle()
             assertEquals("no ASR call for the dropped second utterance", 1, asrCalls)
             assertTrue(
                 "the drop is logged",
                 logs.any { it.contains("no-queue drop") && it.contains("wake=true") },
             )
-            verify(audioFeedbackRenderer).submitEarcon(EarconId.WAKE_WORD)
-            verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.ERROR)
+            // WAKE_WORD played (live, in the wake path), then exactly one ERROR for the drop.
+            val order = org.mockito.Mockito.inOrder(audioFeedbackRenderer)
+            order.verify(audioFeedbackRenderer).submitEarcon(EarconId.WAKE_WORD)
+            order.verify(audioFeedbackRenderer).submitEarcon(EarconId.ERROR)
 
             // Gate opens: the first utterance's routing returns and it executes normally.
             gate.complete(AsrResult("pause"))
@@ -3714,10 +3732,18 @@ class VoiceAsrEngineTest {
             )
 
             // BOUNDARY CASE: an utterance that ends after the first's routing result is
-            // processed normally — no fixed cooldown.
-            segments.tryEmit(seg())
+            // processed normally — no fixed cooldown. The utterances have distinct lengths
+            // (4 / 6 / 3 samples), so the ASR input's length alone proves purity.
+            segments.tryEmit(seg(shortArrayOf(50, 60, 70)))
             advanceUntilIdle()
             assertEquals("the boundary utterance reaches ASR", 2, asrCalls)
+            // NO CARRY-OVER: the boundary utterance's ASR input is exactly its own audio —
+            // neither the dropped utterance's (6 samples) nor the first's (4 samples).
+            assertEquals(
+                "the boundary utterance's ASR input is exactly its own audio",
+                3,
+                asrInputs[1].size,
+            )
             // Nothing extra was dropped or double-played.
             verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.ERROR)
             verify(audioFeedbackRenderer, times(1)).submitEarcon(EarconId.WAKE_WORD)
@@ -3726,6 +3752,96 @@ class VoiceAsrEngineTest {
         } finally {
             timber.log.Timber.uproot(tree)
         }
+    }
+
+    // Spec: recognition-pipeline "No queue", barge-in case — a cloud answer is NOT local
+    // recognition. Utterance 1 escalates to a cloud answer; while that answer plays, user
+    // speech interrupts the output (barge-in ask) and reaches ASR: the no-queue slot is free
+    // the moment routing returned, and nothing is dropped with a no-queue ERROR.
+    @Test
+    fun `speech during cloud answer playback is not dropped - a cloud answer is not local recognition`() = runTest {
+        val signal = GracePeriodSignal(timeoutMs = 30_000L)
+        signal.onWakeWordDetected()
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        val paced = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(paced)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any()))
+            .thenReturn(WakeWordResult(detected = false, confidence = 0f))
+        val asks = mutableListOf<Long>()
+        val bargeIn = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn {
+            override suspend fun stopForSpeechOnset(): Boolean { asks += 1L; return true }
+        }
+        val intents = mutableListOf<VoiceIntent>()
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = FailingRecognizer(RouterStageDiagnostic.REASON_CLASSIFY_FAILED),
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = signal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+            cloudAnswerBargeIn = bargeIn,
+        )
+        engine.scope = this
+        val asrInputs = mutableListOf<List<Int>>()
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrInputs += samples.map { it.toInt() }
+                    return AsrResult("unclear question")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { intent, _, _ -> intents += intent },
+        )
+        runCurrent()
+
+        suspend fun emitUtterance(samples: ShortArray) {
+            paced.emit(VoiceSegmenterResult.SpeechStarted(0L))
+            paced.emit(
+                VoiceSegmenterResult.SpeechEnded(
+                    listOf(PcmAudioFrame(samples, 16000)),
+                    speechOnsetSample = 2,
+                ),
+            )
+            // Settle without advancing virtual time so the grace window stays live.
+            repeat(100) { runCurrent() }
+        }
+        // Utterance 1 escalates to a cloud answer (routing returned; the answer is "playing").
+        emitUtterance(shortArrayOf(100, 200, 300, 400))
+        assertEquals("the first utterance dispatched a cloud answer", 1, intents.size)
+        assertTrue("the dispatch is a cloud turn", intents[0] is VoiceIntent.CloudRoute)
+
+        // User speech DURING that answer's playback: the onset asks the sink to stop the output,
+        // and the utterance reaches ASR and escalates again — it is NOT dropped with a no-queue
+        // ERROR, because the answer is not local recognition. The two utterances have distinct
+        // lengths (4 / 7 samples), so the ASR input's length proves it is exactly its own audio.
+        emitUtterance(shortArrayOf(900, 800, 700, 600, 500, 400, 300))
+        assertTrue("the speech onset asked the sink to stop the answer", asks.isNotEmpty())
+        assertEquals("the utterance during answer playback reached ASR", 2, asrInputs.size)
+        assertEquals(
+            "its ASR input is exactly its own audio, not the answer-playing utterance's",
+            7,
+            asrInputs[1].size,
+        )
+        assertEquals("it escalated to its own cloud turn", 2, intents.size)
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        engine.stop()
+        advanceUntilIdle()
     }
 
 }

@@ -1665,7 +1665,7 @@ class VoiceAsrEngine @Inject constructor(
                 input = null,
                 translateNote = "translate=unready($detected)",
                 dropWithError = true,
-                translationSkipReason = "translation_model_missing",
+                translationSkipReason = "translator_unavailable",
             )
         }
         val translated = translationStage.translate(trimmed.text, detected).getOrElse {
@@ -1791,6 +1791,22 @@ class VoiceAsrEngine @Inject constructor(
         }
         processingJob?.cancel()
         processingJob = null
+        // The recognition job runs beside the processing loop (no queue), so it needs its own
+        // cancellation and the same bookkeeping: an in-flight recognition must not dispatch
+        // after stop(), hold the no-queue slot across a restart, or outlive backend teardown.
+        recognitionJob?.let { cancelled ->
+            unfinished.removeAll { it.isCompleted }
+            unfinished.add(cancelled)
+            if (cancelled.isActive) {
+                cancelledJobs.add(cancelled)
+            }
+            cancelled.invokeOnCompletion { cause ->
+                outcomes[cancelled] = cause ?: CLEAN_COMPLETION
+                unfinished.remove(cancelled)
+            }
+        }
+        recognitionJob?.cancel()
+        recognitionJob = null
         // Tear down native capture directly too: the processing job's flow `finally` only runs
         // when the event loop was collected, and a capture attached but never collected must
         // still be stopped. Idempotent with the flow's own teardown.

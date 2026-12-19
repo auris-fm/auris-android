@@ -403,4 +403,91 @@ class VoiceIntentDispatcherLifecycleTest {
     fun `cancelled mid-body - cleanup runs on the body worker and leaves no live record`() {
         runCleanupShape(id = "wire-cleanup-async", cancelFromAnotherThread = true)
     }
+    // NO QUEUE (recognition-pipeline): the dispatcher releases the engine's no-queue slot for a
+    // LOCAL call when the call has EXECUTED — after the executor returns, BEFORE render — keyed
+    // by the utterance's admitted id, and on every exit that never reached execution.
+    @Test
+    fun `execution releases the slot after the call and before render`() = runBlocking {
+        val engine = engine()
+        val order = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val executor = org.mockito.kotlin.mock<VoicePlaybackIntentExecutor> {
+            on { runBlocking { execute(any(), any(), any(), anyOrNull()) } }.thenAnswer { inv ->
+                @Suppress("UNCHECKED_CAST")
+                val intent = inv.getArgument<VoiceIntent>(0)
+                val onOutcome = inv.getArgument<((VoiceActionOutcome) -> Unit)?>(2)
+                onOutcome?.invoke(VoiceActionOutcome.Performed)
+                order += "executed"
+                VoiceResponse.Silent
+            }
+        }
+        Mockito.doAnswer { order += "settled" }.`when`(engine).noteExecutionSettled(anyOrNull())
+        val job = dispatcher().dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> order += "rendered" },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-exec-1",
+        )
+        job?.join()
+        // Both exits signal (post-execute release + completion cleanup); the ENGINE dedupes by
+        // completing the deferred once.
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(2)).noteExecutionSettled("req-exec-1")
+        assertEquals(
+            "the slot releases after the call executes and before the response renders",
+            listOf("executed", "settled", "rendered"),
+            order.toList().take(3),
+        )
+        Unit
+    }
+
+    @Test
+    fun `a debounced dispatch releases the slot it refused`() = runBlocking {
+        val engine = engine()
+        val d = dispatcher()
+        val executor = executor { _, _ -> VoiceResponse.Silent }
+        d.dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-first",
+        )
+        d.dispatch(
+            scope = scope(),
+            engine = engine,
+            executor = executor,
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-debounced",
+        )
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(1)).noteExecutionSettled("req-debounced")
+        Unit
+    }
+
+    @Test
+    fun `an exit that never reaches execution still releases the slot`() = runBlocking {
+        val engine = engine()
+        val job = dispatcher().dispatch(
+            scope = CoroutineScope(Job().apply { cancel() }),
+            engine = engine,
+            executor = executor { _, _ -> error("the body must never run") },
+            render = { _, _ -> },
+            onCommandRecognized = { },
+            intent = VoiceIntent.Playback.Pause,
+            invocationToken = token(),
+            timingRequestId = "req-cancelled",
+        )
+        job?.join()
+        org.mockito.Mockito.verify(engine, org.mockito.Mockito.times(1)).noteExecutionSettled("req-cancelled")
+        Unit
+    }
 }
+

@@ -2881,9 +2881,11 @@ class VoiceAsrEngineTest {
             listeningMode = ListeningMode.Continuous,
             playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { intent, token, _ ->
+            onIntent = { intent, token, requestId ->
                 gotIntents += intent
                 if (token != null) tokens += token
+                // Simulate an instant execution: release the no-queue slot via the admitted id.
+                engine.noteExecutionSettled(requestId)
             },
         )
         advanceUntilIdle()
@@ -3484,7 +3486,11 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(FloatArray(0), 16000, null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ -> },
+                onIntent = { _, _, requestId ->
+                    // Simulate an instant execution: the dispatcher releases the no-queue slot
+                    // via the admitted id once the local call has run.
+                    engine.noteExecutionSettled(requestId)
+                },
             )
         }
         val emit: suspend (List<PcmAudioFrame>) -> Unit = { frames ->
@@ -3698,7 +3704,11 @@ class VoiceAsrEngineTest {
                 listeningMode = ListeningMode.Continuous,
                 playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
                 micExposureProvider = { MicExposure.Exposed },
-                onIntent = { _, _, _ -> },
+                onIntent = { _, _, requestId ->
+                    // Simulate an instant execution: the dispatcher releases the no-queue slot
+                    // via the admitted id once the local call has run.
+                    engine.noteExecutionSettled(requestId)
+                },
             )
             advanceUntilIdle()
 
@@ -3838,6 +3848,203 @@ class VoiceAsrEngineTest {
             asrInputs[1].size,
         )
         assertEquals("it escalated to its own cloud turn", 2, intents.size)
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" — stop() must cancel an in-flight recognition:
+    // no dispatch after stop, no ERROR, and the next session's first utterance must reach ASR
+    // (the no-queue slot must not be held across a restart).
+    @Test
+    fun `stop cancels an in-flight recognition - nothing dispatches and the slot is free after`() = runTest {
+        val gate = CompletableDeferred<AsrResult>()
+        var asrCalls = 0
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return gate.await() // gated: the recognition is in flight until the test opens it
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+
+        // First session: an utterance enters ASR and holds there; stop() cancels it mid-flight.
+        segments.tryEmit(
+            VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(shortArrayOf(100, 200, 300, 400), 16000)),
+                speechOnsetSample = 2,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("the first utterance is in ASR", 1, asrCalls)
+        engine.stop()
+        advanceUntilIdle()
+
+        // The gate resolves AFTER stop: the cancelled recognition must not route anything.
+        gate.complete(AsrResult("pause"))
+        advanceUntilIdle()
+        assertTrue(
+            "nothing may dispatch after stop(): ${recognizer.calls}",
+            recognizer.calls.none { it.startsWith("recognize:") },
+        )
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        // Next session: the slot must be free — the first utterance reaches ASR and routes.
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, _ -> },
+        )
+        advanceUntilIdle()
+        segments.tryEmit(
+            VoiceSegmenterResult.SpeechEnded(
+                listOf(PcmAudioFrame(shortArrayOf(500, 600, 700), 16000)),
+                speechOnsetSample = 2,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("the next session's first utterance reaches ASR", 2, asrCalls)
+        assertTrue(
+            "the next session routes normally: ${recognizer.calls}",
+            recognizer.calls.contains("recognize:pause"),
+        )
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+        engine.stop()
+        advanceUntilIdle()
+    }
+
+    // Spec: recognition-pipeline "No queue" — for a LOCAL call, the slot stays busy until the
+    // call has EXECUTED (the dispatcher signals keyed by the admitted id), not merely until
+    // dispatch. A gated executor therefore holds busy: a second utterance is dropped. Once the
+    // signal lands (execution done, render still pending), the next speech reaches ASR.
+    @Test
+    fun `a gated executor holds the no-queue slot until execution settles`() = runTest {
+        val segments = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
+        `when`(audioManager.mode).thenReturn(AudioManager.MODE_NORMAL)
+        `when`(voiceAudioProcessor.startProcessing()).thenReturn(segments)
+        `when`(utteranceFilter.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
+        `when`(wakeWordDetector.detect(any(), any(), any())).thenReturn(
+            WakeWordResult(detected = false, confidence = 0f),
+        )
+        var asrCalls = 0
+        var heldRequestId: String? = null
+        val recognizer = RecordingRecognizer(VoiceIntent.Playback.Pause)
+        engine = VoiceAsrEngine(
+            voiceAudioProcessor = voiceAudioProcessor,
+            utteranceFilter = utteranceFilter,
+            intentRecognizer = recognizer,
+            wakeWordDetector = wakeWordDetector,
+            gracePeriodSignal = gracePeriodSignal,
+            audioFeedbackRenderer = audioFeedbackRenderer,
+            translationStage = translationStage,
+            collectionAuthority = authority,
+            retentionSink = retentionSink,
+            segmentObserver = observer,
+            context = context,
+        )
+        engine.scope = this
+        engine.start(
+            backend = object : AsrBackend {
+                override suspend fun ensureReady(): Result<Unit> = Result.success(Unit)
+                // ASR is instant; the EXECUTION is the gated stage, simulated by the onIntent
+                // handler deferring engine.noteExecutionSettled until the test settles it.
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
+                    asrCalls++
+                    return AsrResult("pause")
+                }
+                override val requiredModel: ModelSpec = ModelSpec(files = emptyList(), targetDir = "")
+                override val capabilities: AsrCapabilities = AsrCapabilities(supportedLanguages = setOf("en"))
+                override fun release() = Unit
+            },
+            audioRoute = AudioRoute.Speaker,
+            listeningMode = ListeningMode.Continuous,
+            playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+            micExposureProvider = { MicExposure.Exposed },
+            onIntent = { _, _, requestId ->
+                // The dispatcher holds the slot until execution settles; here the executor is
+                // gated, so the signal is NOT sent yet.
+                heldRequestId = requestId
+            },
+        )
+        advanceUntilIdle()
+
+        fun seg(samples: ShortArray) = VoiceSegmenterResult.SpeechEnded(
+            listOf(PcmAudioFrame(samples, 16000)),
+            speechOnsetSample = 2,
+        )
+        // Utterance 1 dispatches Pause; the executor is gated, so the slot stays busy.
+        segments.tryEmit(seg(shortArrayOf(100, 200, 300, 400)))
+        advanceUntilIdle()
+        assertTrue("utterance 1 dispatched (an admitted id was bound)", heldRequestId != null)
+        assertEquals("utterance 1 reached ASR", 1, asrCalls)
+
+        // Utterance 2 ends while utterance 1's execution is still gated: dropped, no ASR call.
+        segments.tryEmit(seg(shortArrayOf(900, 800, 700, 600, 500)))
+        advanceUntilIdle()
+        assertEquals("no ASR call while the executor is gated", 1, asrCalls)
+        // A wake-negative drop is silent: no ERROR, just the drop.
+        verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
+
+        // Execution settles (dispatcher signals keyed by the admitted id; render still pending):
+        // speech during the spoken response reaches ASR.
+        engine.noteExecutionSettled(heldRequestId)
+        advanceUntilIdle()
+        segments.tryEmit(seg(shortArrayOf(50, 60, 70)))
+        advanceUntilIdle()
+        assertEquals("speech after execution reaches ASR", 2, asrCalls)
+        assertTrue(
+            "it routes normally: ${recognizer.calls}",
+            recognizer.calls.contains("recognize:pause"),
+        )
+        // No ERROR anywhere: the gated-overlap drop was wake-negative (silent) and the rest routed.
         verify(audioFeedbackRenderer, never()).submitEarcon(EarconId.ERROR)
 
         engine.stop()

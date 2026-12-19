@@ -853,6 +853,23 @@ class VoiceAsrEngine @Inject constructor(
     private var recognitionJob: Job? = null
 
     /**
+     * Per-utterance execution signals, keyed by admitted id: the dispatcher completes one when
+     * the LOCAL call has executed (before any spoken response renders). The no-queue slot stays
+     * busy until then; a stale or other turn cannot release another's signal.
+     */
+    private val executionSignals = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /**
+     * The dispatcher signals that the dispatched LOCAL call for [requestId] has executed (or its
+     * dispatch settled on any exit). Idempotent; unknown or null ids are ignored, so a stale or
+     * other turn cannot release someone else's slot.
+     */
+    fun noteExecutionSettled(requestId: String?) {
+        if (requestId == null) return
+        executionSignals.remove(requestId)?.complete(Unit)
+    }
+
+    /**
      * Opens the route connection early, if this utterance is one the app should answer at all.
      *
      * Addressed means the app is the intended recipient: a positive wake result, or the grace
@@ -1464,6 +1481,15 @@ class VoiceAsrEngine @Inject constructor(
             routed(intentCategory(intent))
             pendingExecutionContext = capture
             onDispatch()
+            // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
+            // dispatcher signals keyed by this utterance's admitted id, before any spoken
+            // response renders. A cloud answer is not local recognition; its slot ends at
+            // dispatch, which is this function's return for it.
+            val executionSignal = if (intent is VoiceIntent.CloudRoute) {
+                null
+            } else {
+                CompletableDeferred<Unit>().also { executionSignals[admittedId] = it }
+            }
             invokeHandler(
                 handler,
                 // Bind the immutable input for this recognition, not model-authored cloud text.
@@ -1486,6 +1512,7 @@ class VoiceAsrEngine @Inject constructor(
                     .let { it.withLogicalRequest(admittedId) },
                 admittedId,
             )
+            executionSignal?.await()
             // The record's lifetime transfers with the intent: the engine does NOT publish
             // here — publish() unregisters the admitted id, and the async arm downstream (the
             // executor for a local action, the route sink for a cloud turn, the audio player for
@@ -1758,6 +1785,27 @@ class VoiceAsrEngine @Inject constructor(
         val translationFailed: Boolean = false,
     )
 
+    /** Shutdown bookkeeping shared by every job stop() cancels: prune finished entries, track
+     *  this one until it actually finishes, and record its outcome. Only a job that was still
+     *  running counts as cancelled by us — one that already failed or was cancelled elsewhere
+     *  keeps its own outcome, and relabelling it as expected shutdown would hide a real failure. */
+    private fun retire(job: Job?) {
+        if (job == null) return
+        unfinished.removeAll { it.isCompleted }
+        unfinished.add(job)
+        if (job.isActive) {
+            cancelledJobs.add(job)
+        }
+        // Capture the outcome AT REGISTRATION. Waiting until the shutdown snapshot misses jobs
+        // that finished (and were pruned) before it, and would replay the outcome later.
+        job.invokeOnCompletion { cause ->
+            // ConcurrentHashMap REJECTS null values, and a CLEAN completion has no cause, so the
+            // entries are typed nullable and store a sentinel for "finished cleanly".
+            outcomes[job] = cause ?: CLEAN_COMPLETION
+            unfinished.remove(job)
+        }
+    }
+
     fun stop() {
         // Listening closure: discard ONLY the current partial through the same serialized
         // observer lifecycle (one monitor guards pipeline events and external signals alike);
@@ -1769,42 +1817,13 @@ class VoiceAsrEngine @Inject constructor(
         // engine's OWN SupervisorJob+IO scope, so cancelling serviceScope's root does not wait for
         // It. A noncooperative ASR/native call or its `finally` can otherwise
         // outlive stop() and overlap VoiceControlService's backend release.
-        processingJob?.let { cancelled ->
-            // Prune finished entries so a long-lived service does not accumulate them, then track
-            // this one until it actually finishes.
-            unfinished.removeAll { it.isCompleted }
-            unfinished.add(cancelled)
-            // Only a job that was still running counts as cancelled by us: a job
-            // that had already failed or been cancelled elsewhere keeps its own outcome, and
-            // relabelling it as expected shutdown would hide a real failure.
-            if (cancelled.isActive) {
-                cancelledJobs.add(cancelled)
-            }
-            // Capture the outcome AT REGISTRATION. Waiting until the shutdown snapshot misses jobs
-            // that finished (and were pruned) before it, and would replay the outcome later.
-            cancelled.invokeOnCompletion { cause ->
-                // ConcurrentHashMap REJECTS null values, and a CLEAN completion has no cause, so the
-                // entries are typed nullable and store a sentinel for "finished cleanly".
-                outcomes[cancelled] = cause ?: CLEAN_COMPLETION
-                unfinished.remove(cancelled)
-            }
-        }
+        retire(processingJob)
         processingJob?.cancel()
         processingJob = null
-        // The recognition job runs beside the processing loop (no queue), so it needs its own
-        // cancellation and the same bookkeeping: an in-flight recognition must not dispatch
-        // after stop(), hold the no-queue slot across a restart, or outlive backend teardown.
-        recognitionJob?.let { cancelled ->
-            unfinished.removeAll { it.isCompleted }
-            unfinished.add(cancelled)
-            if (cancelled.isActive) {
-                cancelledJobs.add(cancelled)
-            }
-            cancelled.invokeOnCompletion { cause ->
-                outcomes[cancelled] = cause ?: CLEAN_COMPLETION
-                unfinished.remove(cancelled)
-            }
-        }
+        // The recognition job runs beside the processing loop (no queue), so it needs the same
+        // retirement: an in-flight recognition must not dispatch after stop(), hold the no-queue
+        // slot across a restart, or outlive backend teardown.
+        retire(recognitionJob)
         recognitionJob?.cancel()
         recognitionJob = null
         // Tear down native capture directly too: the processing job's flow `finally` only runs

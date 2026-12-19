@@ -833,6 +833,9 @@ open class ContributionRetentionSink(
     /** Captures whose selected input changed mid-speech, before their completion created the candidate. */
     private val midSpeechInputChanges = mutableSetOf<UUID>()
 
+    /** Test visibility: the captures whose input changed before a candidate existed. */
+    fun pendingInputChangesForTest(): Set<UUID> = synchronized(lock) { midSpeechInputChanges.toSet() }
+
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false
         if (candidate.sealed) return false

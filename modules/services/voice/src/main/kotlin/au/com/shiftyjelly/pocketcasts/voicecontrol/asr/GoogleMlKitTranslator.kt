@@ -12,7 +12,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -48,10 +50,19 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
     // The in-flight download per language, so a repeat request joins it instead of starting one.
     private val downloads = ConcurrentHashMap<String, Job>()
 
+    // The startup load, so a caller that must not get the conservative pre-load answer (the
+    // onboarding gate, which reads the model's presence) can wait for it instead of guessing.
+    private val initialLoad: Deferred<Unit>
+
     init {
         // Load the downloaded set at startup so [isReady] answers from real state, not the
         // conservative empty answer, for the first utterance of a session.
-        downloadScope.launch { loadDownloadedModels() }
+        initialLoad = downloadScope.async { loadDownloadedModels() }
+    }
+
+    /** Suspends until the startup downloaded-model load has finished. Never queries ML Kit. */
+    override suspend fun awaitInitialLoad() {
+        initialLoad.join()
     }
 
     private suspend fun loadDownloadedModels() {

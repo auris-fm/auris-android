@@ -43,6 +43,7 @@ class ModelDownloadStartupTest {
 
     private val translation = object : TranslationModelAvailability {
         override fun isReady(sourceLanguage: String): Boolean = true
+        override suspend fun awaitInitialLoad() = Unit
     }
 
     @Before

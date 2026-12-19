@@ -31,11 +31,6 @@ interface VoiceSharingAccountApi {
         @Body body: okhttp3.RequestBody,
     ): Response<ResponseBody>
 
-    @DELETE("/api/v1/account/voice-sharing/data")
-    suspend fun deleteData(
-        @Header("Authorization") bearer: String?,
-    ): Response<ResponseBody>
-
     companion object {
         fun create(builder: Retrofit.Builder, client: OkHttpClient): VoiceSharingAccountApi = builder.client(client).build().create(VoiceSharingAccountApi::class.java)
 
@@ -49,7 +44,7 @@ sealed interface VoiceSharingMutationResult {
     ) : VoiceSharingMutationResult
 
     /**
-     * The off answered `204` (core PR 335): `DELETE /data` has no body, so there is no projection
+     * The off answered with a projection body (Voice Sharing: PUT answers the new state); no
      * to publish — the durable withdrawn choice and the cleared pending-off marker are the record.
      */
     data object OffApplied : VoiceSharingMutationResult
@@ -147,10 +142,11 @@ class VoiceSharingAccountOperations(
      * or persist a withdrawal for the replacement account.
      */
     /**
-     * Turning sharing OFF is `DELETE /api/v1/account/voice-sharing/data` (core PR 335): the same
-     * request withdraws membership AND deletes the accepted recordings. There is no body, so the
-     * durable effects are the saved-choice write (withdrawn, pending-off cleared) run under the
-     * caller's guard. `PUT` never carries `enrolled: false` — the server refuses it `400`.
+     * Turning sharing OFF is ONE desired-state `PUT /api/v1/account/voice-sharing` with
+     * `{"enrolled": false}` (Voice Sharing, Account operations): the same request withdraws
+     * membership and marks every recording of the account deleted server-side, in one
+     * transaction. There is no separate deletion route. On the `2xx` the durable effects are the
+     * saved-choice write (withdrawn, pending-off cleared) run under the caller's guard.
      */
     suspend fun withdraw(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
@@ -158,10 +154,12 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
         // The account binding is REFUSED, not rebased (reviewer B3): a resend launched for one
-        // account must never put another account's credential on the wire — deleting their data.
-        val request = issue(Route.DELETION, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
-        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
-        if (outcome !is Outcome.Done) return VoiceSharingMutationResult.Failure
+        // account must never put another account's credential on the wire — withdrawing their
+        // sharing on their behalf.
+        val request = issue(Route.SWITCH, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }
+        // The answer is the server's new state; an unparsable body fails closed without applying.
+        if (outcome !is Outcome.Body || state.parseProjection(outcome.json) == null) return VoiceSharingMutationResult.Failure
         // On the sign-out send the device account can already be gone, so the issued snapshot is
         // null; the request still belongs to `admittedAccount` (the departing identity it was
         // bound to).
@@ -274,7 +272,7 @@ class VoiceSharingAccountOperations(
     }
 
     /**
-     * Sends [account]'s OFF (`DELETE /data`) and, on `204`, applies the same durable effects as the
+     * Sends [account]'s OFF (`PUT {"enrolled": false}`) and, on the `2xx`, applies the same durable effects as the
      * tap: the withdrawn record, so the pending-off flag is cleared (reviewer B2). This is the ONE
      * path a resend uses — a Boolean-only send would leave the flag set forever and lock the
      * account out of turning sharing back on.
@@ -321,7 +319,7 @@ class VoiceSharingAccountOperations(
 
     private class IssuedRequest(val op: FrozenOperation, val issued: Issued)
 
-    private enum class Route { GET, SWITCH, DELETION }
+    private enum class Route { GET, SWITCH }
 
     private sealed interface Outcome {
         val requestIds: List<String>
@@ -338,7 +336,6 @@ class VoiceSharingAccountOperations(
         logTokenKeyId(aurisBearer)
         val body = when (route) {
             Route.GET -> EMPTY_BODY
-            Route.DELETION -> EMPTY_BODY
             else -> writeBody(enrolled = disclosureVersion != null, projection = projection, route = route, disclosureVersion = disclosureVersion)
         }
         return FrozenOperation(bearer, body, route)
@@ -425,7 +422,7 @@ class VoiceSharingAccountOperations(
                 if (enrolled) writer.name("disclosure_version").value(disclosureVersion)
             }
 
-            else -> Unit // GET sends nothing; deletion carries ONLY the request_id
+            else -> Unit // GET sends nothing
         }
         writer.endObject()
         writer.close()

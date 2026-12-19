@@ -157,14 +157,15 @@ class SignOutAndAccountSwitchControlTest {
     // ---- The pending off goes BEFORE the account is removed (@spec 1282b162) ------------------
 
     @Test
-    fun `an app-initiated sign-out sends the DELETE under that account before removal`() {
+    fun `an app-initiated sign-out sends the PUT off under that account before removal`() {
         val auth = realAuth()
         val account = "leaving@example.com"
         addAccount(auth, account)
         val server = MockWebServer().apply { start() }
-        // The startup's ordinary GET (no saved choice yet) answers 200; the 204 is the off's answer.
+        // The startup's ordinary GET (no saved choice yet) answers 200; the off's PUT answers with
+        // the server's withdrawn state.
         server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
         val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
         val startup = startupFor(server, store)
         startup.initializeOnAppStart()
@@ -176,14 +177,14 @@ class SignOutAndAccountSwitchControlTest {
         assertTrue("the hook saw the account still signed in", auth.getAccount() != null)
         runBlocking { reverseHook.runAll() }
 
-        var deleted: RecordedRequest? = null
+        var off: RecordedRequest? = null
         repeat(3) {
             val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
-            if (r.method == "DELETE") deleted = r
+            if (r.method == "PUT") off = r
         }
-        assertEquals("the DELETE left the device during sign-out", "DELETE", deleted?.method)
-        assertTrue(deleted!!.path!!.startsWith("/api/v1/account/voice-sharing/data"))
-        assertTrue("the confirmed 204 cleared the flag", awaitFlagCleared(store, account))
+        assertEquals("the off left the device during sign-out", "PUT", off?.method)
+        assertEquals("/api/v1/account/voice-sharing", off!!.path)
+        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
         assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }
@@ -203,13 +204,13 @@ class SignOutAndAccountSwitchControlTest {
 
         runBlocking { reverseHook.runAll() }
 
-        // The startup's ordinary GET may land after the flag was set; the DELETE is what we assert.
-        var deleted: RecordedRequest? = null
+        // The startup's ordinary GET may land after the flag was set; the off PUT is what we assert.
+        var off: RecordedRequest? = null
         repeat(4) {
             val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
-            if (r.method == "DELETE") deleted = r
+            if (r.method == "PUT") off = r
         }
-        assertEquals("one attempt was made", "DELETE", deleted?.method)
+        assertEquals("one attempt was made", "PUT", off?.method)
         assertTrue(
             "an unconfirmed off stays pending for the account's next sign-in",
             store.read(account)?.pendingOff == true,
@@ -218,12 +219,12 @@ class SignOutAndAccountSwitchControlTest {
     }
 
     @Test
-    fun `one app start with a pending off sends exactly one DELETE and clears the flag`() {
+    fun `one app start with a pending off sends exactly one off PUT and clears the flag`() {
         val auth = realAuth()
         val account = "coldstart@example.com"
         addAccount(auth, account)
         val server = MockWebServer().apply { start() }
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
         val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
         // The flag exists BEFORE the start, as after a restart that never got its 204.
         assertTrue(store.recordPendingOff(account))
@@ -231,8 +232,8 @@ class SignOutAndAccountSwitchControlTest {
 
         startup.initializeOnAppStart()
 
-        assertEquals("the start sends exactly one DELETE", "DELETE", server.takeRequest(5, TimeUnit.SECONDS)?.method)
-        assertTrue("the 204 cleared the flag", awaitFlagCleared(store, account))
+        assertEquals("the start sends exactly one off PUT", "PUT", server.takeRequest(5, TimeUnit.SECONDS)?.method)
+        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
         assertNull("no second request follows", server.takeRequest(1, TimeUnit.SECONDS))
         server.shutdown()
     }

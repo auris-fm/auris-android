@@ -178,7 +178,6 @@ class VoiceSharingAccountOperationsTest {
 
         override suspend fun putVoiceSharing(bearer: String?, body: okhttp3.RequestBody): Response<ResponseBody> = fail()
 
-        override suspend fun deleteData(bearer: String?): Response<ResponseBody> = fail()
     }
 
     @Test
@@ -218,23 +217,25 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `withdrawal is the DELETE data request, never a PUT with enrolled false`() = runTest {
-        // Core PR 335: turning sharing off is `DELETE /account/voice-sharing/data`; the server
-        // answers 204 with no body and refuses `enrolled: false` with 400.
+    fun `withdrawal is the PUT with enrolled false, never a deletion`() = runTest {
+        // Voice Sharing: turning sharing off is `PUT /account/voice-sharing` with `{"enrolled":
+        // false}`; the server answers the new state and there is no separate data route.
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 projectionJson(epoch = "epoch-9", enrolled = true, disclosure = "v3", withdrawal = "active"),
             ),
         )
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertTrue(operations.refreshProjection())
 
         assertEquals(VoiceSharingMutationResult.OffApplied, operations.withdraw())
         server.takeRequest(5, TimeUnit.SECONDS)!! // drain the seeding GET
         val sent = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("turning off is the DELETE, not a PUT", "DELETE", sent.method)
-        assertTrue("off targets the data route: ${sent.path}", sent.path!!.contains("/api/v1/account/voice-sharing/data"))
-        assertEquals("the DELETE carries no body", "", sent.body.readUtf8())
+        assertEquals("turning off is the PUT", "PUT", sent.method)
+        assertEquals("off targets the account route", "/api/v1/account/voice-sharing", sent.path)
+        assertEquals("the PUT body is the desired state", "{\"enrolled\":false}", sent.body.readUtf8())
     }
 
     @Test
@@ -245,7 +246,9 @@ class VoiceSharingAccountOperationsTest {
         assertTrue("PREMISE: an off is pending", savedChoice.recordPendingOff(account))
         assertTrue("PREMISE: the marker is set", savedChoice.hasPendingOff(account))
 
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertEquals(
             "the resend takes the off path",
             VoiceSharingMutationResult.OffApplied,
@@ -269,9 +272,9 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `a refresh answering not enrolled keeps a pending off until the off's own 204`() = runTest {
+    fun `a refresh answering not enrolled keeps a pending off until the off's own 2xx`() = runTest {
         // Reviewer should-fix: a GET that echoes the server's state must not erase the marker —
-        // only the off's own `204` clears it. Losing it would silently drop the DELETE.
+        // only the off's own confirmed answer clears it. Losing it would silently drop the off.
         val account = owner.accountName!!
         assertTrue("PREMISE: an off is pending", savedChoice.recordPendingOff(account))
 
@@ -286,11 +289,13 @@ class VoiceSharingAccountOperationsTest {
         assertTrue("the pending off SURVIVES the refresh", savedChoice.hasPendingOff(account))
 
         // And the resend still lands and clears it.
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertEquals(VoiceSharingMutationResult.OffApplied, operations.resendOff(account))
         server.takeRequest(5, TimeUnit.SECONDS)!! // drain the refresh GET
-        server.takeRequest(5, TimeUnit.SECONDS)!! // drain the DELETE
-        assertFalse("only the off's own 204 clears the flag", savedChoice.hasPendingOff(account))
+        server.takeRequest(5, TimeUnit.SECONDS)!! // drain the off PUT
+        assertFalse("only the off's own confirmed answer clears the flag", savedChoice.hasPendingOff(account))
     }
 
     @Test
@@ -309,7 +314,9 @@ class VoiceSharingAccountOperationsTest {
         val account = owner.accountName!!
         savedChoice.recordPendingOff(account)
         owner.accountName = "someone-else@example.com"
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
 
         assertEquals(
             "a mismatched account refuses the off",
@@ -321,20 +328,22 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `the off is one synchronous DELETE, no body, and never touches the projection`() = runTest {
+    fun `the off is one synchronous PUT of the desired state and never invents membership`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson()))
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertTrue(operations.refreshProjection())
 
-        assertTrue("a confirmed 204 means the off landed", operations.withdraw() is VoiceSharingMutationResult.OffApplied)
+        assertTrue("a confirmed answer means the off landed", operations.withdraw() is VoiceSharingMutationResult.OffApplied)
 
         server.takeRequest(5, TimeUnit.SECONDS)!! // the seeding GET
-        val deleted = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("DELETE", deleted.method)
-        assertTrue(deleted.path!!.startsWith("/api/v1/account/voice-sharing/data"))
-        // No request id and no body: deletion is one synchronous call, not a workflow to follow.
-        assertEquals("", deleted.body.readUtf8())
-        // Deletion never touches the membership projection.
+        val sent = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PUT", sent.method)
+        assertEquals("/api/v1/account/voice-sharing", sent.path)
+        // No request id and no precondition: the off is one synchronous call, not a workflow.
+        assertEquals("{\"enrolled\":false}", sent.body.readUtf8())
+        // The off never publishes an invented projection; the durable record is the local stop.
         assertEquals(WithdrawalState.NOT_ENROLLED, state.projection.value!!.withdrawalState)
     }
 
@@ -502,9 +511,11 @@ class VoiceSharingAccountOperationsTest {
         )
         val staleGet = async(Dispatchers.IO) { ops.refreshProjection() }
         withContext(Dispatchers.IO) { Thread.sleep(150) } // the GET is in flight now
-        // The off is the DELETE /data 204 (core PR 335): no body, so the durable withdrawn choice
+        // The off is the PUT `{"enrolled": false}` (Voice Sharing); the durable withdrawn choice
         // IS the local stop the late GET must not release.
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertEquals(
             "PREMISE: the off is answered",
             VoiceSharingMutationResult.OffApplied,
@@ -618,8 +629,10 @@ class VoiceSharingAccountOperationsTest {
         )
         issueBearer("token-a")
         // A's enrollment pauses on the wire long enough for a DIFFERENT person to sign in.
-        // Off is the DELETE /data 204 (core PR 335); it has no body.
-        server.enqueue(MockResponse().setResponseCode(204))
+        // Off is the PUT `{"enrolled": false}` (Voice Sharing).
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+        )
         assertEquals(
             "PREMISE: the off is answered",
             VoiceSharingMutationResult.OffApplied,

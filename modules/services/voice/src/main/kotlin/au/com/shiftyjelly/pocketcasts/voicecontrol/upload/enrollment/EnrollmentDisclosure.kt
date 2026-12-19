@@ -31,24 +31,28 @@ object EnrollmentDisclosure {
         "Automatically share short recordings of your commands to Auris, with the recognized " +
             "text and what Auris did, to train Auris' voice recognition."
     const val DETAIL: String =
-        "Only commands that start with \u201CAuris\u201D, spoken through headphones, are " +
-            "shared, at most 5 seconds each and at most 20 a day. A recording can include " +
-            "podcast audio or a nearby voice heard during the command. Recordings are kept for " +
-            "up to 365 days; turning sharing off deletes them."
+        "When Auris thinks it heard \u201CAuris\u201D through a wired or Bluetooth microphone, " +
+            "including a car mic, it may share up to 5 seconds of audio, up to 20 times a day. " +
+            "Mistakes can capture nearby voices or podcast audio. Before sharing, tell everyone " +
+            "the mic could pick up that Auris will record and upload clips to train speech " +
+            "recognition. Share only if everyone agrees. If anyone joins or you're unsure, keep " +
+            "sharing off. Recordings are kept for up to 365 days; turning sharing off deletes them."
 
     /** Facts the spec requires to be disclosed; used by the control to catch silent copy drift. */
     val REQUIRED_FACTS: List<String> = listOf(
         "short recordings",
         "recognized text",
         "what auris did",
-        "start with",
-        "auris",
+        "thinks it heard",
+        "wired or bluetooth microphone",
+        "car mic",
         "5 seconds",
-        "20 a day",
-        "podcast audio",
-        "nearby voice",
+        "20 times a day",
+        "nearby voices or podcast audio",
+        "tell everyone",
+        "share only if everyone agrees",
+        "keep sharing off",
         "365 days",
-        "spoken through headphones",
         "turning sharing off deletes them",
     )
 }

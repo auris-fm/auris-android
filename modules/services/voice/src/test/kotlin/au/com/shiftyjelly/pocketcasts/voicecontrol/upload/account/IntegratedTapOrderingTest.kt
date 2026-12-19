@@ -135,8 +135,8 @@ class IntegratedTapOrderingTest {
         assertEquals("PUT", enrollPut.method) // the enroll PUT reached the server and is parked
 
         // The withdrawal runs and applies NOW, while the enroll answer is still parked. The off
-        // is the DELETE /data and answers 204 with no body (core PR 335).
-        gated.enqueue(MockResponse().setResponseCode(204))
+        // is the PUT `{"enrolled": false}` (Voice Sharing), answered with the new state.
+        gated.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
         val outcome = controller.withdraw()
         assertTrue("PREMISE: the withdrawal applied", outcome is EnrollmentOutcome.Applied)
         val account = owner.accountName!!
@@ -411,11 +411,14 @@ class IntegratedTapOrderingTest {
         // The withdraw PUT is PARKED AT A LATCH; the enroll will be issued and complete while it is
         // in flight. The gate — not a sleep — holds the withdraw answer in flight.
         val withdrawGate = CountDownLatch(1)
-        // Off is the DELETE /data, answered 204 with no body (core PR 335).
-        gated.enqueue(MockResponse().setResponseCode(204), gate = withdrawGate)
+        // Off is the PUT `{"enrolled": false}`, answered with the new state (Voice Sharing).
+        gated.enqueue(
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
+            gate = withdrawGate,
+        )
         val withdraw = async(Dispatchers.IO) { controller.withdraw() }
-        val withdrawDelete = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("DELETE", withdrawDelete.method) // the off reached the server and is parked
+        val withdrawPut = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("PUT", withdrawPut.method) // the off reached the server and is parked
 
         // The enroll runs and applies NOW, while the withdraw answer is still parked.
         gated.enqueue(

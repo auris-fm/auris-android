@@ -21,34 +21,32 @@ import org.mockito.kotlin.whenever
 class TranslationModelWarmupTest {
 
     @Test
-    fun `a zh phone warms the translation model after the other models`() = runTest {
+    fun `a zh phone starts the translation download during the first-launch warmup`() = runTest {
         val stage = mock<TranslationStage>()
-        whenever(stage.ensureReady(any())).thenReturn(Result.success(Unit))
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "zh").isSuccess)
-        verify(stage).ensureReady("zh")
+        verify(stage).startDownload("zh")
+    }
+
+    @Test
+    fun `an already-installed model starts no second download`() = runTest {
+        val stage = mock<TranslationStage>()
+        whenever(stage.isReady(any())).thenReturn(true)
+        assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "ja").isSuccess)
+        verify(stage, never()).startDownload(any())
     }
 
     @Test
     fun `an en phone downloads no translation model`() = runTest {
         val stage = mock<TranslationStage>()
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "en").isSuccess)
-        verify(stage, never()).ensureReady(any())
-    }
-
-    @Test
-    fun `a failed translation download reports failure so Ready is never shown`() = runTest {
-        val stage = mock<TranslationStage>()
-        whenever(stage.ensureReady(any())).thenReturn(Result.failure(IllegalStateException("ml kit down")))
-        val result = TranslationModelWarmup.warm(stage, sourceLanguage = "ja")
-        assertTrue(result.isFailure)
-        assertEquals("ml kit down", result.exceptionOrNull()?.message)
+        verify(stage, never()).startDownload(any())
+        verify(stage, never()).isReady(any())
     }
 
     @Test
     fun `a language with no mapping still skips the download`() = runTest {
         val stage = mock<TranslationStage>()
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "it").isSuccess)
-        verify(stage, never()).ensureReady(any())
-        assertFalse(stage.hashCode() == 0)
+        verify(stage, never()).startDownload(any())
     }
 }

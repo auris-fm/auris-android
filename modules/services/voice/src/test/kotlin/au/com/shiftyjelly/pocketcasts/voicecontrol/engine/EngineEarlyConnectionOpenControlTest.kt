@@ -145,7 +145,7 @@ class EngineEarlyConnectionOpenControlTest {
             mode,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16000, null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
         return engine
     }

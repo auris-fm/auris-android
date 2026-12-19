@@ -112,6 +112,13 @@ jobs:
         name: Keystore-decode control
         run: bash .buildkite/scripts/keystore-decode.test.sh
 
+      # A staging build must be signed with the staging key, and asking for one
+      # without the key must fail instead of producing an APK Android refuses to
+      # install over the staging app (an uninstall there wipes the user's data).
+      - if: steps.scope.outputs.run == 'true'
+        name: Staging signing control
+        run: bash .buildkite/scripts/staging-signing.test.sh
+
       - if: steps.scope.outputs.run == 'true'
         uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1
         with:

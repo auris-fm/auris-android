@@ -597,7 +597,39 @@ class VoiceAsrEngine @Inject constructor(
                                 // the executor's logical id. CloudRequestSent, LocalActionExecuted
                                 // and FirstAudible mark through the registry by that id.
                                 TurnTimingRecord.registerFor(request.admittedId, timing)
-                                transcribeSegment(result, request, timing)
+                                val busyJob = recognitionJob
+                                if (busyJob != null && busyJob.isActive) {
+                                    // NO QUEUE: another utterance is in local recognition. This one
+                                    // never starts ASR and is never processed later. Its wake result
+                                    // already played WAKE_WORD and reset grace as usual; a wake-positive
+                                    // utterance additionally plays ERROR once, because whatever followed
+                                    // the wake word could not be acted on. A wake-negative one is silent.
+                                    // Nothing is buffered for later, so audio is never acted on after
+                                    // the moment it was spoken.
+                                    Timber.i(
+                                        "[VoicePipeline] no-queue drop (wake=%s) id=%s",
+                                        request.wakePositive,
+                                        request.admittedId,
+                                    )
+                                    if (request.wakePositive) {
+                                        audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+                                    }
+                                    segmentObserver.cancelled(openContext, "RecognitionBusy")
+                                    timing.publish()
+                                } else {
+                                    recognitionJob = scope.launch {
+                                        // The collector used to catch everything inline; recognition
+                                        // now runs beside it, so it catches its own faults the same
+                                        // way — an ASR or routing fault must not kill the engine.
+                                        try {
+                                            transcribeSegment(result, request, timing)
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (e: Exception) {
+                                            Timber.e(e, "[VoicePipeline] recognition failed")
+                                        }
+                                    }
+                                }
                             } else {
                                 // Nothing ran for this utterance: publish the table so the
                                 // dropped turn is still visible with its real stages.
@@ -812,6 +844,13 @@ class VoiceAsrEngine @Inject constructor(
      * and open a second connection that no turn ever claims.
      */
     private var inFlightUtteranceId: String? = null
+
+    /**
+     * The utterance currently in local recognition, from ASR start until intent routing
+     * returns. Reads the collector keeps serving capture/VAD/wake while this job runs; an
+     * utterance that ends while the job is active is dropped without starting ASR.
+     */
+    private var recognitionJob: Job? = null
 
     /**
      * Opens the route connection early, if this utterance is one the app should answer at all.
@@ -1616,14 +1655,17 @@ class VoiceAsrEngine @Inject constructor(
             )
         }
 
-        val ready = translationStage.ensureReady(detected)
-        if (ready.isFailure) {
-            // P1: the translator could not run at all — known SKIP, owning vocabulary.
+        // Recognition never waits for a translation model: an unready model drops this
+        // utterance and starts the download for the next one, so the download cannot hold
+        // local recognition open.
+        if (!translationStage.isReady(detected)) {
+            translationStage.startDownload(detected)
+            Timber.i("translation model for %s not downloaded; utterance dropped, download started", detected)
             return RoutePrep(
                 input = null,
-                translateNote = "translate=fail($detected)",
+                translateNote = "translate=unready($detected)",
                 dropWithError = true,
-                translationSkipReason = "translator_unavailable",
+                translationSkipReason = "translation_model_missing",
             )
         }
         val translated = translationStage.translate(trimmed.text, detected).getOrElse {

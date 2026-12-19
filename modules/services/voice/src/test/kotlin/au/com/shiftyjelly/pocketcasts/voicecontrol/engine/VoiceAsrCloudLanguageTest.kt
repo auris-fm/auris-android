@@ -290,7 +290,7 @@ class VoiceAsrCloudLanguageTest {
         whenever(wake.detect(any(), any(), any())).thenReturn(WakeWordResult(false, 0f))
         val translator = mock<TranslationStage>()
         if (language != null) {
-            whenever(translator.ensureReady(language)).thenReturn(Result.success(Unit))
+            whenever(translator.isReady(language)).thenReturn(true)
             whenever(translator.translate(text, language)).thenReturn(Result.success(routerText))
         }
         val context = mock<Context>()

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,5 +64,30 @@ class TranslationModelWarmupTest {
         val stage = mock<TranslationStage>()
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "it").isSuccess)
         verify(stage, never()).startDownload(any())
+    }
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `an installed model with the load gated reports ready and starts no download`() = runTest {
+        val loaded = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var installed = false
+        val stage = object : TranslationStage {
+            override fun isReady(sourceLanguage: String): Boolean = loaded.isCompleted && installed
+            override fun startDownload(sourceLanguage: String) = kotlinx.coroutines.Job()
+            override suspend fun awaitInitialLoad() {
+                loaded.await()
+            }
+            override suspend fun translate(text: String, sourceLanguage: String): Result<String> =
+                Result.success(text)
+        }
+        var answer: Result<Unit>? = null
+        val warm = launch { answer = TranslationModelWarmup.warm(stage, sourceLanguage = "zh") }
+        runCurrent()
+        // Parked on the load, not answered from the pre-load cache.
+        assertTrue("the warmup waits for the load", answer == null)
+
+        installed = true
+        loaded.complete(Unit)
+        warm.join()
+        assertTrue("Ready once the load has finished: $answer", answer?.isSuccess == true)
     }
 }

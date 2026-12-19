@@ -579,6 +579,7 @@ class VoiceControlModeObserverAvailabilityTest {
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
                 override fun isReady(sourceLanguage: String): Boolean = true
+                override suspend fun awaitInitialLoad() = Unit
                 override fun startDownload(sourceLanguage: String) = kotlinx.coroutines.Job().apply { complete() }
                 override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("unused"))
             },

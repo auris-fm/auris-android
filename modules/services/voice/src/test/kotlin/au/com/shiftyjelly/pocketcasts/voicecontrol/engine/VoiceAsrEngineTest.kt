@@ -3579,6 +3579,8 @@ class VoiceAsrEngineTest {
         lateinit var downloadJob: kotlinx.coroutines.Job
         val stage = object : TranslationStage {
             override fun isReady(sourceLanguage: String): Boolean = false
+            override suspend fun awaitInitialLoad() = Unit
+
             override fun startDownload(sourceLanguage: String): kotlinx.coroutines.Job {
                 startDownloadCalls++
                 // The engine ignores the returned download; this one never completes.

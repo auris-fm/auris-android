@@ -12,6 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -45,9 +46,8 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
     // recognition path, which must never wait on a model query, so it is answered from here.
     private val downloaded = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var loadedDownloaded = false
-    // Languages with a download in flight, so repeated unready utterances start one, not many.
-    private val downloading = ConcurrentHashMap.newKeySet<String>()
-    // The in-flight download per language, so a repeat request joins it instead of starting one.
+    // The in-flight download per language: one entry per language by construction (computeIfAbsent
+    // is atomic), so repeated unready utterances join it instead of starting a second download.
     private val downloads = ConcurrentHashMap<String, Job>()
 
     // The startup load, so a caller that must not get the conservative pre-load answer (the
@@ -87,27 +87,25 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
 
     override fun startDownload(sourceLanguage: String): Job {
         val mlKitLang = mapLanguage(sourceLanguage) ?: return Job().apply { complete() }
-        val existing = downloads[mlKitLang]
-        if (existing != null) return existing
         if (mlKitLang in downloaded) return Job().apply { complete() }
+        // ONE download per language by construction: computeIfAbsent is atomic, and LAZY means the
+        // body runs only when this call starts it — a caller that lost the race starts nothing.
         // Deliberately not awaited by recognition: the recognition path must not wait for the
         // download. Onboarding's first-launch job does await it, because there Ready means
-        // installed. The job is kept so a repeat call joins the download already in flight.
-        val job = downloadScope.launch(Dispatchers.IO) {
-            try {
-                awaitTask(translatorFor(mlKitLang).downloadModelIfNeeded())
-                downloaded.add(mlKitLang)
-                Timber.i("ML Kit translation model downloaded for %s", sourceLanguage)
-            } catch (e: Exception) {
-                Timber.w(e, "ML Kit translation model download failed for %s", sourceLanguage)
-            } finally {
-                downloading.remove(mlKitLang)
-                downloads.remove(mlKitLang)
+        // installed.
+        return downloads.computeIfAbsent(mlKitLang) {
+            downloadScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                try {
+                    awaitTask(translatorFor(mlKitLang).downloadModelIfNeeded())
+                    downloaded.add(mlKitLang)
+                    Timber.i("ML Kit translation model downloaded for %s", sourceLanguage)
+                } catch (e: Exception) {
+                    Timber.w(e, "ML Kit translation model download failed for %s", sourceLanguage)
+                } finally {
+                    downloads.remove(mlKitLang)
+                }
             }
-        }
-        downloading.add(mlKitLang)
-        downloads[mlKitLang] = job
-        return job
+        }.also { it.start() }
     }
 
     override suspend fun translate(text: String, sourceLanguage: String): Result<String> {

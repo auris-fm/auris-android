@@ -15,7 +15,7 @@ object TranslationModelWarmup {
     val warmLanguages = setOf("zh", "yue", "ja", "ko")
 
     /**
-     * Awaits the model install: on the first-launch job Ready means INSTALLED (spec 366's
+     * Awaits the model install: on the first-launch job Ready means INSTALLED (the recognition-pipeline spec's
      * never-wait rule covers recognition only, which ignores the returned download). An
      * already-installed model starts nothing and returns at once, and a language outside the
      * warm set is a no-op.
@@ -24,6 +24,9 @@ object TranslationModelWarmup {
         if (sourceLanguage.lowercase() !in warmLanguages) {
             return Result.success(Unit) // no translation model for this language
         }
+        // Wait for the readiness cache before asking: before it loads, an installed model reads
+        // as missing, which would start a pointless download and report failure.
+        stage.awaitInitialLoad()
         if (stage.isReady(sourceLanguage)) return Result.success(Unit)
         stage.startDownload(sourceLanguage).join()
         // The download reports its own failure only through the cache it leaves untouched, so

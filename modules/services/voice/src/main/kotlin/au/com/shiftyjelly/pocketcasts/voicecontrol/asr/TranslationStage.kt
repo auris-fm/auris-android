@@ -28,6 +28,12 @@ interface TranslationStage {
      */
     fun startDownload(sourceLanguage: String): Job
 
+    /**
+     * Suspends until the readiness answer behind [isReady] has been loaded. A caller that must not
+     * get the conservative pre-load answer (onboarding's first-launch job) waits here first.
+     */
+    suspend fun awaitInitialLoad()
+
     /** Translate UTF-8 text from [sourceLanguage] to English. */
     suspend fun translate(text: String, sourceLanguage: String): Result<String>
 }

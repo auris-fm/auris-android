@@ -47,13 +47,15 @@ class SharedPreferencesKeptCounters(
             .apply()
     }
 
-    private fun dateKey(account: String) = "$DATE_KEY_PREFIX${account.hashCode()}"
-    private fun countKey(account: String) = "$COUNT_KEY_PREFIX${account.hashCode()}"
+    // Full account in the key (the same scheme the choice store uses): a hash collides
+    // (an@b.c and c0@b.c do), and collided accounts would share one quota.
+    private fun dateKey(account: String) = "$account.$DATE_KEY_SUFFIX"
+    private fun countKey(account: String) = "$account.$COUNT_KEY_SUFFIX"
 
     companion object {
         const val PREFS = "voice_sharing_choice"
-        const val DATE_KEY_PREFIX = "kept_date_"
-        const val COUNT_KEY_PREFIX = "kept_count_"
+        const val DATE_KEY_SUFFIX = "kept_date"
+        const val COUNT_KEY_SUFFIX = "kept_count"
     }
 }
 

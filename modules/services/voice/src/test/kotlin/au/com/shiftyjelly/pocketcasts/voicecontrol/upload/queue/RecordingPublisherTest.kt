@@ -72,10 +72,17 @@ class RecordingPublisherTest {
     private class HeldChargeCounters(
         private val inner: FakeDailyKeptCounters,
         private val chargeStarted: java.util.concurrent.CountDownLatch,
+        private val secondCheckDone: java.util.concurrent.CountDownLatch,
         private val release: java.util.concurrent.CountDownLatch,
     ) : KeptRecordingCounters {
         private val held = java.util.concurrent.atomic.AtomicBoolean(true)
-        override fun keptToday(account: String): Int = inner.keptToday(account)
+        private val checks = java.util.concurrent.atomic.AtomicInteger()
+        override fun keptToday(account: String): Int {
+            // The SECOND check is the racing publisher's; counted so the test can hold the release
+            // until that check has READ the un-charged count.
+            if (checks.incrementAndGet() == 2) secondCheckDone.countDown()
+            return inner.keptToday(account)
+        }
         override fun recordKeep(account: String) {
             if (held.compareAndSet(true, false)) {
                 chargeStarted.countDown()
@@ -89,34 +96,38 @@ class RecordingPublisherTest {
     fun `two publishers racing at nineteen keep only one more`() {
         val inner = FakeDailyKeptCounters().apply { kept = 19 }
         val chargeStarted = java.util.concurrent.CountDownLatch(1)
+        val secondCheckDone = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
-        val counters = HeldChargeCounters(inner, chargeStarted, release)
+        val counters = HeldChargeCounters(inner, chargeStarted, secondCheckDone, release)
         val q = FolderQueue(tmp.newFolder("q"))
         val publisher = RecordingPublisher(q, { "8.20" }, { "12345" }, keptCounters = counters)
 
-        val firstKept = java.util.concurrent.atomic.AtomicBoolean(false)
-        val first = Thread {
-            firstKept.set(publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "first", "en-US"))))
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val first = pool.submit<Boolean> {
+                publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "first", "en-US")))
+            }
+            assertTrue("PREMISE: the first publisher reached its charge", chargeStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+
+            // The second publisher runs while the first is stuck between write and charge. Bounded
+            // gets, and a crash in either task propagates instead of reading as a refusal.
+            val second = pool.submit<Boolean> {
+                publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "second", "en-US")))
+            }
+            // Hold the release until the second publisher has READ the count: serialized, that
+            // read happens only after the first charged (so the latch times out and the second is
+            // rightly refused); interleaved, it reads nineteen and then persists — which is the
+            // bug this test must catch, deterministically.
+            secondCheckDone.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            release.countDown()
+            val firstKept = first.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            val secondKept = second.get(30, java.util.concurrent.TimeUnit.SECONDS)
+
+            assertFalse("the second keep at nineteen-plus-one must be refused", secondKept)
+            assertTrue("the first keep lands", firstKept)
+        } finally {
+            pool.shutdownNow()
         }
-        first.start()
-        assertTrue("PREMISE: the first publisher reached its charge", chargeStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
-
-        // The second publisher runs to completion while the first is stuck between write and charge.
-        val secondKept = java.util.concurrent.atomic.AtomicBoolean(false)
-        val second = Thread {
-            secondKept.set(publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "second", "en-US"))))
-        }
-        second.start()
-        // It may finish (the old interleaving) or block on the serialized path; either way it is
-        // given a chance to reach its verdict before the first is allowed to charge.
-        second.join(3_000)
-
-        release.countDown()
-        first.join(10_000)
-        second.join(10_000)
-
-        assertFalse("the second keep at nineteen-plus-one must be refused", secondKept.get())
-        assertTrue("the first keep lands", firstKept.get())
         assertEquals("one more clip is persisted", 1, q.count())
         assertEquals("the count lands at the limit, not past it", 20, inner.kept)
     }
@@ -126,15 +137,15 @@ class RecordingPublisherTest {
         val counters = FakeDailyKeptCounters()
         val q = FolderQueue(tmp.newFolder("q"))
         val publisher = RecordingPublisher(q, { "8.20" }, { "12345" }, keptCounters = counters)
-        // A metadata payload over the wire bound fails the write after the eligibility checks.
-        val oversized = sealed(
-            outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "x".repeat(PlainRecordLimits.MAX_METADATA_BYTES + 1), "en-US"),
-        )
-        assertFalse("an oversized record is not queued", publisher.publish(oversized))
-        assertEquals("a failed write never charges the counter", 0, counters.kept)
-
-        assertTrue("the slot is still available for a good recording", publisher.publish(sealed()))
+        // A capture id already published leaves a non-empty target folder, so the second write
+        // fails at the rename: a real drop inside FolderQueue.publish.
+        val sharedId = UUID.randomUUID()
+        assertTrue("PREMISE: the first write lands", publisher.publish(sealed(outcome = CollectionOutcome.Recognized(sharedId, "first", "en-US"))))
         assertEquals(1, counters.kept)
+        counters.kept = 0
+
+        assertFalse("the duplicate id's write is dropped", publisher.publish(sealed(outcome = CollectionOutcome.Recognized(sharedId, "second", "en-US"))))
+        assertEquals("a failed write never charges the counter", 0, counters.kept)
     }
 
     private fun metadata(queue: FolderQueue): JSONObject {

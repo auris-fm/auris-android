@@ -57,6 +57,19 @@ class SharedPreferencesKeptCountersTest {
     }
 
     @Test
+    fun `accounts whose hashes collide keep separate counts`() {
+        // an@b.c and c0@b.c share a hashCode; the quota must still be per account.
+        val a = "an@b.c"
+        val c0 = "c0@b.c"
+        assertEquals(a.hashCode(), c0.hashCode())
+        val c = counters("2026-12-16")
+        repeat(20) { c.recordKeep(a) }
+        c.recordKeep(c0)
+        assertEquals(20, c.keptToday(a))
+        assertEquals(1, c.keptToday(c0))
+    }
+
+    @Test
     fun `the twentieth keep is allowed and the twenty-first refused`() {
         val c = counters("2026-12-16")
         val limit = RecordingPublisher.DAILY_KEEP_LIMIT
@@ -78,15 +91,15 @@ class SharedPreferencesKeptCountersTest {
         val prefs = ApplicationProvider.getApplicationContext<Application>()
             .getSharedPreferences(SharedPreferencesKeptCounters.PREFS, Context.MODE_PRIVATE)
         assertEquals(
-            "two accounts, two days and two counts - never a key per day",
+            "two accounts, two days and two counts - never a key per day, full account in the key",
             setOf(
-                SharedPreferencesKeptCounters.DATE_KEY_PREFIX + account.hashCode(),
-                SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + account.hashCode(),
-                SharedPreferencesKeptCounters.DATE_KEY_PREFIX + "other@b.c".hashCode(),
-                SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + "other@b.c".hashCode(),
+                "$account.${SharedPreferencesKeptCounters.DATE_KEY_SUFFIX}",
+                "$account.${SharedPreferencesKeptCounters.COUNT_KEY_SUFFIX}",
+                "other@b.c.${SharedPreferencesKeptCounters.DATE_KEY_SUFFIX}",
+                "other@b.c.${SharedPreferencesKeptCounters.COUNT_KEY_SUFFIX}",
             ),
             prefs.all.keys,
         )
-        assertEquals(1, prefs.getInt(SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + account.hashCode(), -1))
+        assertEquals(1, prefs.getInt("$account.${SharedPreferencesKeptCounters.COUNT_KEY_SUFFIX}", -1))
     }
 }

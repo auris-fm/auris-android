@@ -279,7 +279,7 @@ class SegmentObserver(
         return admitted.context
     }
 
-    // --- Reserve-before-copy delta protocol (blocker b3): reservation is a budget admit that
+    // --- Reserve-before-copy delta protocol: reservation is a budget admit that
     // allocates NOTHING; commit transfers the caller's drained array (already reserved) into the
     // owned prefix; release returns bytes when the copy failed or was refused. All three take the
     // observer monitor only. ---
@@ -305,7 +305,7 @@ class SegmentObserver(
 
     // Producer drop path: even when the capture is already closed/revoked, the sink MUST see the
     // release so a lease-held charge leaves the budget exactly once (the lease charge rule).
-    // Advances accounting ONLY when the sink actually adopted (reviewer 23cae70e b2).
+    // Advances accounting ONLY when the sink actually adopted (the budget-charge rule).
     fun commitDelta(context: CaptureContext, drained: ShortArray, copied: Int, token: ReservationToken?): Boolean = synchronized(lock) {
         // BOTH the engine path and the compatibility path commit through HERE, so the capacity
         // accounting has exactly one definition (reviewer 55433b71 follow-up).
@@ -373,7 +373,7 @@ class SegmentObserver(
         wakeMeasurement: SegmentObservation.WakeMeasurement? = null,
         framesProvider: () -> Pair<List<ShortArray>, Int>,
     ) {
-        // [framesProvider] is wrapped SINGLE-SHOT (blocker b3): the first call drains and hands the
+        // [framesProvider] is wrapped SINGLE-SHOT: the first call drains and hands the
         // native buffer back; every later call returns EMPTY — no second copy-out can double-run.
         var drained = false
         val oneShot: () -> Pair<List<ShortArray>, Int> = {
@@ -408,14 +408,14 @@ class SegmentObserver(
         if (context != null && current.captureId != context.captureId) return false // late: refuse join
         if (context == null) {
             // No frozen context at all: the handoff cannot be authorized — terminate the OPEN
-            // capture with exactly one terminal and release its prefix (blocker b2), never a
+            // capture with exactly one terminal and release its prefix, never a
             // silent return that leaves live uncharged audio.
             sink.cancelled(SegmentObservation.Cancelled(current, "handoff-without-context"))
             closeLocked()
             return false
         }
         if (!admit) {
-            // ORIGINAL-authority validation failed: FULL release (blocker b2) —
+            // ORIGINAL-authority validation failed: FULL release —
             // purge every collection byte (prefix AND ready candidates), close the capture, zero
             // retention; provider never runs. A refused handoff is a loss event, not a deferral.
             (sink as? RevocationAware)?.purgeAllForRevocation("handoff-authority-refused")
@@ -425,7 +425,7 @@ class SegmentObserver(
             return false
         }
         if (!liveGateAllowed) {
-            // LIVE-gate refusal is ALSO a terminated handoff (blocker b2): provider never runs,
+            // LIVE-gate refusal is ALSO a terminated handoff: the provider never runs,
             // exactly one terminal closes the capture, prefix PCM + charge released via cancel.
             sink.cancelled(SegmentObservation.Cancelled(current, "handoff-gate-refused"))
             closeLocked()
@@ -502,6 +502,10 @@ class SegmentObserver(
     fun retainedBytes(): Long = synchronized(lock) { totalRetainedBytes }
 
     private fun closeLocked() {
+        // Every terminal runs through here: a capture that ends without a candidate (refused,
+        // cancelled, revoked) drops its pending mid-speech fact with it, so the sink's set holds
+        // only captures that are still open.
+        open?.let { (sink as? ContributionRetentionSink)?.forgetCapture(it.captureId) }
         open = null
         retainedForOpen = false
     }

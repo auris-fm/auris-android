@@ -48,6 +48,7 @@ import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -807,9 +808,16 @@ class VoiceControlModeObserverAvailabilityTest {
             val attachesBefore = harness.hardware.attachCount
 
             val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            engineStart.shutdown() // inline on Main: admission closes, queue drains, stop applies
+            // The lifecycle is Main-confined. Run shutdown and the assertions after it on the SAME
+            // Main task, so no other drain can be interleaved: shutdown() returns immediately when
+            // an inline drain is already active, which would leave Stop queued and make the
+            // assertion below read a race that the serialised fixture does not have. The assertion
+            // itself stays immediate — it is what catches a shutdown that stops draining early.
+            withContext(Dispatchers.Main) {
+                engineStart.shutdown() // admission closes, queue drains, stop applies
+                assertFalse("shutdown must end the session", harness.engineStarted())
+            }
 
-            assertFalse("shutdown must end the session", harness.engineStarted())
             assertEquals(
                 "shutdown must not arm a restart (no runtime-death accounting)",
                 attachesBefore,

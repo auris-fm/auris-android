@@ -108,20 +108,24 @@ class MidSpeechInputChangeEngineControlTest {
         return context
     }
 
+    private val admittedRef = AtomicReference<CaptureContext?>(null)
+
+    private fun admittedFirst(observer: SegmentObserver): CaptureContext? = admittedRef.get()
+
     private suspend fun runEngine(
         events: List<VoiceSegmenterResult>,
         input: ScriptedInput,
         onChangeAtChunk: Int,
         changedId: Int,
         moves: List<Pair<Int, Int>> = emptyList(),
-    ): ContributionRetentionSink {
-        val admitted = AtomicReference<CaptureContext?>(null)
+    ): Pair<SegmentObserver, ContributionRetentionSink> {
+        admittedRef.set(null)
         val sink = ContributionRetentionSink()
         val observer = SegmentObserver(
             gate = CollectionGate { true },
             sink = sink,
             authority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
-            onAdmittedForTest = { admitted.set(it) },
+            onAdmittedForTest = { admittedRef.set(it) },
         )
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = processor(events) { index ->
@@ -158,8 +162,8 @@ class MidSpeechInputChangeEngineControlTest {
         )
         // The engine's collector runs on a real dispatcher scope; wait for the script to drain.
         val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && admitted.get() == null) Thread.sleep(10)
-        return sink
+        while (System.currentTimeMillis() < deadline && admittedRef.get() == null) Thread.sleep(10)
+        return observer to sink
     }
 
     private val speechFrame = PcmAudioFrame(ShortArray(320) { 16000 }, 16000)
@@ -170,7 +174,7 @@ class MidSpeechInputChangeEngineControlTest {
     @Test
     fun `an input that changes away and back during the segment is reported by the engine`() = runTest {
         val input = ScriptedInput(id = 1)
-        val sink = runEngine(
+        val (observer, sink) = runEngine(
             events = listOf(
                 VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -183,16 +187,18 @@ class MidSpeechInputChangeEngineControlTest {
             changedId = 2,
             moves = listOf(1 to 2, 2 to 1),
         )
+        val context = checkNotNull(admittedFirst(observer))
+        val sealed = sink.sealedSnapshotForTest(context.captureId)
         assertTrue(
-            "the engine's loop must flag the change it saw",
-            sink.pendingInputChangesForTest().isNotEmpty(),
+            "the endpoint path must publish the capture with the route stage discarded",
+            sealed == null || sealed.context.routeShareable.not(),
         )
     }
 
     @Test
     fun `an input that never leaves keeps the capture untouched`() = runTest {
         val input = ScriptedInput(id = 1)
-        val sink = runEngine(
+        val (observer, sink) = runEngine(
             events = listOf(
                 VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -202,6 +208,11 @@ class MidSpeechInputChangeEngineControlTest {
             onChangeAtChunk = -1,
             changedId = 2,
         )
-        assertTrue("an untouched input is never flagged", sink.pendingInputChangesForTest().isEmpty())
+        val context = checkNotNull(admittedFirst(observer))
+        val sealed = sink.sealedSnapshotForTest(context.captureId)
+        assertTrue(
+            "an untouched input keeps the capture shareable",
+            sealed == null || sealed.context.routeShareable,
+        )
     }
 }

@@ -772,13 +772,6 @@ open class ContributionRetentionSink(
             )
     }
 
-    /**
-     * Forgets a capture whose collection ended without a candidate (never retained, refused,
-     * released). The pending mid-speech fact dies with it, so the set cannot grow across the
-     * process lifetime.
-     */
-    fun forgetCapture(captureId: UUID): Boolean = synchronized(lock) { midSpeechInputChanges.remove(captureId) }
-
     fun releaseRetained(captureId: UUID): Boolean {
         synchronized(lock) {
             val removed = candidates.firstOrNull { it.context.captureId == captureId } ?: return false
@@ -830,11 +823,23 @@ open class ContributionRetentionSink(
         true
     }
 
-    /** Captures whose selected input changed mid-speech, before their completion created the candidate. */
+    /**
+     * Captures whose selected input changed mid-speech, before their completion created the
+     * candidate. Written by [noteCaptureInputChanged] and consumed exactly once: by the
+     * candidate the completion creates, or by the observer's close when the capture ends without
+     * one, so it never outlives a capture.
+     */
     private val midSpeechInputChanges = mutableSetOf<UUID>()
 
-    /** Test visibility: the captures whose input changed before a candidate existed. */
-    fun pendingInputChangesForTest(): Set<UUID> = synchronized(lock) { midSpeechInputChanges.toSet() }
+    /**
+     * Drops a capture's pending mid-speech fact. Called by the observer's close, so the set never
+     * holds a capture that is no longer open — the only way it could grow without bound.
+     */
+    internal fun forgetCapture(captureId: UUID): Boolean = synchronized(lock) { midSpeechInputChanges.remove(captureId) }
+
+    /** True when no pending fact is held: after every capture has closed, the set is empty. */
+    internal fun hasNoPendingInputChanges(): Boolean = synchronized(lock) { midSpeechInputChanges.isEmpty() }
+
 
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false

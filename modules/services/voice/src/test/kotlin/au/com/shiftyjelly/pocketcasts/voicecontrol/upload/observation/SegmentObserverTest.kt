@@ -465,15 +465,26 @@ class MidSpeechInputChangeTest {
     }
 
     @Test
-    fun `the pending mid-speech fact does not outlive the capture`() {
-        // A capture that never became a candidate must not leave its id behind: the sink is long
-        // lived, so a leaking set would grow for the whole process.
+    fun `a capture refused after a mid-speech change leaves nothing retained`() {
+        // The teardown path is what makes the pending fact safe: a flagged capture that is refused
+        // (here, cancelled) ends with no candidate and no open prefix, so nothing of it survives
+        // for a later capture to inherit. Asserted through the sink's public retained surfaces,
+        // not by reaching into the pending set.
         val (observer, sink) = observerWithSink()
-        val context = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0)!!.context
-        assertNotNull(context)
-        assertTrue(observer.noteCaptureInputChanged(context))
-        assertTrue("the capture is forgotten when its collection ends", sink.forgetCapture(context.captureId))
-        assertFalse("and only once", sink.forgetCapture(context.captureId))
+
+        val refused = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        assertNotNull(refused)
+        observer.speechIncremental(refused, ShortArray(50))
+        assertTrue(observer.noteCaptureInputChanged(refused))
+        observer.cancelled(refused, "refused-for-test")
+
+        assertFalse("the capture is closed", observer.isOpen(refused.captureId))
+        assertNull("a refused capture retains no candidate", sink.sealedSnapshotForTest(refused.captureId))
+        assertEquals("and no retained candidate is left behind", 0, sink.retainedCount())
+        assertTrue(
+            "the closed capture's pending mid-speech fact is dropped, so the set cannot grow",
+            sink.hasNoPendingInputChanges(),
+        )
     }
 
     @Test

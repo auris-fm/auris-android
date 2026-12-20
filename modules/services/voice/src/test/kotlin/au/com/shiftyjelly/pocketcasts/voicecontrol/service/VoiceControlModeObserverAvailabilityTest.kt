@@ -463,20 +463,17 @@ class VoiceControlModeObserverAvailabilityTest {
         field.set(target, value)
     }
 
-    /**
-     * Runs [block] with Main bound to a single thread. The lifecycle's actor is Main-confined, so
-     * one thread makes its drain and the caller's own work mutually exclusive without any waiting.
-     * Restored afterwards for the rows that need the virtual-time dispatcher.
-     */
-    private fun withSingleThreadedMain(block: () -> Unit) {
-        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
-        Dispatchers.setMain(executor.asCoroutineDispatcher())
+    /** Runs the shutdown and its assertion as a single Main-looper task. */
+    private fun assertShutdownOnMain(
+        engineStart: EngineSessionLifecycle,
+        harness: Harness,
+        failure: java.util.concurrent.atomic.AtomicReference<Throwable?>,
+    ) {
         try {
-            block()
-        } finally {
-            executor.shutdown()
-            executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
-            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            engineStart.shutdown() // admission closes, queue drains, stop applies
+            assertFalse("shutdown must end the session", harness.engineStarted())
+        } catch (t: Throwable) {
+            failure.set(t)
         }
     }
 
@@ -825,16 +822,23 @@ class VoiceControlModeObserverAvailabilityTest {
             val attachesBefore = harness.hardware.attachCount
 
             val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            // The lifecycle's actor is Main-confined, and an unconfined test dispatcher can run a
-            // posted drain on the posting thread — shutdown then returns while that drain is still
-            // active, leaving Stop queued and making this assertion read a race the fixture does not
-            // have. This row runs Main as ONE thread while it drives shutdown: the actor's work and
-            // this call are serialised by construction, the assertion stays immediate, and a
-            // shutdown that stops draining still fails here.
-            withSingleThreadedMain {
-                engineStart.shutdown() // admission closes, queue drains, stop applies
-                assertFalse("shutdown must end the session", harness.engineStarted())
+            // The lifecycle's actor is Main-confined, and "Main" here is the Robolectric looper —
+            // not the coroutine dispatcher, which is only how posted work is scheduled. Run
+            // shutdown on that looper and assert without yielding it: the actor cannot be draining
+            // elsewhere, so shutdown's own inline drain is the only one that can run, and it
+            // finishes before the assertion. The assertion stays immediate, so a shutdown that
+            // stops draining still fails here.
+            // ONE task on the real Main looper: shutdown and the assertion run inside the same
+            // turn, with no pump between them, so the actor cannot be draining concurrently and
+            // shutdown's own inline drain is the one that applies the stop.
+            val mainLooper = Looper.getMainLooper()
+            val result = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            mainLooper.run {
+                shadowOf(this).runToEndOfTasks()
+                android.os.Handler(this).post { assertShutdownOnMain(engineStart, harness, result) }
+                shadowOf(this).runToEndOfTasks()
             }
+            result.get()?.let { throw it }
 
             assertEquals(
                 "shutdown must not arm a restart (no runtime-death accounting)",

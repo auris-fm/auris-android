@@ -69,7 +69,7 @@ class SavedSharingChoiceStore(
                 epoch = null,
                 acceptedDisclosureVersion = null,
                 // A pending off survives a refresh (the pending-off-survives-a-refresh rule): only the off's own
-                // `204` clears it. Losing the marker here would silently drop the DELETE that
+                // its own confirmed answer clears it. Losing the marker here would silently drop the off that
                 // deletes the recordings.
                 pendingOff = previous?.pendingOff == true,
             ),
@@ -83,7 +83,7 @@ class SavedSharingChoiceStore(
      * consent state changes, which is the single fact the user actually decided.
      */
     /**
-     * [clearPendingOff] is true ONLY on the off's own confirmed `204` (the [withdraw] path in the
+     * [clearPendingOff] is true ONLY on the off's own confirmed answer (the [withdraw] path in the
      * account operations): that confirmation is the single event the spec lets clear the marker.
      * Every other withdrawn write — a refresh echoing the server's state — keeps it, so an
      * unsent off can never be silently dropped.
@@ -124,7 +124,7 @@ class SavedSharingChoiceStore(
         )
     }
 
-    /** Whether [account]'s off is still unanswered (`204` not yet observed). */
+    /** Whether [account]'s off is still unanswered (not yet confirmed). */
     fun hasPendingOff(account: String?): Boolean {
         if (account.isNullOrBlank()) return false
         return persistence.read(account)?.takeIf { it.account == account }?.pendingOff == true
@@ -163,7 +163,7 @@ data class SavedSharingChoice(
     val acceptedDisclosureVersion: String?,
     /**
      * THE OFF STILL TO BE SENT (the Voice Sharing spec): written BEFORE the off request goes out and kept
-     * until the server answers `204`, so the off survives restarts and is resent until it lands.
+     * until the server confirms the off with its new state, so it survives restarts and is resent until it lands.
      * Belongs to its account, like every other field here.
      */
     val pendingOff: Boolean = false,

@@ -85,7 +85,7 @@ class EnrollmentController(
     private val clearLocalPending: () -> Unit,
     /**
      * Whether an off is still to be sent for [account] (the Voice Sharing spec): a later on is sent only
-     * after the off is answered `204`, so an opt-in tap while the off is pending is refused
+     * after the off's own confirmed answer, so an opt-in tap while the off is pending is refused
      * locally rather than racing the deletion.
      */
     private val pendingOffExists: (account: String?) -> Boolean = { false },
@@ -124,7 +124,7 @@ class EnrollmentController(
      * bypass the consent this whole surface exists to collect.
      */
     suspend fun enroll(acceptedDisclosureVersion: String): EnrollmentOutcome {
-        // A later on goes out only after the earlier off was answered `204` (the Voice Sharing spec): the
+        // A later on goes out only after the earlier off was confirmed (the Voice Sharing spec): the
         // pending off belongs to THIS account, and enrolling over it would race the deletion.
         if (pendingOffExists(liveAccount())) {
             return EnrollmentOutcome.Refused("an unanswered off is still pending for this account", fence.peek())

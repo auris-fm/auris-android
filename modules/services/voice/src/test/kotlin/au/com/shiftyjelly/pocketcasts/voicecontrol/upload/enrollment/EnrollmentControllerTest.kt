@@ -463,7 +463,7 @@ class EnrollmentControllerTest {
     }
 
     @Test
-    fun `an off the server did not answer 204 is surfaced as failed rather than assumed`() = runTest {
+    fun `an off the server did not confirm is surfaced as failed rather than assumed`() = runTest {
         val operations = FakeOperations(withdrawResult = VoiceSharingMutationResult.Failure)
         val outcome = controller(operations).withdraw()
         assertTrue("an unconfirmed off must not be reported as done", outcome is EnrollmentOutcome.Failed)
@@ -481,7 +481,7 @@ class EnrollmentControllerTest {
             ownerSession = { 1L },
         )
         assertTrue(
-            "a later on goes out only after the off is answered 204 (the Voice Sharing spec)",
+            "a later on goes out only after the off is confirmed (the Voice Sharing spec)",
             subject.enroll(acceptedDisclosureVersion = "voice-sharing-v2") is EnrollmentOutcome.Refused,
         )
         assertTrue("nothing reached the network", operations.calls.isEmpty())

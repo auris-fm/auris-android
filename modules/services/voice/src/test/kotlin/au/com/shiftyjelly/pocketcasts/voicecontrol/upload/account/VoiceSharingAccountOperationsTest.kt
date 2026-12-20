@@ -240,7 +240,7 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
-    fun `a resent off answered 204 clears the pending flag, so sharing can be turned on again`() = runTest {
+    fun `a resent off answered with its new state clears the pending flag, so sharing can be turned on again`() = runTest {
         // Reviewer B2: the resend must run the OFF path, not a Boolean-only send, or the flag
         // stays set forever and the account can never turn sharing back on.
         val account = owner.accountName!!
@@ -273,6 +273,17 @@ class VoiceSharingAccountOperationsTest {
     }
 
     @Test
+    fun `a bare 204 answer does not clear the pending off`() = runTest {
+        // The off's confirmation is a 200 whose body parses as the server's new state. A bare
+        // 204 carries no state and fails closed: the flag stays set and the off is resent.
+        val account = owner.accountName!!
+        assertTrue("PREMISE: an off is pending", savedChoice.recordPendingOff(account))
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertEquals(VoiceSharingMutationResult.Failure, operations.resendOff(account))
+        assertTrue("a 204 answer leaves the off pending", savedChoice.hasPendingOff(account))
+    }
+
     fun `a refresh answering not enrolled keeps a pending off until the off's own 2xx`() = runTest {
         // Reviewer should-fix: a GET that echoes the server's state must not erase the marker —
         // only the off's own confirmed answer clears it. Losing it would silently drop the off.

@@ -125,7 +125,7 @@ class VoiceSharingAccountStartup @Inject constructor(
             } else {
                 // THE OFF STILL TO BE SENT (the Voice Sharing spec): the durable stop is written BEFORE the
                 // request, with the pending marker, so a failed request leaves an off the app
-                // resends until the server answers `204`.
+                // resends until the server answers with its new state (200 with a parseable body).
                 savedSharingChoice.recordPendingOff(tappedAccount)
             }
         }
@@ -180,7 +180,7 @@ class VoiceSharingAccountStartup @Inject constructor(
         val initial = lastSeenAccount
         if (initial != null) {
             refreshOrdinaryChoiceIfUnsaved(initial)
-            // An off that never got its `204` (restart, network failure) is resent (the Voice Sharing spec).
+            // An off the server never confirmed (restart, network failure) is resent (the Voice Sharing spec).
             resendPendingOffIfDue(initial)
         }
         AccountManager.get(context).addOnAccountsUpdatedListener({
@@ -237,7 +237,7 @@ class VoiceSharingAccountStartup @Inject constructor(
      * is fine here because it runs on the sign-out coroutine (`SyncManager.signOut`), never on the
      * main looper — the OS listener's path does no send at all.
      *
-     * Returns true when the off was answered `204` (the flag is then already cleared).
+     * Returns true when the off was confirmed (the flag is then already cleared).
      */
     suspend fun sendPendingOffBeforeSignOut(): Boolean {
         val account = currentAccountName() ?: return false
@@ -277,7 +277,7 @@ class VoiceSharingAccountStartup @Inject constructor(
      * spec).
      * 335). Called on app start and on every account transition, so the off survives restarts;
      * a failed attempt leaves the flag in place for the next wake. The flag is cleared by the
-     * withdrawal's own `204` effects (the saved-choice write), never here.
+     * withdrawal's own confirmed effects (the saved-choice write), never here.
      */
     private fun resendPendingOffIfDue(account: String?): kotlinx.coroutines.Job? {
         if (account == null) return null
@@ -298,7 +298,7 @@ class VoiceSharingAccountStartup @Inject constructor(
                     applyUnderGuard = { effect -> state.underPublicationLock { effect() } },
                 )
                 timber.log.Timber.i(
-                    "voice-sharing pending-off resend: account=%s answered204=%s",
+                    "voice-sharing pending-off resend: account=%s confirmed=%s",
                     account.hashCode(),
                     result is VoiceSharingMutationResult.OffApplied,
                 )

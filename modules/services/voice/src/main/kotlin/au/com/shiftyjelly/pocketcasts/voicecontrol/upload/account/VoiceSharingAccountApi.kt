@@ -84,7 +84,7 @@ class VoiceSharingAccountOperations(
                         status = when (outcome) {
                             is Outcome.Rejected -> 401
                             is Outcome.Unavailable -> outcome.status
-                            is Outcome.Body, is Outcome.Done -> 200
+                            is Outcome.Body -> 200
                         },
                         bodyBytes = null,
                         requestIds = outcome.requestIds,
@@ -119,7 +119,7 @@ class VoiceSharingAccountOperations(
             ?: return VoiceSharingMutationResult.Failure
         return when (val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }) {
             is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard, admittedAccount)
-            is Outcome.Done, is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
+            is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
         }
     }
 
@@ -326,8 +326,6 @@ class VoiceSharingAccountOperations(
         val requestIds: List<String>
 
         data class Body(val json: String, override val requestIds: List<String> = emptyList()) : Outcome
-        data class Done(override val requestIds: List<String> = emptyList()) : Outcome
-
         data class Rejected(override val requestIds: List<String> = emptyList()) : Outcome
         data class Unavailable(val status: Int?, override val requestIds: List<String> = emptyList()) : Outcome
     }
@@ -344,7 +342,6 @@ class VoiceSharingAccountOperations(
 
     private suspend fun execute(
         op: FrozenOperation,
-        expectedStatus: Int = 200,
         call: suspend (String?, okhttp3.RequestBody) -> Response<ResponseBody>,
     ): Outcome {
         var attempt = 0
@@ -361,12 +358,10 @@ class VoiceSharingAccountOperations(
                         return Outcome.Rejected(requestIds.toList())
                     }
 
-                    response.code() == expectedStatus ->
-                        return if (expectedStatus == 204) {
-                            Outcome.Done(requestIds.toList())
-                        } else {
-                            Outcome.Body(response.body()!!.string(), requestIds.toList())
-                        }
+                    // The off's own confirmed answer is a 200 whose body parses as the server's
+                    // new state; anything else (a bare 204 included) leaves the pending off set.
+                    response.code() == 200 ->
+                        return Outcome.Body(response.body()!!.string(), requestIds.toList())
 
                     response.code() in 500..599 && attempt < MAX_ATTEMPTS -> {
                         lastStatus = response.code()
@@ -384,7 +379,7 @@ class VoiceSharingAccountOperations(
                         return Outcome.Rejected(requestIds.toList())
                     }
 
-                    e.code() == 409 && expectedStatus == 200 -> return Outcome.Rejected(requestIds.toList())
+                    e.code() == 409 -> return Outcome.Rejected(requestIds.toList())
 
                     e.code() in 500..599 && attempt < MAX_ATTEMPTS -> {
                         lastStatus = e.code()

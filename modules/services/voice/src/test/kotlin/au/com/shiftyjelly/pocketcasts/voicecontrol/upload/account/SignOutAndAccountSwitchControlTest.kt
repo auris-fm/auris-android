@@ -226,7 +226,7 @@ class SignOutAndAccountSwitchControlTest {
         val server = MockWebServer().apply { start() }
         server.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
         val store = SavedSharingChoiceStore(InMemoryChoicePersistence())
-        // The flag exists BEFORE the start, as after a restart that never got its 204.
+        // The flag exists BEFORE the start, as after a restart that was never confirmed.
         assertTrue(store.recordPendingOff(account))
         val startup = startupFor(server, store)
 

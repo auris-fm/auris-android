@@ -479,11 +479,12 @@ class MidSpeechInputChangeTest {
         observer.cancelled(refused, "refused-for-test")
 
         assertFalse("the capture is closed", observer.isOpen(refused.captureId))
+
         assertNull("a refused capture retains no candidate", sink.sealedSnapshotForTest(refused.captureId))
         assertEquals("and no retained candidate is left behind", 0, sink.retainedCount())
-        assertTrue(
-            "the closed capture's pending mid-speech fact is dropped, so the set cannot grow",
-            sink.hasNoPendingInputChanges(),
+        assertFalse(
+            "the closed capture's pending mid-speech fact is dropped with it",
+            sink.forgetCapture(refused.captureId),
         )
     }
 

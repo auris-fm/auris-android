@@ -837,9 +837,6 @@ open class ContributionRetentionSink(
      */
     internal fun forgetCapture(captureId: UUID): Boolean = synchronized(lock) { midSpeechInputChanges.remove(captureId) }
 
-    /** True when no pending fact is held: after every capture has closed, the set is empty. */
-    internal fun hasNoPendingInputChanges(): Boolean = synchronized(lock) { midSpeechInputChanges.isEmpty() }
-
 
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false

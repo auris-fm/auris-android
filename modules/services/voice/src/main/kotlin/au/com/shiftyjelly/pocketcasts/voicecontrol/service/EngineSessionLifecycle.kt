@@ -156,6 +156,9 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var liveOrStarting = false
 
+    /** Main-confined like the channel; read for the count above. */
+    private val queuedEvents = java.util.concurrent.atomic.AtomicInteger(0)
+
     @Volatile
     private var currentSessionId = 0
 
@@ -173,6 +176,7 @@ internal class EngineSessionLifecycle(
         // ONE admission boundary: after close, trySend fails and the caller settles false.
         val result = channel.trySend(event)
         if (result.isFailure) return false
+        queuedEvents.incrementAndGet()
         if (scheduler.isOnMain()) {
             // A Main poster drains inline; a nested post inside a running drain is picked up by
             // its loop (tryReceive until empty), so there is no lost wakeup.
@@ -191,6 +195,7 @@ internal class EngineSessionLifecycle(
         try {
             while (true) {
                 val event = channel.tryReceive().getOrNull() ?: break
+                queuedEvents.decrementAndGet()
                 try {
                     process(event)
                 } catch (t: Throwable) {
@@ -377,6 +382,9 @@ internal class EngineSessionLifecycle(
         channel.close()
         drain()
     }
+
+    /** Depth of the event queue: posted minus drained. Non-experimental mirror of the channel. */
+    internal val queuedEventCount: Int get() = queuedEvents.get()
 
     /** Whether a session exists and is Starting or Live — the @Volatile mirror for off-Main readers. */
     val startedOrStarting: Boolean

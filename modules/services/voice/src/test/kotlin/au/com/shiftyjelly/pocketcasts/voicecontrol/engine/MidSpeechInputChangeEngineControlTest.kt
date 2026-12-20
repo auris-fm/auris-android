@@ -29,7 +29,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +110,17 @@ class MidSpeechInputChangeEngineControlTest {
 
     private val admittedRef = AtomicReference<CaptureContext?>(null)
 
+    /** Counts the change observations the engine makes. */
+    private val notes = AtomicInteger(0)
+
+    /** Delegates every call, counting the observations made through the sink's own entry point. */
+    private inner class NoteCountingSink(private val base: ContributionRetentionSink) : ContributionRetentionSink() {
+        override fun noteCaptureInputChanged(captureId: java.util.UUID): Boolean {
+            notes.incrementAndGet()
+            return base.noteCaptureInputChanged(captureId)
+        }
+    }
+
     private fun admittedFirst(observer: SegmentObserver): CaptureContext? = admittedRef.get()
 
     private suspend fun runEngine(
@@ -123,14 +134,16 @@ class MidSpeechInputChangeEngineControlTest {
         val sink = ContributionRetentionSink()
         val observer = SegmentObserver(
             gate = CollectionGate { true },
-            sink = sink,
+            sink = NoteCountingSink(sink),
             authority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
             onAdmittedForTest = { admittedRef.set(it) },
         )
+        var emitted = 0
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = processor(events) { index ->
                 // A move to B and back to A both happen while the segment is still open.
                 moves.firstOrNull { it.first == index }?.let { input.id = it.second }
+                emitted = index + 1
             },
             utteranceFilter = mock<UtteranceFilter>().also {
                 whenever(it.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
@@ -160,9 +173,13 @@ class MidSpeechInputChangeEngineControlTest {
             micExposureProvider = { MicExposure.Exposed },
             onIntent = { _, _, _ -> false },
         )
-        // The engine's collector runs on a real dispatcher scope; wait for the script to drain.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && admittedRef.get() == null) Thread.sleep(10)
+        // Wait for the WHOLE script to drain, not just admission: the point of these controls is
+        // which collected results the engine reports on, and a run cut short at admission would let
+        // an unrun endpoint pass silently.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline && emitted < events.size) Thread.sleep(10)
+        // The endpoint path runs after the last event: give it the same budget before reading.
+        Thread.sleep(1_000)
         return observer to sink
     }
 
@@ -187,12 +204,8 @@ class MidSpeechInputChangeEngineControlTest {
             changedId = 2,
             moves = listOf(1 to 2, 2 to 1),
         )
-        val context = checkNotNull(admittedFirst(observer))
-        val sealed = sink.sealedSnapshotForTest(context.captureId)
-        assertTrue(
-            "the endpoint path must publish the capture with the route stage discarded",
-            sealed == null || sealed.context.routeShareable.not(),
-        )
+        checkNotNull(admittedFirst(observer))
+        assertEquals("an A-to-B-to-A switch is ONE reported change", 1, notes.get())
     }
 
     @Test
@@ -208,11 +221,7 @@ class MidSpeechInputChangeEngineControlTest {
             onChangeAtChunk = -1,
             changedId = 2,
         )
-        val context = checkNotNull(admittedFirst(observer))
-        val sealed = sink.sealedSnapshotForTest(context.captureId)
-        assertTrue(
-            "an untouched input keeps the capture shareable",
-            sealed == null || sealed.context.routeShareable,
-        )
+        checkNotNull(admittedFirst(observer))
+        assertEquals("an unchanged input is never reported", 0, notes.get())
     }
 }

@@ -78,10 +78,12 @@ class RecordingPublisherTest {
         private val held = java.util.concurrent.atomic.AtomicBoolean(true)
         private val checks = java.util.concurrent.atomic.AtomicInteger()
         override fun keptToday(account: String): Int {
-            // The SECOND check is the racing publisher's; counted so the test can hold the release
-            // until that check has READ the un-charged count.
+            // The SECOND check is the racing publisher's; the signal fires only after the value
+            // has been read, so the released first worker cannot charge in between the read and
+            // the signal on an unserialized mutant.
+            val count = inner.keptToday(account)
             if (checks.incrementAndGet() == 2) secondCheckDone.countDown()
-            return inner.keptToday(account)
+            return count
         }
         override fun recordKeep(account: String) {
             if (held.compareAndSet(true, false)) {

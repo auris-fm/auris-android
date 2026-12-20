@@ -48,6 +48,8 @@ import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import androidx.core.os.HandlerCompat
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -463,20 +465,6 @@ class VoiceControlModeObserverAvailabilityTest {
         field.set(target, value)
     }
 
-    /** Runs the shutdown and its assertion as a single Main-looper task. */
-    private fun assertShutdownOnMain(
-        engineStart: EngineSessionLifecycle,
-        harness: Harness,
-        failure: java.util.concurrent.atomic.AtomicReference<Throwable?>,
-    ) {
-        try {
-            engineStart.shutdown() // admission closes, queue drains, stop applies
-            assertFalse("shutdown must end the session", harness.engineStarted())
-        } catch (t: Throwable) {
-            failure.set(t)
-        }
-    }
-
     private suspend fun awaitState(
         what: String,
         probe: () -> String = { "" },
@@ -811,52 +799,63 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `shutdown through the real wiring stops cleanly and refuses later starts`() = runBlocking {
-        setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
-        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
-        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // Main must be ONE thing for this row: the lifecycle reads looper identity for "is this
+        // Main", then hands off-Main drains to Dispatchers.Main. Binding the dispatcher to the same
+        // looper from before the harness exists makes every path land on that single thread, so the
+        // actor cannot drain concurrently with the shutdown below.
+        val mainLooper = Looper.getMainLooper()
+        Dispatchers.setMain(android.os.Handler(mainLooper).asCoroutineDispatcher())
         try {
-            harness.awaitObserverInstalled()
-            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
-            val attachesBefore = harness.hardware.attachCount
+            setAirPodsConnected()
+            val modelsReady = ModelsReadyCondition(isReady = false)
+            val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+            val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+            val harness = startService(modelsReady, otherAppRule, foregroundRule)
+            try {
+                harness.awaitObserverInstalled()
+                awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
+                val attachesBefore = harness.hardware.attachCount
 
-            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            // The lifecycle's actor is Main-confined, and "Main" here is the Robolectric looper —
-            // not the coroutine dispatcher, which is only how posted work is scheduled. Run
-            // shutdown on that looper and assert without yielding it: the actor cannot be draining
-            // elsewhere, so shutdown's own inline drain is the only one that can run, and it
-            // finishes before the assertion. The assertion stays immediate, so a shutdown that
-            // stops draining still fails here.
-            // ONE task on the real Main looper: shutdown and the assertion run inside the same
-            // turn, with no pump between them, so the actor cannot be draining concurrently and
-            // shutdown's own inline drain is the one that applies the stop.
-            val mainLooper = Looper.getMainLooper()
-            val result = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
-            mainLooper.run {
-                shadowOf(this).runToEndOfTasks()
-                android.os.Handler(this).post { assertShutdownOnMain(engineStart, harness, result) }
-                shadowOf(this).runToEndOfTasks()
+                val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
+                var assertionsRan = 0
+                shadowOf(mainLooper).idle()
+                android.os.Handler(mainLooper).post {
+                    // The assertion runs on the looper, in the same turn as the shutdown, so the
+                    // stop is already applied when it reads. Counted, so a task that never ran
+                    // cannot be mistaken for a passing one.
+                    engineStart.shutdown() // admission closes, queue drains, stop applies
+                    assertFalse("shutdown must end the session", harness.engineStarted())
+                    assertionsRan++
+                }
+                // Pump in steps until the posted task has run: the bound dispatcher queues each
+                // drain on this looper, so nothing else can execute it.
+                repeat(200) {
+                    if (assertionsRan == 0) {
+                        shadowOf(mainLooper).idle()
+                        Thread.sleep(5)
+                    }
+                }
+                assertEquals("the shutdown assertion must have run", 1, assertionsRan)
+                // The harness teardown needs the free-running dispatcher back: the bound one
+                // serialises every drain behind this test thread, which is right for the shutdown
+                // and wrong for stop().
+                Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+
+                assertEquals(
+                    "shutdown must not arm a restart (no runtime-death accounting)",
+                    attachesBefore,
+                    harness.hardware.attachCount,
+                )
+                // A start post after shutdown: refused at the closed channel, no hang.
+                assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
+            } finally {
+                harness.stop()
             }
-            result.get()?.let { throw it }
-
-            assertEquals(
-                "shutdown must not arm a restart (no runtime-death accounting)",
-                attachesBefore,
-                harness.hardware.attachCount,
-            )
-            // A start post after shutdown: refused at the closed channel, no hang.
-            assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
         } finally {
-            harness.stop()
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         }
     }
 
-    /**
-     * SERVICE PATH (late callback): a predecessor's termination callback arrives AFTER a
-     * replacement start is live. The session-identity gate makes it a no-op by construction —
-     * no double budget spend, no extra withheld log, no second restart.
-     */
     @Test
     fun `a late predecessor termination callback after a replacement starts is a no-op`() = runBlocking {
         setAirPodsConnected()

@@ -48,7 +48,6 @@ import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import androidx.core.os.HandlerCompat
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -799,60 +798,49 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `shutdown through the real wiring stops cleanly and refuses later starts`() = runBlocking {
-        // Main must be ONE thing for this row: the lifecycle reads looper identity for "is this
-        // Main", then hands off-Main drains to Dispatchers.Main. Binding the dispatcher to the same
-        // looper from before the harness exists makes every path land on that single thread, so the
-        // actor cannot drain concurrently with the shutdown below.
+        // Main must be ONE thread for this row: the lifecycle reads the platform looper for "is
+        // this Main" and hands off-Main drains to Dispatchers.Main. Binding the dispatcher to that
+        // same looper before the harness exists makes both the same thread, so the actor cannot
+        // drain concurrently with the shutdown below.
         val mainLooper = Looper.getMainLooper()
         Dispatchers.setMain(android.os.Handler(mainLooper).asCoroutineDispatcher())
+        var harness: Harness? = null
         try {
             setAirPodsConnected()
             val modelsReady = ModelsReadyCondition(isReady = false)
             val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
             val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
-            val harness = startService(modelsReady, otherAppRule, foregroundRule)
-            try {
-                harness.awaitObserverInstalled()
-                awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
-                val attachesBefore = harness.hardware.attachCount
+            harness = startService(modelsReady, otherAppRule, foregroundRule)
+            val running = harness
+            running.awaitObserverInstalled()
+            awaitState("capture up", probe = { running.wedgeState() }) { running.hardware.attachCount >= 1 }
+            val attachesBefore = running.hardware.attachCount
 
-                val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-                var assertionsRan = 0
-                shadowOf(mainLooper).idle()
-                android.os.Handler(mainLooper).post {
-                    // The assertion runs on the looper, in the same turn as the shutdown, so the
-                    // stop is already applied when it reads. Counted, so a task that never ran
-                    // cannot be mistaken for a passing one.
-                    engineStart.shutdown() // admission closes, queue drains, stop applies
-                    assertFalse("shutdown must end the session", harness.engineStarted())
-                    assertionsRan++
-                }
-                // Pump in steps until the posted task has run: the bound dispatcher queues each
-                // drain on this looper, so nothing else can execute it.
-                repeat(200) {
-                    if (assertionsRan == 0) {
-                        shadowOf(mainLooper).idle()
-                        Thread.sleep(5)
-                    }
-                }
-                assertEquals("the shutdown assertion must have run", 1, assertionsRan)
-                // The harness teardown needs the free-running dispatcher back: the bound one
-                // serialises every drain behind this test thread, which is right for the shutdown
-                // and wrong for stop().
-                Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-
-                assertEquals(
-                    "shutdown must not arm a restart (no runtime-death accounting)",
-                    attachesBefore,
-                    harness.hardware.attachCount,
-                )
-                // A start post after shutdown: refused at the closed channel, no hang.
-                assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
-            } finally {
-                harness.stop()
+            val engineStart = getField(running.service, "engineStart") as EngineSessionLifecycle
+            var assertionsRan = 0
+            // ONE task on the Main looper carries both the shutdown and the assertion, so the stop
+            // is already applied when it reads. Counted, so a task that never ran cannot be
+            // mistaken for a passing one.
+            android.os.Handler(mainLooper).post {
+                engineStart.shutdown() // admission closes, queue drains, stop applies
+                assertFalse("shutdown must end the session", running.engineStarted())
+                assertionsRan++
             }
+            shadowOf(mainLooper).idle()
+            assertEquals("the shutdown assertion must have run", 1, assertionsRan)
+
+            assertEquals(
+                "shutdown must not arm a restart (no runtime-death accounting)",
+                attachesBefore,
+                running.hardware.attachCount,
+            )
+            // A start post after shutdown: refused at the closed channel, no hang.
+            assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
         } finally {
+            // Order matters: the harness teardown needs a free-running dispatcher, and an assertion
+            // failure must not be masked by a teardown that then times out waiting for one.
             Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            harness?.stop()
         }
     }
 

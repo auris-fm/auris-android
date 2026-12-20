@@ -463,13 +463,20 @@ class VoiceControlModeObserverAvailabilityTest {
         field.set(target, value)
     }
 
-    /** Waits until the lifecycle has no queued event left (its drain may be a launched task). */
-    private suspend fun awaitEventsDrained(engineStart: EngineSessionLifecycle) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            if (engineStart.queuedEventCount == 0) return
-            kotlinx.coroutines.yield()
-            Thread.sleep(1)
+    /**
+     * Runs [block] with Main bound to a single thread. The lifecycle's actor is Main-confined, so
+     * one thread makes its drain and the caller's own work mutually exclusive without any waiting.
+     * Restored afterwards for the rows that need the virtual-time dispatcher.
+     */
+    private fun withSingleThreadedMain(block: () -> Unit) {
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        Dispatchers.setMain(executor.asCoroutineDispatcher())
+        try {
+            block()
+        } finally {
+            executor.shutdown()
+            executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         }
     }
 
@@ -818,15 +825,16 @@ class VoiceControlModeObserverAvailabilityTest {
             val attachesBefore = harness.hardware.attachCount
 
             val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            // The lifecycle drains events on Main, and its own drain may be launched rather than
-            // inline. Main here is an unconfined test dispatcher, so a launch can also run on the
-            // caller's thread: shutdown() then returns while that drain is still active, leaving
-            // Stop queued and making this assertion read a race the serialised fixture does not
-            // have. Wait for the lifecycle's own queue to empty, then assert — the assertion stays
-            // immediate so a shutdown that stops draining early still fails here.
-            engineStart.shutdown() // admission closes, queue drains, stop applies
-            awaitEventsDrained(engineStart)
-            assertFalse("shutdown must end the session", harness.engineStarted())
+            // The lifecycle's actor is Main-confined, and an unconfined test dispatcher can run a
+            // posted drain on the posting thread — shutdown then returns while that drain is still
+            // active, leaving Stop queued and making this assertion read a race the fixture does not
+            // have. This row runs Main as ONE thread while it drives shutdown: the actor's work and
+            // this call are serialised by construction, the assertion stays immediate, and a
+            // shutdown that stops draining still fails here.
+            withSingleThreadedMain {
+                engineStart.shutdown() // admission closes, queue drains, stop applies
+                assertFalse("shutdown must end the session", harness.engineStarted())
+            }
 
             assertEquals(
                 "shutdown must not arm a restart (no runtime-death accounting)",

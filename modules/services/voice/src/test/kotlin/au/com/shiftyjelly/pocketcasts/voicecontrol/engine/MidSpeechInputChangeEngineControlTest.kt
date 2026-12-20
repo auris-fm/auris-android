@@ -18,6 +18,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CompletionHandoff
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef
@@ -25,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.Contributi
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ObserverHandoffScope
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObservation
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.test.runCurrent
@@ -113,11 +115,23 @@ class MidSpeechInputChangeEngineControlTest {
     /** Counts the change observations the engine makes. */
     private val notes = AtomicInteger(0)
 
-    /** Delegates every call, counting the observations made through the sink's own entry point. */
+    /** Completed by the sink when the endpoint path publishes, whatever it decides. */
+    private lateinit var completedSignal: kotlinx.coroutines.CompletableDeferred<Unit>
+
+    /**
+     * Counts the observations the engine makes through the sink's own entry point, and reports the
+     * publisher's completion: the endpoint path has finished, so the assertion needs no waiting.
+     */
     private inner class NoteCountingSink(private val base: ContributionRetentionSink) : ContributionRetentionSink() {
         override fun noteCaptureInputChanged(captureId: java.util.UUID): Boolean {
             notes.incrementAndGet()
             return base.noteCaptureInputChanged(captureId)
+        }
+
+        override fun completed(observation: SegmentObservation.Completed): Boolean {
+            val adopted = base.completed(observation)
+            completedSignal.complete(Unit)
+            return adopted
         }
     }
 
@@ -129,21 +143,32 @@ class MidSpeechInputChangeEngineControlTest {
         onChangeAtChunk: Int,
         changedId: Int,
         moves: List<Pair<Int, Int>> = emptyList(),
-    ): Pair<SegmentObserver, ContributionRetentionSink> {
+    ): ContributionRetentionSink = kotlinx.coroutines.coroutineScope {
         admittedRef.set(null)
+        notes.set(0)
+        completedSignal = kotlinx.coroutines.CompletableDeferred()
         val sink = ContributionRetentionSink()
         val observer = SegmentObserver(
             gate = CollectionGate { true },
             sink = NoteCountingSink(sink),
             authority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
+            issueAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.IssuedAuthority("a@b.c", "epoch-1", "disclosure-1") },
+            // The production-shaped handoff: the observer completes under its own ownership, so the
+            // endpoint path reaches the sink the way it does in the app.
+            handoff = CompletionHandoff { context, onset, end, wake, provider, scope, live, measurement ->
+                scope.completeUnderOwner(context, onset, end, wake, provider, admit = true, liveGateAllowed = live, wakeMeasurement = measurement)
+            },
             onAdmittedForTest = { admittedRef.set(it) },
         )
-        var emitted = 0
+        // Completed once the LAST scripted event has been handed to the engine. Awaiting this
+        // (rather than polling a loosely written flag) is what makes "the script ran to the end"
+        // a fact; the subsequent endpoint work is awaited below.
+        val scriptDone = kotlinx.coroutines.CompletableDeferred<Unit>()
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = processor(events) { index ->
                 // A move to B and back to A both happen while the segment is still open.
                 moves.firstOrNull { it.first == index }?.let { input.id = it.second }
-                emitted = index + 1
+                if (index == events.lastIndex) scriptDone.complete(Unit)
             },
             utteranceFilter = mock<UtteranceFilter>().also {
                 whenever(it.shouldProcessReference(any(), any(), any(), any(), anyOrNull())).thenReturn(true)
@@ -173,15 +198,23 @@ class MidSpeechInputChangeEngineControlTest {
             micExposureProvider = { MicExposure.Exposed },
             onIntent = { _, _, _ -> false },
         )
-        // Wait for the WHOLE script to drain, not just admission: the point of these controls is
-        // which collected results the engine reports on, and a run cut short at admission would let
-        // an unrun endpoint pass silently.
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline && emitted < events.size) Thread.sleep(10)
-        // The endpoint path runs after the last event: give it the same budget before reading.
-        Thread.sleep(1_000)
-        return observer to sink
+        try {
+            // REAL time: the engine's collector runs on Dispatchers.Default, so a virtual-time
+            // timeout would expire before that work was ever given a chance to run.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                kotlinx.coroutines.withTimeout(10_000) { scriptDone.await() }
+            }
+            // The endpoint path runs after the last event on the engine's own scope. Wait for the
+            // publisher to report it, so the assertion reads a settled result rather than a guess.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                kotlinx.coroutines.withTimeout(10_000) { completedSignal.await() }
+            }
+        } finally {
+            engine.stop()
+        }
+        sink
     }
+
 
     private val speechFrame = PcmAudioFrame(ShortArray(320) { 16000 }, 16000)
     private val silentFrame = PcmAudioFrame(ShortArray(320) { 0 }, 16000)
@@ -191,7 +224,7 @@ class MidSpeechInputChangeEngineControlTest {
     @Test
     fun `an input that changes away and back during the segment is reported by the engine`() = runTest {
         val input = ScriptedInput(id = 1)
-        val (observer, sink) = runEngine(
+        val sink = runEngine(
             events = listOf(
                 VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -204,14 +237,14 @@ class MidSpeechInputChangeEngineControlTest {
             changedId = 2,
             moves = listOf(1 to 2, 2 to 1),
         )
-        checkNotNull(admittedFirst(observer))
+        checkNotNull(admittedRef.get())
         assertEquals("an A-to-B-to-A switch is ONE reported change", 1, notes.get())
     }
 
     @Test
     fun `an input that never leaves keeps the capture untouched`() = runTest {
         val input = ScriptedInput(id = 1)
-        val (observer, sink) = runEngine(
+        val sink = runEngine(
             events = listOf(
                 VoiceSegmenterResult.SpeechStarted(0L),
                 VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -221,7 +254,7 @@ class MidSpeechInputChangeEngineControlTest {
             onChangeAtChunk = -1,
             changedId = 2,
         )
-        checkNotNull(admittedFirst(observer))
+        checkNotNull(admittedRef.get())
         assertEquals("an unchanged input is never reported", 0, notes.get())
     }
 }

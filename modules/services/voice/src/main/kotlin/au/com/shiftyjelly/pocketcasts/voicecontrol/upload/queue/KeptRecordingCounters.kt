@@ -11,9 +11,9 @@ import javax.inject.Singleton
 
 /**
  * The one counter the queue keeps (the wake-only sharing rules): at most [RecordingPublisher.DAILY_KEEP_LIMIT]
- * recordings kept per account per device-local day. Exactly three stored values — the account,
- * the day, the count — and the count reads as zero whenever either the day or the account
- * differs, so no other account inherits a count and no per-day keys pile up.
+ * recordings kept per account per device-local day. Each account carries its own day and count,
+ * so one account's keeps are never lost because another kept a recording after it — and a count
+ * reads as zero whenever its own day differs, so no per-day keys pile up.
  *
  * It lives in the same settings store as the sharing choice, so it dies with the app's data
  * like every other collection fact.
@@ -36,24 +36,24 @@ class SharedPreferencesKeptCounters(
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     override fun keptToday(account: String): Int {
-        if (prefs.getString(ACCOUNT_KEY, null) != account) return 0
-        if (prefs.getString(DATE_KEY, null) != today().toString()) return 0
-        return prefs.getInt(COUNT_KEY, 0)
+        if (prefs.getString(dateKey(account), null) != today().toString()) return 0
+        return prefs.getInt(countKey(account), 0)
     }
 
     override fun recordKeep(account: String) {
         prefs.edit()
-            .putString(ACCOUNT_KEY, account)
-            .putString(DATE_KEY, today().toString())
-            .putInt(COUNT_KEY, keptToday(account) + 1)
+            .putString(dateKey(account), today().toString())
+            .putInt(countKey(account), keptToday(account) + 1)
             .apply()
     }
 
+    private fun dateKey(account: String) = "$DATE_KEY_PREFIX${account.hashCode()}"
+    private fun countKey(account: String) = "$COUNT_KEY_PREFIX${account.hashCode()}"
+
     companion object {
         const val PREFS = "voice_sharing_choice"
-        const val ACCOUNT_KEY = "kept_account"
-        const val DATE_KEY = "kept_date"
-        const val COUNT_KEY = "kept_count"
+        const val DATE_KEY_PREFIX = "kept_date_"
+        const val COUNT_KEY_PREFIX = "kept_count_"
     }
 }
 

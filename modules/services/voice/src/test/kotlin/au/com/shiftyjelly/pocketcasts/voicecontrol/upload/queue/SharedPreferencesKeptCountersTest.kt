@@ -48,6 +48,15 @@ class SharedPreferencesKeptCountersTest {
     }
 
     @Test
+    fun `one account keeps survive another account keeping in between`() {
+        val c = counters("2026-12-16")
+        repeat(20) { c.recordKeep(account) }
+        c.recordKeep("other@b.c")
+        assertEquals("the count is per account, not one shared slot", 20, c.keptToday(account))
+        assertEquals(1, c.keptToday("other@b.c"))
+    }
+
+    @Test
     fun `the twentieth keep is allowed and the twenty-first refused`() {
         val c = counters("2026-12-16")
         val limit = RecordingPublisher.DAILY_KEEP_LIMIT
@@ -62,17 +71,22 @@ class SharedPreferencesKeptCountersTest {
     }
 
     @Test
-    fun `the store holds exactly the three values - no per-day keys`() {
+    fun `one keep per account - no per-day keys`() {
         val c = counters("2026-12-16")
         c.recordKeep(account)
+        c.recordKeep("other@b.c")
         val prefs = ApplicationProvider.getApplicationContext<Application>()
             .getSharedPreferences(SharedPreferencesKeptCounters.PREFS, Context.MODE_PRIVATE)
         assertEquals(
-            setOf(SharedPreferencesKeptCounters.ACCOUNT_KEY, SharedPreferencesKeptCounters.DATE_KEY, SharedPreferencesKeptCounters.COUNT_KEY),
+            "two accounts, two days and two counts - never a key per day",
+            setOf(
+                SharedPreferencesKeptCounters.DATE_KEY_PREFIX + account.hashCode(),
+                SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + account.hashCode(),
+                SharedPreferencesKeptCounters.DATE_KEY_PREFIX + "other@b.c".hashCode(),
+                SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + "other@b.c".hashCode(),
+            ),
             prefs.all.keys,
         )
-        assertEquals(account, prefs.getString(SharedPreferencesKeptCounters.ACCOUNT_KEY, null))
-        assertEquals("2026-12-16", prefs.getString(SharedPreferencesKeptCounters.DATE_KEY, null))
-        assertEquals(1, prefs.getInt(SharedPreferencesKeptCounters.COUNT_KEY, -1))
+        assertEquals(1, prefs.getInt(SharedPreferencesKeptCounters.COUNT_KEY_PREFIX + account.hashCode(), -1))
     }
 }

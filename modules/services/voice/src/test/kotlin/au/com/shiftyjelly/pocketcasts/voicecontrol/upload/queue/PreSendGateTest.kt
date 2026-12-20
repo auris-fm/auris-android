@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +64,31 @@ class PreSendGateTest {
      * The user's current answer outranks anything already queued: turning sharing off must stop the
      * queue now, not at the next sign-in.
      */
+    @Test
+    fun `a recording over the audio bound is refused for deletion, not retried`() = runTest {
+        val dir = tmp.newFolder("legacy")
+        val metadata = File(dir, "metadata.json").apply { writeText("{}") }
+        val audio = File(dir, "audio.wav").apply { writeBytes(ByteArray(PlainRecordLimits.MAX_AUDIO_BYTES + 1)) }
+        val legacy = FolderQueue.Recording(
+            captureId = "legacy",
+            folder = dir,
+            metadata = metadata,
+            audio = audio,
+            publishedAtMs = now,
+        )
+
+        var deleted = 0
+        val uploader = RecordingUploader(
+            endpoint = "http://localhost:1",
+            client = okhttp3.OkHttpClient(),
+            authorization = { "token" },
+            deleteRefused = { deleted++ },
+        )
+
+        assertNull("an over-bound recording is not sent", uploader.send(legacy))
+        assertEquals("it is handed to the deletion path on the first pass", 1, deleted)
+    }
+
     @Test
     fun `sharing switched off stops a queued recording and it is deleted unsent`() = runTest {
         val (q, _) = queueWith()

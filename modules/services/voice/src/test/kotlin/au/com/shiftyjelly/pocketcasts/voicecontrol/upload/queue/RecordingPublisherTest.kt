@@ -65,6 +65,78 @@ class RecordingPublisherTest {
         )
     }
 
+    /**
+     * Charges through to the real fake, but holds the FIRST charge until released, so a second
+     * publisher runs its whole cycle while the first sits between its queue write and its charge.
+     */
+    private class HeldChargeCounters(
+        private val inner: FakeDailyKeptCounters,
+        private val chargeStarted: java.util.concurrent.CountDownLatch,
+        private val release: java.util.concurrent.CountDownLatch,
+    ) : KeptRecordingCounters {
+        private val held = java.util.concurrent.atomic.AtomicBoolean(true)
+        override fun keptToday(account: String): Int = inner.keptToday(account)
+        override fun recordKeep(account: String) {
+            if (held.compareAndSet(true, false)) {
+                chargeStarted.countDown()
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            inner.recordKeep(account)
+        }
+    }
+
+    @Test
+    fun `two publishers racing at nineteen keep only one more`() {
+        val inner = FakeDailyKeptCounters().apply { kept = 19 }
+        val chargeStarted = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val counters = HeldChargeCounters(inner, chargeStarted, release)
+        val q = FolderQueue(tmp.newFolder("q"))
+        val publisher = RecordingPublisher(q, { "8.20" }, { "12345" }, keptCounters = counters)
+
+        val firstKept = java.util.concurrent.atomic.AtomicBoolean(false)
+        val first = Thread {
+            firstKept.set(publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "first", "en-US"))))
+        }
+        first.start()
+        assertTrue("PREMISE: the first publisher reached its charge", chargeStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+
+        // The second publisher runs to completion while the first is stuck between write and charge.
+        val secondKept = java.util.concurrent.atomic.AtomicBoolean(false)
+        val second = Thread {
+            secondKept.set(publisher.publish(sealed(outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "second", "en-US"))))
+        }
+        second.start()
+        // It may finish (the old interleaving) or block on the serialized path; either way it is
+        // given a chance to reach its verdict before the first is allowed to charge.
+        second.join(3_000)
+
+        release.countDown()
+        first.join(10_000)
+        second.join(10_000)
+
+        assertFalse("the second keep at nineteen-plus-one must be refused", secondKept.get())
+        assertTrue("the first keep lands", firstKept.get())
+        assertEquals("one more clip is persisted", 1, q.count())
+        assertEquals("the count lands at the limit, not past it", 20, inner.kept)
+    }
+
+    @Test
+    fun `a failed queue write consumes no keep slot`() {
+        val counters = FakeDailyKeptCounters()
+        val q = FolderQueue(tmp.newFolder("q"))
+        val publisher = RecordingPublisher(q, { "8.20" }, { "12345" }, keptCounters = counters)
+        // A metadata payload over the wire bound fails the write after the eligibility checks.
+        val oversized = sealed(
+            outcome = CollectionOutcome.Recognized(UUID.randomUUID(), "x".repeat(PlainRecordLimits.MAX_METADATA_BYTES + 1), "en-US"),
+        )
+        assertFalse("an oversized record is not queued", publisher.publish(oversized))
+        assertEquals("a failed write never charges the counter", 0, counters.kept)
+
+        assertTrue("the slot is still available for a good recording", publisher.publish(sealed()))
+        assertEquals(1, counters.kept)
+    }
+
     private fun metadata(queue: FolderQueue): JSONObject {
         val rec = queue.recordings().single()
         return JSONObject(String(rec.metadata.readBytes()))

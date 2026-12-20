@@ -32,6 +32,14 @@ class RecordingPublisher(
     private val onPublished: () -> Unit = {},
 ) {
     /**
+     * Guards the final eligibility check, the queue write and the keep charge as ONE step. A
+     * capture expiring on the application timer and a capture completing on engine IO can both
+     * reach [publish] at once; read-then-charge-later lets both see nineteen kept and persist a
+     * twenty-first clip the disclosure rules out. Waking the uploader happens outside the lock.
+     */
+    private val publishLock = Any()
+
+    /**
      * Publish [sealed] to the queue. Returns false when it was dropped: full, failed to write, over
      * the bounds, or missing a field the record requires.
      *
@@ -60,9 +68,6 @@ class RecordingPublisher(
         val epoch = authority.enrollmentEpoch ?: return false
         val account = authority.accountName ?: return false
         if (epoch.isBlank() || account.isBlank()) return false
-        // The daily limit bounds the queue; the 21st keep of the day for THIS account is
-        // discarded, and no other account inherits its count.
-        if (keptCounters.keptToday(account) >= DAILY_KEEP_LIMIT) return false
 
         // The server refuses any rate but 16 kHz, and a refusal means the recording is deleted.
         // The capture pipeline is 16 kHz mono; a capture that somehow is not cannot be described
@@ -96,21 +101,24 @@ class RecordingPublisher(
             links = emptyMap(),
         )
 
-        val queued = runCatching {
-            val metadata = record.encodedBytes()
-            if (metadata.size > PlainRecord.MAX_METADATA_BYTES) return@runCatching false
-            queue.publish(
-                captureId = sealed.captureId.toString(),
-                audioWriter = { file -> writeWav(file, speech, sampleRate) },
-                metadataBytes = metadata,
-            ) != null
-        }.getOrDefault(false)
+        // The daily limit bounds the queue; the 21st keep of the day for THIS account is
+        // discarded, and no other account inherits its count. The check, the queue write and the
+        // charge are one serialized step: no interleaving can carry both publishers past nineteen.
+        val queued = synchronized(publishLock) {
+            if (keptCounters.keptToday(account) >= DAILY_KEEP_LIMIT) return false
+            runCatching {
+                val metadata = record.encodedBytes()
+                if (metadata.size > PlainRecord.MAX_METADATA_BYTES) return@runCatching false
+                queue.publish(
+                    captureId = sealed.captureId.toString(),
+                    audioWriter = { file -> writeWav(file, speech, sampleRate) },
+                    metadataBytes = metadata,
+                ) != null
+            }.getOrDefault(false).also { if (it) keptCounters.recordKeep(account) }
+        }
         // THE PUBLISH WAKE: new work exists, so the
         // uploader drains now instead of waiting for the next poll — there is no next poll.
         if (queued) onPublished()
-        // A queued recording is a kept recording: it charges today's count. A drop above never
-        // reaches this line, so discards are never counted as keeps.
-        if (queued) keptCounters.recordKeep(account)
         return queued
     }
 

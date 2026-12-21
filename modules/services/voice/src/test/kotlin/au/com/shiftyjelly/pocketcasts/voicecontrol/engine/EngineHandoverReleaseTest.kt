@@ -370,7 +370,6 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-
     /** THE EMPTY BINDING IS NO CAPTURE, on the path that would otherwise leak: a capture the
      *  segmenter rejects ends both ways — through its own `captureEnded(seq)` and again at
      *  service stop. The "no capture" seq must answer NOT retained against an empty binding,

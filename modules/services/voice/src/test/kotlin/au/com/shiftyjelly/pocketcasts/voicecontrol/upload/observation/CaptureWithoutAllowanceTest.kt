@@ -83,7 +83,7 @@ class CaptureWithoutAllowanceTest {
         // no no_backup/voice_allowance directory exists in this test at all.
         val (observer, sink) = observer()
 
-        val admission = observer.speechStartedAdmitting(1L, "Headset", 8)
+        val admission = observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8)
         assertNotNull("a fresh install must capture", admission)
 
         // And the admission reaches the REAL sink rather than a permissive stub.
@@ -103,7 +103,7 @@ class CaptureWithoutAllowanceTest {
         assertEquals(
             "removing the allowance must not remove the consent gate",
             null,
-            observer.speechStartedAdmitting(1L, "Headset", 8),
+            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8),
         )
     }
 
@@ -116,7 +116,7 @@ class CaptureWithoutAllowanceTest {
         assertEquals(
             "removing the allowance must not remove the revocation gate",
             null,
-            observer.speechStartedAdmitting(1L, "Headset", 8),
+            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8),
         )
     }
 }

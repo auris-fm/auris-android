@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,7 +31,9 @@ class EnrollmentDisclosureTest {
     private fun stringResource(name: String): String {
         val text = stringsXml().readText()
         val match = Regex("""<string name="$name">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL).find(text)
-        return checkNotNull(match) { "missing string resource $name" }.groupValues[1]
+        // Android's resource escapes (a literal apostrophe) resolve before the copy is rendered;
+        // the disclosed text is the RESOLVED string, so compare against the same.
+        return checkNotNull(match) { "missing string resource $name" }.groupValues[1].replace("\\'", "'")
     }
 
     @Test
@@ -66,14 +69,28 @@ class EnrollmentDisclosureTest {
     }
 
     @Test
-    fun `the disclosure states withdrawal does not delete and deletion is separate`() {
+    fun `the disclosure states the v2 bounds and the consent care points`() {
+        // The Voice Sharing v2 wording: the bounds, what a recording may contain, the microphone
+        // kinds, the tell-everyone care point, and that turning sharing off deletes.
         val rendered = (
             stringResource("voice_sharing_disclosure_supporting") + " " +
                 stringResource("voice_sharing_disclosure_detail")
             ).lowercase()
-        assertTrue(rendered.contains("withdraw"))
-        assertTrue(rendered.contains("one year"))
-        assertTrue(rendered.contains("does not delete"))
+        assertTrue(rendered.contains("5 seconds"))
+        assertTrue(rendered.contains("20 times a day"))
+        assertTrue(rendered.contains("nearby voices or podcast audio"))
+        assertTrue(rendered.contains("external microphone"))
+        assertFalse("the car wording is gone", rendered.contains("car mic"))
+        assertTrue(rendered.contains("tell everyone"))
+        assertTrue(rendered.contains("keep sharing off"))
+        assertTrue(rendered.contains("turning sharing off deletes them"))
+    }
+
+    @Test
+    fun `the shipped disclosure version is v2`() {
+        // The v2 copy moved with its consent version, so the pair must move together in one
+        // commit; this control pins the version.
+        assertEquals("voice-sharing-v2", EnrollmentDisclosure.VERSION)
     }
 
     @Test

@@ -86,6 +86,8 @@ class VoiceControlServiceAcquisitionTest {
 
         override fun deviceType(deviceId: Int): Int? = null
 
+            override fun hasUsbOutput(): Boolean = false
+
         override fun openInputStream() = -1
 
         override fun startInputStream() = false

@@ -34,11 +34,13 @@ class SharedPreferencesChoicePersistence(
         val parsed = SharingChoiceState.entries.firstOrNull { it.name == state } ?: return null
         val epoch = field(FIELD_EPOCH)?.takeIf { it != ABSENT }
         val disclosure = field(FIELD_DISCLOSURE)?.takeIf { it != ABSENT }
+        val pendingOff = snapshot[key(account, FIELD_PENDING_OFF)] == PENDING
         return SavedSharingChoice(
             account = account,
             state = parsed,
             epoch = epoch,
             acceptedDisclosureVersion = disclosure,
+            pendingOff = pendingOff,
         )
     }
 
@@ -52,8 +54,13 @@ class SharedPreferencesChoicePersistence(
             editor.remove(key(choice.account, FIELD_EPOCH))
                 .remove(key(choice.account, FIELD_DISCLOSURE))
         }
+        if (choice.pendingOff) {
+            editor.putString(key(choice.account, FIELD_PENDING_OFF), PENDING)
+        } else {
+            editor.remove(key(choice.account, FIELD_PENDING_OFF))
+        }
         // A failed commit is NOT logged here: the account API logs it once on the record path
-        // (reviewer nit ddf08a2cc7-c). This store is silent.
+        // . This store is silent.
         return editor.commit()
     }
 
@@ -64,6 +71,8 @@ class SharedPreferencesChoicePersistence(
         const val FIELD_STATE = "state"
         const val FIELD_EPOCH = "epoch"
         const val FIELD_DISCLOSURE = "disclosure_version"
+        const val FIELD_PENDING_OFF = "pending_off"
+        const val PENDING = "pending"
         const val ABSENT = "-"
         const val TAG = "VoiceSharingChoice"
     }

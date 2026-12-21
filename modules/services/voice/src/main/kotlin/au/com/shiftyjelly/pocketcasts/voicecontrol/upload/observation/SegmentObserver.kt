@@ -72,6 +72,18 @@ class SegmentObserver(
         (sink as? ContributionRetentionSink)?.noteAsrInvocation(context.captureId, ref)
     }
 
+    /**
+     * The selected capture input changed while this segment was being spoken. The sink flags the
+     * open capture, and its publication snapshot reads the sharing route stage as discarded: the
+     * Voice Sharing spec keeps a segment only when the input did not change mid-speech.
+     */
+    fun noteCaptureInputChanged(context: CaptureContext): Boolean {
+        // A note is a mid-speech fact: it applies only while this capture is still open for
+        // collection. After the terminal it is a late observation, refused like any other.
+        if (!isOpen(context.captureId)) return false
+        return (sink as? ContributionRetentionSink)?.noteCaptureInputChanged(context.captureId) == true
+    }
+
     /** P1: identity of the router ACTUALLY invoked — loading a model is not routing. */
     fun noteRouterInvocation(
         context: CaptureContext,
@@ -117,6 +129,7 @@ class SegmentObserver(
     fun speechStartedAdmitting(
         captureSession: Long,
         routeClass: String,
+        routeShareable: Boolean = false,
         producerSize: Int,
         asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef =
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
@@ -135,39 +148,41 @@ class SegmentObserver(
             Timber.i("voice-capture admission: declined (gate-off reason=%s)", reason)
             return null
         }
-        // NO ALLOWANCE STEP HERE (core c74d7e30). Capture used to consult a prepaid allowance token
+        // NO ALLOWANCE STEP HERE (the sharing-admission rules). Capture used to consult a prepaid allowance token
         // and fail closed when it was absent; that reserve-before-capture rule is removed, and the
         // daily limit is metered server-side at acceptance instead. Admission is now gated only by
         // consent/policy (above) and the compiled per-clip ceiling (below).
-        return speechStartedAdmittingLocked(captureSession, routeClass, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
+        return speechStartedAdmittingLocked(captureSession, routeClass, routeShareable, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
             onAdmittedForTest?.invoke(it)
             Timber.i("voice-capture admission: accepted capture=%s", it.captureId)
             AdmissionHandle(it, admissionToken, ContributionCeilings.MAX_CLIP_BYTES, ContributionCeilings.MAX_METADATA_BYTES)
         }
     }
 
-    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
+    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, routeShareable: Boolean, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
         val context = CaptureContext(
             UUID.randomUUID(),
             captureSession,
             routeClass,
+            routeShareable,
             issued,
             asrModel,
             // THE REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2), supplied by the
             // invocation call site that reads the live grace signal synchronously.
             wakeRequired = wakeRequired,
         )
-        // INVALID SIZES refuse before any arithmetic or admission (reviewer fde5349e): a negative
+        // INVALID SIZES refuse before any arithmetic or admission (the frozen-metadata-binding rule): a negative
         // producer size would create a negative open charge and REDUCE the sink budget reservation.
         // ZERO stays legal: the empty-prefix admission is a real, retained capture (deltas grow it).
         if (producerSize < 0) {
             Timber.i("voice-capture admission: declined (invalid-producer-size)")
             return null
         }
-        // The PER-CLIP CEILING binds BEFORE any allocation. It is a compiled constant now rather
-        // than a server-selected bound, but it still binds: spec §"Actual upload usage" keeps
-        // "at most 60,000 ms and 1,920,044 WAV bytes" per clip and calls these ceilings "not a
-        // reservation or a daily charge". 2 bytes/sample, same accounting the sink uses.
+        // The RETENTION CEILING binds BEFORE any allocation. It is a compiled constant now rather
+        // than a server-selected bound, and it bounds what the pipeline may retain (prefix
+        // included). The KEPT clip is smaller: publication trims to speech onset and discards
+        // speech beyond 5 seconds before anything is written (the wake-only sharing rules). 2 bytes/sample, same
+        // accounting the sink uses.
         // 44-byte WAV header INCLUDED: MAX_CLIP_BYTES is an encoded-WAV bound.
         if (producerSize.toLong() * 2L + 44L > ContributionCeilings.MAX_CLIP_BYTES) {
             Timber.i("voice-capture admission: declined (oversized)")
@@ -212,8 +227,8 @@ class SegmentObserver(
 
     // Transfers the drained first chunk into the reserved prefix using ITS admit token; a
     // refusal/throw path must call releaseInitialChunk so that token's charge leaves exactly once
-    // (reviewer 23cae70e b4). [validSamples] = samples actually drained; array capacity may
-    // exceed the valid range and stays fully charged while adopted (reviewer 79b2b5c9 b1/b3).
+    // (the whole-array charge rule). [validSamples] = samples actually drained; array capacity may
+    // exceed the valid range and stays fully charged while it is adopted.
     // Returns the SINK's actual transfer result — never hard true on refusal.
     fun adoptFirstChunk(admission: AdmissionHandle, firstChunk: ShortArray, validSamples: Int = firstChunk.size): Boolean = synchronized(lock) {
         val context = admission.context
@@ -243,23 +258,28 @@ class SegmentObserver(
 
     /** Producer drop for an initial allocation that never transferred. Addressed by the HANDLE
      * from [Admission] — valid AFTER revocation closed the capture or a successor opened: the
-     * sink releases THAT token, not "the current open capture's" (reviewer 79b2b5c9 b2). */
+     * sink releases THAT token, not the currently open capture's. */
     fun releaseInitialChunk(admission: AdmissionHandle) {
         val token = admission.initialToken ?: return
         synchronized(lock) { if (admissionToken === token) admissionToken = null }
         sink.releaseInitial(admission.context, token)
     }
 
-    fun speechStarted(captureSession: Long, routeClass: String, firstChunk: ShortArray): CaptureContext? {
+    fun speechStarted(
+        captureSession: Long,
+        routeClass: String,
+        firstChunk: ShortArray,
+        routeShareable: Boolean = false,
+    ): CaptureContext? {
         // An EMPTY chunk needs no adoption: the empty-prefix admission already opened the prefix
         // and settled its token, and adopting an empty array would double-start the sink prefix.
-        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, 0)?.context
-        val admitted = speechStartedAdmitting(captureSession, routeClass, firstChunk.size) ?: return null
+        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, routeShareable, 0)?.context
+        val admitted = speechStartedAdmitting(captureSession, routeClass, routeShareable, firstChunk.size) ?: return null
         if (!adoptFirstChunk(admitted, firstChunk)) releaseInitialChunk(admitted)
         return admitted.context
     }
 
-    // --- Reserve-before-copy delta protocol (blocker b3): reservation is a budget admit that
+    // --- Reserve-before-copy delta protocol: reservation is a budget admit that
     // allocates NOTHING; commit transfers the caller's drained array (already reserved) into the
     // owned prefix; release returns bytes when the copy failed or was refused. All three take the
     // observer monitor only. ---
@@ -284,8 +304,8 @@ class SegmentObserver(
     }
 
     // Producer drop path: even when the capture is already closed/revoked, the sink MUST see the
-    // release so a lease-held charge leaves the budget exactly once (reviewer 8273382e b4).
-    // Advances accounting ONLY when the sink actually adopted (reviewer 23cae70e b2).
+    // release so a lease-held charge leaves the budget exactly once (the lease charge rule).
+    // Advances accounting ONLY when the sink actually adopted (the budget-charge rule).
     fun commitDelta(context: CaptureContext, drained: ShortArray, copied: Int, token: ReservationToken?): Boolean = synchronized(lock) {
         // BOTH the engine path and the compatibility path commit through HERE, so the capacity
         // accounting has exactly one definition (reviewer 55433b71 follow-up).
@@ -353,7 +373,7 @@ class SegmentObserver(
         wakeMeasurement: SegmentObservation.WakeMeasurement? = null,
         framesProvider: () -> Pair<List<ShortArray>, Int>,
     ) {
-        // [framesProvider] is wrapped SINGLE-SHOT (blocker b3): the first call drains and hands the
+        // [framesProvider] is wrapped SINGLE-SHOT: the first call drains and hands the
         // native buffer back; every later call returns EMPTY — no second copy-out can double-run.
         var drained = false
         val oneShot: () -> Pair<List<ShortArray>, Int> = {
@@ -388,14 +408,14 @@ class SegmentObserver(
         if (context != null && current.captureId != context.captureId) return false // late: refuse join
         if (context == null) {
             // No frozen context at all: the handoff cannot be authorized — terminate the OPEN
-            // capture with exactly one terminal and release its prefix (blocker b2), never a
+            // capture with exactly one terminal and release its prefix, never a
             // silent return that leaves live uncharged audio.
             sink.cancelled(SegmentObservation.Cancelled(current, "handoff-without-context"))
             closeLocked()
             return false
         }
         if (!admit) {
-            // ORIGINAL-authority validation failed: FULL release (blocker b2) —
+            // ORIGINAL-authority validation failed: FULL release —
             // purge every collection byte (prefix AND ready candidates), close the capture, zero
             // retention; provider never runs. A refused handoff is a loss event, not a deferral.
             (sink as? RevocationAware)?.purgeAllForRevocation("handoff-authority-refused")
@@ -405,7 +425,7 @@ class SegmentObserver(
             return false
         }
         if (!liveGateAllowed) {
-            // LIVE-gate refusal is ALSO a terminated handoff (blocker b2): provider never runs,
+            // LIVE-gate refusal is ALSO a terminated handoff: the provider never runs,
             // exactly one terminal closes the capture, prefix PCM + charge released via cancel.
             sink.cancelled(SegmentObservation.Cancelled(current, "handoff-gate-refused"))
             closeLocked()
@@ -482,6 +502,10 @@ class SegmentObserver(
     fun retainedBytes(): Long = synchronized(lock) { totalRetainedBytes }
 
     private fun closeLocked() {
+        // Every terminal runs through here: a capture that ends without a candidate (refused,
+        // cancelled, revoked) drops its pending mid-speech fact with it, so the sink's set holds
+        // only captures that are still open.
+        open?.let { (sink as? ContributionRetentionSink)?.forgetCapture(it.captureId) }
         open = null
         retainedForOpen = false
     }

@@ -17,7 +17,6 @@ import timber.log.Timber
  */
 class FolderQueue(
     private val root: File,
-    private val maxRecordings: Int = DEFAULT_MAX_RECORDINGS,
     private val log: (String) -> Unit = { Timber.tag(TAG).i(it) },
 ) {
     /** Directory holding the published recording folders. */
@@ -78,10 +77,7 @@ class FolderQueue(
         metadataBytes: ByteArray,
         nowMs: Long = System.currentTimeMillis(),
     ): Recording? {
-        if (count() >= maxRecordings) {
-            recordDrop("queue full")
-            return null
-        }
+        // No queue cap: the daily keep limit and the 7-day expiry bound the queue (the wake-only sharing rules).
         val temp = File(tempDir, "tmp-${UUID.randomUUID()}")
         val published = File(recordingsDir, captureId)
         return try {
@@ -172,7 +168,6 @@ class FolderQueue(
         const val TEMP = "temp"
         const val AUDIO = "audio.wav"
         const val METADATA = "metadata.json"
-        const val DEFAULT_MAX_RECORDINGS = 32
         const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

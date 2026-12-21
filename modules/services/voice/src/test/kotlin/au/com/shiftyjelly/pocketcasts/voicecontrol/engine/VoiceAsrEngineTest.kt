@@ -3078,6 +3078,8 @@ class VoiceAsrEngineTest {
 
         override fun deviceType(deviceId: Int): Int? = AudioDeviceInfo.TYPE_WIRED_HEADSET
 
+            override fun hasUsbOutput(): Boolean = false
+
         override fun openInputStream(): Int {
             openCalls++
             return 21

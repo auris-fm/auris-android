@@ -6,7 +6,7 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.analytics.AccountStatusInfo
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
+
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.models.db.dao.PlaylistDao
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
@@ -85,7 +85,6 @@ class UserManagerImpl @Inject constructor(
     private val accountStatusInfo: AccountStatusInfo,
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val crashLogging: CrashLogging,
-    private val experimentProvider: ExperimentProvider,
     private val endOfYearSync: EndOfYearSync,
     private val notificationScheduler: NotificationScheduler,
     private val whatsNewManager: Lazy<WhatsNewManager>,
@@ -206,8 +205,6 @@ class UserManagerImpl @Inject constructor(
                     analyticsController.refreshMetadata()
 
                     val anonId = accountStatusInfo.recreateAnonId()
-                    experimentProvider.refreshExperiments(anonId)
-
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }

@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
@@ -39,7 +38,6 @@ class OnboardingLogInViewModel @Inject constructor(
     private val podcastManager: PodcastManager,
     private val subscriptionManager: SubscriptionManager,
     private val syncManager: SyncManager,
-    private val experiments: ExperimentProvider,
     @ApplicationContext context: Context,
 ) : AndroidViewModel(context as Application),
     CoroutineScope {
@@ -108,7 +106,6 @@ class OnboardingLogInViewModel @Inject constructor(
             when (result) {
                 is LoginResult.Success -> {
                     podcastManager.refreshPodcastsAfterSignIn()
-                    experiments.refreshExperiments()
                     onSuccessfulLogin(subscriptionManager.fetchFreshSubscription())
                 }
 

@@ -25,7 +25,6 @@ dependencies {
 
     implementation(platform(libs.firebase.bom))
 
-    implementation(libs.automattic.explat)
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.config)
 

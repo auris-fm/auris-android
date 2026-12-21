@@ -98,8 +98,12 @@ steps:
     timeout_in_minutes: 60
     command: |
       docker info
-      docker pull ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
-      docker build --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+      # --platform on both: la-ci's long-cached image is amd64, and the NDK's prebuilt
+      # toolchain is x86_64, so an arm64 build here is not the same image and not the same
+      # work. Pinning amd64 makes Colima run it under emulation — which is the cost the
+      # timing is meant to capture, not a difference to hide.
+      docker pull --platform linux/amd64 ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+      docker build --platform linux/amd64 --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
@@ -114,6 +118,9 @@ steps:
     plugins:
       - docker#v5.12.0:
           image: "auris-android-sdk:37-ndk27"
+          # Same platform as the image built above; without it an arm64 host resolves the
+          # tag to a platform that was never built and the step fails at container start.
+          platform: linux/amd64
           workdir: /app
           propagate-uid-gid: true
           environment:

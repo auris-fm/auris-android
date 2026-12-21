@@ -1318,13 +1318,23 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun giveHandoverBack(droppedSeq: Long) {
         val previous = supersededHandoverSeq.getAndSet(NO_HANDOVER_SEQ)
-        if (previous != NO_HANDOVER_SEQ && previous == inFlightRecognitionSeq.get()) {
-            // The displaced capture is the recognition in flight: the hold returns to it and
-            // its end releases.
-            handoverCaptureSeq.set(previous)
+        if (previous == NO_HANDOVER_SEQ) {
+            releaseHandedOverHoldAtOnce()
             return
         }
-        releaseHandedOverHoldAtOnce()
+        // REBIND FIRST, RE-CHECK AFTER: the collector and the recognition job run on different
+        // threads, so the recognition can finish between the in-flight read above and this set —
+        // its end-release CAS (expected `previous`) then fails because the binding was still
+        // elsewhere. If the seq is no longer in flight, undo the rebind and release at once. If
+        // it IS still in flight, its own end-release CAS (expected `previous`) succeeds against
+        // this very set — whichever thread wins, the hold is released exactly once and is never
+        // left bound to a finished capture.
+        handoverCaptureSeq.set(previous)
+        if (inFlightRecognitionSeq.get() != previous &&
+            handoverCaptureSeq.compareAndSet(previous, NO_HANDOVER_SEQ)
+        ) {
+            releaseHandedOverHoldAtOnce()
+        }
     }
 
     /** Nothing owns the hold anymore — the dropped capture's displaced target already ended (or

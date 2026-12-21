@@ -915,6 +915,50 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
+    /** SHARING OFF (reviewer+spec, PR 215): the refused capture has no voice-sharing context,
+     *  but its cloud follow-up must STILL claim the handed-over hold — the claim names the
+     *  engine's own capture id — and the claim's settlement must release it by the SAME id. */
+    @Test
+    fun `with voice sharing off the cloud follow-up claims the hold by the capture's own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        // The dispatch refuses before running anything: the handler throws instead of routing.
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            admissionRefused = true,
+            onIntent = { intent, _, _ ->
+                if (intent is au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute) {
+                    throw IllegalStateException("dispatch refused before registration")
+                }
+                true
+            },
+        )
+        advanceUntilIdle()
+        assertTrue("the retained capture's dispatch claims the hold EVEN WITH SHARING OFF (claimed=${bargeIn.claimedIds})", bargeIn.claimedCount >= 1)
+        assertTrue(
+            "the claim names the capture's own id, never the release-everything form (claimed=${bargeIn.claimedIds})",
+            bargeIn.claimedIds.first() != null,
+        )
+        assertEquals("the claim's settlement releases the unclaimed handover, once", 1, bargeIn.unclaimedReleases.size)
+        assertEquals(
+            "the settlement releases by the SAME id the claim used",
+            bargeIn.claimedIds.first(),
+            bargeIn.unclaimedReleases.first(),
+        )
+        engine.stop()
+    }
+
     /** The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
      *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
      *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */

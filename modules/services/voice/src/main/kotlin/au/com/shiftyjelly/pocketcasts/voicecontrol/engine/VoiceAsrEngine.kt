@@ -311,6 +311,11 @@ class VoiceAsrEngine @Inject constructor(
     @Volatile
     private var pendingExecutionContext: CaptureContext? = null
 
+    /** THE PENDING DISPATCH'S CAPTURE IDENTITY: set with the context, so the invocation token —
+     *  and with it the handover claim — can name the capture even when voice sharing refused it
+     *  and no context exists. Consumed with the context at the dispatch entry. */
+    private var pendingCaptureIdentity: java.util.UUID? = null
+
     /**
      * ONE DISPATCH's identity. Reports are addressed by this token, never by the intent value:
      * identical intents dispatched concurrently are different invocations with different captures.
@@ -536,7 +541,9 @@ class VoiceAsrEngine @Inject constructor(
                                 // REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2):
                                 // wake word required unless the follow-up grace window is active.
                                 wakeRequired = !gracePeriodSignal.isActive.value,
-                                captureId = openCaptureIdentity ?: java.util.UUID.randomUUID(),
+                                captureId = openCaptureIdentity ?: error(
+                                    "the capture identity is generated at this capture's onset, before the admission runs",
+                                ),
                             )
                             openContext = admission?.context
                             // A new utterance must not inherit a verdict or an identity scored for
@@ -710,6 +717,7 @@ class VoiceAsrEngine @Inject constructor(
                                 timing.publish()
                             }
                             openContext = null
+                            openCaptureIdentity = null
                             openCaptureSeq = NO_HANDOVER_SEQ
                         }
 
@@ -858,7 +866,15 @@ class VoiceAsrEngine @Inject constructor(
     private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?, claimSeq: Long = NO_HANDOVER_SEQ): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
-        val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
+        val identityCaptureId = pendingCaptureIdentity
+        pendingCaptureIdentity = null
+        // THE TOKEN'S CAPTURE ID IS THE CAPTURE'S OWN (reviewer+spec, PR 215): the engine
+        // identity, which the admission context echoes when sharing admits it. A refused
+        // admission (sharing off) has no context, but its dispatch still claims the handed-over
+        // hold and settles the claim — so the token exists from the identity alone.
+        val token = (capture?.captureId ?: identityCaptureId)?.let {
+            InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it)
+        }
         if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
         // THE DISPATCH CLAIMS THE HANDED-OVER HOLD SYNCHRONOUSLY, BEFORE CONTROL RETURNS TO THE
         // ENGINE (voice-intents.md, "A barge-in takes over the hold"): the retained capture's
@@ -911,6 +927,10 @@ class VoiceAsrEngine @Inject constructor(
      */
     private data class TranscribeRequest(
         val capture: CaptureContext?,
+        /** THE CAPTURE'S OWN IDENTITY, generated at its SpeechStarted and echoed by the
+         *  admission context when sharing admits it: one id per capture, so the claim token and
+         *  the handover releases name the same capture with sharing on OR off (reviewer, PR 215). */
+        val captureIdentity: java.util.UUID? = null,
         /** SNAPSHOT AT THE CAPTURE'S START: this utterance's own capture seq, read when its
          *  SpeechStarted was processed — never the shared counter at recognition time, which a
          *  later capture's start has already advanced (no-queue runs recognition beside the
@@ -1206,6 +1226,7 @@ class VoiceAsrEngine @Inject constructor(
             openEarlyConnectionIfAddressed()
             val addressed = TranscribeRequest(
                 capture = capture,
+                captureIdentity = openCaptureIdentity,
                 captureSeqAtStart = captureSeqAtStart,
                 noteTranslation = { provenance -> capture?.let { segmentObserver.noteTranslation(it, provenance) } },
                 samples = floatSamples,
@@ -1226,6 +1247,7 @@ class VoiceAsrEngine @Inject constructor(
                 Timber.i("[VoicePipeline] wake %s → ASR (grace/continuous)", wakeCmp)
                 TranscribeRequest(
                     capture = capture,
+                    captureIdentity = openCaptureIdentity,
                     captureSeqAtStart = captureSeqAtStart,
                     noteTranslation = { provenance -> capture?.let { segmentObserver.noteTranslation(it, provenance) } },
                     samples = floatSamples,
@@ -1311,7 +1333,7 @@ class VoiceAsrEngine @Inject constructor(
             // retained capture's end, whatever its outcome, named by its capture id. The sink
             // owner-checks the rest: a claimed dispatch owns the hold until its own exits, and
             // a committed turn's hold is that turn's own.
-            holdOwner?.captureEnded(request.captureSeqAtStart, handoverOfThisCapture, request.capture?.captureId)
+            holdOwner?.captureEnded(request.captureSeqAtStart, handoverOfThisCapture, request.captureIdentity)
         }
     }
 
@@ -1524,6 +1546,7 @@ class VoiceAsrEngine @Inject constructor(
             routePrep.input!!,
             addressed = request.wakePositive,
             capture = request.capture,
+            captureIdentity = request.captureIdentity,
             admittedId = request.admittedId,
             claimSeq = request.captureSeqAtStart,
             timing = timing,
@@ -1567,6 +1590,7 @@ class VoiceAsrEngine @Inject constructor(
         input: IntentRoutingInput,
         addressed: Boolean,
         capture: CaptureContext?,
+        captureIdentity: java.util.UUID?,
         admittedId: String,
         claimSeq: Long = NO_HANDOVER_SEQ,
         timing: TurnTimingRecord? = null,
@@ -1647,6 +1671,7 @@ class VoiceAsrEngine @Inject constructor(
             // that window's identity and cannot extend a later one.
             routed(intentCategory(intent))
             pendingExecutionContext = capture
+            pendingCaptureIdentity = captureIdentity
             onDispatch(intent is VoiceIntent.CloudRoute)
             // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
             // dispatcher signals keyed by this utterance's admitted id, before any spoken
@@ -1777,6 +1802,7 @@ class VoiceAsrEngine @Inject constructor(
                 }
                 routed("cloud_escalation")
                 pendingExecutionContext = capture
+                pendingCaptureIdentity = captureIdentity
                 Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
                 onDispatch(true)
                 invokeHandler(

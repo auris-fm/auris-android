@@ -124,8 +124,9 @@ class SegmentObserver(
         wakeRequired: Boolean = true,
         /** THE CAPTURE'S OWN ID: one id per capture, everywhere (reviewer, PR 215). The engine
          *  generates it at the onset and the handover releases are keyed by it, so the admission
-         *  context, the claim token and the releases must all carry THIS id, not a fresh one. */
-        captureId: java.util.UUID = java.util.UUID.randomUUID(),
+         *  context, the claim token and the releases must all carry THIS id, not a fresh one.
+         *  REQUIRED — no default: a silently minted second id would split the capture. */
+        captureId: java.util.UUID,
     ): AdmissionHandle? {
         // Refusals consume nothing: a refused gate must not reserve sink bytes or allocate an
         // engine buffer.
@@ -257,8 +258,11 @@ class SegmentObserver(
     fun speechStarted(captureSession: Long, routeClass: String, firstChunk: ShortArray): CaptureContext? {
         // An EMPTY chunk needs no adoption: the empty-prefix admission already opened the prefix
         // and settled its token, and adopting an empty array would double-start the sink prefix.
-        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, 0)?.context
-        val admitted = speechStartedAdmitting(captureSession, routeClass, firstChunk.size) ?: return null
+        // This legacy convenience path is not the engine's onset (the engine mints the capture's
+        // own id and hands it in); it mints one id for THIS capture and uses it for both calls.
+        val captureId = java.util.UUID.randomUUID()
+        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, 0, captureId = captureId)?.context
+        val admitted = speechStartedAdmitting(captureSession, routeClass, firstChunk.size, captureId = captureId) ?: return null
         if (!adoptFirstChunk(admitted, firstChunk)) releaseInitialChunk(admitted)
         return admitted.context
     }

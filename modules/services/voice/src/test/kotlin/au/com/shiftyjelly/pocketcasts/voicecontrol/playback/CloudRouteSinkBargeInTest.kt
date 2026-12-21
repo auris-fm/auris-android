@@ -1640,21 +1640,6 @@ internal class CloudRouteSinkBargeInTest {
     private suspend fun handedOverRig(
         interruptAccepted: Boolean,
         streamA: kotlinx.coroutines.flow.Flow<CloudRouteEvent>,
-        /** When set, the hold's pause parks on this gate (a cancellable mid-hold parking spot). */
-        pauseGate: CompletableDeferred<Unit>? = null,
-        /** Set when the hold's pause is entered; lets a test observe commitment. */
-        pauseEntered: java.util.concurrent.atomic.AtomicBoolean? = null,
-        /** When set, dials after the first use this stream instead of an instant Connected+Done. */
-        streamB: kotlinx.coroutines.flow.Flow<CloudRouteEvent>? = null,
-        /** Incremented on every transport dial; lets a test observe a successor's dispatch. */
-        dialCount: java.util.concurrent.atomic.AtomicInteger? = null,
-        /** When true, the playback sink's resume is a REAL suspension point, so a cancelled
-         *  turn's restore genuinely parks inside it before handing playback back. */
-        suspendResume: Boolean = false,
-        /** Overrides the sink's host-playing probe (a test-controlled host). */
-        hostPlayingOverride: ((java.util.concurrent.atomic.AtomicBoolean) -> Boolean)? = null,
-        /** Dials from this one (0-based) park inside the hold's pause when [pauseGate] is set. */
-        parkFromDial: Int = 1,
     ): Triple<CloudRouteSink, VoicePlaybackSink, java.util.concurrent.atomic.AtomicInteger> {
         val player = mock<CloudAudioPlayer>()
         whenever(player.audioWritten).thenReturn(true)
@@ -1667,32 +1652,6 @@ internal class CloudRouteSinkBargeInTest {
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
             hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        // A parked hold: the override must be a real override (a suspending body), not a
-        // Mockito answer, so the gate can suspend inside it.
-        val dialRef = java.util.concurrent.atomic.AtomicInteger()
-        val effectiveSink = if (pauseGate != null) {
-            object : VoicePlaybackSink by playbackSink {
-                override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
-                    if (dialRef.get() < parkFromDial) {
-                        hostPaused.set(true); return VoiceResponse.Earcon(EarconId.SUCCESS)
-                    }
-                    hostPaused.set(true)
-                    pauseEntered?.set(true)
-                    pauseGate.await()
-                    return VoiceResponse.Earcon(EarconId.SUCCESS)
-                }
-            }
-        } else playbackSink
-        val finalSink = if (suspendResume) {
-            object : VoicePlaybackSink by effectiveSink {
-                override suspend fun resume(expectedEpisodeId: String?): EpisodeOperationResult {
-                    // A REAL suspension point: a cancelled turn's restore parks here, and only
-                    // a non-cancellable section can complete it.
-                    kotlinx.coroutines.yield()
-                    return effectiveSink.resume(expectedEpisodeId)
-                }
-            }
-        } else effectiveSink
         whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
             resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
         }
@@ -1702,16 +1661,14 @@ internal class CloudRouteSinkBargeInTest {
         val deps = CloudRouteSinkBargeInDeps(
             audioPlayer = player,
             events = kotlinx.coroutines.flow.emptyFlow(),
-            playbackSinkOverride = finalSink,
-            hostPlaying = { hostPlayingOverride?.invoke(hostPaused) ?: !hostPaused.get() },
+            playbackSinkOverride = playbackSink,
+            hostPlaying = { !hostPaused.get() },
         )
         var dials = 0
         val sink = deps.sinkWithFactory { _, _, _ ->
             val n = dials++
-            dialRef.incrementAndGet()
-            dialCount?.incrementAndGet()
             if (n == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted)
-            else RecordingTransport(streamB ?: kotlinx.coroutines.flow.flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)), authFrames, interrupts, order, interruptAccepted)
+            else RecordingTransport(kotlinx.coroutines.flow.flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)), authFrames, interrupts, order, interruptAccepted)
         }
         return Triple(sink, playbackSink, resumes)
     }
@@ -2343,11 +2300,7 @@ internal class CloudRouteSinkBargeInTest {
             assertEquals("the retained capture's release ends the hold once", 1, resumes.get())
         }
     }
-
-
-
-
-
+}
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
 private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> =
@@ -2442,5 +2395,4 @@ private class HangingPauseSink(
         gate.await()
         return VoiceResponse.Earcon(EarconId.SUCCESS)
     }
-}
 }

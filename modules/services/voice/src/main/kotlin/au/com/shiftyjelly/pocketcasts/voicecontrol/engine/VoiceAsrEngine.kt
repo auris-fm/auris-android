@@ -899,7 +899,7 @@ class VoiceAsrEngine @Inject constructor(
      * exit), false when it did not dispatch it — then the engine completes the signal itself.
      * A synchronous throw still settles the token first.
      */
-    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?, claimSeq: Long = NO_HANDOVER_SEQ): Boolean {
+    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String, claimSeq: Long = NO_HANDOVER_SEQ): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val identityCaptureId = pendingCaptureIdentity
@@ -925,7 +925,7 @@ class VoiceAsrEngine @Inject constructor(
         // THE CLAIM NEEDS AN ADMITTED ID (reviewer, PR 215 round 7): without one there is no
         // request id for the dispatcher's exits to settle by, and a claim only stop could free
         // is a leak. No admitted id, no claim.
-        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null && admittedId != null) {
+        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null) {
             // THE OWNER DECIDES the claim in order: true only when the binding named this capture
             // at its recognition read AND the sink holds a waiting handover for it. The owner
             // records the CLAIM'S OWN ID — never a token id, which a refused admission does not

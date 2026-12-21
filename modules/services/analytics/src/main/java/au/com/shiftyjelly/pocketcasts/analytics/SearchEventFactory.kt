@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.analytics
 
+import com.automattic.eventhorizon.SearchEmptyResultsEvent
 import com.automattic.eventhorizon.SearchFailedEvent
 import com.automattic.eventhorizon.SourceViewType
 
@@ -12,6 +13,12 @@ object SearchEventFactory {
     fun searchFailed(source: SourceViewType): SearchFailedEvent = SearchFailedEvent(
         source = source,
         // The SDK's event takes a term; the app never has one to give it.
+        term = "",
+    )
+
+    fun emptyResults(source: SourceViewType): SearchEmptyResultsEvent = SearchEmptyResultsEvent(
+        source = source,
+        // Same reason as above: the event carries a term, the app never supplies one.
         term = "",
     )
 }

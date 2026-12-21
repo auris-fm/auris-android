@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.analytics
 
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.emptyResults
 import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.searchFailed
 import com.automattic.eventhorizon.SearchPerformedEvent
 import com.automattic.eventhorizon.SourceViewType
@@ -35,6 +36,17 @@ class SearchAnalyticsTermTest {
             "no property of a search event may hold the typed text (was: $text)",
             text.contains(sampleTerm),
         )
+    }
+
+    @Test
+    fun `an empty-results event carries no search text`() {
+        val event = emptyResults(source = SourceViewType.Search)
+        val text = event.analyticsProperties.values.joinToString(" ")
+        assertFalse(
+            "no property of an empty-results event may hold the typed text (was: $text)",
+            text.contains(sampleTerm),
+        )
+        assertEquals("", event.analyticsProperties["term"])
     }
 
     @Test

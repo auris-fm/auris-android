@@ -16,7 +16,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryMa
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.SearchDismissedEvent
-import com.automattic.eventhorizon.SearchEmptyResultsEvent
 import com.automattic.eventhorizon.SearchFilterTappedEvent
 import com.automattic.eventhorizon.SearchListShownEvent
 import com.automattic.eventhorizon.SearchPredictiveFailedEvent
@@ -71,10 +70,7 @@ class SearchViewModel @Inject constructor(
                             is SearchUiState.SearchOperation.Success -> {
                                 if (operation.results.isEmpty() && operation.searchTerm.isNotEmpty()) {
                                     eventHorizon.track(
-                                        SearchEmptyResultsEvent(
-                                            source = source.analyticsValue,
-                                            term = operation.searchTerm,
-                                        ),
+                                        SearchEventFactory.emptyResults(source = source.analyticsValue),
                                     )
                                 }
                             }
@@ -137,10 +133,7 @@ class SearchViewModel @Inject constructor(
 
     fun reportEmptyResultsShown() {
         eventHorizon.track(
-            SearchEmptyResultsEvent(
-                term = state.value.searchTerm.orEmpty(),
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.emptyResults(source = source.analyticsValue),
         )
     }
 

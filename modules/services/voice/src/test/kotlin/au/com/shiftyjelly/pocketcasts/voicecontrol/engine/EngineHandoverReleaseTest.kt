@@ -316,7 +316,7 @@ class EngineHandoverReleaseTest {
 
     /** A busy-drop with NO live displaced recognition releases AT ONCE — and that release
      *  must name the DROPPED capture's own id: the sink owner-checks it, so a null here
-     *  strands the episode paused until stop (reviewer final review, PR 215). The natural
+     *  strands the episode paused until stop. The natural
      *  interleaving: the displaced capture's END is processed (the owner clears its in-flight
      *  fact) while its recognition is still running, so the busy-drop sees no in-flight
      *  displaced recognition and cannot give the hold back. */

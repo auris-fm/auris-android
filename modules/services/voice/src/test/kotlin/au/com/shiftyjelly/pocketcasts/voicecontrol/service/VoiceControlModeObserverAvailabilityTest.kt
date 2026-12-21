@@ -846,12 +846,12 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
-    @Test
     /**
      * SERVICE PATH (late callback): a predecessor's termination callback arrives AFTER a
      * replacement start is live. The session-identity gate makes it a no-op by construction —
      * no double budget spend, no extra withheld log, no second restart.
      */
+    @Test
     fun `a late predecessor termination callback after a replacement starts is a no-op`() = runBlocking {
         setAirPodsConnected()
         val modelsReady = ModelsReadyCondition(isReady = false)

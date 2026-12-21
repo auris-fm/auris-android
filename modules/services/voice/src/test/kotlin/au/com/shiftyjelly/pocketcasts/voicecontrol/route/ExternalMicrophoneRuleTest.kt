@@ -12,45 +12,45 @@ import org.junit.Test
  * cannot identify are discarded. The mapping below is the platform's own constants, never
  * hand-built values.
  */
-class RouteShareRuleTest {
+class ExternalMicrophoneRuleTest {
 
     @Test
     fun `wired headsets are shareable by type`() {
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_WIRED_HEADSET, hasUsbOutput = false))
+        assertTrue(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_WIRED_HEADSET, hasUsbOutput = false))
     }
 
     @Test
     fun `a USB headset is shareable by type`() {
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = false))
+        assertTrue(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = false))
     }
 
     @Test
     fun `a USB adapter input is shareable only with a USB output on the device`() {
         assertTrue(
             "USB-C to 3.5 mm adapter with a headset mic: USB output on the same device",
-            RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = true),
+            ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = true),
         )
         assertFalse(
             "a standalone USB microphone's playback is on the speaker",
-            RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = false),
+            ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = false),
         )
     }
 
     @Test
     fun `every bluetooth input is shareable - headphones, hands-free or a car`() {
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, hasUsbOutput = false))
-        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLE_HEADSET, hasUsbOutput = false))
+        assertTrue(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, hasUsbOutput = false))
+        assertTrue(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_BLE_HEADSET, hasUsbOutput = false))
     }
 
     @Test
     fun `a bluetooth output-only route is not an input and is discarded`() {
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, hasUsbOutput = false))
+        assertFalse(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, hasUsbOutput = false))
     }
 
     @Test
     fun `the builtin microphone and unknown inputs are discarded`() {
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BUILTIN_MIC, hasUsbOutput = false))
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, hasUsbOutput = false))
-        assertFalse(RouteShareRule.isShareable(-1, hasUsbOutput = false))
+        assertFalse(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_BUILTIN_MIC, hasUsbOutput = false))
+        assertFalse(ExternalMicrophoneRule.isExternalMicrophone(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, hasUsbOutput = false))
+        assertFalse(ExternalMicrophoneRule.isExternalMicrophone(-1, hasUsbOutput = false))
     }
 }

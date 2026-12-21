@@ -11,10 +11,10 @@ import android.media.AudioDeviceInfo
  * standalone microphone) and counts only when a USB output is present on the device; a standalone
  * USB microphone's playback is on the speaker, so it is discarded.
  */
-object RouteShareRule {
+object ExternalMicrophoneRule {
 
     /** True when the input device is identified as an external microphone, given the USB-output fact. */
-    fun isShareable(deviceType: Int, hasUsbOutput: Boolean): Boolean = when (deviceType) {
+    fun isExternalMicrophone(deviceType: Int, hasUsbOutput: Boolean): Boolean = when (deviceType) {
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
@@ -23,7 +23,6 @@ object RouteShareRule {
         AudioDeviceInfo.TYPE_USB_DEVICE -> hasUsbOutput
         else -> false
     }
-
 }
 
 /** Output types that prove a USB headset (or adapter) is plugged in and audible. */

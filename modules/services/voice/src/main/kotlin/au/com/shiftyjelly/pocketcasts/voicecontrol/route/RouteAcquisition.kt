@@ -344,11 +344,11 @@ class RouteAcquisition(
         private const val DEFAULT_POLL_MS = 50L
 
         /**
-         * Only an external microphone [RouteShareRule] keeps confirms acquisition — the one
+         * Only an external microphone [ExternalMicrophoneRule] keeps confirms acquisition — the one
          * decision, not a private copy. `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every
          * other type are unconfirmed.
          */
         internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean): Boolean =
-            deviceType != null && RouteShareRule.isShareable(deviceType, hasUsbOutput)
+            deviceType != null && ExternalMicrophoneRule.isExternalMicrophone(deviceType, hasUsbOutput)
     }
 }

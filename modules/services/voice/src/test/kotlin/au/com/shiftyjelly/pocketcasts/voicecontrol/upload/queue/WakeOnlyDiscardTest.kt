@@ -174,7 +174,7 @@ class WakeOnlyDiscardTest {
     fun `a segment whose route is not identified as headphones is not kept`() {
         // the Voice Sharing spec: only an input POSITIVELY identified as headphones or a headset is kept.
         // False (car kit, speaker, built-in mic, unknown) is discarded; the identification is
-        // frozen on the context, and the mapping itself is RouteShareRule's (real constants).
+        // frozen on the context, and the mapping itself is ExternalMicrophoneRule's (real constants).
         val q = FolderQueue(tmp.newFolder("q"))
         val id = UUID.randomUUID()
         val s = sealed().let {

@@ -96,6 +96,8 @@ steps:
     # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
     plugins: *la_ci_docker
+    agents:
+      queue: linux-la-canary
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the
     # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
     # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.

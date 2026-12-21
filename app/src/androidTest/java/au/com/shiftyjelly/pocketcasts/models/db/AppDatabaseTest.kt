@@ -32,6 +32,7 @@ class AppDatabaseTest {
         private const val MIGRATION_DB_137_138 = "migration-test-137-138"
         private const val MIGRATION_DB_138_139 = "migration-test-138-139"
         private const val MIGRATION_DB_139_140 = "migration-test-139-140"
+        private const val MIGRATION_DB_140_141 = "migration-test-140-141"
     }
 
     @Rule @JvmField
@@ -303,6 +304,24 @@ class AppDatabaseTest {
         assertEquals("Existing chat messages should have no rating", 1, countWhere(db, "episode_chat_messages", "rating IS NULL"))
     }
 
+    @Test
+    fun migrate140To141DropsTheBumpStatsQueue() {
+        // A device upgrading from 140 still has the queue table that fed the removed upload.
+        migrationTestHelper.createDatabase(MIGRATION_DB_140_141, 140).use {
+            it.execSQL(
+                "INSERT INTO bump_stats (name, event_time, custom_event_props) VALUES ('DISCOVER_LIST_IMPRESSION', 1000, '{}')",
+            )
+        }
+
+        val db = migrationTestHelper.runMigrationsAndValidate(MIGRATION_DB_140_141, 141, true, AppDatabase.MIGRATION_140_141)
+
+        assertEquals(
+            "The removed upload's queue table should be gone",
+            false,
+            tableColumns(db, "bump_stats").isNotEmpty(),
+        )
+    }
+
     private fun tableColumns(db: SupportSQLiteDatabase?, tableName: String): List<String> {
         val columns = mutableListOf<String>()
         db?.query("PRAGMA table_info($tableName)")?.use { cursor ->
@@ -422,6 +441,7 @@ class AppDatabaseTest {
                 AppDatabase.MIGRATION_137_138,
                 AppDatabase.MIGRATION_138_139,
                 AppDatabase.MIGRATION_139_140,
+                AppDatabase.MIGRATION_140_141,
             )
             .build()
         // close the database and release any stream resources when the test finishes

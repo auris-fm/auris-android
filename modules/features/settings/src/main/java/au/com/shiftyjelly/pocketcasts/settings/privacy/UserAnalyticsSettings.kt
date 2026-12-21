@@ -23,6 +23,9 @@ class UserAnalyticsSettings @Inject constructor(
             settings.collectAnalytics.set(false, updateModifiedAt = false)
             analyticsController.clearAllData()
         }
+        // Firebase collects its own events once collection is on, so the change has to reach
+        // the SDK now rather than at the next app start.
+        analyticsController.refreshMetadata()
     }
 
     fun updateCrashReportsSetting(enabled: Boolean) {

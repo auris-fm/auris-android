@@ -2,7 +2,9 @@ package au.com.shiftyjelly.pocketcasts.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.EpisodeItem
 import au.com.shiftyjelly.pocketcasts.models.to.FolderItem
@@ -15,7 +17,6 @@ import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.SearchDismissedEvent
 import com.automattic.eventhorizon.SearchEmptyResultsEvent
-import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory
 import com.automattic.eventhorizon.SearchFilterTappedEvent
 import com.automattic.eventhorizon.SearchListShownEvent
 import com.automattic.eventhorizon.SearchPredictiveFailedEvent
@@ -25,6 +26,7 @@ import com.automattic.eventhorizon.SearchPredictiveViewAllTappedEvent
 import com.automattic.eventhorizon.SearchResultFilterType
 import com.automattic.eventhorizon.SearchResultLegacyType
 import com.automattic.eventhorizon.SearchResultTappedEvent
+import com.automattic.eventhorizon.SearchResultType as EventHorizonSearchResultType
 import com.automattic.eventhorizon.SearchShownEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -32,8 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
-import com.automattic.eventhorizon.SearchResultType as EventHorizonSearchResultType
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(

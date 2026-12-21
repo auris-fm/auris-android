@@ -126,6 +126,36 @@ class FirebaseAnalyticsTrackerTest {
         assertBundle(event.params!!, listOf("list_id" to LIST_ID, "list_datetime" to LIST_DATETIME))
     }
 
+    @Test
+    fun `firebase collection is applied when the tracker refreshes metadata`() {
+        val enabled = TestSetting(false)
+        val tracker = FirebaseAnalyticsTracker(
+            firebaseAnalytics = firebaseAnalytics,
+            settings = mock {
+                on { collectAnalytics } doReturn enabled
+            },
+        )
+
+        // The manifest leaves automatic collection off, so whatever the stored preference
+        // says has to be handed to the SDK, not only checked on our own events.
+        tracker.refreshMetadata()
+
+        assertEquals(
+            "with usage analytics off, the SDK must not collect at all",
+            false,
+            firebaseAnalytics.collectionEnabled,
+        )
+
+        enabled.changeTo(true)
+        tracker.refreshMetadata()
+
+        assertEquals(
+            "with usage analytics on, the SDK collects",
+            true,
+            firebaseAnalytics.collectionEnabled,
+        )
+    }
+
     private fun assertBundle(bundle: Bundle, parameters: List<Pair<String, String>>) {
         assertEquals(bundle.size(), parameters.size)
         parameters.forEach { (key, value) ->
@@ -139,6 +169,13 @@ private class TestFirebaseWrapper :
         firebaseAnalytics = mock(),
     ) {
     private val events = LinkedBlockingQueue<FirebaseEvent>()
+
+    var collectionEnabled: Boolean? = null
+        private set
+
+    override fun setCollectionEnabled(enabled: Boolean) {
+        collectionEnabled = enabled
+    }
 
     fun isEmpty() = events.isEmpty()
 
@@ -162,6 +199,10 @@ private class TestSetting<T>(
     initialValue: T,
 ) : ReadWriteSetting<T> {
     private val stateFlow = MutableStateFlow(initialValue)
+
+    fun changeTo(newValue: T) {
+        stateFlow.value = newValue
+    }
 
     override val value: T
         get() = stateFlow.value

@@ -1,12 +1,10 @@
 package au.com.shiftyjelly.pocketcasts.repositories.user
-
 import android.accounts.AccountManager
 import android.accounts.OnAccountsUpdateListener
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.analytics.AccountStatusInfo
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
-
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.models.db.dao.PlaylistDao
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
@@ -204,7 +202,7 @@ class UserManagerImpl @Inject constructor(
                     analyticsController.clearAllData()
                     analyticsController.refreshMetadata()
 
-                    val anonId = accountStatusInfo.recreateAnonId()
+                    accountStatusInfo.recreateAnonId()
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }

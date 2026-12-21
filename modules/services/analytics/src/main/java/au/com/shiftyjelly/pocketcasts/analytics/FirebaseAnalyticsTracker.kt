@@ -28,6 +28,12 @@ class FirebaseAnalyticsTracker @Inject constructor(
 ) : AnalyticsTracker {
     override val id get() = ID
 
+    // Runs on every fresh app start and whenever the analytics controller is refreshed,
+    // which is how the toggle's change reaches the SDK.
+    override fun refreshMetadata() {
+        firebaseAnalytics.setCollectionEnabled(settings.collectAnalytics.value)
+    }
+
     override fun track(event: Trackable): TrackedEvent? {
         if (!settings.collectAnalytics.value || event::class.java !in EVENTS) {
             return null
@@ -45,8 +51,6 @@ class FirebaseAnalyticsTracker @Inject constructor(
             properties = event.analyticsProperties,
         )
     }
-
-    override fun refreshMetadata() = Unit
 
     override fun flush() = Unit
 

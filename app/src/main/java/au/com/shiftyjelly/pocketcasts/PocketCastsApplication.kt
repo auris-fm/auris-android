@@ -143,7 +143,6 @@ class PocketCastsApplication :
 
     @Inject lateinit var engageSdkBridge: EngageSdkBridge
 
-
     @Inject lateinit var endOfYearSync: EndOfYearSync
 
     @Inject lateinit var notificationManager: NotificationManager

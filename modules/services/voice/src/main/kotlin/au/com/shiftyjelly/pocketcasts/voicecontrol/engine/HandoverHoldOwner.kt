@@ -54,7 +54,7 @@ internal class HandoverHoldOwner(
     private var supersededCaptureId: UUID? = null
     private var droppedPending: Long = NO_HANDOVER_SEQ
     private var recognitionInFlight: Long = NO_HANDOVER_SEQ
-    private var claimedTokenId: Long = NO_CLAIM_TOKEN
+    private var claimedId: Long = NO_CLAIM_TOKEN
 
     /** Run [block] under the mutex; when stop already decided, return [default] instead. */
     private suspend fun <T> locked(default: T, block: suspend () -> T): T = withContext(NonCancellable) {
@@ -142,11 +142,11 @@ internal class HandoverHoldOwner(
         }
     }
 
-    /** THE UNCLAIMED SETTLEMENT: only the claim THIS engine recorded is released; a refusal
-     *  never recorded a token, so it cannot overwrite one here. */
-    suspend fun unclaimedSettlement(tokenId: Long, captureId: UUID?) = locked(Unit) {
-        if (claimedTokenId == tokenId) {
-            claimedTokenId = NO_CLAIM_TOKEN
+    /** THE UNCLAIMED SETTLEMENT: only the claim THIS engine recorded is released — by the
+     *  CLAIM'S OWN ID, independent of invocation tokens (a refused admission produces none). */
+    suspend fun unclaimedSettlement(claimId: Long, captureId: UUID?) = locked(Unit) {
+        if (claimedId == claimId) {
+            claimedId = NO_CLAIM_TOKEN
             bargeIn()?.releaseUnclaimedHandover(captureId)
         }
     }
@@ -158,9 +158,9 @@ internal class HandoverHoldOwner(
     /** THE CLOUD CLAIM: decided under the mutex in order. True when the binding named this
      *  capture AND the sink held a waiting handover for it. A stop() that already decided
      *  refuses: no claim can outlive the session. */
-    suspend fun claim(seq: Long, tokenId: Long, captureId: UUID?): Boolean = locked(false) {
+    suspend fun claim(seq: Long, claimId: Long, captureId: UUID?): Boolean = locked(false) {
         val accepted = binding == seq && bargeIn()?.claimHandedOverHold(captureId) == true
-        if (accepted) claimedTokenId = tokenId
+        if (accepted) claimedId = claimId
         accepted
     }
 
@@ -178,7 +178,7 @@ internal class HandoverHoldOwner(
         superseded = NO_HANDOVER_SEQ
         supersededCaptureId = null
         droppedPending = NO_HANDOVER_SEQ
-        claimedTokenId = NO_CLAIM_TOKEN
+        claimedId = NO_CLAIM_TOKEN
     }
 
     private suspend fun releaseAtOnce() {

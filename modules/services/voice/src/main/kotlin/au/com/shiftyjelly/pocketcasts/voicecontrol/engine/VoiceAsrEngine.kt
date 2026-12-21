@@ -316,6 +316,16 @@ class VoiceAsrEngine @Inject constructor(
      *  and no context exists. Consumed with the context at the dispatch entry. */
     private var pendingCaptureIdentity: java.util.UUID? = null
 
+    /** THE HANDOVER CLAIM'S OWN ID SPACE, independent of invocation tokens: a refused admission
+     *  produces no token, but its dispatch still claims — and must settle — the handed-over hold. */
+    private val nextHandoverClaimId = java.util.concurrent.atomic.AtomicLong(0L)
+    private val NO_HANDOVER_CLAIM_ID = 0L
+
+    /** THE DISPATCH'S PENDING HANDOVER CLAIMS, keyed by the utterance's admitted request id (the
+     *  dispatcher's timingRequestId): every dispatcher exit settles its claim by that id, the
+     *  same boundary that settles a context-gated token. Guarded by [invocationLock]. */
+    private val pendingHandoverClaims = java.util.HashMap<String, Pair<Long, java.util.UUID>>()
+
     /**
      * ONE DISPATCH's identity. Reports are addressed by this token, never by the intent value:
      * identical intents dispatched concurrently are different invocations with different captures.
@@ -329,6 +339,9 @@ class VoiceAsrEngine @Inject constructor(
      * explicit unknown rather than an invented single outcome.
      */
     internal class InvocationRecord(val token: InvocationToken) {
+        /** The handover claim THIS invocation made, by its own id (0 = none): the finalization
+         *  releases an un-adopted claim by THIS, never by the token's id. */
+        var handoverClaimId: Long = 0L
         val observations = mutableListOf<ExecutionOutcome>()
     }
 
@@ -799,6 +812,24 @@ class VoiceAsrEngine @Inject constructor(
      */
     fun settleInvocation(token: InvocationToken): Boolean = settleAndReport(token)
 
+    /** THE CLAIM'S SETTLEMENT, BY ITS OWN ID (reviewer, PR 215 round 6): the dispatcher calls
+     *  this at every exit for the dispatched utterance — the same boundary a context-gated
+     *  token settles at — so a sharing-off dispatch releases an un-adopted claim without any
+     *  token or observation side effect. A no-op when nothing is pending for the request. */
+    internal fun settleHandoverClaim(requestId: String?) {
+        if (requestId == null) return
+        val claim = synchronized(invocationLock) { pendingHandoverClaims.remove(requestId) } ?: return
+        releaseHandoverClaim(claim.first, claim.second)
+    }
+
+    private fun releaseHandoverClaim(claimId: Long, captureId: java.util.UUID?) {
+        if (claimId == NO_HANDOVER_CLAIM_ID) return
+        synchronized(invocationLock) {
+            pendingHandoverClaims.entries.removeAll { it.value.first == claimId }
+        }
+        holdOwner?.let { owner -> scope.launch { owner.unclaimedSettlement(claimId, captureId) } }
+    }
+
     /**
      * Returns true when THIS call consumed the invocation (mismatched or already-settled tokens
      * return false and change nothing).
@@ -830,10 +861,13 @@ class VoiceAsrEngine @Inject constructor(
         // claim its own (Owned), so this is a no-op for it.
         // The settlement arrives from any exit path (often a non-suspending one): the owner
         // decides it in arrival order on the engine scope.
-        holdOwner?.let { owner ->
-            val tokenId = token.id
-            val captureId = token.captureId
-            scope.launch { owner.unclaimedSettlement(tokenId, captureId) }
+        // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): THIS
+        // invocation's claim releases by its OWN id at this finalization too — the dispatcher's
+        // exits settle it as well, and whichever boundary lands first wins; the second is a
+        // no-op. With sharing off there is no record and no publication, but the dispatcher's
+        // exit still settles the claim.
+        if (record.handoverClaimId != 0L) {
+            releaseHandoverClaim(record.handoverClaimId, record.token.captureId)
         }
     }
 
@@ -847,6 +881,16 @@ class VoiceAsrEngine @Inject constructor(
             val open = openInvocations.values.toList()
             openInvocations.clear()
             open
+        }
+        // The pending handover claims are abandoned like their invocations: every pending claim
+        // releases by its own id — a stop must not strand a claimed hold either.
+        val abandonedClaims: List<Pair<Long, java.util.UUID>> = synchronized(invocationLock) {
+            val claims = pendingHandoverClaims.values.toList()
+            pendingHandoverClaims.clear()
+            claims
+        }
+        abandonedClaims.forEach { (claimId, captureId) ->
+            holdOwner?.let { owner -> scope.launch { owner.unclaimedSettlement(claimId, captureId) } }
         }
         // An abandoned invocation publishes its supported aggregate — the agreed fact, or the
         // explicit unknown when observations disagree — never an invented claim over known facts
@@ -868,13 +912,11 @@ class VoiceAsrEngine @Inject constructor(
         pendingExecutionContext = null
         val identityCaptureId = pendingCaptureIdentity
         pendingCaptureIdentity = null
-        // THE TOKEN'S CAPTURE ID IS THE CAPTURE'S OWN (reviewer+spec, PR 215): the engine
-        // identity, which the admission context echoes when sharing admits it. A refused
-        // admission (sharing off) has no context, but its dispatch still claims the handed-over
-        // hold and settles the claim — so the token exists from the identity alone.
-        val token = (capture?.captureId ?: identityCaptureId)?.let {
-            InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it)
-        }
+        // THE TOKEN STAYS CONTEXT-GATED (spec, PR 215 round 6): observation, publication and
+        // reporting exist only for captures the voice-sharing pipeline admitted. The handover
+        // claim below is carried SEPARATELY, by its own id, so a sharing-off dispatch still
+        // claims and settles the hold without any token existing.
+        val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
         if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
         // THE DISPATCH CLAIMS THE HANDED-OVER HOLD SYNCHRONOUSLY, BEFORE CONTROL RETURNS TO THE
         // ENGINE (voice-intents.md, "A barge-in takes over the hold"): the retained capture's
@@ -886,20 +928,34 @@ class VoiceAsrEngine @Inject constructor(
         // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
         // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
         // its settlement can release an un-adopted claim.
-        if (intent is VoiceIntent.CloudRoute && token != null) {
+        var handoverClaimId = NO_HANDOVER_CLAIM_ID
+        val claimCaptureId = identityCaptureId ?: capture?.captureId
+        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null) {
             // THE OWNER DECIDES the claim in order: true only when the binding named this capture
             // at its recognition read AND the sink holds a waiting handover for it. The owner
-            // records the token, so a refusal (a release or a supersession got there first)
-            // cannot overwrite a real pending claim's token at settlement.
-            holdOwner?.claim(claimSeq, token.id, token.captureId)
+            // records the CLAIM'S OWN ID — never a token id, which a refused admission does not
+            // produce — so the claim is settleable with sharing off.
+            handoverClaimId = nextHandoverClaimId.incrementAndGet()
+            holdOwner?.claim(claimSeq, handoverClaimId, claimCaptureId)
+            synchronized(invocationLock) {
+                pendingHandoverClaims[admittedId.orEmpty()] = handoverClaimId to claimCaptureId
+                if (token != null) openInvocations[token.id]?.handoverClaimId = handoverClaimId
+            }
         }
         try {
-            return handler(intent, token, admittedId)
+            val handled = handler(intent, token, admittedId)
+            if (!handled) {
+                // The handler did NOT dispatch: no executor will run, so no dispatcher exit will
+                // settle — release the claim here.
+                releaseHandoverClaim(handoverClaimId, claimCaptureId)
+            }
+            return handled
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
-            // invocation finalizes (recorded fact or explicit unknown) exactly once. The
-            // settlement also releases an un-adopted handover claim (below).
+            // invocation finalizes (recorded fact or explicit unknown) exactly once. The claim
+            // is released by its own id — with or without a token.
             if (token != null) settleInvocation(token)
+            releaseHandoverClaim(handoverClaimId, claimCaptureId)
             throw t
         }
         // THE HANDLER IS FIRE-AND-FORGET (VoiceIntentDispatcher launches the executor): the claim
@@ -928,8 +984,12 @@ class VoiceAsrEngine @Inject constructor(
     private data class TranscribeRequest(
         val capture: CaptureContext?,
         /** THE CAPTURE'S OWN IDENTITY, generated at its SpeechStarted and echoed by the
-         *  admission context when sharing admits it: one id per capture, so the claim token and
-         *  the handover releases name the same capture with sharing on OR off (reviewer, PR 215). */
+         *  admission context when sharing admits it. Nullable by DESIGN, not by default
+         *  (reviewer, PR 215 round 6): a request can exist without a prior onset on this path
+         *  (wake-only and rejection tails build a request with no SpeechStarted behind it). Null
+         *  here mints NO second id — it carries no handover identity; the verdict and the claim
+         *  always read the identity set at the onset, and the admission (when it runs) is handed
+         *  that same value. */
         val captureIdentity: java.util.UUID? = null,
         /** SNAPSHOT AT THE CAPTURE'S START: this utterance's own capture seq, read when its
          *  SpeechStarted was processed — never the shared counter at recognition time, which a

@@ -161,6 +161,9 @@ class EngineHandoverReleaseTest {
         /** Refuse the voice-sharing admission: the capture gets no context id, so its releases
          *  must still name it — by the engine's per-capture identity (voice sharing off). */
         admissionRefused: Boolean = false,
+        /** Test-visible observer/retention sinks, for asserting what a dispatch must NOT do. */
+        observerOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver? = null,
+        retentionSinkOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink? = null,
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -205,7 +208,7 @@ class EngineHandoverReleaseTest {
             AsrResult(text = "noise words", detectedLanguage = "en"),
         )
         // A REAL admission, so the dispatch carries an InvocationToken (the claim's vehicle).
-        val segmentObserver = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
+        val segmentObserver = observerOverride ?: mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
         whenever(
             segmentObserver.speechStartedAdmitting(
                 any(), any(), any(), any(), any(), any(),
@@ -237,7 +240,7 @@ class EngineHandoverReleaseTest {
             audioFeedbackRenderer = feedback,
             translationStage = translationStage,
             collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(true, false) },
-            retentionSink = mock(),
+            retentionSink = retentionSinkOverride ?: mock(),
             segmentObserver = segmentObserver,
             context = context,
             elapsedClockMs = { 5_000_000L },
@@ -928,6 +931,8 @@ class EngineHandoverReleaseTest {
             windowGeneration = 0L,
         )
         // The dispatch refuses before running anything: the handler throws instead of routing.
+        val observer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
+        val retentionSink = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink>()
         val engine = harness(
             bargeIn = bargeIn,
             events = kotlinx.coroutines.flow.flow {
@@ -937,6 +942,8 @@ class EngineHandoverReleaseTest {
             },
             intent = cloudRoute,
             admissionRefused = true,
+            observerOverride = observer,
+            retentionSinkOverride = retentionSink,
             onIntent = { intent, _, _ ->
                 if (intent is au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute) {
                     throw IllegalStateException("dispatch refused before registration")
@@ -955,6 +962,16 @@ class EngineHandoverReleaseTest {
             "the settlement releases by the SAME id the claim used",
             bargeIn.claimedIds.first(),
             bargeIn.unclaimedReleases.first(),
+        )
+        // THE OBSERVATION BOUNDARY STAYS CONTEXT-GATED (spec, PR 215 round 6): a refused
+        // capture has no token, so NOTHING records execution facts or joins outcomes for it —
+        // the claim rides its own id, never the observation pipeline.
+        org.mockito.kotlin.verify(observer, org.mockito.kotlin.times(0)).noteExecutionOutcome(
+            org.mockito.kotlin.any<java.util.UUID>(),
+            org.mockito.kotlin.any(),
+        )
+        org.mockito.kotlin.verify(retentionSink, org.mockito.kotlin.times(0)).joinOutcome(
+            org.mockito.kotlin.any<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionOutcome>(),
         )
         engine.stop()
     }

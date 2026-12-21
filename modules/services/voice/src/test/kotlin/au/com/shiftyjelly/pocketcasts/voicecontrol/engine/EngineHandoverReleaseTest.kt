@@ -103,6 +103,10 @@ class EngineHandoverReleaseTest {
         /** When present, recognition SUSPENDS on it before returning: keeps a capture in
          *  flight across later events, so a later capture really is busy-dropped. */
         recognizeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
+        /** Per-capture gates, consumed in capture order: recognition N waits on gates[N]
+         *  (null = runs straight through). Lets a test hold one capture in flight while a
+         *  later one runs — or completes. */
+        recognizeGates: List<kotlinx.coroutines.CompletableDeferred<Unit>?> = emptyList(),
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -115,6 +119,7 @@ class EngineHandoverReleaseTest {
         val backend = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend>()
         val intentList = intents
         val intentIndex = java.util.concurrent.atomic.AtomicInteger(0)
+        val gateIndex = java.util.concurrent.atomic.AtomicInteger(0)
         val recognizer = object : VoiceRecognizer {
             override suspend fun ensureReady() = Result.success(Unit)
             override suspend fun recognize(
@@ -122,7 +127,7 @@ class EngineHandoverReleaseTest {
                 context: VoiceRecognitionContext,
                 logicalRequestId: String,
             ): VoiceRecognizeResult {
-                recognizeGate?.await()
+                (recognizeGates.getOrNull(gateIndex.getAndIncrement()) ?: recognizeGate)?.await()
                 return VoiceRecognizeResult(
                     intent = intentList?.getOrNull(intentIndex.getAndIncrement()) ?: intent,
                     diagnostic = null,
@@ -238,6 +243,62 @@ class EngineHandoverReleaseTest {
         assertEquals(
             "the busy-dropped capture's hold is released at once, not stranded until stop",
             1,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
+    /** A capture busy-dropped while its ONSET VERDICT is still in flight: the takeover never
+     *  applied, so the give-back must decide from the CURRENT binding — a stale seq left by an
+     *  earlier, already-settled handover is not a fact about this hold. */
+    @Test
+    fun `a pending verdict dropped before its apply never rebinds to an earlier settled handover`() = runTest {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val gate1 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gate2 = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognizeGates = listOf(gate1, gate2),
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        // Capture 1: onset hands over (binding 1), recognition held in flight.
+        events.emit(startedCapture())
+        runCurrent()
+        events.emit(endedCapture())
+        runCurrent()
+        assertTrue("capture 1's recognition is in flight", bargeIn.stopCalls == 1)
+        // Capture 2: onset takes the hold (binding 2, superseded slot holds 1), recognition held.
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("capture 2's onset took the hold", bargeIn.stopCalls >= 2)
+        // Release capture 1 BEFORE capture 2's end, so capture 2 is NOT busy-dropped: its end
+        // releases the hold (the CAS on 1 fails — the binding moved) and the superseded slot is
+        // left STALE with capture 1's finished seq. Capture 2's recognition is then in flight.
+        gate1.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("capture 1's end released the hold once", 1, bargeIn.releases)
+        events.emit(endedCapture())
+        runCurrent()
+        assertTrue("capture 2's recognition is the one in flight", bargeIn.stopCalls >= 2)
+        // Capture 3: started and ended back to back — its ONSET VERDICT is still pending (queued
+        // behind the collector) when its end busy-drops it against capture 2's in-flight
+        // recognition, so the drop marks it pending-before-apply.
+        events.emit(startedCapture())
+        events.emit(endedCapture())
+        runCurrent()
+        // The pending apply must NOT give the hold back to the stale seq (capture 1, already
+        // ended): the hold stays with the binding that is actually live (capture 2).
+        assertEquals("the hold stays with the live binding", 1, bargeIn.releases)
+        gate2.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(
+            "capture 2's end then releases the hold exactly once — never stranded on the stale seq",
+            2,
             bargeIn.releases,
         )
         engine.stop()

@@ -259,6 +259,11 @@ class VoiceAsrEngine @Inject constructor(
      */
     private var openCaptureSeq: Long = NO_HANDOVER_SEQ
 
+    /** The capture seq of the recognition currently in flight, or [NO_HANDOVER_SEQ]: the give-back
+     *  may return the hold only to a capture that is STILL running — an earlier, already-ended
+     *  capture's seq in the superseded slot is not a fact about the hold now. */
+    private val inFlightRecognitionSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
+
     /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
     private val handoverCaptureSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
 
@@ -659,10 +664,10 @@ class VoiceAsrEngine @Inject constructor(
                                     // still in flight, the apply sees this capture's seq and gives
                                     // the hold back there — a dropped capture never reaches an end
                                     // that could release, so it must never keep the hold.
-                                    if (handoverCaptureSeq.get() == captureSeq) {
-                                        giveHandoverBack(captureSeq)
+                                    if (handoverCaptureSeq.get() == openCaptureSeq) {
+                                        giveHandoverBack(openCaptureSeq)
                                     } else if (bargeInOnsetJob?.isActive == true) {
-                                        droppedPendingHandoverSeq.set(captureSeq)
+                                        droppedPendingHandoverSeq.set(openCaptureSeq)
                                     }
                                     timing.publish()
                                 } else {
@@ -670,12 +675,16 @@ class VoiceAsrEngine @Inject constructor(
                                         // The collector used to catch everything inline; recognition
                                         // now runs beside it, so it catches its own faults the same
                                         // way — an ASR or routing fault must not kill the engine.
+                                        val thisRecognitionSeq = request.captureSeqAtStart
+                                        inFlightRecognitionSeq.set(thisRecognitionSeq)
                                         try {
                                             transcribeSegment(result, request, timing)
                                         } catch (ce: CancellationException) {
                                             throw ce
                                         } catch (e: Exception) {
                                             Timber.e(e, "[VoicePipeline] recognition failed")
+                                        } finally {
+                                            inFlightRecognitionSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)
                                         }
                                     }
                                 }
@@ -1291,7 +1300,11 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun applyHandoverTakeover(seqAtSpeechStarted: Long) {
         if (droppedPendingHandoverSeq.compareAndSet(seqAtSpeechStarted, NO_HANDOVER_SEQ)) {
-            giveHandoverBack(seqAtSpeechStarted)
+            // THE TAKEOVER NEVER APPLIED: the binding is unchanged since the drop — still the
+            // displaced capture's (or empty). A stale seq left by an EARLIER, already-settled
+            // handover is not a fact about THIS hold, so the decision reads the current binding:
+            // a named live capture keeps the hold (its end releases); empty, it releases at once.
+            if (handoverCaptureSeq.get() == NO_HANDOVER_SEQ) releaseHandedOverHoldAtOnce()
             return
         }
         supersededHandoverSeq.set(handoverCaptureSeq.getAndSet(seqAtSpeechStarted))
@@ -1305,10 +1318,18 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun giveHandoverBack(droppedSeq: Long) {
         val previous = supersededHandoverSeq.getAndSet(NO_HANDOVER_SEQ)
-        if (previous != NO_HANDOVER_SEQ) {
+        if (previous != NO_HANDOVER_SEQ && previous == inFlightRecognitionSeq.get()) {
+            // The displaced capture is the recognition in flight: the hold returns to it and
+            // its end releases.
             handoverCaptureSeq.set(previous)
             return
         }
+        releaseHandedOverHoldAtOnce()
+    }
+
+    /** Nothing owns the hold anymore — the dropped capture's displaced target already ended (or
+     *  there was none): release at once rather than leave it bound to a finished capture. */
+    private fun releaseHandedOverHoldAtOnce() {
         handoverCaptureSeq.set(NO_HANDOVER_SEQ)
         cloudAnswerBargeIn?.let { bargeIn ->
             scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }

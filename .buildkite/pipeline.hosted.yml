@@ -90,12 +90,16 @@ steps:
     key: build-sdk-image
     # Timing run only: the steps below reference the image by ID, and that ID exists only in
     # la-ci's Docker. The mini has never built it, so this step builds the tagged image into
-    # the mini's own daemon before anything tries to run it.
+    # the mini's own daemon before anything tries to run it. `docker info` and the explicit
+    # `docker pull` are there because a fresh pull failed with a NotFound on a child digest
+    # that the registry serves to everyone else; they show which pull path the mini uses.
     agents:
       queue: linux-la-canary
     timeout_in_minutes: 60
     command: |
-      docker build -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+      docker info
+      docker pull ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+      docker build --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests

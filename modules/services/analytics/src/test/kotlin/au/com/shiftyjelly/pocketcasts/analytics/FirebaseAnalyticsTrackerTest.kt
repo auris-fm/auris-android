@@ -12,8 +12,11 @@ import com.automattic.eventhorizon.UpNextSourceType
 import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.LinkedBlockingQueue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +25,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class FirebaseAnalyticsTrackerTest {
     companion object {
@@ -33,11 +37,14 @@ class FirebaseAnalyticsTrackerTest {
 
     private val firebaseAnalytics = TestFirebaseWrapper()
 
+    private val enabledSetting = TestSetting(true)
+
     private val tracker = FirebaseAnalyticsTracker(
         firebaseAnalytics = firebaseAnalytics,
         settings = mock {
-            on { collectAnalytics } doReturn TestSetting(true)
+            on { collectAnalytics } doReturn enabledSetting
         },
+        trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
     )
 
     @Test
@@ -127,19 +134,18 @@ class FirebaseAnalyticsTrackerTest {
     }
 
     @Test
-    fun `firebase collection is applied when the tracker refreshes metadata`() {
+    fun `the sdk follows the stored value at startup`() {
         val enabled = TestSetting(false)
-        val tracker = FirebaseAnalyticsTracker(
+        FirebaseAnalyticsTracker(
             firebaseAnalytics = firebaseAnalytics,
             settings = mock {
                 on { collectAnalytics } doReturn enabled
             },
+            trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
         )
 
         // The manifest leaves automatic collection off, so whatever the stored preference
         // says has to be handed to the SDK, not only checked on our own events.
-        tracker.refreshMetadata()
-
         assertEquals(
             "with usage analytics off, the SDK must not collect at all",
             false,
@@ -147,11 +153,34 @@ class FirebaseAnalyticsTrackerTest {
         )
 
         enabled.changeTo(true)
-        tracker.refreshMetadata()
 
         assertEquals(
-            "with usage analytics on, the SDK collects",
+            "with usage analytics on the stored value reaches the SDK without a manual push",
             true,
+            firebaseAnalytics.collectionEnabled,
+        )
+    }
+
+    @Test
+    fun `the consent reset takes the sdk off even when the stored value was on`() {
+        // The upgrade case: a later release stored on-by-default consent, and this release
+        // clears it once at startup. The tracker must follow that clear, or the SDK keeps
+        // collecting on a consent the user never gave under the new policy.
+        val stored = TestSetting(true)
+        FirebaseAnalyticsTracker(
+            firebaseAnalytics = firebaseAnalytics,
+            settings = mock {
+                on { collectAnalytics } doReturn stored
+            },
+            trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
+        )
+        assertEquals("the stale stored value is handed over first", true, firebaseAnalytics.collectionEnabled)
+
+        stored.changeTo(false)
+
+        assertEquals(
+            "the reset must leave the SDK off",
+            false,
             firebaseAnalytics.collectionEnabled,
         )
     }

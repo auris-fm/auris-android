@@ -15,7 +15,7 @@ import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.SearchDismissedEvent
 import com.automattic.eventhorizon.SearchEmptyResultsEvent
-import com.automattic.eventhorizon.SearchFailedEvent
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory
 import com.automattic.eventhorizon.SearchFilterTappedEvent
 import com.automattic.eventhorizon.SearchListShownEvent
 import com.automattic.eventhorizon.SearchPredictiveFailedEvent
@@ -155,10 +155,7 @@ class SearchViewModel @Inject constructor(
 
     fun reportErrorResultsShown() {
         eventHorizon.track(
-            SearchFailedEvent(
-                source = source.analyticsValue,
-                term = state.value.searchTerm.orEmpty(),
-            ),
+            SearchEventFactory.searchFailed(source = source.analyticsValue),
         )
     }
 

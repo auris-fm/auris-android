@@ -256,7 +256,6 @@ onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android"
 
 # Tracks
 automattic-crashlogging = { module = "com.automattic.tracks:crashlogging", version.ref = "tracks" }
-automattic-tracks = { module = "com.automattic:Automattic-Tracks-Android", version.ref = "tracks" }
 automattic-explat = { module = "com.automattic.tracks:experimentation", version.ref = "tracks" }
 
 # Wear

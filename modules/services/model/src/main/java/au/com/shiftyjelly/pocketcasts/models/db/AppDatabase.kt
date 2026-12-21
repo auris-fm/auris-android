@@ -41,7 +41,6 @@ import au.com.shiftyjelly.pocketcasts.models.converter.UserEpisodeServerStatusCo
 import au.com.shiftyjelly.pocketcasts.models.db.dao.AlternateEnclosureDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.BlazeAdDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.BookmarkDao
-import au.com.shiftyjelly.pocketcasts.models.db.dao.BumpStatsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.ChapterDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.EndOfYearDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.EpisodeChatDao
@@ -61,7 +60,6 @@ import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextHistoryDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserCategoryVisitsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserEpisodeDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserNotificationsDao
-import au.com.shiftyjelly.pocketcasts.models.entity.AnonymousBumpStat
 import au.com.shiftyjelly.pocketcasts.models.entity.BlazeAd
 import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.models.entity.ChapterIndices
@@ -95,7 +93,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 @Database(
     entities = [
-        AnonymousBumpStat::class,
         Bookmark::class,
         PodcastEpisode::class,
         Folder::class,
@@ -131,7 +128,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
     ],
 )
 @TypeConverters(
-    AnonymousBumpStat.CustomEventPropsTypeConverter::class,
     BundlePaidTypeConverter::class,
     DateTypeConverter::class,
     SafeDateTypeConverter::class,
@@ -165,7 +161,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userEpisodeDao(): UserEpisodeDao
     abstract fun folderDao(): FolderDao
     abstract fun suggestedFoldersDao(): SuggestedFoldersDao
-    abstract fun bumpStatsDao(): BumpStatsDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun podcastRatingsDao(): PodcastRatingsDao
     abstract fun bookmarkDao(): BookmarkDao

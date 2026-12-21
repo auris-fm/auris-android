@@ -201,7 +201,6 @@ class UserManagerImplTest {
         accountStatusInfo = mock(),
         applicationScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
         crashLogging = mock(),
-        experimentProvider = mock(),
         endOfYearSync = mock(),
         notificationScheduler = mock(),
         whatsNewManager = { whatsNewManager },

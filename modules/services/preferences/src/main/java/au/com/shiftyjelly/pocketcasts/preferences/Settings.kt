@@ -52,7 +52,6 @@ interface Settings : RemoteConfigFetchSettings {
         const val SEARCH_API_URL = BuildConfig.SEARCH_API_URL
         const val WEB_FEEDS_API_URL = BuildConfig.WEB_FEEDS_API_URL
 
-        const val WP_COM_API_URL = "https://public-api.wordpress.com"
 
         const val SHARING_SERVER_SECRET = BuildConfig.SHARING_SERVER_SECRET
         val SETTINGS_ENCRYPT_SECRET = BuildConfig.SETTINGS_ENCRYPT_SECRET.toCharArray()

@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.analytics.di
 
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsTracker
-import au.com.shiftyjelly.pocketcasts.analytics.AnonymousBumpStatsTracker
 import au.com.shiftyjelly.pocketcasts.analytics.FirebaseAnalyticsTracker
 import dagger.Binds
 import dagger.Module
@@ -18,5 +17,4 @@ abstract class PrototypeTrackerModule {
 
     @Binds
     @IntoSet
-    abstract fun bindBumpStatsTracker(tracker: AnonymousBumpStatsTracker): AnalyticsTracker
 }

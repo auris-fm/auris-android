@@ -153,6 +153,13 @@ class VoiceAsrEngine @Inject constructor(
      * exists — the engine asks, the SINK decides whether anything is actually playing.
      */
     private val cloudAnswerBargeIn: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn? = null,
+    // The dispatcher recognition runs on. Ordinary constructor injection: production is
+    // handed IO by VoiceControlModule (the engine scope's own dispatcher — behaviour
+    // unchanged); null, the Kotlin default, means "the engine scope's own dispatcher", so
+    // existing Kotlin call sites keep today's scheduling. A test may inject its own to drive
+    // the recognition job's scheduling by hand. Dagger does not apply Kotlin defaults, so
+    // the module binding is required.
+    private val recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -257,9 +264,7 @@ class VoiceAsrEngine @Inject constructor(
      */
     private var openCaptureSeq: Long = NO_HANDOVER_SEQ
 
-    /** The open capture's id, mirrored off the collector-local context so stop() can name the
-     *  cancelled capture in its last-resort release. */
-    @Volatile private var openCaptureId: java.util.UUID? = null
+
 
     /**
      * THE ONE HOLD OWNER: every handover-hold decision (verdict apply, busy-drop, capture end,
@@ -451,7 +456,9 @@ class VoiceAsrEngine @Inject constructor(
                                     // reported output latency, re-read every window).
                                     val seqAtSpeechStarted = captureSeq
                                     val bargeInJob = scope.launch {
-                                        if (bargeIn.stopForSpeechOnset()) holdOwner?.verdictApplied(seqAtSpeechStarted)
+                                        if (bargeIn.stopForSpeechOnset()) {
+                                            holdOwner?.verdictApplied(seqAtSpeechStarted)
+                                        }
                                     }
                                     bargeInOnsetJob = bargeInJob
                                     unfinished.add(bargeInJob)
@@ -528,7 +535,12 @@ class VoiceAsrEngine @Inject constructor(
                                 wakeRequired = !gracePeriodSignal.isActive.value,
                             )
                             openContext = admission?.context
-                            openCaptureId = admission?.context?.captureId
+                            // THE VERDICT'S ID, DECIDED AT ADMISSION, IN ORDER: the collector
+                            // sends the pair to THE ONE HOLD OWNER before the verdict job can
+                            // apply — so a verdict binds its own capture's id even when the
+                            // collector has moved on, and a later capture's admission can never
+                            // lend its id to an earlier verdict.
+                            holdOwner?.admissionBound(openCaptureSeq, admission?.context?.captureId)
                             // PER-UTTERANCE accounting: the clip starts from zero each time, so
                             // the previous utterance's committed size must never leak into this
                             // one's final-tail arithmetic.
@@ -679,23 +691,10 @@ class VoiceAsrEngine @Inject constructor(
                                     // is then ordered before any later busy-drop the collector
                                     // itself sends, so a give-back can trust it. Deciding it inside
                                     // the launched job could lose the race with a following drop.
-                                    holdOwner?.recognitionStarted(request.captureSeqAtStart, request.capture?.captureId)
-                                    recognitionJob = scope.launch {
-                                        // The collector used to catch everything inline; recognition
-                                        // now runs beside it, so it catches its own faults the same
-                                        // way — an ASR or routing fault must not kill the engine.
-                                        try {
-                                            transcribeSegment(result, request, timing)
-                                        } catch (ce: CancellationException) {
-                                            throw ce
-                                        } catch (e: Exception) {
-                                            Timber.e(e, "[VoicePipeline] recognition failed")
-                                        }
-                                        // No release here: transcribeSegment's own finally reports
-                                        // the capture end to THE ONE HOLD OWNER, which decides the
-                                        // release in order — the cross-thread re-check this replace
-                                        // is gone because the owner cannot interleave.
-                                    }
+                                    holdOwner?.recognitionStarted(request.captureSeqAtStart)
+                                    recognitionJob = recognitionDispatcher
+                                        ?.let { scope.launch(it) { recognize(result, request, timing) } }
+                                        ?: scope.launch { recognize(result, request, timing) }
                                 }
                             } else {
                                 // Nothing ran for this utterance: publish the table so the
@@ -703,7 +702,6 @@ class VoiceAsrEngine @Inject constructor(
                                 timing.publish()
                             }
                             openContext = null
-                            openCaptureId = null
                             openCaptureSeq = NO_HANDOVER_SEQ
                         }
 
@@ -711,7 +709,6 @@ class VoiceAsrEngine @Inject constructor(
                             Timber.w("[VoicePipeline] vad rejected - %s", result.reason)
                             segmentObserver.cancelled(openContext, result.reason.name)
                             openContext = null
-                            openCaptureId = null
                             openCaptureSeq = NO_HANDOVER_SEQ
                             // THE CAPTURE ENDED WITHOUT transcribeSegment (too short, timeout):
                             // if the barge-in handed the hold to THIS capture, its end still
@@ -1239,6 +1236,24 @@ class VoiceAsrEngine @Inject constructor(
             }
 
             ListeningMode.Off -> null
+        }
+    }
+
+    /** THE RECOGNITION BODY (no-queue runs it beside the collector): an ASR or routing fault
+     *  must not kill the engine, so faults are contained here; cancellation still propagates.
+     *  No release at this level: transcribeSegment's own finally reports the capture end to
+     *  THE ONE HOLD OWNER, which decides the release in order. */
+    private suspend fun recognize(
+        segment: VoiceSegmenterResult.SpeechEnded,
+        request: TranscribeRequest,
+        timing: TurnTimingRecord,
+    ) {
+        try {
+            transcribeSegment(segment, request, timing)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Timber.e(e, "[VoicePipeline] recognition failed")
         }
     }
 
@@ -2001,10 +2016,9 @@ class VoiceAsrEngine @Inject constructor(
         // decision that arrives later: no decision can follow a stop.
         val owner = holdOwner
         holdOwner = null
-        // The cancelled capture's own id is the fallback name for the stop release (the owner
-        // prefers the id it recorded at the recognition start).
-        val stoppedCaptureId = openCaptureId
-        if (owner != null) scope.launch { owner.stop(stoppedCaptureId) }
+        // The owner releases whatever is still bound NAMED BY THE BOUND CAPTURE'S OWN id (the
+        // verdict recorded it), so this stop can never free a LATER session's hold.
+        if (owner != null) scope.launch { owner.stop() }
         Timber.i("[VoicePipeline] engine stopped")
     }
 

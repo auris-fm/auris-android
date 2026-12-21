@@ -124,6 +124,14 @@ abstract class VoiceControlModule {
         fun provideCurrentLocale(): () -> Locale = { Locale.getDefault() }
 
         /**
+         * The dispatcher recognition runs on: IO, the engine scope's own dispatcher, so the
+         * recognition launch behaves exactly as before while tests can inject their own.
+         * Dagger does not apply Kotlin defaults, so this binding is required.
+         */
+        @Provides
+        fun provideVoiceRecognitionDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+
+        /**
          * The engine's teardown job list. UNSCOPED on purpose: each engine must own its own list,
          * or two engines would see and remove each other's jobs. Dagger does not apply Kotlin
          * defaults, so this binding is required for the app to build even though the constructor

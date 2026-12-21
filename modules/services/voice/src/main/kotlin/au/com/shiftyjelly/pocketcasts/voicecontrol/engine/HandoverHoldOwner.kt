@@ -43,19 +43,22 @@ internal class HandoverHoldOwner(
     /** Set once stop() decided; every later decision is refused. */
     private var stopped = false
 
-    // THE OWNER'S STATE — plain fields, mutex-exclusive access only.
+    // THE OWNER'S STATE — plain fields, mutex-exclusive access only. The binding and its
+    // displaced predecessor are each a PAIR (seq plus capture id): the pair is set together and
+    // restored together, so every release — end, give-back failure, stop — names the bound
+    // capture's OWN id and the null release-everything form is never sent by this owner.
     private var binding: Long = NO_HANDOVER_SEQ
+    private var bindingCaptureId: UUID? = null
     private var superseded: Long = NO_HANDOVER_SEQ
+    private var supersededCaptureId: UUID? = null
     private var droppedPending: Long = NO_HANDOVER_SEQ
     private var recognitionInFlight: Long = NO_HANDOVER_SEQ
-
-    /** The capture id of the capture now in flight; the stop release names it when the binding
-     *  is the one in flight. */
-    private var inFlightCaptureId: UUID? = null
     private var claimedTokenId: Long = NO_CLAIM_TOKEN
 
-    /** The capture id the stop release names: the bound capture's own, when known. */
-    private var bindingCaptureIdForStop: UUID? = null
+    /** The capture id each not-yet-applied onset verdict should bind, keyed by its seq.
+     *  Written by the ordered admission decision, read by the verdict that carries the same
+     *  seq — so a verdict binds its own capture's id, never a later capture's. */
+    private val pendingVerdictCaptureIds = mutableMapOf<Long, UUID?>()
 
     /** Run [block] under the mutex; when stop already decided, return [default] instead. */
     private suspend fun <T> locked(default: T, block: suspend () -> T): T = withContext(NonCancellable) {
@@ -64,8 +67,16 @@ internal class HandoverHoldOwner(
         }
     }
 
-    /** THE VERDICT APPLY: this capture's onset took the hold. */
+    /** THE ADMISSION'S ID DECISION: the collector sends the capture's own id as soon as its
+     *  admission produced one, ordered before that capture's verdict can apply. */
+    suspend fun admissionBound(seq: Long, captureId: UUID?) = locked(Unit) {
+        pendingVerdictCaptureIds[seq] = captureId
+    }
+
+    /** THE VERDICT APPLY: this capture's onset took the hold. Its id is the one its own
+     *  admission decided — never a later capture's. */
     suspend fun verdictApplied(seq: Long) = locked(Unit) {
+        val captureId = pendingVerdictCaptureIds.remove(seq)
         if (droppedPending == seq) {
             // THE TAKEOVER NEVER APPLIED at drop time: the binding is unchanged since the drop —
             // still the displaced capture's (or empty). A stale seq left by an EARLIER handover
@@ -74,7 +85,9 @@ internal class HandoverHoldOwner(
             droppedPending = NO_HANDOVER_SEQ
             if (binding == NO_HANDOVER_SEQ) releaseAtOnce()
         } else {
+            supersededCaptureId = bindingCaptureId
             superseded = binding
+            bindingCaptureId = captureId
             binding = seq
         }
     }
@@ -87,10 +100,14 @@ internal class HandoverHoldOwner(
             // cannot hold it, so release at once. Under the mutex both facts are seen in
             // arrival order, so no re-check is needed.
             val previous = superseded
+            val previousCaptureId = supersededCaptureId
             superseded = NO_HANDOVER_SEQ
+            supersededCaptureId = null
             binding = NO_HANDOVER_SEQ
+            bindingCaptureId = null
             if (previous != NO_HANDOVER_SEQ && previous == recognitionInFlight) {
                 binding = previous
+                bindingCaptureId = previousCaptureId
             } else {
                 releaseAtOnce()
             }
@@ -99,12 +116,9 @@ internal class HandoverHoldOwner(
         }
     }
 
-    /** THE RECOGNITION STARTED: this capture is the one in flight, and its id is the name the
-     *  stop release uses when the hold is bound to it. */
-    suspend fun recognitionStarted(seq: Long, captureId: UUID?) = locked(Unit) {
+    /** THE RECOGNITION STARTED: this capture is the one in flight. */
+    suspend fun recognitionStarted(seq: Long) = locked(Unit) {
         recognitionInFlight = seq
-        inFlightCaptureId = captureId
-        if (binding == seq) bindingCaptureIdForStop = captureId
     }
 
     /** THE CAPTURE ENDED (transcribed or VAD-rejected). A capture that READ as retained — the
@@ -119,7 +133,7 @@ internal class HandoverHoldOwner(
         if (retained) {
             if (binding == seq) {
                 binding = NO_HANDOVER_SEQ
-                bindingCaptureIdForStop = null
+                bindingCaptureId = null
             }
             bargeIn()?.releaseHandedOverHold(captureId)
         }
@@ -147,25 +161,28 @@ internal class HandoverHoldOwner(
         accepted
     }
 
-    /** THE LAST-RESORT STOP RELEASE: whatever is still bound releases, named by ITS OWN capture
-     *  id when the owner knows one — never the release-everything form, so a LATER session's
-     *  hold is not this stop's to free. The sink owner-checks the id. Every later decision is
-     *  refused: no decision can follow a stop. */
-    suspend fun stop(recognizingCaptureId: UUID?) = locked(Unit) {
+    /** THE LAST-RESORT STOP RELEASE: whatever is still bound releases, NAMED BY ITS OWN
+     *  capture id — never the release-everything form, so a LATER session's hold is not this
+     *  stop's to free. The sink owner-checks the id. Every later decision is refused: no
+     *  decision can follow a stop. */
+    suspend fun stop() = locked(Unit) {
         stopped = true
         if (binding != NO_HANDOVER_SEQ) {
-            bargeIn()?.releaseHandedOverHold(bindingCaptureIdForStop ?: recognizingCaptureId)
+            bargeIn()?.releaseHandedOverHold(bindingCaptureId)
         }
         binding = NO_HANDOVER_SEQ
-        bindingCaptureIdForStop = null
+        bindingCaptureId = null
         superseded = NO_HANDOVER_SEQ
+        supersededCaptureId = null
         droppedPending = NO_HANDOVER_SEQ
+        pendingVerdictCaptureIds.clear()
         claimedTokenId = NO_CLAIM_TOKEN
     }
 
     private suspend fun releaseAtOnce() {
+        val boundCaptureId = bindingCaptureId
         binding = NO_HANDOVER_SEQ
-        bindingCaptureIdForStop = null
-        bargeIn()?.releaseHandedOverHold(null)
+        bindingCaptureId = null
+        bargeIn()?.releaseHandedOverHold(boundCaptureId)
     }
 }

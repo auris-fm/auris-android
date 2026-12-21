@@ -23,6 +23,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.delay
+import kotlin.time.toDuration
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -93,6 +94,32 @@ class EngineHandoverReleaseTest {
         }
     }
 
+    /** A dispatcher that queues work and runs it ONLY when the test pumps: the recognition
+     *  job stays unstarted until pumped, so a drop can be ordered before it — the interleaving
+     *  the virtual scheduler's single FIFO queue cannot produce on its own. */
+    private class PumpDispatcher : kotlinx.coroutines.CoroutineDispatcher() {
+        private val queue = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+        override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+            queue.add(block)
+        }
+
+        /** Runs ONE queued task (a launch or a resumption after suspension). */
+        fun pump() {
+            queue.poll()!!.run()
+        }
+
+        fun hasQueued(): Boolean = queue.isNotEmpty()
+
+        /** Runs every queued task; cancellations dispatched from the virtual side need this
+         *  drain, or runTest would wait real time for a job whose resumption only the pump
+         *  can run. */
+        fun drain() {
+            while (queue.isNotEmpty()) {
+                queue.poll()!!.run()
+            }
+        }
+    }
+
     /** Shared harness: the segmenter emits [events]; the fake barge-in reports a handover at
      *  onset when [handsOver]; the recognizer places [intent]. */
     private suspend fun TestScope.harness(
@@ -111,7 +138,13 @@ class EngineHandoverReleaseTest {
          *  (null = runs straight through). Lets a test hold one capture in flight while a
          *  later one runs — or completes. */
         recognizeGates: List<kotlinx.coroutines.CompletableDeferred<Unit>?> = emptyList(),
+        /** The dispatcher recognition runs on: virtual by default (FIFO on the test scheduler,
+         *  exactly the pre-injection behaviour); a test may pass its own pump-driven one. */
+        recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+        /** Deterministic capture ids, consumed in admission order; random beyond the list. */
+        captureIds: List<java.util.UUID> = emptyList(),
     ): VoiceAsrEngine {
+        val idPool = captureIds.iterator()
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
         val audioProcessor = mock<VoiceAudioProcessor>()
@@ -163,7 +196,7 @@ class EngineHandoverReleaseTest {
         ).thenAnswer {
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
                 context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
-                    java.util.UUID.randomUUID(),
+                    if (idPool.hasNext()) idPool.next() else java.util.UUID.randomUUID(),
                     captureSession = 1L,
                     routeClass = "Speaker",
                     issuedAuthority = null,
@@ -190,6 +223,10 @@ class EngineHandoverReleaseTest {
             context = context,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
+            recognitionDispatcher =
+                // Virtual by default: FIFO on the test scheduler, exactly the pre-injection
+                // behaviour. A test may pass its own pump-driven dispatcher.
+                recognitionDispatcher ?: kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
         )
         engine.scope = this
         engine.start(
@@ -216,7 +253,7 @@ class EngineHandoverReleaseTest {
     /** The release is bound to the capture whose onset handed the
      *  hold over: a SECOND capture's local end must not release it again. */
     @Test
-    fun `a busy-dropped capture gives the handed-over hold back to the capture in flight`() = runTest {
+    fun `a busy-dropped capture gives the handed-over hold back to the capture in flight`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn()
         // The first capture's onset finds NO answer playing: no handover. The second capture's
         // onset does — it takes the hold — and no-queue then busy-drops its recognition while
@@ -256,7 +293,7 @@ class EngineHandoverReleaseTest {
      *  applied, so the give-back must decide from the CURRENT binding — a stale seq left by an
      *  earlier, already-settled handover is not a fact about this hold. */
     @Test
-    fun `a pending verdict dropped before its apply never rebinds to an earlier settled handover`() = runTest {
+    fun `a pending verdict dropped before its apply never rebinds to an earlier settled handover`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn()
         bargeIn.handoverWaiting = true
         val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
@@ -310,10 +347,152 @@ class EngineHandoverReleaseTest {
 
     /** ONE handover, ONE capture: another capture's cloud dispatch
      *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
+    /** THE ORDERED IN-FLIGHT FACT, driven by hand: B's verdict and B's busy-drop both reach
+     *  the owner while the first capture's recognition job is still UNSTARTED on a dispatcher
+     *  only the test pumps — the interleaving the virtual scheduler cannot produce. The hold
+     *  must go back to the recognition in flight (recorded at its admission, before the job),
+     *  never released at once. */
+    @Test
+    fun `a busy drop ordered before an unstarted recognition still gives the hold back to it`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn()
+        bargeIn.handoverWaiting = true
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val pump = PumpDispatcher()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognizeGates = listOf(gate),
+            recognitionDispatcher = pump,
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        // Capture 1: onset binds, admission launches the recognition — UNSTARTED on the pump.
+        events.emit(startedCapture())
+        events.emit(endedCapture())
+        runCurrent()
+        // Capture 2: its verdict binds (superseding capture 1) and its busy drop arrives while
+        // capture 1's recognition job has not run at all.
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("capture 2's onset took the hold", bargeIn.stopCalls >= 2)
+        events.emit(endedCapture())
+        runCurrent()
+        assertEquals(
+            "the drop gave the hold back to the unstarted recognition, not released at once " +
+                "(releases=${bargeIn.releases})",
+            0,
+            bargeIn.releases,
+        )
+        // The recognition then ENDS (gate released before the pump, so it settles rather than
+        // stay armed in the grace timer) and releases the hold it was given back.
+        gate.complete(Unit)
+        pump.pump()
+        pump.drain()
+        advanceUntilIdle()
+        assertEquals(
+            "the recognition in flight releases the hold at its own end",
+            1,
+            bargeIn.releases,
+        )
+        engine.stop()
+    }
+
+    /** Stop BEFORE the bound capture's recognition starts: the release must still name the
+     *  bound capture's own id (the verdict recorded it), never null. */
+    @Test
+    fun `a stop before the bound recognition starts releases with the bound capture's id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val idA = java.util.UUID.randomUUID()
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val pump = PumpDispatcher()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognitionDispatcher = pump,
+            captureIds = listOf(idA),
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        // Onset binds capture A; its recognition job stays unstarted on the pump.
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("the onset took the hold", bargeIn.stopCalls >= 1)
+        engine.stop()
+        advanceUntilIdle()
+        pump.drain()
+        assertEquals("the stop releases the bound hold, once (releases=${bargeIn.releases})", 1, bargeIn.releases)
+        assertEquals(
+            "named by the bound capture's own id, never the release-everything form " +
+                "(releaseIds=${bargeIn.releaseIds})",
+            listOf<java.util.UUID?>(idA),
+            bargeIn.releaseIds,
+        )
+    }
+
+    /** Stop after a GIVE-BACK, with a later capture open: the release must name the displaced
+     *  capture's own id — the binding is a pair and the give-back restores the whole pair —
+     *  never null and never the open capture's. */
+    @Test
+    fun `a stop after a give-back releases the bound capture's id, never the open capture's`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also {
+            it.handoverWaiting = true
+            it.handoversRemaining = 2 // captures 1 and 2 only; capture 3's onset must not bind
+        }
+        val idA = java.util.UUID.randomUUID()
+        val idB = java.util.UUID.randomUUID()
+        val idC = java.util.UUID.randomUUID()
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val pump = PumpDispatcher()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognizeGates = listOf(gate),
+            recognitionDispatcher = pump,
+            captureIds = listOf(idA, idB, idC),
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        // Capture 1: onset binds it; its recognition is launched but NOT started yet, so the
+        // owner's id record at the recognition start cannot cover this capture.
+        events.emit(startedCapture())
+        events.emit(endedCapture())
+        runCurrent()
+        // Capture 2: onset binds (superseding capture 1 with capture 1's pair in the
+        // superseded slot).
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("capture 2's onset took the hold", bargeIn.stopCalls >= 2)
+        // NOW capture 1's recognition starts (the owner cannot record the id from it: capture 1
+        // is not the binding at this point).
+        pump.pump()
+        // Capture 2 is busy-dropped against capture 1's in-flight recognition: give-back.
+        events.emit(endedCapture())
+        runCurrent()
+        assertEquals("the hold went back to capture 1, not released (releases=${bargeIn.releases})", 0, bargeIn.releases)
+        // Capture 3 opens: the engine's open capture (and its id) is capture 3 from here on.
+        events.emit(startedCapture())
+        runCurrent()
+        engine.stop()
+        advanceUntilIdle()
+        pump.drain()
+        assertEquals("the stop releases the bound hold, once (releases=${bargeIn.releases})", 1, bargeIn.releases)
+        assertEquals(
+            "named by the DISPLACED capture's own id, never null and never the open capture's " +
+                "(releaseIds=${bargeIn.releaseIds})",
+            listOf<java.util.UUID?>(idA),
+            bargeIn.releaseIds,
+        )
+    }
+
     /** An old session's stop must never free a LATER session's hold: the stop release names the
      *  bound capture's own id (the sink owner-checks it), not the release-everything form. */
     @Test
-    fun `an old session's stop release names its own capture and never frees a new session's hold`() = runTest {
+    fun `an old session's stop release names its own capture and never frees a new session's hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -359,7 +538,7 @@ class EngineHandoverReleaseTest {
     }
 
     @Test
-    fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest {
+    fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn()
         bargeIn.handoverWaiting = true
         bargeIn.handoversRemaining = 1
@@ -399,7 +578,7 @@ class EngineHandoverReleaseTest {
     /** The retained capture is still in flight when ANOTHER capture is
      *  rejected: that rejection must not release the retained capture's hold. */
     @Test
-    fun `another capture's rejection leaves the retained capture's hold in place`() = runTest {
+    fun `another capture's rejection leaves the retained capture's hold in place`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn()
         bargeIn.handoverWaiting = true
         bargeIn.handoversRemaining = 1
@@ -424,7 +603,7 @@ class EngineHandoverReleaseTest {
     /** A capture the segmenter REJECTS (too short / timeout) never
      *  reaches transcribeSegment: its end must still release a handed-over hold. */
     @Test
-    fun `a rejected capture releases a handed-over hold`() = runTest {
+    fun `a rejected capture releases a handed-over hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         bargeIn.handoverWaiting = true
         val engine = harness(
@@ -446,7 +625,7 @@ class EngineHandoverReleaseTest {
     /** stop() mid-capture: the capture never reaches its end, so the
      *  engine releases the handed-over hold at stop. */
     @Test
-    fun `an engine stop mid-capture releases a handed-over hold`() = runTest {
+    fun `an engine stop mid-capture releases a handed-over hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         bargeIn.handoverWaiting = true
         val engine = harness(
@@ -467,7 +646,7 @@ class EngineHandoverReleaseTest {
     }
 
     @Test
-    fun `a discarded utterance after a refused interrupt releases a handed-over hold once`() = runTest {
+    fun `a discarded utterance after a refused interrupt releases a handed-over hold once`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
 
         val context = mock<Context>()
@@ -541,6 +720,8 @@ class EngineHandoverReleaseTest {
             context = context,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
+            // Keep recognition on the test scheduler: virtual, FIFO — the pre-injection behaviour.
+            recognitionDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
         )
         engine.scope = this
         engine.start(
@@ -564,7 +745,7 @@ class EngineHandoverReleaseTest {
      *  command dispatches to the app's handler, the capture ends WITHOUT a cloud turn, and the
      *  handed-over hold is released at the capture's end -- never kept waiting. */
     @Test
-    fun `a local skip command's capture end releases a handed-over hold once`() = runTest {
+    fun `a local skip command's capture end releases a handed-over hold once`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
 
         val context = mock<Context>()
@@ -627,6 +808,8 @@ class EngineHandoverReleaseTest {
             context = context,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
+            // Keep recognition on the test scheduler: virtual, FIFO — the pre-injection behaviour.
+            recognitionDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
         )
         engine.scope = this
         engine.start(
@@ -648,7 +831,7 @@ class EngineHandoverReleaseTest {
     /** A claim whose dispatch is REFUSED before it registers is not
      *  stranded: the claimed capture's invocation settlement releases it. */
     @Test
-    fun `a refused cloud dispatch releases the claimed hold at the invocation's settlement`() = runTest {
+    fun `a refused cloud dispatch releases the claimed hold at the invocation's settlement`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
@@ -686,7 +869,7 @@ class EngineHandoverReleaseTest {
      *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
      *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */
     @Test
-    fun `an invocation settled without a registration releases the claimed hold`() = runTest {
+    fun `an invocation settled without a registration releases the claimed hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
@@ -722,7 +905,7 @@ class EngineHandoverReleaseTest {
     /** A claim made by an invocation a STOP abandons is not stranded: stop finalizes every
      *  open invocation, and that finalization releases the hold the abandoned claim made. */
     @Test
-    fun `a stop abandoning the claimed capture's invocation releases the claimed hold`() = runTest {
+    fun `a stop abandoning the claimed capture's invocation releases the claimed hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
@@ -755,7 +938,7 @@ class EngineHandoverReleaseTest {
      *  records no invocation token: the settlement then has nothing to release, and a real
      *  pending claim's ledger entry cannot be overwritten. */
     @Test
-    fun `a refused claim records no token and the settlement releases nothing`() = runTest {
+    fun `a refused claim records no token and the settlement releases nothing`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true; it.claimAccepted = false }
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",

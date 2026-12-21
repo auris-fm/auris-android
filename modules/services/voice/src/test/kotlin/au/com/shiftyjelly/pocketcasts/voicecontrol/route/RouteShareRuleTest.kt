@@ -20,9 +20,27 @@ class RouteShareRuleTest {
     }
 
     @Test
-    fun `USB inputs are discarded - the listening gate never starts capture on a USB route`() {
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_DEVICE))
-        assertFalse(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_HEADSET))
+    fun `a USB headset is shareable by type`() {
+        assertTrue(RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_HEADSET))
+    }
+
+    @Test
+    fun `a USB adapter input is shareable only with a USB output on the device`() {
+        assertTrue(
+            "USB-C to 3.5 mm adapter with a headset mic: USB output on the same device",
+            RouteShareRule.isShareable(
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            ),
+        )
+        assertFalse(
+            "a standalone USB microphone's playback is on the speaker",
+            RouteShareRule.isShareable(
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+            ),
+        )
+        assertFalse("no output observed at all fails closed", RouteShareRule.isShareable(AudioDeviceInfo.TYPE_USB_DEVICE))
     }
 
     @Test

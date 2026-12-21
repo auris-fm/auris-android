@@ -31,8 +31,8 @@ object EnrollmentDisclosure {
         "Automatically share short recordings of your commands to Auris, with the recognized " +
             "text and what Auris did, to train Auris' voice recognition."
     const val DETAIL: String =
-        "When Auris thinks it heard \u201CAuris\u201D through a wired or Bluetooth microphone, " +
-            "including a car mic, it may share up to 5 seconds of audio, up to 20 times a day. " +
+        "When Auris thinks it heard \u201CAuris\u201D through an external microphone, " +
+            "it may share up to 5 seconds of audio, up to 20 times a day. " +
             "Mistakes can capture nearby voices or podcast audio. Before sharing, tell everyone " +
             "the mic could pick up that Auris will record and upload clips to train speech " +
             "recognition. Share only if everyone agrees. If anyone joins or you're unsure, keep " +
@@ -44,8 +44,7 @@ object EnrollmentDisclosure {
         "recognized text",
         "what auris did",
         "thinks it heard",
-        "wired or bluetooth microphone",
-        "car mic",
+        "external microphone",
         "5 seconds",
         "20 times a day",
         "nearby voices or podcast audio",

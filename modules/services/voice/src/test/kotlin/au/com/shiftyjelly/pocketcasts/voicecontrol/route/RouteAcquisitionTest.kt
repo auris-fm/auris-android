@@ -616,5 +616,15 @@ class RouteAcquisitionTest {
         // confirmCaptureStream already closed the stream; a following release must be a no-op.
         acquisition.release()
         assertEquals(1, platform.closeCalls)
+    }    @Test
+    fun `a USB headset mic confirms acquisition`() {
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = true))
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = false))
+    }
+
+    @Test
+    fun `a USB adapter input confirms only with a USB output`() {
+        assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = true))
+        assertFalse("a standalone USB microphone does not confirm", RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_DEVICE, hasUsbOutput = false))
     }
 }

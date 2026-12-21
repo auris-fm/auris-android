@@ -64,6 +64,9 @@ interface RouteAcquisitionPlatform {
     /** The Android device type for [deviceId], or null when the id does not resolve. */
     fun deviceType(deviceId: Int): Int?
 
+    /** Whether a USB headset (or adapter) output is present; the USB adapter's microphone needs one. */
+    fun hasUsbOutput(): Boolean = false
+
     /** Opens the input stream without starting it; returns the selected device id. */
     fun openInputStream(): Int
 
@@ -298,7 +301,7 @@ class RouteAcquisition(
         openedDeviceId = deviceId
         openedGeneration = if (deviceId >= 0) platform.openStreamGeneration() else null
         streamHandedOff = false
-        if (deviceId < 0 || !isConfirmedExternalMicrophone(platform.deviceType(deviceId))) {
+        if (deviceId < 0 || !isConfirmedExternalMicrophone(platform.deviceType(deviceId), platform.hasUsbOutput())) {
             Timber.w(
                 "[RouteAcquisition] capture_start_refused: selected device=%d type=%s",
                 deviceId,
@@ -341,9 +344,15 @@ class RouteAcquisition(
         private const val DEFAULT_POLL_MS = 50L
 
         /**
-         * Only a wired, BLE, or classic `SCO` headset microphone confirms acquisition.
-         * `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every other type are unconfirmed.
+         * Only a wired, USB, BLE, or classic `SCO` headset microphone confirms acquisition. A bare
+         * `TYPE_USB_DEVICE` input confirms only with a USB output on the device: without one it is
+         * a standalone USB microphone, which stays blocked. `TYPE_BUILTIN_MIC`, a null
+         * (unresolvable) id, and every other type are unconfirmed.
          */
-        internal fun isConfirmedExternalMicrophone(deviceType: Int?): Boolean = deviceType?.isExternalMicrophone() == true
+        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean = false): Boolean =
+            deviceType != null && when (deviceType) {
+                android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> hasUsbOutput
+                else -> deviceType.isExternalMicrophone()
+            }
     }
 }

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,8 +79,8 @@ class EnrollmentDisclosureTest {
         assertTrue(rendered.contains("5 seconds"))
         assertTrue(rendered.contains("20 times a day"))
         assertTrue(rendered.contains("nearby voices or podcast audio"))
-        assertTrue(rendered.contains("wired or bluetooth microphone"))
-        assertTrue(rendered.contains("car mic"))
+        assertTrue(rendered.contains("external microphone"))
+        assertFalse("the car wording is gone", rendered.contains("car mic"))
         assertTrue(rendered.contains("tell everyone"))
         assertTrue(rendered.contains("keep sharing off"))
         assertTrue(rendered.contains("turning sharing off deletes them"))

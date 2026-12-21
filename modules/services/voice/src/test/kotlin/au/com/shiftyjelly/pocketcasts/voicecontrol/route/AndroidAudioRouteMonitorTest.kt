@@ -19,6 +19,46 @@ import org.robolectric.annotation.Config
 class AndroidAudioRouteMonitorTest {
 
     @Test
+    fun `a USB headset is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
+    fun `a USB adapter with a mic and a USB output is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
+    fun `a standalone USB microphone with playback on the speaker stays a speaker`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+        )
+        assertEquals(AudioRoute.Speaker, route)
+    }
+
+    @Test
+    fun `an observed USB headset capture is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            bluetoothScoActive = false,
+            bleCommunicationDeviceSelected = false,
+            captureInputType = AudioDeviceInfo.TYPE_USB_HEADSET,
+            outputIsObserved = true,
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
     fun `wired headset with mic`() {
         val route = AndroidAudioRouteMonitor.classifyRoute(
             outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET),
@@ -131,10 +171,19 @@ class AndroidAudioRouteMonitorTest {
     @Test
     fun `unknown devices`() {
         val route = AndroidAudioRouteMonitor.classifyRoute(
-            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            outputDeviceTypes = listOf(-1),
             inputDeviceTypes = emptyList(),
         )
         assertEquals(AudioRoute.Unknown, route)
+    }
+
+    @Test
+    fun `a USB output with no input is a headset candidate without a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            inputDeviceTypes = emptyList(),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = false), route)
     }
 
     @Test

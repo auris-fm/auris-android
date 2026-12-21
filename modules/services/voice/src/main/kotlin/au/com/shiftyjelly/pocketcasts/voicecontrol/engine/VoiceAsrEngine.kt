@@ -692,8 +692,12 @@ class VoiceAsrEngine @Inject constructor(
                                             // names a finished one — CAS it away and release at once.
                                             // Whichever side wins, the hold is released exactly once.
                                             if (handoverCaptureSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)) {
+                                                // THIS capture's id, not the stop() form: the sink can
+                                                // owner-check the release against any claim still open
+                                                // for this capture's dispatch.
+                                                val captureId = request.capture?.captureId
                                                 cloudAnswerBargeIn?.let { bargeIn ->
-                                                    scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
+                                                    scope.launch { bargeIn.releaseHandedOverHold(captureId) }
                                                 }
                                             }
                                         }

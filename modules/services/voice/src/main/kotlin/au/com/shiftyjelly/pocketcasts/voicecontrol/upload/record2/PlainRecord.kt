@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.record2
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -104,8 +103,8 @@ class PlainRecord(
         /** The server's metadata bound, in UTF-8 bytes. */
         const val MAX_METADATA_BYTES = 65_536
 
-        /** The server's audio bound: 60 seconds of 16 kHz mono PCM16 plus the WAV header. */
-        const val MAX_AUDIO_BYTES = 1_920_044
+        /** The server's audio bound: 5 seconds of 16 kHz mono PCM16 plus the WAV header (the wake-only sharing rules). */
+        const val MAX_AUDIO_BYTES = 160_044
 
         /** Every stage the record states, in the order the spec lists them. */
         val STAGES = listOf("bleed", "wake", "asr", "translation", "routing", "execution")
@@ -126,8 +125,6 @@ data class AudioDescription(
     val retainedSamples: Long = 0,
     val originalFormat: String = "pcm_s16le",
     val conversionVersion: Int = 1,
-    val truncated: Boolean = false,
-    val droppedSpans: List<DroppedSpan> = emptyList(),
     val originalDurationMs: Long = 0,
 ) {
     init {
@@ -145,25 +142,9 @@ data class AudioDescription(
         put("retained_samples", retainedSamples)
         put("original_format", originalFormat)
         put("conversion_version", conversionVersion)
-        put("truncated", truncated)
         put("original_duration_ms", originalDurationMs)
-        put(
-            "dropped_spans",
-            JSONArray().apply {
-                droppedSpans.forEach {
-                    put(
-                        JSONObject().apply {
-                            put("start_sample", it.startSample)
-                            put("end_sample", it.endSample)
-                        },
-                    )
-                }
-            },
-        )
     }
 }
-
-data class DroppedSpan(val startSample: Long, val endSample: Long)
 
 data class ModelRef(val id: String, val version: String)
 

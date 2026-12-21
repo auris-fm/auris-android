@@ -156,6 +156,7 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var liveOrStarting = false
 
+
     @Volatile
     private var currentSessionId = 0
 

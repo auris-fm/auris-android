@@ -187,6 +187,15 @@ abstract class VoiceControlModule {
             }
         }
 
+        /** The live capture input device id, for the mid-speech input-change discard. */
+        @Provides @Singleton
+        fun provideCaptureInputDeviceId(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
+                audioRouteMonitor.captureInputDeviceId()
+            }
+
         /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
         @Provides @Singleton
         fun provideOnsetReferenceProvider(

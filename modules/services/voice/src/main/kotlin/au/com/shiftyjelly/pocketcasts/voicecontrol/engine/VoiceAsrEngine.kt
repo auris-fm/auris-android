@@ -122,6 +122,13 @@ class VoiceAsrEngine @Inject constructor(
      */
     private val inProgressUtterance: InProgressUtteranceReader? = null,
     /**
+     * The live capture input device id the platform reports routed; null disables the mid-speech
+     * change detection (call sites that cannot observe it). While a segment is being collected,
+     * a change of the selected input is reported to the retention sink, and the sharing record of
+     * that segment is then discarded whatever the identification said at segment start.
+     */
+    private val captureInputDeviceId: CaptureInputDeviceId? = null,
+    /**
      * The current route's reported output latency in ms (the barge-in onset gate anchors its
      * delay search on it, re-reading on every route change). Null when the route reports none.
      */
@@ -302,6 +309,8 @@ class VoiceAsrEngine @Inject constructor(
     /** Route CLASS frozen into each capture context; set synchronously at start()/stop(). */
     @Volatile
     private var currentRouteClass: String = AudioRoute.Unknown::class.simpleName!!
+    /** The sharing route identification frozen at attach (the Voice Sharing spec); fail-closed false. */
+    private var currentRouteShareable: Boolean = false
 
     /** Capture-session incarnation: bumped synchronously at every pipeline start. */
     @Volatile
@@ -358,6 +367,12 @@ class VoiceAsrEngine @Inject constructor(
         playbackBufferProvider: () -> PlaybackReference,
         onsetReferenceProvider: OnsetReferenceProvider? = null,
         micExposureProvider: () -> MicExposure,
+        /**
+         * Whether the platform positively identified the capture input as headphones or a headset
+         * (the Voice Sharing spec); frozen at attach, consumed by the sharing record's route stage. Defaults
+         * to false so a caller that cannot identify the input keeps recordings out of sharing.
+         */
+        routeShareable: Boolean = false,
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
         // The admitted request id rides along so the executor can mark the utterance's timing table.
@@ -382,6 +397,7 @@ class VoiceAsrEngine @Inject constructor(
         // hand the caller a null token (found by the overlapping-dispatch control).
         this.onIntent = onIntent
         this.currentRouteClass = audioRoute::class.simpleName ?: AudioRoute.Unknown::class.simpleName!!
+        this.currentRouteShareable = routeShareable
         captureSessionIncarnation += 1
         this.playbackBufferProvider = playbackBufferProvider
         // Only an explicitly supplied rendered provider overrides the constructor binding; a
@@ -426,12 +442,32 @@ class VoiceAsrEngine @Inject constructor(
             // acquisition).
             try {
                 var openContext: CaptureContext? = null
+                // The selected input identity frozen at the CURRENT utterance's segment start.
+                var speechInputDeviceId: Int? = null
+                // Sticky for the open capture: once the selected input has changed at any point
+                // during the utterance, it stays changed even if the input returns to the id it
+                // started with, so an A -> B -> A segment is not mistaken for an untouched one.
+                var inputChangedDuringUtterance = false
+                // REPORT A MID-SPEECH INPUT CHANGE (Voice Sharing, collection): run on EVERY
+                // collected result, not only at the segment's end, because an input that changes
+                // away and back within one utterance is invisible to a start-versus-end compare.
+                // Runs before any collection step so the flag is set before the publication
+                // snapshot can be taken.
+                fun reportInputChangeIfAny() {
+                    if (inputChangedDuringUtterance) return
+                    val context = openContext ?: return
+                    val observed = captureInputDeviceId ?: return
+                    if (observed.current() == speechInputDeviceId) return
+                    inputChangedDuringUtterance = true
+                    segmentObserver.noteCaptureInputChanged(context)
+                }
                 // Samples of the CURRENT utterance's clip already collected. The clip starts from
                 // zero at SpeechStarted (the native counter there is the finished-utterance
                 // snapshot), so this is 0 until the segment at SpeechEnded commits the whole
                 // utterance; it is kept so the final commit's budget arithmetic stays explicit.
                 var accountedSamples = 0
                 voiceAudioProcessor.startProcessing().collect { result ->
+                    reportInputChangeIfAny()
                     when (result) {
                         is VoiceSegmenterResult.SpeechStarted -> {
                             // PER-SPEECH IDENTITY (one failure per interrupt): every SpeechStarted
@@ -533,7 +569,7 @@ class VoiceAsrEngine @Inject constructor(
                             // Translation provenance is NOT knowable at capture start (the stage may
                             // or may not run for this utterance); it is recorded when observed.
                             // ONE admission attempt, gated by consent/policy and the per-clip
-                            // ceiling only (core c74d7e30). There is no allowance to provision,
+                            // ceiling only (the sharing-admission rules). There is no allowance to provision,
                             // no prepaid token to refill and no server round trip on this path:
                             // the daily limit is metered server-side at acceptance of actual audio
                             // bytes. A refusal here is therefore FINAL for this utterance and
@@ -541,9 +577,15 @@ class VoiceAsrEngine @Inject constructor(
                             // THE CONTEXT CARRIES THE CAPTURE'S OWN IDENTITY (reviewer, PR 215):
                             // the id was generated at the onset, so the admission context, the
                             // claim token and every handover release name the SAME capture.
+                            // The selected input identity is FROZEN at segment start; every
+                            // later chunk is compared against it, so a mid-speech change of the
+                            // selected input is caught on the chunk that carries it.
+                            speechInputDeviceId = captureInputDeviceId?.current()
+                            inputChangedDuringUtterance = false
                             val admission = segmentObserver.speechStartedAdmitting(
                                 captureSessionIncarnation,
                                 currentRouteClass,
+                                routeShareable = currentRouteShareable,
                                 // Empty-prefix admission: ZERO stays legal and the deltas from the
                                 // segment at SpeechEnded grow the clip.
                                 0,
@@ -630,7 +672,7 @@ class VoiceAsrEngine @Inject constructor(
                             val totalSamples = result.frames.sumOf { it.samples.size }
                             val durationMs = totalSamples * 1000L / 16000
                             Timber.i("[VoicePipeline] vad ~%dms (%d samples)", durationMs, totalSamples)
-                            // Reserve-before-copy for the final tail too (blocker b3): the frames
+                            // Reserve-before-copy for the final tail too: the frames
                             // already exist (recognition owns them); collection copies ONLY after
                             // admitting the exact tail size, and releases on refusal/failure.
                             if (openContext != null && totalSamples > accountedSamples &&

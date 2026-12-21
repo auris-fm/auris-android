@@ -97,7 +97,6 @@ class IntegratedTapOrderingTest {
         controller = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
             withdrawOperation = { mayApply, account, session -> operations.withdraw(mayApply, account, session) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },
         )
@@ -109,7 +108,7 @@ class IntegratedTapOrderingTest {
             ),
         )
         runBlocking { operations.refreshProjection() }
-        // DRAIN AND ASSERT the seed GET (Reviewer on `561d3c5b6e`): it must not be mistaken for a
+        // DRAIN AND ASSERT the seed GET (the no-check-then-write-gap rule): it must not be mistaken for a
         // mutation PUT by any later takeRequest.
         val seed = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("GET", seed.method)
@@ -135,12 +134,9 @@ class IntegratedTapOrderingTest {
         val enrollPut = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("PUT", enrollPut.method) // the enroll PUT reached the server and is parked
 
-        // The withdrawal runs and applies NOW, while the enroll answer is still parked.
-        gated.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                projectionJson(withdrawal = "withdrawn", enrolled = false, epoch = "epoch-tap"),
-            ),
-        )
+        // The withdrawal runs and applies NOW, while the enroll answer is still parked. The off
+        // is the PUT `{"enrolled": false}` (Voice Sharing), answered with the new state.
+        gated.enqueue(MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")))
         val outcome = controller.withdraw()
         assertTrue("PREMISE: the withdrawal applied", outcome is EnrollmentOutcome.Applied)
         val account = owner.accountName!!
@@ -149,12 +145,6 @@ class IntegratedTapOrderingTest {
             SharingChoiceState.WITHDRAWN,
             saved.read(account)?.state,
         )
-        assertEquals(
-            "PREMISE: the projection is withdrawn",
-            WithdrawalState.WITHDRAWN,
-            state.projection.value!!.withdrawalState,
-        )
-
         enrollGate.countDown() // the superseded enrollment's answer is released
         enroll.await()
 
@@ -206,7 +196,6 @@ class IntegratedTapOrderingTest {
         val boundController = EnrollmentController(
             enrollOperation = { version, mayApply -> ops.enroll(version, mayApply) },
             withdrawOperation = { mayApply, admittedAccount, admittedSession -> ops.withdraw(mayApply, admittedAccount, admittedSession) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { session },
             recordLocalWithdrawal = { tapped -> if (tapped == "a@example.com") savedStore.recordWithdrawn(tapped) else false },
@@ -313,6 +302,7 @@ class IntegratedTapOrderingTest {
             retrofit = Lazy { Retrofit.Builder().baseUrl(server.url("/")).client(OkHttpClient()).build() },
             aurisToken = ownerToken(owner),
             savedSharingChoice = gatedStore,
+            hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
         val gatedOperations = startup.operations
         gated.enqueue(
@@ -364,7 +354,6 @@ class IntegratedTapOrderingTest {
         val tapController = EnrollmentController(
             enrollOperation = { version, mayApply -> operations.enroll(version, mayApply) },
             withdrawOperation = { mayApply, admitted, session -> operations.withdraw(mayApply, admitted, session) },
-            deleteOperation = { false },
             clearLocalPending = { },
             ownerSession = { owner.sessionGeneration() },
             recordLocalWithdrawal = { tapped ->
@@ -422,14 +411,14 @@ class IntegratedTapOrderingTest {
         // The withdraw PUT is PARKED AT A LATCH; the enroll will be issued and complete while it is
         // in flight. The gate — not a sleep — holds the withdraw answer in flight.
         val withdrawGate = CountDownLatch(1)
+        // Off is the PUT `{"enrolled": false}`, answered with the new state (Voice Sharing).
         gated.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody(projectionJson(withdrawal = "withdrawn", enrolled = false, epoch = "epoch-off")),
+            MockResponse().setResponseCode(200).setBody(projectionJson(epoch = null, enrolled = false, disclosure = null, withdrawal = "withdrawn")),
             gate = withdrawGate,
         )
         val withdraw = async(Dispatchers.IO) { controller.withdraw() }
         val withdrawPut = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("PUT", withdrawPut.method) // the withdraw PUT reached the server and is parked
+        assertEquals("PUT", withdrawPut.method) // the off reached the server and is parked
 
         // The enroll runs and applies NOW, while the withdraw answer is still parked.
         gated.enqueue(

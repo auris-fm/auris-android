@@ -441,7 +441,6 @@ class AndroidAudioRouteMonitor @Inject constructor(
                 inputDeviceTypes.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
 
             return when {
-                // The platform auto-selects a wired or USB-headset input.
                 keptInput -> AudioRoute.Headset(hasMicrophone = true)
 
                 // For BLE only getCommunicationDevice() proves selection; an enumerated input

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
@@ -58,6 +59,7 @@ class VoiceAsrEngineBargeInTest {
     private val gracePeriodSignal = mock<GracePeriodSignal>()
     private val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
     private val backend = mock<AsrBackend>()
+
     private val translationStage = mock<TranslationStage>()
     private val retentionSink = ContributionRetentionSink()
     private val observer = mock<SegmentObserver>()
@@ -160,6 +162,14 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
         whenever(voiceAudioProcessor.attachCapture()).thenReturn(true)
         whenever(voiceAudioProcessor.startProcessing()).thenReturn(capture)
         whenever(voiceAudioProcessor.peekSpeechDelta(any())).thenReturn(0 to ShortArray(0))
+        // The admission reads requiredModel and the grace state on every SpeechStarted, BEFORE
+        // the barge-in gate job launches: an unstubbed mock would throw there and silently
+        // kill the collector before the gate ever ran.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
+        // The admission reads requiredModel on every SpeechStarted, BEFORE the barge-in gate
+        // job launches: an unstubbed mock would throw there and silently kill the collector.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
         kotlinx.coroutines.runBlocking {
             whenever(
                 wakeWordDetector.detect(any(), any(), any()),

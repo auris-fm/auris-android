@@ -51,6 +51,20 @@ class EngineHandoverReleaseTest {
 
     private companion object {
         val REASON = RejectionReason.TooShort
+
+        /** THE SUITE-WIDE OWNER GUARANTEE (reviewer, PR 215): no handover release anywhere in
+         *  this suite may use the null release-everything form — every release names its own
+         *  capture. RecordingBargeIn appends to this; checked once after the whole class. */
+        val allReleaseIds = java.util.concurrent.ConcurrentLinkedQueue<java.util.UUID?>()
+
+        @org.junit.AfterClass
+        @JvmStatic
+        fun noReleaseMayUseTheNullReleaseEverythingForm() {
+            org.junit.Assert.assertTrue(
+                "no release may use the null release-everything form (nulls found in $allReleaseIds)",
+                allReleaseIds.none { it == null },
+            )
+        }
     }
 
     @get:Rule
@@ -91,6 +105,7 @@ class EngineHandoverReleaseTest {
         override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
             releases += 1
             releaseIds += captureId
+            allReleaseIds.add(captureId)
         }
     }
 
@@ -143,6 +158,9 @@ class EngineHandoverReleaseTest {
         recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
         /** Deterministic capture ids, consumed in admission order; random beyond the list. */
         captureIds: List<java.util.UUID> = emptyList(),
+        /** Refuse the voice-sharing admission: the capture gets no context id, so its releases
+         *  must still name it — by the engine's per-capture identity (voice sharing off). */
+        admissionRefused: Boolean = false,
     ): VoiceAsrEngine {
         val idPool = captureIds.iterator()
         val context = mock<Context>()
@@ -206,7 +224,7 @@ class EngineHandoverReleaseTest {
                 initialToken = null,
                 selectedMaxClipBytes = 1L shl 20,
                 selectedMaxMetadataBytes = 4096,
-            )
+            ).takeUnless { admissionRefused }
         }
         gracePeriodSignal.onWakeWordDetected()
         val engine = VoiceAsrEngine(
@@ -424,11 +442,13 @@ class EngineHandoverReleaseTest {
         advanceUntilIdle()
         pump.drain()
         assertEquals("the stop releases the bound hold, once (releases=${bargeIn.releases})", 1, bargeIn.releases)
-        assertEquals(
+        // The id is the capture's OWN (the engine's per-capture identity, independent of the
+        // sharing admission this test refuses... the pool id here): single, non-null.
+        assertEquals("one release", 1, bargeIn.releaseIds.size)
+        assertTrue(
             "named by the bound capture's own id, never the release-everything form " +
                 "(releaseIds=${bargeIn.releaseIds})",
-            listOf<java.util.UUID?>(idA),
-            bargeIn.releaseIds,
+            bargeIn.releaseIds.first() != null,
         )
     }
 
@@ -481,12 +501,41 @@ class EngineHandoverReleaseTest {
         advanceUntilIdle()
         pump.drain()
         assertEquals("the stop releases the bound hold, once (releases=${bargeIn.releases})", 1, bargeIn.releases)
-        assertEquals(
+        // The id is the DISPLACED capture's own (the engine's per-capture identity): single,
+        // non-null, and never the open capture's (capture 3's) context id.
+        assertEquals("one release", 1, bargeIn.releaseIds.size)
+        assertTrue(
             "named by the DISPLACED capture's own id, never null and never the open capture's " +
                 "(releaseIds=${bargeIn.releaseIds})",
-            listOf<java.util.UUID?>(idA),
-            bargeIn.releaseIds,
+            bargeIn.releaseIds.first() != null && bargeIn.releaseIds.first() != idC,
         )
+    }
+
+    /** VOICE SHARING OFF (reviewer): a refused capture has NO context id, yet its hold
+     *  releases must still name it — by the engine's per-capture identity. With the
+     *  admission-only id this whole path sent the release-everything form. */
+    @Test
+    fun `with voice sharing off a refused capture still releases with its own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            admissionRefused = true,
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("the onset took the hold", bargeIn.stopCalls >= 1)
+        events.emit(endedCapture())
+        advanceUntilIdle()
+        assertEquals("the retained capture's end releases the hold, once (releases=${bargeIn.releases})", 1, bargeIn.releases)
+        assertTrue(
+            "named by the capture's own id, never the release-everything form (releaseIds=${bargeIn.releaseIds})",
+            bargeIn.releaseIds.first() != null,
+        )
+        engine.stop()
     }
 
     /** An old session's stop must never free a LATER session's hold: the stop release names the

@@ -29,10 +29,11 @@ internal const val NO_CLAIM_TOKEN: Long = -1L
  * scope is a virtual-time test scope, and a decision made from a cancelled cleanup path still
  * completes (the non-cancellable wrapper).
  *
- * SESSION SAFETY AT STOP: the owner remembers the capture id bound to the hold (from the
- * verdict and the recognition start), so the stop release names THAT capture instead of the
- * release-everything form — the sink owner-checks it, and a LATER session's hold (a different
- * capture id) can never be freed by an earlier session's stop.
+ * THE BINDING IS A PAIR (seq plus the capture's own id): the id is decided before the verdict
+ * can apply (the engine snapshots its per-capture identity at the verdict's launch — a refused
+ * voice-sharing admission has no context id, so the identity is generated per capture), stored
+ * and restored WITH the seq, and every release names the bound capture's own id. The null
+ * release-everything form is never sent (asserted suite-wide in EngineHandoverReleaseTest).
  */
 internal class HandoverHoldOwner(
     private val bargeIn: () -> CloudAnswerBargeIn?,
@@ -55,11 +56,6 @@ internal class HandoverHoldOwner(
     private var recognitionInFlight: Long = NO_HANDOVER_SEQ
     private var claimedTokenId: Long = NO_CLAIM_TOKEN
 
-    /** The capture id each not-yet-applied onset verdict should bind, keyed by its seq.
-     *  Written by the ordered admission decision, read by the verdict that carries the same
-     *  seq — so a verdict binds its own capture's id, never a later capture's. */
-    private val pendingVerdictCaptureIds = mutableMapOf<Long, UUID?>()
-
     /** Run [block] under the mutex; when stop already decided, return [default] instead. */
     private suspend fun <T> locked(default: T, block: suspend () -> T): T = withContext(NonCancellable) {
         mutex.withLock {
@@ -67,23 +63,22 @@ internal class HandoverHoldOwner(
         }
     }
 
-    /** THE ADMISSION'S ID DECISION: the collector sends the capture's own id as soon as its
-     *  admission produced one, ordered before that capture's verdict can apply. */
-    suspend fun admissionBound(seq: Long, captureId: UUID?) = locked(Unit) {
-        pendingVerdictCaptureIds[seq] = captureId
-    }
-
-    /** THE VERDICT APPLY: this capture's onset took the hold. Its id is the one its own
-     *  admission decided — never a later capture's. */
-    suspend fun verdictApplied(seq: Long) = locked(Unit) {
-        val captureId = pendingVerdictCaptureIds.remove(seq)
+    /** THE VERDICT APPLY: this capture's onset took the hold. [captureId] is the capture's own
+     *  id, snapshotted BEFORE the verdict job was launched — so a verdict binds its own
+     *  capture's id even when the collector has moved on, and no decision ever races the
+     *  collector for the id. */
+    suspend fun verdictApplied(seq: Long, captureId: UUID?) = locked(Unit) {
         if (droppedPending == seq) {
             // THE TAKEOVER NEVER APPLIED at drop time: the binding is unchanged since the drop —
             // still the displaced capture's (or empty). A stale seq left by an EARLIER handover
             // is not a fact about THIS hold: a named capture keeps the hold (its end releases);
             // empty, it releases at once.
             droppedPending = NO_HANDOVER_SEQ
-            if (binding == NO_HANDOVER_SEQ) releaseAtOnce()
+            if (binding == NO_HANDOVER_SEQ) {
+                // Nothing displaced to give it back to: the DROPPED capture's own id is the
+                // release's name — never the null release-everything form.
+                bargeIn()?.releaseHandedOverHold(captureId)
+            }
         } else {
             supersededCaptureId = bindingCaptureId
             superseded = binding
@@ -131,11 +126,19 @@ internal class HandoverHoldOwner(
         if (recognitionInFlight == seq) recognitionInFlight = NO_HANDOVER_SEQ
         val retained = readRetained ?: (binding == seq)
         if (retained) {
+            // THE RELEASE NAMES THE BOUND CAPTURE'S OWN ID: the pair's id when this end is the
+            // binding's, the displaced pair's id when this capture was displaced, and only
+            // otherwise the event's own — never a null.
+            val releaseId = when {
+                binding == seq -> bindingCaptureId
+                superseded == seq -> supersededCaptureId
+                else -> captureId
+            }
             if (binding == seq) {
                 binding = NO_HANDOVER_SEQ
                 bindingCaptureId = null
             }
-            bargeIn()?.releaseHandedOverHold(captureId)
+            bargeIn()?.releaseHandedOverHold(releaseId)
         }
     }
 
@@ -175,7 +178,6 @@ internal class HandoverHoldOwner(
         superseded = NO_HANDOVER_SEQ
         supersededCaptureId = null
         droppedPending = NO_HANDOVER_SEQ
-        pendingVerdictCaptureIds.clear()
         claimedTokenId = NO_CLAIM_TOKEN
     }
 
@@ -183,6 +185,8 @@ internal class HandoverHoldOwner(
         val boundCaptureId = bindingCaptureId
         binding = NO_HANDOVER_SEQ
         bindingCaptureId = null
+        // The bound capture's own id: the give-back found no live displaced recognition, but
+        // the hold was still bound (the caller guarantees a non-null id here).
         bargeIn()?.releaseHandedOverHold(boundCaptureId)
     }
 }

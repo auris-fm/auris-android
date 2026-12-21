@@ -73,6 +73,8 @@ class RouteAcquisitionTest {
 
         override fun deviceType(deviceId: Int): Int? = deviceTypes[deviceId]
 
+            override fun hasUsbOutput(): Boolean = false
+
         override fun openInputStream(): Int {
             openCalls++
             return openedDeviceId

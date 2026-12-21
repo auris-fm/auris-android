@@ -248,6 +248,8 @@ class VoiceControlCaptureRestartTest {
         // Device truth: once the HFP link is up, the opened stream selects the SCO input device.
         override fun deviceType(deviceId: Int): Int? = if (deviceId == SCO_INPUT_ID) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else null
 
+            override fun hasUsbOutput(): Boolean = false
+
         override fun openInputStream(): Int = microphoneCapture.openStreamForAcquisition()
 
         override fun startInputStream(): Boolean = microphoneCapture.startAcquiredStream()

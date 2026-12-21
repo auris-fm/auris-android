@@ -65,7 +65,7 @@ interface RouteAcquisitionPlatform {
     fun deviceType(deviceId: Int): Int?
 
     /** Whether a USB headset (or adapter) output is present; the USB adapter's microphone needs one. */
-    fun hasUsbOutput(): Boolean = false
+    fun hasUsbOutput(): Boolean
 
     /** Opens the input stream without starting it; returns the selected device id. */
     fun openInputStream(): Int
@@ -344,15 +344,11 @@ class RouteAcquisition(
         private const val DEFAULT_POLL_MS = 50L
 
         /**
-         * Only a wired, USB, BLE, or classic `SCO` headset microphone confirms acquisition. A bare
-         * `TYPE_USB_DEVICE` input confirms only with a USB output on the device: without one it is
-         * a standalone USB microphone, which stays blocked. `TYPE_BUILTIN_MIC`, a null
-         * (unresolvable) id, and every other type are unconfirmed.
+         * Only an external microphone [RouteShareRule] keeps confirms acquisition — the one
+         * decision, not a private copy. `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every
+         * other type are unconfirmed.
          */
-        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean = false): Boolean =
-            deviceType != null && when (deviceType) {
-                android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> hasUsbOutput
-                else -> deviceType.isExternalMicrophone()
-            }
+        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean): Boolean =
+            deviceType != null && RouteShareRule.isShareable(deviceType, hasUsbOutput)
     }
 }

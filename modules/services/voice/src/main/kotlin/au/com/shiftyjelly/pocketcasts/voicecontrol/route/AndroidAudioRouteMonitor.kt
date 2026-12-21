@@ -146,7 +146,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
 
     /**
      * The USER'S eligible INPUT devices only, as a comparable identity: the device IDs of
-     * EXTERNAL MICROPHONES ([isExternalMicrophone] — wired, Bluetooth SCO, BLE), sorted,
+     * EXTERNAL MICROPHONES ([RouteShareRule.isShareable] — wired, USB, Bluetooth SCO, BLE), sorted,
      * outputs and built-in inputs excluded. This is what the restart-budget settle rule
      * compares — a different microphone of the same type is a different device, an output-only
      * change is not an input change, and the always-present built-in mic is never a change
@@ -155,7 +155,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
     fun connectedInputIdentity(): String {
         val devices = enumerated()
         return devices.inputIds
-            .filter { id -> devices.typeOfInput(id)?.isExternalMicrophone() == true }
+            .filter { id -> devices.typeOfInput(id)?.let { RouteShareRule.isShareable(it, hasUsbOutput()) } == true }
             .sorted()
             .joinToString(",")
     }
@@ -295,22 +295,25 @@ class AndroidAudioRouteMonitor @Inject constructor(
     /**
      * True when the LIVE capture input is positively identified as one the sharing rule keeps
      * (the voice-recording-uploads spec): the selected input device is resolved from the real
-     * platform enumeration and handed to the route rule. A wired headset and any Bluetooth input
-     * (headset, USB headset, SCO or BLE) are kept; the built-in microphone and unknown types are
-     * DISCARDED, and a bare USB-device input only with a USB output on the device. The class that would narrow Bluetooth further is never read, so the app
-     * needs no Bluetooth permission to make this call. Anything that cannot be resolved — no
-     * observed capture device, unknown type — is NOT identified, so the answer is false: the rule
-     * fails closed.
+     * platform enumeration and handed to [RouteShareRule]. Headsets — wired, USB or Bluetooth —
+     * are kept; the built-in microphone, a standalone USB microphone and unknown types are
+     * discarded. The class that would narrow Bluetooth further is never read, so the app needs no
+     * Bluetooth permission to make this call. Anything that cannot be resolved — no observed
+     * capture device, unknown type — is NOT identified, so the answer is false: the rule fails
+     * closed.
      */
     fun identifiesShareableInput(): Boolean {
         val deviceId = captureRoutedDeviceId?.invoke() ?: return false
         val device = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.id == deviceId } ?: return false
-        return RouteShareRule.isShareable(device.type, enumerated().outputs)
+        return RouteShareRule.isShareable(device.type, hasUsbOutput())
     }
 
     /** The live capture input device id the platform reports routed; null when unobserved. */
     fun captureInputDeviceId(): Int? = captureRoutedDeviceId?.invoke()
+
+    /** Whether a USB headset (or adapter) output is among the enumerated outputs. */
+    private fun hasUsbOutput(): Boolean = enumerated().outputs.any { it.isUsbHeadsetOutput() }
 
     /** The injected enumeration when present, otherwise the platform's. */
     private fun enumerated(): EnumeratedDevices = enumeratedDeviceTypes?.invoke() ?: run {
@@ -352,11 +355,14 @@ class AndroidAudioRouteMonitor @Inject constructor(
             outputDeviceTypes: List<Int>,
             captureInputType: Int?,
         ): AudioRoute {
+            val hasUsbOutput = outputDeviceTypes.any { it.isUsbHeadsetOutput() }
             val hasWiredOutput = outputDeviceTypes.any { it.isWiredHeadsetOutput() }
             val hasBleOutput = outputDeviceTypes.any { it.isBleHeadset() }
-            // The OBSERVED capture input is external when it is wired, BLE or SCO: an observed
+            // The OBSERVED capture input is external when [RouteShareRule] keeps it: an observed
             // TYPE_BLUETOOTH_SCO capture IS the headset microphone, not a contradiction of it.
-            val observedCaptureIsExternal = captureInputType?.isScoOrHeadsetInput() == true
+            val observedCaptureIsExternal = captureInputType?.let {
+                RouteShareRule.isShareable(it, hasUsbOutput)
+            } == true
             return when {
                 // The observed output names the route; the observed capture input alone decides whether
                 // its microphone is usable.
@@ -381,7 +387,9 @@ class AndroidAudioRouteMonitor @Inject constructor(
                         // An observed SCO capture (wired, BLE or SCO) decides; with NO capture
                         // observation the open link itself is the acquisition evidence, as main
                         // treated live SCO.
-                        hasMicrophone = captureInputType?.let { it.isScoOrHeadsetInput() } ?: true,
+                        hasMicrophone = captureInputType?.let {
+                            RouteShareRule.isShareable(it, hasUsbOutput)
+                        } ?: true,
                     )
 
                 else -> AudioRoute.Unknown
@@ -414,12 +422,15 @@ class AndroidAudioRouteMonitor @Inject constructor(
                     captureInputType = captureInputType,
                 )
             }
-            val hasWiredInput = inputDeviceTypes.any { it.isAutoSelectedExternalMicrophone() }
-            // A USB-C adapter reports TYPE_USB_DEVICE for both directions; it is a headset
-            // microphone only when a USB output shares the device, so a standalone USB microphone
-            // with playback on the speaker stays a speaker.
-            val hasUsbAdapterInput = inputDeviceTypes.any { it.isUsbAdapterInput() }
             val hasUsbOutput = outputDeviceTypes.any { it.isUsbHeadsetOutput() }
+            // The platform auto-selects a wired or USB-headset input; the USB-C adapter joins
+            // only through [RouteShareRule]'s USB-output fact, so a standalone USB microphone
+            // with playback on the speaker stays a speaker. Bluetooth still needs selection
+            // below — [RouteShareRule] keeps SCO and BLE inputs, but enumeration is not selection.
+            val keptInput = inputDeviceTypes.any {
+                it.isAutoSelectedExternalMicrophone() ||
+                    RouteShareRule.run { it == AudioDeviceInfo.TYPE_USB_DEVICE && isShareable(it, hasUsbOutput) }
+            }
             val hasBleInput = inputDeviceTypes.any { it.isBleHeadset() }
             val hasWiredOutput = outputDeviceTypes.any { it.isWiredHeadsetOutput() }
             val hasBleOutput = outputDeviceTypes.any { it.isBleHeadset() }
@@ -429,11 +440,8 @@ class AndroidAudioRouteMonitor @Inject constructor(
                 inputDeviceTypes.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
 
             return when {
-                // A wired or USB-headset input is auto-selected by the platform.
-                hasWiredInput -> AudioRoute.Headset(hasMicrophone = true)
-
-                // The adapter needs its USB output: without one it is a standalone microphone.
-                hasUsbAdapterInput && hasUsbOutput -> AudioRoute.Headset(hasMicrophone = true)
+                // The platform auto-selects a wired or USB-headset input.
+                keptInput -> AudioRoute.Headset(hasMicrophone = true)
 
                 // For BLE only getCommunicationDevice() proves selection; an enumerated input
                 // is not a selected one.
@@ -445,7 +453,9 @@ class AndroidAudioRouteMonitor @Inject constructor(
                 hasWiredOutput -> AudioRoute.Headset(
                     // The observed capture input decides when it is present; main's enumeration rule
                     // stands when no observation exists.
-                    hasMicrophone = captureInputType?.isWiredOrBleHeadsetInput() == true,
+                    hasMicrophone = captureInputType?.let {
+                        RouteShareRule.isShareable(it, hasUsbOutput)
+                    } == true,
                 )
 
                 // A BLE device whose microphone the session has not selected yet is an
@@ -473,22 +483,11 @@ class AndroidAudioRouteMonitor @Inject constructor(
                 isBleHeadset()
         }
 
-        private fun Int.isWiredOrBleHeadsetInput(): Boolean {
-            return this == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                this == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                this == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                isBleHeadset()
-        }
-
         private fun Int.isWiredHeadsetOutput(): Boolean {
             return this == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                 this == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                 this == AudioDeviceInfo.TYPE_USB_HEADSET ||
                 this == AudioDeviceInfo.TYPE_USB_DEVICE
-        }
-
-        private fun Int.isScoOrHeadsetInput(): Boolean {
-            return this == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || isWiredOrBleHeadsetInput()
         }
 
         private fun Int.isBleHeadset(): Boolean {

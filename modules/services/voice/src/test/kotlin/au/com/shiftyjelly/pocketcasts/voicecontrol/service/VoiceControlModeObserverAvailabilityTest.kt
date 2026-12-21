@@ -176,6 +176,8 @@ class VoiceControlModeObserverAvailabilityTest {
         @Volatile var scoLinkUp = false
             internal set
 
+        override fun hasUsbOutput(): Boolean = false
+
         override fun bluetoothCandidates() = listOf(
             BluetoothCandidate(deviceId = SCO_INPUT_ID, transport = BluetoothTransport.ClassicSco),
         )

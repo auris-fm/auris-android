@@ -59,6 +59,21 @@ class AndroidAudioRouteMonitorTest {
     }
 
     @Test
+    fun `three-point-five mm headphones plus a standalone USB mic is not a headset with a microphone`() {
+        val observed = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            captureInputType = AudioDeviceInfo.TYPE_USB_DEVICE,
+            outputIsObserved = true,
+        )
+        assertEquals(
+            "no USB output on the device, so the standalone USB mic is not a headset mic",
+            AudioRoute.Headset(hasMicrophone = false),
+            observed,
+        )
+    }
+
+    @Test
     fun `wired headset with mic`() {
         val route = AndroidAudioRouteMonitor.classifyRoute(
             outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET),

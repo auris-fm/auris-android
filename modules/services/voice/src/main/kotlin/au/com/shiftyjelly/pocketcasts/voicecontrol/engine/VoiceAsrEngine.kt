@@ -437,36 +437,6 @@ class VoiceAsrEngine @Inject constructor(
                             // capture has no context id, but its hold releases must still name
                             // it, never the release-everything form.
                             openCaptureIdentity = java.util.UUID.randomUUID()
-                            // THE ADMISSION RUNS FIRST, ON THE COLLECTOR, so the verdict job
-                            // below can be handed the capture's own id directly: the verdict
-                            // binds the id snapshotted at its launch — a verdict can never
-                            // reach the owner before its id exists, and a later capture's
-                            // admission can never lend its id to an earlier verdict.
-                            val spec = backend.requiredModel
-                            val asrRef = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.Named(
-                                spec.targetDir,
-                                spec.files.firstOrNull { it.manifestId.isNotEmpty() }?.manifestId ?: "",
-                            )
-                            // Translation provenance is NOT knowable at capture start (the stage may
-                            // or may not run for this utterance); it is recorded when observed.
-                            // ONE admission attempt, gated by consent/policy and the per-clip
-                            // ceiling only (core c74d7e30). There is no allowance to provision,
-                            // no prepaid token to refill and no server round trip on this path:
-                            // the daily limit is metered server-side at acceptance of actual audio
-                            // bytes. A refusal here is therefore FINAL for this utterance and
-                            // means no eligible collection, never "waiting for a batch".
-                            val admission = segmentObserver.speechStartedAdmitting(
-                                captureSessionIncarnation,
-                                currentRouteClass,
-                                // Empty-prefix admission: ZERO stays legal and the deltas from the
-                                // segment at SpeechEnded grow the clip.
-                                0,
-                                asrRef,
-                                // REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2):
-                                // wake word required unless the follow-up grace window is active.
-                                wakeRequired = !gracePeriodSignal.isActive.value,
-                            )
-                            openContext = admission?.context
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -495,7 +465,7 @@ class VoiceAsrEngine @Inject constructor(
                                     val seqAtSpeechStarted = captureSeq
                                     val onsetCaptureId = openCaptureIdentity
                                     val bargeInJob = scope.launch {
-                                        if (bargeIn.stopForSpeechOnset()) {
+                                        if (bargeIn.stopForSpeechOnset(onsetCaptureId)) {
                                             holdOwner?.verdictApplied(seqAtSpeechStarted, onsetCaptureId)
                                         }
                                     }
@@ -517,7 +487,7 @@ class VoiceAsrEngine @Inject constructor(
                                     val seqAtSpeechStarted = captureSeq
                                     val onsetCaptureId = openCaptureIdentity
                                     val bargeInJob = scope.launch {
-                                        if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset()) {
+                                        if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset(onsetCaptureId)) {
                                             holdOwner?.verdictApplied(seqAtSpeechStarted, onsetCaptureId)
                                         }
                                     }
@@ -526,6 +496,49 @@ class VoiceAsrEngine @Inject constructor(
                                     bargeInGateJob = bargeInJob
                                 }
                             }
+                            // Freeze the capture context SYNCHRONOUSLY here — before any await
+                            // boundary — and keep the ISSUED value for every later stage of THIS
+                            // capture. Refused captures yield null and are excluded downstream.
+                            // THE CLIP STARTS FROM ZERO: the native size counter at this moment is
+                            // the FINISHED-utterance snapshot (it only fills at segment end), so
+                            // reading or draining it here collected the PREVIOUS utterance's audio
+                            // as this utterance's prefix. Admission is therefore empty-prefix and
+                            // the clip grows from the segment the engine receives at SpeechEnded,
+                            // which already carries the whole utterance. (The native buffer itself
+                            // is left alone: recognition reads it asynchronously, and clearing it
+                            // here could wipe an utterance before ASR copies it.)
+                            // Per-capture model provenance: the
+                            // ACTUAL selected backend's model identity, frozen with the context.
+                            // The VERSION is the model's own manifest identity, never a filename.
+                            val spec = backend.requiredModel
+                            val asrRef = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.Named(
+                                spec.targetDir,
+                                spec.files.firstOrNull { it.manifestId.isNotEmpty() }?.manifestId ?: "",
+                            )
+                            // Translation provenance is NOT knowable at capture start (the stage may
+                            // or may not run for this utterance); it is recorded when observed.
+                            // ONE admission attempt, gated by consent/policy and the per-clip
+                            // ceiling only (core c74d7e30). There is no allowance to provision,
+                            // no prepaid token to refill and no server round trip on this path:
+                            // the daily limit is metered server-side at acceptance of actual audio
+                            // bytes. A refusal here is therefore FINAL for this utterance and
+                            // means no eligible collection, never "waiting for a batch".
+                            // THE CONTEXT CARRIES THE CAPTURE'S OWN IDENTITY (reviewer, PR 215):
+                            // the id was generated at the onset, so the admission context, the
+                            // claim token and every handover release name the SAME capture.
+                            val admission = segmentObserver.speechStartedAdmitting(
+                                captureSessionIncarnation,
+                                currentRouteClass,
+                                // Empty-prefix admission: ZERO stays legal and the deltas from the
+                                // segment at SpeechEnded grow the clip.
+                                0,
+                                asrRef,
+                                // REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2):
+                                // wake word required unless the follow-up grace window is active.
+                                wakeRequired = !gracePeriodSignal.isActive.value,
+                                captureId = openCaptureIdentity ?: java.util.UUID.randomUUID(),
+                            )
+                            openContext = admission?.context
                             // A new utterance must not inherit a verdict or an identity scored for
                             // the last one. Both live across the endpoint (SpeechEnded), where the
                             // endpoint path still needs them: the turn must carry the SAME id the

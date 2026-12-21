@@ -122,6 +122,10 @@ class SegmentObserver(
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
         /** Real grace state frozen at segment start (spec phase 2): true = wake word required. */
         wakeRequired: Boolean = true,
+        /** THE CAPTURE'S OWN ID: one id per capture, everywhere (reviewer, PR 215). The engine
+         *  generates it at the onset and the handover releases are keyed by it, so the admission
+         *  context, the claim token and the releases must all carry THIS id, not a fresh one. */
+        captureId: java.util.UUID = java.util.UUID.randomUUID(),
     ): AdmissionHandle? {
         // Refusals consume nothing: a refused gate must not reserve sink bytes or allocate an
         // engine buffer.
@@ -139,16 +143,16 @@ class SegmentObserver(
         // and fail closed when it was absent; that reserve-before-capture rule is removed, and the
         // daily limit is metered server-side at acceptance instead. Admission is now gated only by
         // consent/policy (above) and the compiled per-clip ceiling (below).
-        return speechStartedAdmittingLocked(captureSession, routeClass, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
+        return speechStartedAdmittingLocked(captureSession, routeClass, producerSize, issued, permitted, asrModel, wakeRequired, captureId)?.let {
             onAdmittedForTest?.invoke(it)
             Timber.i("voice-capture admission: accepted capture=%s", it.captureId)
             AdmissionHandle(it, admissionToken, ContributionCeilings.MAX_CLIP_BYTES, ContributionCeilings.MAX_METADATA_BYTES)
         }
     }
 
-    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
+    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean, captureId: java.util.UUID): CaptureContext? {
         val context = CaptureContext(
-            UUID.randomUUID(),
+            captureId,
             captureSession,
             routeClass,
             issued,

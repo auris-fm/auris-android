@@ -75,7 +75,7 @@ class VoiceAsrEngineBargeInTest {
         val unclaimedReleases = mutableListOf<java.util.UUID?>()
         val claimedIds = mutableListOf<java.util.UUID?>()
         var handoverWaiting = false
-        override suspend fun stopForSpeechOnset(): Boolean {
+        override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
             calls += 1
             asked.complete(Unit)
             return false

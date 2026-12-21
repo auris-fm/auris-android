@@ -3784,7 +3784,7 @@ class VoiceAsrEngineTest {
             .thenReturn(WakeWordResult(detected = false, confidence = 0f))
         val asks = mutableListOf<Long>()
         val bargeIn = object : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn {
-            override suspend fun stopForSpeechOnset(): Boolean { asks += 1L; return true }
+            override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean { asks += 1L; return true }
             override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean = false
             override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) = Unit
             override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) = Unit

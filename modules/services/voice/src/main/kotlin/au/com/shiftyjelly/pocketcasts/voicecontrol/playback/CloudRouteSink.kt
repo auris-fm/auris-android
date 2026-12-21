@@ -367,7 +367,9 @@ class CloudRouteSink internal constructor(
      *  taken it at its entry (the retained capture id travels with it), OWNED once the turn
      *  registered after the claim -- only THAT turn's exits release or adopt it. */
     private sealed interface HandoverState {
-        data object Waiting : HandoverState
+        /** WAITING CARRIES THE ONSET CAPTURE'S OWN ID: the hold is this capture's, so an
+         *  old session's late release naming a different capture cannot free it. */
+        data class Waiting(val captureId: java.util.UUID?) : HandoverState
         data class Claimed(val captureId: java.util.UUID?) : HandoverState
         data class Owned(val turnId: Long) : HandoverState
     }
@@ -1744,17 +1746,20 @@ class CloudRouteSink internal constructor(
 
     override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
         turnMutex.withLock {
-            // OWNER-CHECK: only a WAITING handover is this call's to release. A CLAIMED hold
-            // belongs to its dispatch (the engine's gated claim passed the capture id), and an
-            // OWNED hold belongs to its turn -- the engine's release for the retained capture
-            // must not hand the player back while a dispatch is in flight or a turn owns it.
-            if (handover !is HandoverState.Waiting) return@withLock
+            // OWNER-CHECK BY ID: only the WAITING hold THIS capture handed over is its release's
+            // to free. A CLAIMED hold belongs to its dispatch (the engine's gated claim passed
+            // the capture id), and an OWNED hold belongs to its turn -- the engine's release for
+            // the retained capture must not hand the player back while a dispatch is in flight
+            // or a turn owns it -- and a WAITING hold for a DIFFERENT capture (an old session's
+            // late release against a new session's onset) must not free it either.
+            val ho = handover
+            if (ho !is HandoverState.Waiting || ho.captureId != captureId) return@withLock
             handover = null
             restoreTransientAudioState(privacyInvalidatedSince(privacyClosuresAtPause))
         }
     }
 
-    override suspend fun stopForSpeechOnset(): Boolean {
+    override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
         val player = audioPlayer ?: return false
         return turnMutex.withLock {
             // The sink decides, not the engine: only an answer actually playing is barge-in.
@@ -1768,7 +1773,7 @@ class CloudRouteSink internal constructor(
             // and a stale flag here would make a later turn's restore skip a hold it owns
             // (the episode would stay paused for good). Clearing also lives in
             // releaseAutoPause(), the one place every hold ends.
-            if (playerAutoPaused) handover = HandoverState.Waiting
+            if (playerAutoPaused) handover = HandoverState.Waiting(captureId)
             playingRequestId = null
             playingConversationId = null
             // Frames still in flight for this turn must not restart the silenced answer.

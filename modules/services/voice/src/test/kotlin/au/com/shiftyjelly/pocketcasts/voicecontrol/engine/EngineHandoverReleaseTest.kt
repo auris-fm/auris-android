@@ -80,7 +80,7 @@ class EngineHandoverReleaseTest {
         /** When false, the claim attempt itself is refused (no waiting handover at the sink). */
         var claimAccepted = true
         var handoversRemaining = Int.MAX_VALUE
-        override suspend fun stopForSpeechOnset(): Boolean {
+        override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
             stopCalls += 1
             if (handoverWaiting && handoversRemaining > 0) {
                 handoversRemaining -= 1
@@ -162,7 +162,6 @@ class EngineHandoverReleaseTest {
          *  must still name it — by the engine's per-capture identity (voice sharing off). */
         admissionRefused: Boolean = false,
     ): VoiceAsrEngine {
-        val idPool = captureIds.iterator()
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
         val audioProcessor = mock<VoiceAudioProcessor>()
@@ -209,12 +208,14 @@ class EngineHandoverReleaseTest {
         val segmentObserver = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
         whenever(
             segmentObserver.speechStartedAdmitting(
-                any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(),
             ),
-        ).thenAnswer {
+        ).thenAnswer { invocation ->
+            // ONE ID PER CAPTURE (reviewer, PR 215): the context echoes the capture's own id the
+            // engine generated at the onset — exactly what production's admission now does.
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
                 context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
-                    if (idPool.hasNext()) idPool.next() else java.util.UUID.randomUUID(),
+                    invocation.getArgument<java.util.UUID>(5),
                     captureSession = 1L,
                     routeClass = "Speaker",
                     issuedAuthority = null,

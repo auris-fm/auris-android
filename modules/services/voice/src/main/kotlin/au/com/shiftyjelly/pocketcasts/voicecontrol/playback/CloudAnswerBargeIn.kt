@@ -19,7 +19,7 @@ interface CloudAnswerBargeIn {
      * reported through whichever path the socket allowed); false when nothing was playing, so
      * the onset is not barge-in and the caller changes nothing.
      */
-    suspend fun stopForSpeechOnset(): Boolean
+    suspend fun stopForSpeechOnset(captureId: UUID?): Boolean
 
     /**
      * CLAIMS the handed-over hold for a cloud dispatch, synchronously at the dispatch entry

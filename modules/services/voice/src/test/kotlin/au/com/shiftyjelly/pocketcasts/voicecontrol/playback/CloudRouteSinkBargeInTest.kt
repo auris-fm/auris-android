@@ -129,7 +129,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue("a playing answer makes the onset barge-in", sink.stopForSpeechOnset())
+        assertTrue("a playing answer makes the onset barge-in", sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         // Terminal-first, pinned: the error is emitted before any follow-up route begins.
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
@@ -184,7 +184,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         val turnB = launch {
             feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechStartedAtMs = onsetEpoch).feedback)
@@ -236,7 +236,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         val turnB = launch {
             feedbackB.complete(sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechStartedAtMs = onsetEpoch).feedback)
@@ -283,7 +283,7 @@ internal class CloudRouteSinkBargeInTest {
             feedbackA.complete(sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID).feedback)
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         // The refused interrupt's discard reports with the earcon.
         val followUp = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS)
@@ -329,7 +329,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset()) // refused: the obligation is held with the REFUSED claim
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) // refused: the obligation is held with the REFUSED claim
 
         // A terminal lands while the refused obligation is still unconsumed.
         stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
@@ -377,7 +377,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         // Terminal first: renders its own failure at its render time (the interrupting
         // onset + 500ms in the harness clock).
@@ -436,7 +436,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
@@ -489,7 +489,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         val onsetEpoch = deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
@@ -540,7 +540,7 @@ internal class CloudRouteSinkBargeInTest {
         val turnA = launch { feedbackA = sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID, speechStartedAtMs = deps.engineSpeechStarted()).feedback }
         runCurrent()
         org.mockito.kotlin.verify(player).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         val followUp = launch { feedbackB = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS).feedback }
         // The bound expires in VIRTUAL time: no real waiting.
@@ -597,7 +597,7 @@ internal class CloudRouteSinkBargeInTest {
         // The VAD raises the next segment's onset WHILE the interrupted turn's recognition
         // is in flight; the engine's sequential flow has not processed the event yet.
         val tailOnset = deps.advanceClock()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         // The error renders BEFORE that recognition returns.
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
@@ -645,7 +645,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
         deps.engineSpeechStarted()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
         assertEquals(VoiceResponse.Earcon(EarconId.ERROR), withTimeout(10_000) { feedbackA.await() })
@@ -695,7 +695,7 @@ internal class CloudRouteSinkBargeInTest {
         // NO refused-interrupt settlement is created. The utterance of THAT speech (epoch 2)
         // routes as the follow-up and is NOT gated.
         val onsetEpoch = deps.engineSpeechStarted()
-        sink.stopForSpeechOnset()
+        sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)
         val followUp = sink.routeToCloud("second", playbackContext, admitted = SECOND_WIRE_ID, speechStartedAtMs = onsetEpoch)
         // THE DISCRIMINATOR: a gated discard never dials. Dispatching proves no refused
         // settlement was created; the follow-up's own feedback is its genuine turn outcome
@@ -731,7 +731,7 @@ internal class CloudRouteSinkBargeInTest {
         // mutex block as the submission, so this wait cannot pass before it.
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
 
-        assertTrue("a playing answer must make the onset barge-in", sink.stopForSpeechOnset())
+        assertTrue("a playing answer must make the onset barge-in", sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         assertEquals(
             "the interrupt frame rides the LIVE socket, addressed to the playing turn",
             listOf(FIRST_WIRE_ID to 1200L),
@@ -792,7 +792,7 @@ internal class CloudRouteSinkBargeInTest {
         }
         withTimeout(5_000) { drainOpened.await() }
 
-        assertTrue("buffered audio is playing — the onset must count as barge-in", sink.stopForSpeechOnset())
+        assertTrue("buffered audio is playing — the onset must count as barge-in", sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         assertEquals(
             "the socket is gone; the fact must NOT travel on its own frame",
             emptyList<Pair<String, Long?>>(),
@@ -860,7 +860,7 @@ internal class CloudRouteSinkBargeInTest {
         val sink = deps.sink(authFrames, interrupts)
 
         sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID)
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         // The conversation is abandoned: its admission state is forgotten, so the next turn
         // CREATES a new conversation.
         deps.conversationAdmission.reset()
@@ -931,7 +931,7 @@ internal class CloudRouteSinkBargeInTest {
         withTimeout(5_000) { turnA.join() }
 
         // The user speaks during B's buffered playback: the interrupt must ride B's LIVE socket.
-        assertTrue("B's answer is playing — the onset must count as barge-in", sink.stopForSpeechOnset())
+        assertTrue("B's answer is playing — the onset must count as barge-in", sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         assertEquals(
             "the predecessor's done must not have cleared the successor's live transport",
             listOf(SECOND_WIRE_ID to 900L),
@@ -999,7 +999,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val turnJob = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         withTimeout(5_000) { drainOpened.await() }
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         withTimeout(5_000) { turnJob.join() }
 
         // Dial 2: a valid token, but the auth send is rejected — the report must survive.
@@ -1090,7 +1090,7 @@ internal class CloudRouteSinkBargeInTest {
         releaseDone.countDown()
         withTimeout(5_000) { turnA.join() }
         // The user speaks during B's buffered playback: the interrupt rides B's LIVE socket.
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         assertEquals(
             "the successor's live transport survived the predecessor's resumed clear",
             listOf(SECOND_WIRE_ID to 600L),
@@ -1136,7 +1136,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val turnJob = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         withTimeout(5_000) { drainOpened.await() }
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         withTimeout(5_000) { turnJob.join() }
 
         // The next turn fails closed: no token, so no auth frame is ever sent. The report was
@@ -1169,7 +1169,7 @@ internal class CloudRouteSinkBargeInTest {
         val deps = CloudRouteSinkBargeInDeps(audioPlayer = player, events = flowOf())
         val sink = deps.sink(authFrames, interrupts)
 
-        assertEquals(false, sink.stopForSpeechOnset())
+        assertEquals(false, sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         assertEquals(emptyList<Pair<String, Long?>>(), interrupts)
         org.mockito.kotlin.verify(player, org.mockito.kotlin.never()).stopForSpeechInterruption()
     }
@@ -1202,7 +1202,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         val successor = launch(Dispatchers.Default) {
             sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true)
@@ -1260,7 +1260,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         val successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS)
         assertEquals(
@@ -1310,7 +1310,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         var successor: CloudTurnResult? = null
         val followUp = launch(Dispatchers.Default) {
@@ -1394,7 +1394,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         stream.tryEmit(CloudRouteEvent.Error(CloudRouteErrorCodes.CONNECTION_LOST, "socket dropped"))
         withTimeout(5_000) { predecessor.join() }
 
@@ -1460,7 +1460,7 @@ internal class CloudRouteSinkBargeInTest {
 
         val predecessor = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         org.mockito.kotlin.verify(player, timeout(2_000)).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
         // The loss lands AFTER the interrupt: the exchange ends without a terminal.
         loss.complete(Unit)
         withTimeout(5_000) { predecessor.join() }
@@ -1505,7 +1505,7 @@ internal class CloudRouteSinkBargeInTest {
         val predecessor = launch { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
         runCurrent()
         org.mockito.kotlin.verify(player).play()
-        assertTrue(sink.stopForSpeechOnset())
+        assertTrue(sink.stopForSpeechOnset(RETAINED_CAPTURE_ID))
 
         var successor: CloudTurnResult? = null
         val followUp = launch { successor = sink.routeToCloud("follow-up", playbackContext, admitted = SECOND_WIRE_ID, isLiveGraceTurn = true, speechStartedAtMs = STALE_ONSET_MS) }
@@ -1614,7 +1614,7 @@ internal class CloudRouteSinkBargeInTest {
             hostPaused.set(true)
             // Turn B: no hold is taken (the episode is not playing). Speech barge-ins the answer.
             val b = launch(Dispatchers.Default) { sink.routeToCloud("second question", playbackContext, admitted = SECOND_WIRE_ID) }
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             hostPaused.set(false)
             b.join()
             // Turn C: the episode is playing again, so a FRESH hold is taken; it must release
@@ -1749,7 +1749,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
 
@@ -1775,7 +1775,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
         }
@@ -1783,6 +1783,30 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("one release for the handed-over hold", 1, resumes.get())
         sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
         assertEquals("a second release is a no-op", 1, resumes.get())
+    }
+
+    /** (reviewer, PR 215) The WAITING hold is bound to the ONSET capture's own id: a release
+     *  naming a DIFFERENT capture (an old session's late stop) is a no-op; only the hold's own
+     *  capture frees it. */
+    @Test
+    fun `a release naming a different capture cannot free the waiting hold`() = runBlocking<Unit> {
+        val (bufferA, streamA) = completingStream()
+        val (sink, _, resumes) = handedOverRig(interruptAccepted = true, streamA)
+        val onsetCaptureId = java.util.UUID.randomUUID()
+        withTimeout(5_000) {
+            val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
+            bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+            bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+            while (!sink.stopForSpeechOnset(onsetCaptureId)) kotlinx.coroutines.delay(10)
+            bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
+            a.join()
+        }
+        // An OLD SESSION's late release names ITS capture, not this onset's: the hold survives.
+        sink.releaseHandedOverHold(RETAINED_CAPTURE_ID)
+        assertEquals("the wrong capture's release frees NOTHING", 0, resumes.get())
+        // The hold's own capture's release frees it, exactly once.
+        sink.releaseHandedOverHold(onsetCaptureId)
+        assertEquals("the hold's own capture frees it, once", 1, resumes.get())
     }
 
     /** The claim belongs to the turn that registered after it: a
@@ -1833,7 +1857,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             // A's dispatch claims at its entry...
             assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
@@ -1862,7 +1886,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             // The dispatch claims synchronously at its entry...
@@ -1919,7 +1943,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             assertTrue("the dispatch claims the waiting handover", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
@@ -1943,7 +1967,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
         }
@@ -1998,7 +2022,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             assertEquals("the interrupted turn releases NOTHING; the handover holds", 0, resumes.get())
@@ -2019,7 +2043,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             // The utterance is discarded as noise; the engine's release point fires.
@@ -2224,7 +2248,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             // The dispatch claims at its entry, then the dispatcher refuses (prepare refused,
@@ -2248,7 +2272,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             assertTrue("the retained capture's dispatch claims the hold", sink.claimHandedOverHold(RETAINED_CAPTURE_ID))
@@ -2290,7 +2314,7 @@ internal class CloudRouteSinkBargeInTest {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
             bufferA.emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
             bufferA.emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-            while (!sink.stopForSpeechOnset()) kotlinx.coroutines.delay(10)
+            while (!sink.stopForSpeechOnset(RETAINED_CAPTURE_ID)) kotlinx.coroutines.delay(10)
             bufferA.emit(CloudRouteEvent.Done(3, 4, CloudRouteEvent.Outcome.Interrupted))
             a.join()
             // A DIFFERENT capture's turn prepares and dispatches to completion: its commitment

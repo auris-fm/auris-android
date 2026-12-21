@@ -94,6 +94,7 @@ internal class HandoverHoldOwner(
             // arrival order, so no re-check is needed.
             val previous = superseded
             val previousCaptureId = supersededCaptureId
+            val boundCaptureId = bindingCaptureId
             superseded = NO_HANDOVER_SEQ
             supersededCaptureId = null
             binding = NO_HANDOVER_SEQ
@@ -102,7 +103,7 @@ internal class HandoverHoldOwner(
                 binding = previous
                 bindingCaptureId = previousCaptureId
             } else {
-                releaseAtOnce()
+                releaseAtOnce(boundCaptureId)
             }
         } else if (verdictPending) {
             droppedPending = seq
@@ -179,12 +180,12 @@ internal class HandoverHoldOwner(
         claimedId = NO_CLAIM_TOKEN
     }
 
-    private suspend fun releaseAtOnce() {
-        val boundCaptureId = bindingCaptureId
+    /** Releases the still-bound hold; the id is the CALLER's captured binding id, never a
+     *  read of the binding the caller has already cleared — a null here would be the
+     *  release-everything form, which strands a named Waiting hold until stop. */
+    private suspend fun releaseAtOnce(captureId: UUID?) {
         binding = NO_HANDOVER_SEQ
         bindingCaptureId = null
-        // The bound capture's own id: the give-back found no live displaced recognition, but
-        // the hold was still bound (the caller guarantees a non-null id here).
-        bargeIn()?.releaseHandedOverHold(boundCaptureId)
+        bargeIn()?.releaseHandedOverHold(captureId)
     }
 }

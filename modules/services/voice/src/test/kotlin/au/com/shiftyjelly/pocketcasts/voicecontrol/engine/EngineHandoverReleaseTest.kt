@@ -161,6 +161,9 @@ class EngineHandoverReleaseTest {
         /** Refuse the voice-sharing admission: the capture gets no context id, so its releases
          *  must still name it — by the engine's per-capture identity (voice sharing off). */
         admissionRefused: Boolean = false,
+        /** When present, every admission's REAL context id (the engine's per-capture identity,
+         *  echoed by the admission) is appended here in capture order. */
+        admissionCaptureIds: java.util.concurrent.ConcurrentLinkedQueue<java.util.UUID>? = null,
         /** Test-visible observer/retention sinks, for asserting what a dispatch must NOT do. */
         observerOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver? = null,
         retentionSinkOverride: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink? = null,
@@ -228,7 +231,7 @@ class EngineHandoverReleaseTest {
                 initialToken = null,
                 selectedMaxClipBytes = 1L shl 20,
                 selectedMaxMetadataBytes = 4096,
-            ).takeUnless { admissionRefused }
+            ).also { admissionCaptureIds?.add(it.context.captureId) }.takeUnless { admissionRefused }
         }
         gracePeriodSignal.onWakeWordDetected()
         val engine = VoiceAsrEngine(
@@ -308,6 +311,61 @@ class EngineHandoverReleaseTest {
             1,
             bargeIn.releases,
         )
+        engine.stop()
+    }
+
+    /** A busy-drop with NO live displaced recognition releases AT ONCE — and that release
+     *  must name the DROPPED capture's own id: the sink owner-checks it, so a null here
+     *  strands the episode paused until stop (reviewer final review, PR 215). The natural
+     *  interleaving: the displaced capture's END is processed (the owner clears its in-flight
+     *  fact) while its recognition is still running, so the busy-drop sees no in-flight
+     *  displaced recognition and cannot give the hold back. */
+    @Test
+    fun `a busy-drop with no displaced recognition in flight releases with the dropped capture's own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn()
+        val admissionIds = java.util.concurrent.ConcurrentLinkedQueue<java.util.UUID>()
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val gateA = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognizeGates = listOf(gateA),
+            admissionCaptureIds = admissionIds,
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        // Capture A: onset with no answer playing (no handover); its end is processed while
+        // its recognition is STILL in flight (the gate holds it) — the owner's in-flight fact
+        // for A is cleared by that end.
+        bargeIn.handoverWaiting = false
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("capture A's onset found no answer", bargeIn.stopCalls == 1)
+        events.emit(endedCapture())
+        runCurrent()
+        // Capture B: onset hands over (binding B, superseded slot holds A's pair).
+        bargeIn.handoverWaiting = true
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("capture B's onset took the hold", bargeIn.stopCalls >= 2)
+        // Capture B ends: the engine busy-drops it (A's recognition still runs), and the owner
+        // cannot give the hold back to A (A is not in flight any more) — it must release AT
+        // ONCE, named by B's OWN id.
+        events.emit(endedCapture())
+        runCurrent()
+        advanceUntilIdle()
+        assertEquals("the busy-drop released the hold at once", 1, bargeIn.releases)
+        val captureBId = admissionIds.toMutableList()[1]
+        assertEquals(
+            "the release names the DROPPED capture's OWN id — the id its admission recorded, " +
+                "the one the sink owner-checks — never null (releaseIds=${bargeIn.releaseIds})",
+            listOf(captureBId),
+            bargeIn.releaseIds,
+        )
+        gateA.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("capture A's later recognition end releases nothing", 1, bargeIn.releases)
         engine.stop()
     }
 

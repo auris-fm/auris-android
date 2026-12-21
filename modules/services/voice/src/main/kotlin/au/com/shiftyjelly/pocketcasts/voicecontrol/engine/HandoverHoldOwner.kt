@@ -21,9 +21,7 @@ internal const val NO_CLAIM_TOKEN: Long = -1L
  * facts; callers that need two decisions taken together get them under one acquisition, which
  * is why a rejected capture's read-and-end is one call.)
  *
- * This replaces the per-thread CAS design whose superseded slot, dropped-pending slot and
- * in-flight tracker each needed a re-check patch every review round. The state below is plain
- * (no atomics) because the mutex makes every access exclusive.
+ * The state below is plain (no atomics) because the mutex makes every access exclusive.
  *
  * Decisions run on the callers' own coroutines, so nothing is left running when the engine's
  * scope is a virtual-time test scope, and a decision made from a cancelled cleanup path still

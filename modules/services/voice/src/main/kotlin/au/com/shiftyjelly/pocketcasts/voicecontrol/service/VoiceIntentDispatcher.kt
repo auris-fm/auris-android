@@ -63,7 +63,7 @@ class VoiceIntentDispatcher @Inject constructor() {
                 engine.reportExecutionResult(it, ExecutionOutcome.Refused)
                 engine.settleInvocation(it)
             }
-            // THE CLAIM SETTLES BY ITS OWN ID at the same boundary (reviewer, PR 215 round 6) —
+            // THE CLAIM SETTLES BY ITS OWN ID at the same boundary —
             // with sharing off there is no token here, but the hold claim still exists.
             engine.settleHandoverClaim(timingRequestId)
             // A debounced dispatch never reaches the executor, whose finally would finish the

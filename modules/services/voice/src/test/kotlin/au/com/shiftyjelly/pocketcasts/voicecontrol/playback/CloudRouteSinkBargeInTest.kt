@@ -1742,7 +1742,7 @@ internal class CloudRouteSinkBargeInTest {
         assertEquals("a second release is a no-op", 1, resumes.get())
     }
 
-    /** (reviewer, PR 215) The WAITING hold is bound to the ONSET capture's own id: a release
+    /** The WAITING hold is bound to the ONSET capture's own id: a release
      *  naming a DIFFERENT capture (an old session's late stop) is a no-op; only the hold's own
      *  capture frees it. */
     @Test

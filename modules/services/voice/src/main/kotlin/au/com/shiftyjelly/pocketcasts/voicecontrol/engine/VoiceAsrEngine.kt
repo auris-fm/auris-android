@@ -574,7 +574,7 @@ class VoiceAsrEngine @Inject constructor(
                             // the daily limit is metered server-side at acceptance of actual audio
                             // bytes. A refusal here is therefore FINAL for this utterance and
                             // means no eligible collection, never "waiting for a batch".
-                            // THE CONTEXT CARRIES THE CAPTURE'S OWN IDENTITY (reviewer, PR 215):
+                            // THE CONTEXT CARRIES THE CAPTURE'S OWN IDENTITY:
                             // the id was generated at the onset, so the admission context, the
                             // claim token and every handover release name the SAME capture.
                             // The selected input identity is FROZEN at segment start; every
@@ -851,7 +851,7 @@ class VoiceAsrEngine @Inject constructor(
      */
     fun settleInvocation(token: InvocationToken): Boolean = settleAndReport(token)
 
-    /** THE CLAIM'S SETTLEMENT, BY ITS OWN ID (reviewer, PR 215 round 6): the dispatcher calls
+    /** THE CLAIM'S SETTLEMENT, BY ITS OWN ID: the dispatcher calls
      *  this at every exit for the dispatched utterance — the same boundary a context-gated
      *  token settles at — so a sharing-off dispatch releases an un-adopted claim without any
      *  token or observation side effect. A no-op when nothing is pending for the request. */
@@ -902,7 +902,7 @@ class VoiceAsrEngine @Inject constructor(
         // decides it in arrival order on the engine scope.
         // The claim is NOT settled here: it has ONE settlement path — the dispatcher's exits
         // settle it by its own id, and a stop drains whatever is still pending. The owner makes
-        // the second settlement a no-op, but the paths are kept apart (reviewer, PR 215 round 7).
+        // the second settlement a no-op, but the paths are kept apart.
     }
 
     /**
@@ -946,7 +946,7 @@ class VoiceAsrEngine @Inject constructor(
         pendingExecutionContext = null
         val identityCaptureId = pendingCaptureIdentity
         pendingCaptureIdentity = null
-        // THE TOKEN STAYS CONTEXT-GATED (spec, PR 215 round 6): observation, publication and
+        // THE TOKEN STAYS CONTEXT-GATED: observation, publication and
         // reporting exist only for captures the voice-sharing pipeline admitted. The handover
         // claim below is carried SEPARATELY, by its own id, so a sharing-off dispatch still
         // claims and settles the hold without any token existing.
@@ -964,9 +964,9 @@ class VoiceAsrEngine @Inject constructor(
         // its settlement can release an un-adopted claim.
         var handoverClaimId = NO_HANDOVER_CLAIM_ID
         val claimCaptureId = identityCaptureId ?: capture?.captureId
-        // THE CLAIM NEEDS AN ADMITTED ID (reviewer, PR 215 round 7): without one there is no
-        // request id for the dispatcher's exits to settle by, and a claim only stop could free
-        // is a leak. No admitted id, no claim.
+        // THE CLAIM SETTLES BY THE DISPATCH'S ADMITTED REQUEST ID: each dispatcher exit settles
+        // its claim by that id, so a claim can never outlive its dispatch; the stop drain is
+        // the backstop.
         if (intent is VoiceIntent.CloudRoute && claimCaptureId != null) {
             // THE OWNER DECIDES the claim in order: true only when the binding named this capture
             // at its recognition read AND the sink holds a waiting handover for it. The owner
@@ -1021,7 +1021,7 @@ class VoiceAsrEngine @Inject constructor(
         val capture: CaptureContext?,
         /** THE CAPTURE'S OWN IDENTITY, generated at its SpeechStarted and echoed by the
          *  admission context when sharing admits it. Nullable by DESIGN, not by default
-         *  (reviewer, PR 215 round 6): a request can exist without a prior onset on this path
+         *: a request can exist without a prior onset on this path
          *  (wake-only and rejection tails build a request with no SpeechStarted behind it). Null
          *  here mints NO second id — it carries no handover identity; the verdict and the claim
          *  always read the identity set at the onset, and the admission (when it runs) is handed

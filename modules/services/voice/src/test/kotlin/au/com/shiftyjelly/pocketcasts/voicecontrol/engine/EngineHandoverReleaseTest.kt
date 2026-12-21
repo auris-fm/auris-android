@@ -52,7 +52,7 @@ class EngineHandoverReleaseTest {
     private companion object {
         val REASON = RejectionReason.TooShort
 
-        /** THE SUITE-WIDE OWNER GUARANTEE (reviewer, PR 215): no handover release anywhere in
+        /** THE SUITE-WIDE OWNER GUARANTEE: no handover release anywhere in
          *  this suite may use the null release-everything form — every release names its own
          *  capture. RecordingBargeIn appends to this; checked once after the whole class. */
         val allReleaseIds = java.util.concurrent.ConcurrentLinkedQueue<java.util.UUID?>()
@@ -214,7 +214,7 @@ class EngineHandoverReleaseTest {
                 any(), any(), any(), any(), any(), any(), any(),
             ),
         ).thenAnswer { invocation ->
-            // ONE ID PER CAPTURE (reviewer, PR 215): the context echoes the capture's own id the
+            // ONE ID PER CAPTURE: the context echoes the capture's own id the
             // engine generated at the onset — exactly what production's admission now does.
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
                 context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
@@ -515,7 +515,7 @@ class EngineHandoverReleaseTest {
         )
     }
 
-    /** VOICE SHARING OFF (reviewer): a refused capture has NO context id, yet its hold
+    /** VOICE SHARING OFF: a refused capture has NO context id, yet its hold
      *  releases must still name it — by the engine's per-capture identity. With the
      *  admission-only id this whole path sent the release-everything form. */
     @Test
@@ -918,7 +918,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** SHARING OFF (reviewer+spec, PR 215): the refused capture has no voice-sharing context,
+    /** SHARING OFF: the refused capture has no voice-sharing context,
      *  but its cloud follow-up must STILL claim the handed-over hold — the claim names the
      *  engine's own capture id — and the claim's settlement must release it by the SAME id. */
     @Test
@@ -963,7 +963,7 @@ class EngineHandoverReleaseTest {
             bargeIn.claimedIds.first(),
             bargeIn.unclaimedReleases.first(),
         )
-        // THE OBSERVATION BOUNDARY STAYS CONTEXT-GATED (spec, PR 215 round 6): a refused
+        // THE OBSERVATION BOUNDARY STAYS CONTEXT-GATED: a refused
         // capture has no token, so NOTHING records execution facts or joins outcomes for it —
         // the claim rides its own id, never the observation pipeline.
         org.mockito.kotlin.verify(observer, org.mockito.kotlin.times(0)).noteExecutionOutcome(
@@ -978,7 +978,7 @@ class EngineHandoverReleaseTest {
 
     /** The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
      *  unknown retry, prepare refused) and settles BY ITS OWN ID at its exit, the one
-     *  settlement path a claim has beside a stop (reviewer, PR 215 round 7). */
+     *  settlement path a claim has beside a stop. */
     @Test
     fun `an invocation settled without a registration releases the claimed hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
@@ -1014,7 +1014,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** Finding 3 (reviewer, PR 215 round 7): a sharing-OFF dispatch refused before
+    /** Finding 3: a sharing-OFF dispatch refused before
      *  registration still releases its claim, by its own id — no token exists. */
     @Test
     fun `with voice sharing off a dispatch refused without a throw releases its claim by its own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {

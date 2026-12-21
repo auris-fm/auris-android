@@ -135,7 +135,7 @@ class SegmentObserver(
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
         /** Real grace state frozen at segment start (spec phase 2): true = wake word required. */
         wakeRequired: Boolean = true,
-        /** THE CAPTURE'S OWN ID: one id per capture, everywhere (reviewer, PR 215). The engine
+        /** THE CAPTURE'S OWN ID: one id per capture, everywhere. The engine
          *  generates it at the onset and the handover releases are keyed by it, so the admission
          *  context, the claim token and the releases must all carry THIS id, not a fresh one.
          *  REQUIRED — no default: a silently minted second id would split the capture. */

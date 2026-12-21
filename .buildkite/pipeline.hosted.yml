@@ -100,8 +100,10 @@ steps:
       docker info
       # Rosetta first, before anything expensive: an amd64 container on this arm VM only
       # works if binfmt_misc maps it to Rosetta. If it prints NO_ROSETTA the VM must be
-      # recreated with Rosetta enabled, and no later line here can succeed.
-      docker run --rm --platform linux/amd64 alpine sh -c 'cat /proc/sys/fs/binfmt_misc/rosetta 2>/dev/null || echo NO_ROSETTA'
+      # recreated with Rosetta enabled, and no later line here can succeed. The exit 1 is
+      # what makes that a stop: without it the step carries on to the amd64 pull and build
+      # under QEMU and holds the agent for the whole run.
+      docker run --rm --platform linux/amd64 alpine sh -c 'cat /proc/sys/fs/binfmt_misc/rosetta 2>/dev/null || { echo NO_ROSETTA; exit 1; }'
       # --platform on both: la-ci's long-cached image is amd64, and the NDK's prebuilt
       # toolchain is x86_64, so an arm64 build here is not the same image and not the same
       # work. Pinning amd64 makes Colima run it under emulation — which is the cost the

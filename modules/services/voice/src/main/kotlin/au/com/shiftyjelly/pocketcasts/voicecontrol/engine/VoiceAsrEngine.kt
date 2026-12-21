@@ -1020,8 +1020,8 @@ class VoiceAsrEngine @Inject constructor(
     private data class TranscribeRequest(
         val capture: CaptureContext?,
         /** THE CAPTURE'S OWN IDENTITY, generated at its SpeechStarted and echoed by the
-         *  admission context when sharing admits it. Nullable by DESIGN, not by default
-         *: a request can exist without a prior onset on this path
+         *  admission context when sharing admits it. Nullable by DESIGN, not by default:
+         *  a request can exist without a prior onset on this path
          *  (wake-only and rejection tails build a request with no SpeechStarted behind it). Null
          *  here mints NO second id — it carries no handover identity; the verdict and the claim
          *  always read the identity set at the onset, and the admission (when it runs) is handed

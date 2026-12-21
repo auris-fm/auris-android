@@ -1014,7 +1014,7 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** Finding 3: a sharing-OFF dispatch refused before
+    /** A sharing-OFF dispatch refused before
      *  registration still releases its claim, by its own id — no token exists. */
     @Test
     fun `with voice sharing off a dispatch refused without a throw releases its claim by its own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {

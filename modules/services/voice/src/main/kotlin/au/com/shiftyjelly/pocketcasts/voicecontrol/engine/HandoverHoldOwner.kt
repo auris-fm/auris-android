@@ -123,7 +123,7 @@ internal class HandoverHoldOwner(
      *  must be one decision). */
     suspend fun captureEnded(seq: Long, readRetained: Boolean?, captureId: UUID?) = locked(Unit) {
         if (recognitionInFlight == seq) recognitionInFlight = NO_HANDOVER_SEQ
-        val retained = readRetained ?: (binding == seq)
+        val retained = readRetained ?: (binding != NO_HANDOVER_SEQ && binding == seq)
         if (retained) {
             // THE RELEASE NAMES THE BOUND CAPTURE'S OWN ID: the pair's id when this end is the
             // binding's, the displaced pair's id when this capture was displaced, and only
@@ -151,8 +151,10 @@ internal class HandoverHoldOwner(
     }
 
     /** Whether the binding named [seq] — answered under the mutex, so this read is a decision
-     *  like every other and can never race a pending verdict or give-back. */
-    suspend fun isRetained(seq: Long): Boolean = locked(false) { binding == seq }
+     *  like every other and can never race a pending verdict or give-back. THE EMPTY BINDING
+     *  IS NO CAPTURE: the "no capture" seq is never retained, so a holdless read can never
+     *  pass as retained. */
+    suspend fun isRetained(seq: Long): Boolean = locked(false) { binding != NO_HANDOVER_SEQ && binding == seq }
 
     /** THE CLOUD CLAIM: decided under the mutex in order. True when the binding named this
      *  capture AND the sink held a waiting handover for it. A stop() that already decided

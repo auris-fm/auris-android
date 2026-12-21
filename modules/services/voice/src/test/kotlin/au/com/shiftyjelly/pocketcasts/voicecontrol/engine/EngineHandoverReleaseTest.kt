@@ -24,6 +24,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.delay
 import kotlin.time.toDuration
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -367,6 +368,36 @@ class EngineHandoverReleaseTest {
         advanceUntilIdle()
         assertEquals("capture A's later recognition end releases nothing", 1, bargeIn.releases)
         engine.stop()
+    }
+
+
+    /** THE EMPTY BINDING IS NO CAPTURE, on the path that would otherwise leak: a capture the
+     *  segmenter rejects ends both ways — through its own `captureEnded(seq)` and again at
+     *  service stop. The "no capture" seq must answer NOT retained against an empty binding,
+     *  so neither end releases; treating the empty binding as retained would release the
+     *  release-everything form (a null id) at every rejection and again at stop. */
+    @Test
+    fun `a rejected capture against an empty binding releases nothing, at its end and at stop`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = false }
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = flow {
+                emit(startedCapture())
+                emit(VoiceSegmenterResult.Rejected(REASON))
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = null,
+        )
+        advanceUntilIdle()
+        val rejectionReleases = bargeIn.releases
+        engine.stop()
+        advanceUntilIdle()
+        assertEquals(
+            "an empty binding retains no capture: the rejected end releases nothing and the " +
+                "stop has nothing bound to release",
+            0,
+            rejectionReleases + bargeIn.releases,
+        )
     }
 
     /** A capture busy-dropped while its ONSET VERDICT is still in flight: the takeover never
@@ -741,7 +772,7 @@ class EngineHandoverReleaseTest {
         bargeIn.handoverWaiting = true
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 kotlinx.coroutines.awaitCancellation()
             },
@@ -953,7 +984,7 @@ class EngineHandoverReleaseTest {
         // The dispatch refuses before running anything: the handler throws instead of routing.
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()
@@ -993,7 +1024,7 @@ class EngineHandoverReleaseTest {
         val retentionSink = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink>()
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()
@@ -1051,7 +1082,7 @@ class EngineHandoverReleaseTest {
         // returns (the dispatcher then settles the claim by that id, as its finally does).
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()
@@ -1086,7 +1117,7 @@ class EngineHandoverReleaseTest {
         val requestId = kotlinx.coroutines.CompletableDeferred<String>()
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()
@@ -1120,7 +1151,7 @@ class EngineHandoverReleaseTest {
         // The capture stays open (the dispatch never registers a turn), then the engine stops.
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()
@@ -1153,7 +1184,7 @@ class EngineHandoverReleaseTest {
         var settledToken: VoiceAsrEngine.InvocationToken? = null
         val engine = harness(
             bargeIn = bargeIn,
-            events = kotlinx.coroutines.flow.flow {
+            events = flow {
                 emit(startedCapture())
                 emit(endedCapture())
                 kotlinx.coroutines.awaitCancellation()

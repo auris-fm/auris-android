@@ -685,6 +685,17 @@ class VoiceAsrEngine @Inject constructor(
                                             Timber.e(e, "[VoicePipeline] recognition failed")
                                         } finally {
                                             inFlightRecognitionSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)
+                                            // THE SYMMETRIC RE-CHECK: the give-back may have rebound
+                                            // the hold to this capture after this end's release CAS
+                                            // failed against the old binding. Now that the in-flight
+                                            // seq is cleared, a binding that still names THIS capture
+                                            // names a finished one — CAS it away and release at once.
+                                            // Whichever side wins, the hold is released exactly once.
+                                            if (handoverCaptureSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)) {
+                                                cloudAnswerBargeIn?.let { bargeIn ->
+                                                    scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
+                                                }
+                                            }
                                         }
                                     }
                                 }

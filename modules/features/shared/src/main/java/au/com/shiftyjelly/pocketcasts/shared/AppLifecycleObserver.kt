@@ -117,6 +117,10 @@ class AppLifecycleObserver(
     }
 
     private fun handleNewInstallOrUpgrade() {
+        // Analytics became opt-in: consent stored before this release was never given under
+        // the new policy, so it is cleared once here — for new installs and upgrades alike.
+        settings.resetAnalyticsConsentOnce()
+
         // Track app upgrade and install
         val previousVersionCode = settings.getMigratedVersionCode()
 

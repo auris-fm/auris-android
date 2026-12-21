@@ -534,6 +534,9 @@ interface Settings : RemoteConfigFetchSettings {
     fun getTimesToShowBatteryWarning(): Int
 
     val collectAnalytics: ReadWriteSetting<Boolean>
+
+    /** Clears the pre-opt-in analytics consent once; a no-op after the first call. */
+    fun resetAnalyticsConsentOnce()
     val sendCrashReports: UserSetting<Boolean>
     val linkCrashReportsToUser: UserSetting<Boolean>
 

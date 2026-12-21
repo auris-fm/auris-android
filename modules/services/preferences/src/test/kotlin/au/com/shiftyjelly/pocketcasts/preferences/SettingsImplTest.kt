@@ -51,6 +51,38 @@ class SettingsImplTest {
     )
 
     @Test
+    fun `analytics is off until the user turns it on`() {
+        assertFalse(
+            "the policy promises analytics only when the user turns it on, so a fresh install must not send events",
+            settings.collectAnalytics.value,
+        )
+    }
+
+    @Test
+    fun `the analytics consent chosen before this release is reset once`() {
+        // Someone turned analytics on under the old policy, where it was on by default and
+        // consent was never asked. That stored value is not a decision under this policy.
+        settings.collectAnalytics.set(true, updateModifiedAt = false)
+
+        settings.resetAnalyticsConsentOnce()
+
+        assertFalse("the old stored value must not survive the reset", settings.collectAnalytics.value)
+    }
+
+    @Test
+    fun `the reset happens once, so a later choice survives`() {
+        settings.resetAnalyticsConsentOnce()
+        settings.collectAnalytics.set(true, updateModifiedAt = false)
+
+        settings.resetAnalyticsConsentOnce()
+
+        assertTrue(
+            "after the one-time reset, the user's own choice must be respected",
+            settings.collectAnalytics.value,
+        )
+    }
+
+    @Test
     fun `clearUserPreferences removes user keys from both preferences`() {
         settings.hideNotificationOnPause.set(true, updateModifiedAt = true)
         publicPrefs.edit().putString("SomeOtherKey", "value").commit()

@@ -88,6 +88,9 @@ class SettingsImpl @Inject constructor(
         private const val DONE_INITIAL_ONBOARDING_KEY = "CompletedOnboardingKey"
         private const val PROCESSED_SIGNOUT_KEY = "ProcessedSignout"
         private const val MIGRATED_VERSION_CODE_KEY = "MIGRATED_VERSION_CODE"
+
+        /** Set once, the first time analytics consent is reset to off under the opt-in policy. */
+        private const val ANALYTICS_CONSENT_RESET_KEY = "AnalyticsConsentResetToOff"
         private const val REMOTE_CONFIG_FETCHED_VERSION_CODE_KEY = "RemoteConfigFetchedVersionCode"
         private const val NEEDS_LOGIN_PROMPT_AFTER_RESTORE_KEY = "NeedsLoginPromptAfterRestore"
         private val newShelfItemPositions = mapOf(
@@ -1445,9 +1448,22 @@ class SettingsImpl @Inject constructor(
 
     override val collectAnalytics = UserSetting.BoolPref(
         sharedPrefKey = "SendUsageStatsKey",
-        defaultValue = true,
+        // Analytics runs only when the user turns it on: a fresh install sends nothing.
+        defaultValue = false,
         sharedPrefs = sharedPreferences,
     )
+
+    /**
+     * The stored consent from before analytics became opt-in was never chosen under this
+     * policy (the old default was on), so it is cleared once rather than carried forward.
+     * After this, the user's own choice stands.
+     */
+    override fun resetAnalyticsConsentOnce() {
+        val key = ANALYTICS_CONSENT_RESET_KEY
+        if (sharedPreferences.getBoolean(key, false)) return
+        collectAnalytics.reset()
+        sharedPreferences.edit().putBoolean(key, true).apply()
+    }
 
     override val sendCrashReports = UserSetting.BoolPref(
         sharedPrefKey = "SendCrashReportsKey",

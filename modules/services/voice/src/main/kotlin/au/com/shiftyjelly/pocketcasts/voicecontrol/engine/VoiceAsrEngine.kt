@@ -240,12 +240,10 @@ class VoiceAsrEngine @Inject constructor(
 
     /**
      * THE HANDOVER'S CAPTURE BINDING (voice-intents.md, "A barge-in takes over the hold"), ONE
-     * atomic field: [handoverCaptureSeq] holds the seq of the capture a TRUE barge-in onset
-     * interrupted, and only THAT capture's end releases the handed-over hold -- another segment's
-     * local end, another capture's rejection, and another capture's dispatch, all leave it
-     * waiting for the retained capture. Onset jobs (engine scope) write it; the pipeline reads
-     * and clears it (CAS). [captureSeq] increments per SpeechStarted on the pipeline thread only;
-     * onset jobs read it, hence @Volatile.
+     * capture counter. [captureSeq] increments per SpeechStarted on the pipeline thread only;
+     * onset jobs read it to stamp their verdict with the interrupted capture's seq, hence
+     * @Volatile. The handover hold itself is owned by [HandoverHoldOwner], which binds the hold
+     * to a capture seq and decides every release, give-back, claim and stop in arrival order.
      */
     @Volatile
     private var captureSeq: Long = 0L
@@ -259,13 +257,13 @@ class VoiceAsrEngine @Inject constructor(
      */
     private var openCaptureSeq: Long = NO_HANDOVER_SEQ
 
-    /** The capture seq of the recognition currently in flight, or [NO_HANDOVER_SEQ]: the give-back
-     *  may return the hold only to a capture that is STILL running — an earlier, already-ended
-     *  capture's seq in the superseded slot is not a fact about the hold now. */
-    private val inFlightRecognitionSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
-
-    /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
-    private val handoverCaptureSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
+    /**
+     * THE ONE HOLD OWNER: every handover-hold decision (verdict apply, busy-drop, capture end,
+     * claim, unclaimed settlement, stop) is made by this owner in arrival order on its single
+     * consumer coroutine — no CAS, no cross-thread re-checks. Created per start(), closed at
+     * stop().
+     */
+    private var holdOwner: HandoverHoldOwner? = null
 
     /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
      *  raised the event (and stamped it) on the audio thread, so the value is the physical
@@ -346,6 +344,7 @@ class VoiceAsrEngine @Inject constructor(
         // follows, so an attach-then-die sequence is never mistaken for a failed start.
         onAttached: () -> Unit = {},
     ): CaptureAttachment {
+        holdOwner = HandoverHoldOwner { cloudAnswerBargeIn }
         this.backend = backend
         this.currentMode = listeningMode
         // The handler receives the invocation token for THIS dispatch; the binding lives in
@@ -448,7 +447,7 @@ class VoiceAsrEngine @Inject constructor(
                                     // reported output latency, re-read every window).
                                     val seqAtSpeechStarted = captureSeq
                                     val bargeInJob = scope.launch {
-                                        if (bargeIn.stopForSpeechOnset()) applyHandoverTakeover(seqAtSpeechStarted)
+                                        if (bargeIn.stopForSpeechOnset()) holdOwner?.verdictApplied(seqAtSpeechStarted)
                                     }
                                     bargeInOnsetJob = bargeInJob
                                     unfinished.add(bargeInJob)
@@ -468,7 +467,7 @@ class VoiceAsrEngine @Inject constructor(
                                     val seqAtSpeechStarted = captureSeq
                                     val bargeInJob = scope.launch {
                                         if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset()) {
-                                            applyHandoverTakeover(seqAtSpeechStarted)
+                                            holdOwner?.verdictApplied(seqAtSpeechStarted)
                                         }
                                     }
                                     unfinished.add(bargeInJob)
@@ -664,43 +663,31 @@ class VoiceAsrEngine @Inject constructor(
                                     // still in flight, the apply sees this capture's seq and gives
                                     // the hold back there — a dropped capture never reaches an end
                                     // that could release, so it must never keep the hold.
-                                    if (handoverCaptureSeq.get() == openCaptureSeq) {
-                                        giveHandoverBack(openCaptureSeq)
-                                    } else if (bargeInOnsetJob?.isActive == true) {
-                                        droppedPendingHandoverSeq.set(openCaptureSeq)
-                                    }
+                                    holdOwner?.busyDropped(
+                                        openCaptureSeq,
+                                        verdictPending = bargeInOnsetJob?.isActive == true,
+                                    )
                                     timing.publish()
                                 } else {
                                     recognitionJob = scope.launch {
                                         // The collector used to catch everything inline; recognition
                                         // now runs beside it, so it catches its own faults the same
                                         // way — an ASR or routing fault must not kill the engine.
-                                        val thisRecognitionSeq = request.captureSeqAtStart
-                                        inFlightRecognitionSeq.set(thisRecognitionSeq)
+                                        // THE ONE HOLD OWNER learns the recognition started: its
+                                        // in-flight fact is a decision like every other, so a
+                                        // busy-drop give-back can trust it in order.
+                                        holdOwner?.recognitionStarted(request.captureSeqAtStart)
                                         try {
                                             transcribeSegment(result, request, timing)
                                         } catch (ce: CancellationException) {
                                             throw ce
                                         } catch (e: Exception) {
                                             Timber.e(e, "[VoicePipeline] recognition failed")
-                                        } finally {
-                                            inFlightRecognitionSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)
-                                            // THE SYMMETRIC RE-CHECK: the give-back may have rebound
-                                            // the hold to this capture after this end's release CAS
-                                            // failed against the old binding. Now that the in-flight
-                                            // seq is cleared, a binding that still names THIS capture
-                                            // names a finished one — CAS it away and release at once.
-                                            // Whichever side wins, the hold is released exactly once.
-                                            if (handoverCaptureSeq.compareAndSet(thisRecognitionSeq, NO_HANDOVER_SEQ)) {
-                                                // THIS capture's id, not the stop() form: the sink can
-                                                // owner-check the release against any claim still open
-                                                // for this capture's dispatch.
-                                                val captureId = request.capture?.captureId
-                                                cloudAnswerBargeIn?.let { bargeIn ->
-                                                    scope.launch { bargeIn.releaseHandedOverHold(captureId) }
-                                                }
-                                            }
                                         }
+                                        // No release here: transcribeSegment's own finally reports
+                                        // the capture end to THE ONE HOLD OWNER, which decides the
+                                        // release in order — the cross-thread re-check this replace
+                                        // is gone because the owner cannot interleave.
                                     }
                                 }
                             } else {
@@ -724,11 +711,7 @@ class VoiceAsrEngine @Inject constructor(
                             // rejection must not release the retained capture's hold. The onset
                             // verdict is joined first; the sink owner-checks the release.
                             bargeInOnsetJob?.join()
-                            releaseHandoverForCapture(
-                                captureId = null,
-                                isRetainedCapture = handoverCaptureSeq.get() == captureSeq,
-                                expectedSeq = captureSeq,
-                            )
+                            holdOwner?.captureEndedRetainedNow(captureSeq, captureId = null)
                         }
 
                         VoiceSegmenterResult.Silence -> { /* no speech */ }
@@ -822,9 +805,12 @@ class VoiceAsrEngine @Inject constructor(
         // abandoned by a stop/restart), the finalization releases it: every exit funnels through
         // here, so no refusal can strand the episode paused. A registered turn has made the
         // claim its own (Owned), so this is a no-op for it.
-        if (handoverClaimTokenId.compareAndSet(token.id, -1L)) {
-            val bargeIn = cloudAnswerBargeIn
-            if (bargeIn != null) scope.launch { bargeIn.releaseUnclaimedHandover(token.captureId) }
+        // The settlement arrives from any exit path (often a non-suspending one): the owner
+        // decides it in arrival order on the engine scope.
+        holdOwner?.let { owner ->
+            val tokenId = token.id
+            val captureId = token.captureId
+            scope.launch { owner.unclaimedSettlement(tokenId, captureId) }
         }
     }
 
@@ -854,7 +840,7 @@ class VoiceAsrEngine @Inject constructor(
      * exit), false when it did not dispatch it — then the engine completes the signal itself.
      * A synchronous throw still settles the token first.
      */
-    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?): Boolean {
+    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?, claimSeq: Long = NO_HANDOVER_SEQ): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
@@ -869,13 +855,12 @@ class VoiceAsrEngine @Inject constructor(
         // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
         // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
         // its settlement can release an un-adopted claim.
-        if (intent is VoiceIntent.CloudRoute && token != null && handoverOfPendingCapture) {
-            // The token is recorded ONLY for a claim that happened: a refusal (no waiting handover
-            // -- a release or a supersession got there first) must leave the ledger alone, so it
-            // cannot overwrite a real pending claim's token and strand that claim at settlement.
-            if (cloudAnswerBargeIn?.claimHandedOverHold(token.captureId) == true) {
-                handoverClaimTokenId.set(token.id)
-            }
+        if (intent is VoiceIntent.CloudRoute && token != null) {
+            // THE OWNER DECIDES the claim in order: true only when the binding named this capture
+            // at its recognition read AND the sink holds a waiting handover for it. The owner
+            // records the token, so a refusal (a release or a supersession got there first)
+            // cannot overwrite a real pending claim's token at settlement.
+            holdOwner?.claim(claimSeq, token.id, token.captureId)
         }
         try {
             return handler(intent, token, admittedId)
@@ -1269,15 +1254,10 @@ class VoiceAsrEngine @Inject constructor(
         // capture's dispatch must leave it waiting. The onset verdict is joined BEFORE the
         // binding is read, so the claim and the release decide on a settled value.
         bargeInOnsetJob?.join()
-        // THE SNAPSHOT, NOT THE LIVE COUNTER: a later capture's SpeechStarted has advanced
-        // [captureSeq] past this segment while its recognition is in flight (no-queue), and the
-        // live counter would lend THAT capture's handover binding to this one.
-        val myCaptureSeq = request.captureSeqAtStart
-        val handoverOfThisCapture = handoverCaptureSeq.get() == myCaptureSeq
-        // Confined to this pipeline coroutine (set here, read by invokeHandler below on the
-        // same sequential flow): whether THIS capture is the handover's retained capture.
-        handoverOfPendingCapture = handoverOfThisCapture
-        val retainedCaptureId = request.capture?.captureId
+        // THE READ IS A DECISION: the owner answers in queue order, so this capture's
+        // retained-at-read fact is settled against every verdict and give-back already sent —
+        // never a racing peek over a shared atomic.
+        val handoverOfThisCapture = holdOwner?.isRetained(request.captureSeqAtStart) ?: false
         var dispatched = false
         var cancelled = false
         // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
@@ -1298,102 +1278,9 @@ class VoiceAsrEngine @Inject constructor(
             // retained capture's end, whatever its outcome, named by its capture id. The sink
             // owner-checks the rest: a claimed dispatch owns the hold until its own exits, and
             // a committed turn's hold is that turn's own.
-            releaseHandoverForCapture(
-                captureId = retainedCaptureId,
-                isRetainedCapture = handoverOfThisCapture,
-                expectedSeq = myCaptureSeq,
-            )
+            holdOwner?.captureEnded(request.captureSeqAtStart, handoverOfThisCapture, request.capture?.captureId)
         }
     }
-
-    /**
-     * THE TAKEOVER APPLY: this capture's onset just took the handed-over hold. If this capture's
-     * recognition was ALREADY busy-dropped while the verdict was in flight, the hold goes back —
-     * the dropped capture will never reach an end that could release it. Otherwise the binding
-     * moves here and the displaced capture's seq is remembered, so a LATER busy-drop of this
-     * capture can return the hold to the capture it displaced.
-     */
-    private fun applyHandoverTakeover(seqAtSpeechStarted: Long) {
-        if (droppedPendingHandoverSeq.compareAndSet(seqAtSpeechStarted, NO_HANDOVER_SEQ)) {
-            // THE TAKEOVER NEVER APPLIED: the binding is unchanged since the drop — still the
-            // displaced capture's (or empty). A stale seq left by an EARLIER, already-settled
-            // handover is not a fact about THIS hold, so the decision reads the current binding:
-            // a named live capture keeps the hold (its end releases); empty, it releases at once.
-            if (handoverCaptureSeq.get() == NO_HANDOVER_SEQ) releaseHandedOverHoldAtOnce()
-            return
-        }
-        supersededHandoverSeq.set(handoverCaptureSeq.getAndSet(seqAtSpeechStarted))
-    }
-
-    /**
-     * GIVE THE HOLD BACK (playback hold, "a dropped turn releases at once"): the capture that
-     * took the hold was busy-dropped. If it displaced an earlier capture's binding, the hold
-     * returns to that capture — it is the recognition in flight, so its end releases. If there
-     * was none, the hold releases at once; nothing owns it anymore.
-     */
-    private fun giveHandoverBack(droppedSeq: Long) {
-        val previous = supersededHandoverSeq.getAndSet(NO_HANDOVER_SEQ)
-        if (previous == NO_HANDOVER_SEQ) {
-            releaseHandedOverHoldAtOnce()
-            return
-        }
-        // REBIND FIRST, RE-CHECK AFTER: the collector and the recognition job run on different
-        // threads, so the recognition can finish between the in-flight read above and this set —
-        // its end-release CAS (expected `previous`) then fails because the binding was still
-        // elsewhere. If the seq is no longer in flight, undo the rebind and release at once. If
-        // it IS still in flight, its own end-release CAS (expected `previous`) succeeds against
-        // this very set — whichever thread wins, the hold is released exactly once and is never
-        // left bound to a finished capture.
-        handoverCaptureSeq.set(previous)
-        if (inFlightRecognitionSeq.get() != previous &&
-            handoverCaptureSeq.compareAndSet(previous, NO_HANDOVER_SEQ)
-        ) {
-            releaseHandedOverHoldAtOnce()
-        }
-    }
-
-    /** Nothing owns the hold anymore — the dropped capture's displaced target already ended (or
-     *  there was none): release at once rather than leave it bound to a finished capture. */
-    private fun releaseHandedOverHoldAtOnce() {
-        handoverCaptureSeq.set(NO_HANDOVER_SEQ)
-        cloudAnswerBargeIn?.let { bargeIn ->
-            scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
-        }
-    }
-
-    /**
-     * THE ONE RELEASE CALL, bound to the capture whose onset handed the hold over. The binding
-     * is cleared with a CAS on the expected seq, so a NEWER handover (a later capture's onset)
-     * is never wiped by an older capture's end.
-     */
-    private suspend fun releaseHandoverForCapture(captureId: java.util.UUID?, isRetainedCapture: Boolean, expectedSeq: Long) {
-        if (isRetainedCapture) handoverCaptureSeq.compareAndSet(expectedSeq, NO_HANDOVER_SEQ)
-        if (!isRetainedCapture) return
-        cloudAnswerBargeIn?.releaseHandedOverHold(captureId)
-    }
-
-    /** The engine id of the invocation that claimed the handed-over hold, or -1. Its
-     *  settlement releases the claim if no registration adopted it. Atomic: the claim happens
-     *  on the pipeline coroutine, the settlement on the dispatcher's IO executor. */
-    private val handoverClaimTokenId = java.util.concurrent.atomic.AtomicLong(-1L)
-
-    /**
-     * THE BINDING A TAKEOVER DISPLACED: when a capture's onset hands the hold over while
-     * another capture's recognition is in flight, the displaced binding is kept here so a
-     * busy-dropped takeover can give the hold back to the capture it displaced.
-     */
-    private val supersededHandoverSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
-
-    /**
-     * THE CAPTURE WHOSE RECOGNITION WAS BUSY-DROPPED WHILE ITS ONSET VERDICT WAS STILL IN
-     * FLIGHT: its onset apply sees its own seq here and gives the hold back instead of keeping
-     * it, because the dropped capture will never reach an end that could release.
-     */
-    private val droppedPendingHandoverSeq = java.util.concurrent.atomic.AtomicLong(NO_HANDOVER_SEQ)
-
-    /** Whether the capture currently in transcribeSegmentBody is the handover's retained
-     *  capture. Confined to the pipeline coroutine (see transcribeSegment). */
-    private var handoverOfPendingCapture: Boolean = false
 
     private suspend fun transcribeSegmentBody(
         segment: VoiceSegmenterResult.SpeechEnded,
@@ -1605,6 +1492,7 @@ class VoiceAsrEngine @Inject constructor(
             addressed = request.wakePositive,
             capture = request.capture,
             admittedId = request.admittedId,
+            claimSeq = request.captureSeqAtStart,
             timing = timing,
             onDispatch = onDispatch,
         )
@@ -1647,6 +1535,7 @@ class VoiceAsrEngine @Inject constructor(
         addressed: Boolean,
         capture: CaptureContext?,
         admittedId: String,
+        claimSeq: Long = NO_HANDOVER_SEQ,
         timing: TurnTimingRecord? = null,
         onDispatch: (toCloud: Boolean) -> Unit = {},
     ) {
@@ -1760,6 +1649,7 @@ class VoiceAsrEngine @Inject constructor(
                         // prepared once and may be retried. A local intent has no wire identity to reuse.
                         .let { it.withLogicalRequest(admittedId) },
                     admittedId,
+                    claimSeq = claimSeq,
                 )
                 if (!handled) executionSignal?.complete(Unit)
                 executionSignal?.await()
@@ -1874,6 +1764,7 @@ class VoiceAsrEngine @Inject constructor(
                         speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,
+                    claimSeq = claimSeq,
                 )
             }
         }
@@ -2063,11 +1954,6 @@ class VoiceAsrEngine @Inject constructor(
         // A capture interrupted by stop() may never reach its SpeechEnded, so its `finally`
         // never runs: the engine releases any handed-over hold here, so stopping mid-utterance
         // cannot strand the player paused. The sink owner-checks; engine scope outlives stop().
-        cloudAnswerBargeIn?.let { bargeIn ->
-            // LAST-RESORT binding: a capture cancelled by stop() never reaches its end, so the
-            // seq-bound release cannot run. The sink owner-checks whatever is still waiting.
-            scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
-        }
         // A stopped pipeline releases every held no-queue slot: the recognition jobs are
         // retired below, so no signal may survive a stop and wedge a later session.
         executionSignals.clear()
@@ -2099,6 +1985,13 @@ class VoiceAsrEngine @Inject constructor(
         // model reload on the next start, and everything spoken during that reload is lost.
         // The ASR backend is owned by VoiceControlService and released in its teardown.
         backend = null
+        // LAST-RESORT binding: a capture cancelled by stop() never reaches its end, so its end
+        // decision cannot run. THE ONE HOLD OWNER releases whatever is still bound, in order —
+        // AFTER the abandoned invocations settled (an unclaimed claim releases first) — and
+        // refuses every decision that arrives later: no decision can follow a stop.
+        val owner = holdOwner
+        holdOwner = null
+        if (owner != null) scope.launch { owner.stop() }
         Timber.i("[VoicePipeline] engine stopped")
     }
 

@@ -84,8 +84,12 @@ class EngineHandoverReleaseTest {
             return claimAccepted
         }
 
+        /** The capture id of every release: the stop release must name the bound capture,
+         *  never the release-everything form that could free a LATER session's hold. */
+        val releaseIds = mutableListOf<java.util.UUID?>()
         override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {
             releases += 1
+            releaseIds += captureId
         }
     }
 
@@ -306,6 +310,54 @@ class EngineHandoverReleaseTest {
 
     /** ONE handover, ONE capture: another capture's cloud dispatch
      *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
+    /** An old session's stop must never free a LATER session's hold: the stop release names the
+     *  bound capture's own id (the sink owner-checks it), not the release-everything form. */
+    @Test
+    fun `an old session's stop release names its own capture and never frees a new session's hold`() = runTest {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = events,
+            intent = null,
+            recognizeGate = gate,
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("the old session's onset took the hold", bargeIn.stopCalls >= 1)
+        engine.stop()
+        advanceUntilIdle()
+        assertEquals(
+            "the old stop releases the hold it held, once (releases=${bargeIn.releases})",
+            1,
+            bargeIn.releases,
+        )
+        assertTrue(
+            "the stop release names the bound capture (releaseIds=${bargeIn.releaseIds})",
+            bargeIn.releaseIds.all { it != null },
+        )
+        // A NEW session takes a hold of its own; nothing of the old stop may touch it.
+        val events2 = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val engine2 = harness(
+            bargeIn = bargeIn,
+            events = events2,
+            intent = null,
+        )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+        events2.emit(startedCapture())
+        runCurrent()
+        assertTrue("the new session's onset took its own hold", bargeIn.stopCalls >= 2)
+        advanceUntilIdle()
+        assertEquals(
+            "the new session's hold is untouched: no further release",
+            1,
+            bargeIn.releases,
+        )
+        engine2.stop()
+    }
+
     @Test
     fun `another capture's cloud dispatch does not claim the handed-over hold`() = runTest {
         val bargeIn = RecordingBargeIn()

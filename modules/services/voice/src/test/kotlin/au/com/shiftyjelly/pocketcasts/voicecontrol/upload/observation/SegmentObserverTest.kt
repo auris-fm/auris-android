@@ -183,7 +183,7 @@ class SegmentObserverTest {
             },
         )
         val spy = FrameSpy()
-        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
 
         observer.wakeCompleted(context, 0, 300, SegmentObservation.WakeState.NotDetected, null, spy.provider(listOf(shortArrayOf(1, 2)), 16000))
 
@@ -411,7 +411,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(11L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(11L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         // The selected input changed while the segment was being spoken: the platform reports a
@@ -433,7 +433,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
@@ -450,7 +450,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(14L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(14L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         assertTrue(observer.noteCaptureInputChanged(context))
@@ -475,7 +475,7 @@ class MidSpeechInputChangeTest {
         // not by reaching into the pending set.
         val (observer, sink) = observerWithSink()
 
-        val refused = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val refused = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(refused)
         observer.speechIncremental(refused, ShortArray(50))
         assertTrue(observer.noteCaptureInputChanged(refused))
@@ -496,7 +496,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(13L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(13L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))

@@ -211,14 +211,14 @@ class EngineHandoverReleaseTest {
         val segmentObserver = observerOverride ?: mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
         whenever(
             segmentObserver.speechStartedAdmitting(
-                any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(),
             ),
         ).thenAnswer { invocation ->
             // ONE ID PER CAPTURE (reviewer, PR 215): the context echoes the capture's own id the
             // engine generated at the onset — exactly what production's admission now does.
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver.AdmissionHandle(
                 context = au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext(
-                    invocation.getArgument<java.util.UUID>(5),
+                    invocation.getArgument<java.util.UUID>(6),
                     captureSession = 1L,
                     routeClass = "Speaker",
                     issuedAuthority = null,

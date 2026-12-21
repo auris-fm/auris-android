@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.runCurrent
 import android.media.AudioManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
@@ -98,6 +100,9 @@ class EngineHandoverReleaseTest {
         // NO OWNERSHIP by default: the harness does not settle no-queue signals, so the engine
         // must complete them itself (the real dispatcher settles on every exit and reports true).
         onIntent: (au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent, VoiceAsrEngine.InvocationToken?, String?) -> Boolean = { _, _, _ -> false },
+        /** When present, recognition SUSPENDS on it before returning: keeps a capture in
+         *  flight across later events, so a later capture really is busy-dropped. */
+        recognizeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -116,10 +121,13 @@ class EngineHandoverReleaseTest {
                 input: IntentRoutingInput,
                 context: VoiceRecognitionContext,
                 logicalRequestId: String,
-            ): VoiceRecognizeResult = VoiceRecognizeResult(
-                intent = intentList?.getOrNull(intentIndex.getAndIncrement()) ?: intent,
-                diagnostic = null,
-            )
+            ): VoiceRecognizeResult {
+                recognizeGate?.await()
+                return VoiceRecognizeResult(
+                    intent = intentList?.getOrNull(intentIndex.getAndIncrement()) ?: intent,
+                    diagnostic = null,
+                )
+            }
 
             override fun release() {}
         }
@@ -199,34 +207,40 @@ class EngineHandoverReleaseTest {
     /** The release is bound to the capture whose onset handed the
      *  hold over: a SECOND capture's local end must not release it again. */
     @Test
-    fun `another capture's local end does not release the handed-over hold`() = runTest {
+    fun `a busy-dropped capture gives the handed-over hold back to the capture in flight`() = runTest {
         val bargeIn = RecordingBargeIn()
-        bargeIn.handoverWaiting = true
-        bargeIn.handoversRemaining = 1
+        // The first capture's onset finds NO answer playing: no handover. The second capture's
+        // onset does — it takes the hold — and no-queue then busy-drops its recognition while
+        // the first is still in flight (held open by the recognition gate).
+        bargeIn.handoverWaiting = false
+        val events = MutableSharedFlow<VoiceSegmenterResult>(extraBufferCapacity = 16)
+        val recognition = kotlinx.coroutines.CompletableDeferred<Unit>()
         val engine = harness(
             bargeIn = bargeIn,
-            events = flowOf(
-                startedCapture(),
-                endedCapture(),
-                startedCapture(),
-                endedCapture(),
-            ),
+            events = events,
             intent = null,
+            recognizeGate = recognition,
         )
+        runCurrent() // the collector subscribes asynchronously; earlier emissions would be dropped
+
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("the first capture's onset found no answer", bargeIn.stopCalls == 1)
+        events.emit(endedCapture())
+        runCurrent()
+        bargeIn.handoverWaiting = true
+        events.emit(startedCapture())
+        runCurrent()
+        assertTrue("the second capture's onset took the hold", bargeIn.stopCalls >= 2)
+        events.emit(endedCapture())
+        runCurrent()
         advanceUntilIdle()
-        assertTrue("both onsets handed the hold over", bargeIn.stopCalls >= 2)
         assertEquals(
-            "NO capture end releases here: the second onset superseded the first capture's " +
-                "binding (its end cannot release), and no-queue busy-drops the superseding " +
-                "capture's recognition while the first is still in flight, so its end never " +
-                "runs either",
-            0,
+            "the busy-dropped capture's hold is released at once, not stranded until stop",
+            1,
             bargeIn.releases,
         )
         engine.stop()
-        advanceUntilIdle()
-        // The hold is not stranded: stop() releases what no capture end could.
-        assertEquals("stop releases the hold no capture end could", 1, bargeIn.releases)
     }
 
     /** ONE handover, ONE capture: another capture's cloud dispatch

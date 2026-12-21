@@ -339,9 +339,6 @@ class VoiceAsrEngine @Inject constructor(
      * explicit unknown rather than an invented single outcome.
      */
     internal class InvocationRecord(val token: InvocationToken) {
-        /** The handover claim THIS invocation made, by its own id (0 = none): the finalization
-         *  releases an un-adopted claim by THIS, never by the token's id. */
-        var handoverClaimId: Long = 0L
         val observations = mutableListOf<ExecutionOutcome>()
     }
 
@@ -861,14 +858,9 @@ class VoiceAsrEngine @Inject constructor(
         // claim its own (Owned), so this is a no-op for it.
         // The settlement arrives from any exit path (often a non-suspending one): the owner
         // decides it in arrival order on the engine scope.
-        // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): THIS
-        // invocation's claim releases by its OWN id at this finalization too — the dispatcher's
-        // exits settle it as well, and whichever boundary lands first wins; the second is a
-        // no-op. With sharing off there is no record and no publication, but the dispatcher's
-        // exit still settles the claim.
-        if (record.handoverClaimId != 0L) {
-            releaseHandoverClaim(record.handoverClaimId, record.token.captureId)
-        }
+        // The claim is NOT settled here: it has ONE settlement path — the dispatcher's exits
+        // settle it by its own id, and a stop drains whatever is still pending. The owner makes
+        // the second settlement a no-op, but the paths are kept apart (reviewer, PR 215 round 7).
     }
 
     /**
@@ -930,7 +922,10 @@ class VoiceAsrEngine @Inject constructor(
         // its settlement can release an un-adopted claim.
         var handoverClaimId = NO_HANDOVER_CLAIM_ID
         val claimCaptureId = identityCaptureId ?: capture?.captureId
-        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null) {
+        // THE CLAIM NEEDS AN ADMITTED ID (reviewer, PR 215 round 7): without one there is no
+        // request id for the dispatcher's exits to settle by, and a claim only stop could free
+        // is a leak. No admitted id, no claim.
+        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null && admittedId != null) {
             // THE OWNER DECIDES the claim in order: true only when the binding named this capture
             // at its recognition read AND the sink holds a waiting handover for it. The owner
             // records the CLAIM'S OWN ID — never a token id, which a refused admission does not
@@ -938,8 +933,7 @@ class VoiceAsrEngine @Inject constructor(
             handoverClaimId = nextHandoverClaimId.incrementAndGet()
             holdOwner?.claim(claimSeq, handoverClaimId, claimCaptureId)
             synchronized(invocationLock) {
-                pendingHandoverClaims[admittedId.orEmpty()] = handoverClaimId to claimCaptureId
-                if (token != null) openInvocations[token.id]?.handoverClaimId = handoverClaimId
+                pendingHandoverClaims[admittedId] = handoverClaimId to claimCaptureId
             }
         }
         try {
@@ -990,7 +984,7 @@ class VoiceAsrEngine @Inject constructor(
          *  here mints NO second id — it carries no handover identity; the verdict and the claim
          *  always read the identity set at the onset, and the admission (when it runs) is handed
          *  that same value. */
-        val captureIdentity: java.util.UUID? = null,
+        val captureIdentity: java.util.UUID?,
         /** SNAPSHOT AT THE CAPTURE'S START: this utterance's own capture seq, read when its
          *  SpeechStarted was processed — never the shared counter at recognition time, which a
          *  later capture's start has already advanced (no-queue runs recognition beside the

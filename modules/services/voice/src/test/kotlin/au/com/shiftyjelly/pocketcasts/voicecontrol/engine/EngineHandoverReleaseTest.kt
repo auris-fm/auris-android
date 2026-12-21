@@ -977,8 +977,8 @@ class EngineHandoverReleaseTest {
     }
 
     /** The refusal WITHOUT a throw -- the dispatcher refuses (superseded,
-     *  unknown retry, prepare refused) and settles the invocation in its finally: the settlement
-     *  is the claim's last chance, so the pause cannot outlive the capture that claimed it. */
+     *  unknown retry, prepare refused) and settles BY ITS OWN ID at its exit, the one
+     *  settlement path a claim has beside a stop (reviewer, PR 215 round 7). */
     @Test
     fun `an invocation settled without a registration releases the claimed hold`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
@@ -988,9 +988,9 @@ class EngineHandoverReleaseTest {
             tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
-        val token = kotlinx.coroutines.CompletableDeferred<VoiceAsrEngine.InvocationToken?>()
-        // The handler refuses WITHOUT executing: it records its token and returns (the
-        // dispatcher then settles the invocation, as its finally does in production).
+        val settled = kotlinx.coroutines.CompletableDeferred<Pair<VoiceAsrEngine.InvocationToken, String>>()
+        // The handler refuses WITHOUT executing: it records its token and request id and
+        // returns (the dispatcher then settles the claim by that id, as its finally does).
         val engine = harness(
             bargeIn = bargeIn,
             events = kotlinx.coroutines.flow.flow {
@@ -999,16 +999,51 @@ class EngineHandoverReleaseTest {
                 kotlinx.coroutines.awaitCancellation()
             },
             intent = cloudRoute,
-            onIntent = { _, t, _ -> token.complete(t) },
+            onIntent = { _, t, rid -> settled.complete(t!! to rid!!) ; true },
         )
         advanceUntilIdle()
-        val settled = token.await()
-        assertTrue("the dispatch carried a token and claimed the hold", settled != null && bargeIn.claimedCount >= 1)
-        engine.settleInvocation(settled!!)
+        val (token, requestId) = settled.await()
+        assertTrue("the dispatch carried a token and claimed the hold", bargeIn.claimedCount >= 1)
+        engine.settleHandoverClaim(requestId)
         advanceUntilIdle()
         assertEquals(
             "the settlement releases the unclaimed handover exactly once",
-            listOf(settled.captureId),
+            listOf(token.captureId),
+            bargeIn.unclaimedReleases,
+        )
+        engine.stop()
+    }
+
+    /** Finding 3 (reviewer, PR 215 round 7): a sharing-OFF dispatch refused before
+     *  registration still releases its claim, by its own id — no token exists. */
+    @Test
+    fun `with voice sharing off a dispatch refused without a throw releases its claim by its own id`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
+        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true }
+        val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
+            request = "play something",
+            sourceLanguage = "en",
+            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
+            windowGeneration = 0L,
+        )
+        val requestId = kotlinx.coroutines.CompletableDeferred<String>()
+        val engine = harness(
+            bargeIn = bargeIn,
+            events = kotlinx.coroutines.flow.flow {
+                emit(startedCapture())
+                emit(endedCapture())
+                kotlinx.coroutines.awaitCancellation()
+            },
+            intent = cloudRoute,
+            admissionRefused = true,
+            onIntent = { _, _, rid -> requestId.complete(rid!!) ; false },
+        )
+        advanceUntilIdle()
+        assertTrue("the sharing-off dispatch claimed the hold (claimed=${bargeIn.claimedIds})", bargeIn.claimedCount >= 1)
+        engine.settleHandoverClaim(requestId.await())
+        advanceUntilIdle()
+        assertEquals(
+            "the refusal exit releases the claim by its own id, once",
+            listOf(bargeIn.claimedIds.first()),
             bargeIn.unclaimedReleases,
         )
         engine.stop()

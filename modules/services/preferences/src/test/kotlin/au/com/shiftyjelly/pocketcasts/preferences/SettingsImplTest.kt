@@ -44,7 +44,9 @@ class SettingsImplTest {
         )
         .build()
 
-    private val settings = SettingsImpl(
+    private val settings = buildSettings()
+
+    private fun buildSettings() = SettingsImpl(
         sharedPreferences = publicPrefs,
         privatePreferences = privatePrefs,
         context = RuntimeEnvironment.getApplication(),
@@ -61,17 +63,17 @@ class SettingsImplTest {
     }
 
     @Test
-    fun `the analytics consent chosen before this release is reset once`() {
-        // Someone turned analytics on under the old policy, where it was on by default and
-        // consent was never asked. That stored value is not a decision under this policy.
-        // The class-level instance already consumed the one-time reset on a fresh install,
-        // so this test clears the flag to stand at the upgrade it is about.
-        publicPrefs.edit().remove("AnalyticsConsentResetToOff").commit()
-        settings.collectAnalytics.set(true, updateModifiedAt = false)
+    fun `the reset happens once, so a later choice survives`() {
+        // The reset already ran for this install; a rebuild must not clear a choice made after it.
+        publicPrefs.edit()
+            .putBoolean("SendUsageStatsKey", true)
+            .putBoolean("AnalyticsConsentResetToOff", true)
+            .commit()
 
-        settings.resetAnalyticsConsentOnce()
-
-        assertFalse("the old stored value must not survive the reset", settings.collectAnalytics.value)
+        assertTrue(
+            "after the one-time reset, the user's own choice must be respected",
+            buildSettings().collectAnalytics.value,
+        )
     }
 
     @Test
@@ -88,13 +90,7 @@ class SettingsImplTest {
             .remove("AnalyticsConsentResetToOff")
             .commit()
 
-        val upgraded = SettingsImpl(
-            sharedPreferences = publicPrefs,
-            privatePreferences = privatePrefs,
-            context = RuntimeEnvironment.getApplication(),
-            firebaseRemoteConfig = mock<FirebaseRemoteConfig>(),
-            moshi = moshi,
-        )
+        val upgraded = buildSettings()
 
         assertFalse(
             "a value stored under the old policy must not be readable as consent",
@@ -103,19 +99,6 @@ class SettingsImplTest {
         assertTrue(
             "the upgrade must consume the one-time reset, so it does not run again",
             publicPrefs.getBoolean("AnalyticsConsentResetToOff", false),
-        )
-    }
-
-    @Test
-    fun `the reset happens once, so a later choice survives`() {
-        settings.resetAnalyticsConsentOnce()
-        settings.collectAnalytics.set(true, updateModifiedAt = false)
-
-        settings.resetAnalyticsConsentOnce()
-
-        assertTrue(
-            "after the one-time reset, the user's own choice must be respected",
-            settings.collectAnalytics.value,
         )
     }
 

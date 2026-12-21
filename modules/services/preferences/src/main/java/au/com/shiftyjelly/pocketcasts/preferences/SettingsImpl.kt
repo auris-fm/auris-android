@@ -1457,7 +1457,7 @@ class SettingsImpl @Inject constructor(
         // otherwise see the old policy's stored on-value and hand it to the SDK for a
         // session. Clearing it at construction means no stale true is ever observed.
         // It works on the preferences and this setting directly: the property is still null
-        // during its own initializer, so [resetAnalyticsConsentOnce] must not be called here.
+        // during its own initializer.
         clearOldAnalyticsConsent(it)
     }
 
@@ -1466,10 +1466,6 @@ class SettingsImpl @Inject constructor(
      * policy (the old default was on), so it is cleared once rather than carried forward.
      * After this, the user's own choice stands.
      */
-    override fun resetAnalyticsConsentOnce() {
-        clearOldAnalyticsConsent(collectAnalytics)
-    }
-
     private fun clearOldAnalyticsConsent(setting: UserSetting<Boolean>) {
         val key = ANALYTICS_CONSENT_RESET_KEY
         if (sharedPreferences.getBoolean(key, false)) return

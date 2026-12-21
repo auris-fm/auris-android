@@ -86,8 +86,20 @@ steps:
     command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
     plugins: *la_ci_docker
 
+  - label: "build sdk image (mini)"
+    key: build-sdk-image
+    # Timing run only: the steps below reference the image by ID, and that ID exists only in
+    # la-ci's Docker. The mini has never built it, so this step builds the tagged image into
+    # the mini's own daemon before anything tries to run it.
+    agents:
+      queue: linux-la-canary
+    timeout_in_minutes: 60
+    command: |
+      docker build -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
+    depends_on: build-sdk-image
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
     # file in any module sat on main with the pipeline green as long as no dedicated step
@@ -95,7 +107,19 @@ steps:
     # @Config literals, the targetSdkVersion default) and every jar in it is seeded before the
     # run, so Robolectric never fetches one at test time (see the step script).
     command: ".buildkite/commands/hosted-all-module-tests.sh"
-    plugins: *la_ci_docker
+    plugins:
+      - docker#v5.12.0:
+          image: "auris-android-sdk:37-ndk27"
+          workdir: /app
+          propagate-uid-gid: true
+          environment:
+            - "ANDROID_HOME=/opt/android-sdk-linux"
+            - "GRADLE_USER_HOME=/gradle-home"
+            - "HOME=/tmp/home"
+            - "ROBOLECTRIC_M2_DIR=/m2/repository"
+          volumes:
+            - "/home/buildkite/.gradle-cache:/gradle-home"
+            - "/home/buildkite/.m2-cache:/m2"
     agents:
       queue: linux-la-canary
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the

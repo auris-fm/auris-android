@@ -1,6 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.analytics
 
 import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.emptyResults
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.predictiveFailed
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.predictiveTermTapped
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.predictiveViewAllTapped
 import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory.searchFailed
 import com.automattic.eventhorizon.SearchPerformedEvent
 import com.automattic.eventhorizon.SourceViewType
@@ -44,6 +47,30 @@ class SearchAnalyticsTermTest {
         val text = event.analyticsProperties.values.joinToString(" ")
         assertFalse(
             "no property of an empty-results event may hold the typed text (was: $text)",
+            text.contains(sampleTerm),
+        )
+        assertEquals("", event.analyticsProperties["term"])
+    }
+
+    @Test
+    fun `a predictive failed event carries no search text`() {
+        assertNoTypedText(predictiveFailed(source = SourceViewType.Search))
+    }
+
+    @Test
+    fun `a predictive term tapped event carries no search text`() {
+        assertNoTypedText(predictiveTermTapped(source = SourceViewType.Search))
+    }
+
+    @Test
+    fun `a predictive view-all event carries no search text`() {
+        assertNoTypedText(predictiveViewAllTapped(source = SourceViewType.Search))
+    }
+
+    private fun assertNoTypedText(event: com.automattic.eventhorizon.Trackable) {
+        val text = event.analyticsProperties.values.joinToString(" ")
+        assertFalse(
+            "no property of a search event may hold the typed text (was: $text)",
             text.contains(sampleTerm),
         )
         assertEquals("", event.analyticsProperties["term"])

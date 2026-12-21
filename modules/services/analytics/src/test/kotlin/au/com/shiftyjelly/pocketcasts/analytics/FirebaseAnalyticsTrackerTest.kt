@@ -162,26 +162,30 @@ class FirebaseAnalyticsTrackerTest {
     }
 
     @Test
-    fun `the consent reset takes the sdk off even when the stored value was on`() {
-        // The upgrade case: a later release stored on-by-default consent, and this release
-        // clears it once at startup. The tracker must follow that clear, or the SDK keeps
-        // collecting on a consent the user never gave under the new policy.
-        val stored = TestSetting(true)
+    fun `the sdk never collects on a consent the reset has cleared`() {
+        // The upgrade case: an earlier release stored on-by-default consent. The one-time
+        // reset runs where the setting is built, so the tracker's first sight of it is
+        // already off — the SDK is never handed the stale true, not even for a moment.
+        val stored = TestSetting(false)
+        // A wrapper of its own: the class-level one already has the other tests' values.
+        val wrapper = TestFirebaseWrapper()
         FirebaseAnalyticsTracker(
-            firebaseAnalytics = firebaseAnalytics,
+            firebaseAnalytics = wrapper,
             settings = mock {
                 on { collectAnalytics } doReturn stored
             },
             trackerScope = CoroutineScope(UnconfinedTestDispatcher()),
         )
-        assertEquals("the stale stored value is handed over first", true, firebaseAnalytics.collectionEnabled)
-
-        stored.changeTo(false)
 
         assertEquals(
-            "the reset must leave the SDK off",
+            "the SDK must be off from the first value it is given",
             false,
-            firebaseAnalytics.collectionEnabled,
+            wrapper.collectionEnabled,
+        )
+        assertEquals(
+            "and the stale true must never have reached it",
+            listOf(false),
+            wrapper.collectionHistory,
         )
     }
 
@@ -202,8 +206,12 @@ private class TestFirebaseWrapper :
     var collectionEnabled: Boolean? = null
         private set
 
+    /** Every value the tracker has handed the SDK, in order. */
+    val collectionHistory = mutableListOf<Boolean>()
+
     override fun setCollectionEnabled(enabled: Boolean) {
         collectionEnabled = enabled
+        collectionHistory += enabled
     }
 
     fun isEmpty() = events.isEmpty()

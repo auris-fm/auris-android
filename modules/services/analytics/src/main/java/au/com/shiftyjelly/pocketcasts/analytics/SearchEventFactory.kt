@@ -2,6 +2,9 @@ package au.com.shiftyjelly.pocketcasts.analytics
 
 import com.automattic.eventhorizon.SearchEmptyResultsEvent
 import com.automattic.eventhorizon.SearchFailedEvent
+import com.automattic.eventhorizon.SearchPredictiveFailedEvent
+import com.automattic.eventhorizon.SearchPredictiveTermTappedEvent
+import com.automattic.eventhorizon.SearchPredictiveViewAllTappedEvent
 import com.automattic.eventhorizon.SourceViewType
 
 /**
@@ -21,4 +24,13 @@ object SearchEventFactory {
         // Same reason as above: the event carries a term, the app never supplies one.
         term = "",
     )
+
+    fun predictiveFailed(source: SourceViewType): SearchPredictiveFailedEvent =
+        SearchPredictiveFailedEvent(source = source, term = "")
+
+    fun predictiveTermTapped(source: SourceViewType): SearchPredictiveTermTappedEvent =
+        SearchPredictiveTermTappedEvent(source = source, term = "")
+
+    fun predictiveViewAllTapped(source: SourceViewType): SearchPredictiveViewAllTappedEvent =
+        SearchPredictiveViewAllTappedEvent(source = source, term = "")
 }

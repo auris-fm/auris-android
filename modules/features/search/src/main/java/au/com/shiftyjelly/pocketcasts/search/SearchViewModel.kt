@@ -18,10 +18,7 @@ import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.SearchDismissedEvent
 import com.automattic.eventhorizon.SearchFilterTappedEvent
 import com.automattic.eventhorizon.SearchListShownEvent
-import com.automattic.eventhorizon.SearchPredictiveFailedEvent
 import com.automattic.eventhorizon.SearchPredictiveShownEvent
-import com.automattic.eventhorizon.SearchPredictiveTermTappedEvent
-import com.automattic.eventhorizon.SearchPredictiveViewAllTappedEvent
 import com.automattic.eventhorizon.SearchResultFilterType
 import com.automattic.eventhorizon.SearchResultLegacyType
 import com.automattic.eventhorizon.SearchResultTappedEvent
@@ -60,10 +57,7 @@ class SearchViewModel @Inject constructor(
                         when (operation) {
                             is SearchUiState.SearchOperation.Error -> {
                                 eventHorizon.track(
-                                    SearchPredictiveFailedEvent(
-                                        source = source.analyticsValue,
-                                        term = operation.searchTerm,
-                                    ),
+                                    SearchEventFactory.predictiveFailed(source = source.analyticsValue),
                                 )
                             }
 
@@ -229,10 +223,7 @@ class SearchViewModel @Inject constructor(
 
     fun selectSuggestion(suggestion: String) {
         eventHorizon.track(
-            SearchPredictiveTermTappedEvent(
-                term = suggestion,
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.predictiveTermTapped(source = source.analyticsValue),
         )
 
         runSearchOnTerm(suggestion)
@@ -282,10 +273,7 @@ class SearchViewModel @Inject constructor(
 
     fun onViewAllSuggestionsClick(term: String) {
         eventHorizon.track(
-            SearchPredictiveViewAllTappedEvent(
-                term = term,
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.predictiveViewAllTapped(source = source.analyticsValue),
         )
 
         runSearchOnTerm(term)

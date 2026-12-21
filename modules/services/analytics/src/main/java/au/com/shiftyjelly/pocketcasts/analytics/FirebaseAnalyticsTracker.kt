@@ -3,8 +3,6 @@ package au.com.shiftyjelly.pocketcasts.analytics
 import android.os.Bundle
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import com.automattic.eventhorizon.BannerAdImpressionEvent
 import com.automattic.eventhorizon.BannerAdReportEvent
 import com.automattic.eventhorizon.BannerAdTappedEvent
@@ -24,6 +22,8 @@ import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.PurchaseSuccessfulEvent
 import com.automattic.eventhorizon.Trackable
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 class FirebaseAnalyticsTracker @Inject constructor(
     private val firebaseAnalytics: FirebaseAnalyticsWrapper,

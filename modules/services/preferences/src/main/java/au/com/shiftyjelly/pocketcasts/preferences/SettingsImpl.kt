@@ -1451,7 +1451,15 @@ class SettingsImpl @Inject constructor(
         // Analytics runs only when the user turns it on: a fresh install sends nothing.
         defaultValue = false,
         sharedPrefs = sharedPreferences,
-    )
+    ).also {
+        // The one-time reset runs HERE, before anything can read the setting, because a
+        // reader that comes first (the analytics tracker is built during app startup) would
+        // otherwise see the old policy's stored on-value and hand it to the SDK for a
+        // session. Clearing it at construction means no stale true is ever observed.
+        // It works on the preferences and this setting directly: the property is still null
+        // during its own initializer, so [resetAnalyticsConsentOnce] must not be called here.
+        clearOldAnalyticsConsent(it)
+    }
 
     /**
      * The stored consent from before analytics became opt-in was never chosen under this
@@ -1459,9 +1467,13 @@ class SettingsImpl @Inject constructor(
      * After this, the user's own choice stands.
      */
     override fun resetAnalyticsConsentOnce() {
+        clearOldAnalyticsConsent(collectAnalytics)
+    }
+
+    private fun clearOldAnalyticsConsent(setting: UserSetting<Boolean>) {
         val key = ANALYTICS_CONSENT_RESET_KEY
         if (sharedPreferences.getBoolean(key, false)) return
-        collectAnalytics.reset()
+        setting.reset()
         sharedPreferences.edit().putBoolean(key, true).apply()
     }
 

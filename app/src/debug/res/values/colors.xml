@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The staging tile: Amber 500 #E0974B from the visual-identity ramp
+         (docs/specs/visual-identity.md), off-brand on purpose. -->
+    <color name="staging_icon_background">#E0974B</color>
+</resources>

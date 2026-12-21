@@ -2,7 +2,7 @@
 ---
 # Auris Android release pipeline: builds the signed `fm.auris` AAB and uploads
 # it to Google Play's internal testing track. Runs on agents tagged
-# `queue=auris-android`, on main, after the GitHub test workflows pass: the
+# `queue=auris-android-release`, on main, after the GitHub test workflows pass: the
 # GitHub-side trigger job invokes this pipeline via the Buildkite API, which
 # must be the ONLY entry — the "build on push" webhook is off for this
 # pipeline in Buildkite's settings, so nothing bypasses the GitHub gate.
@@ -21,7 +21,7 @@
 # refs/heads/main.
 
 agents:
-  queue: "auris-android"
+  queue: "auris-android-release"
 
 steps:
   - label: "Release AAB"

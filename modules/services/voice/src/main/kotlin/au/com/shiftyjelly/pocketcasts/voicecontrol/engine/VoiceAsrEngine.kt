@@ -16,6 +16,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
+import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceTurnRequestId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -268,7 +269,7 @@ class VoiceAsrEngine @Inject constructor(
 
     /** Hands an intent to the executor, with the invocation token for its result attribution
      * and the admitted request id for its timing table. */
-    private var onIntent: ((VoiceIntent, InvocationToken?, String?) -> Unit)? = null
+    private var onIntent: ((VoiceIntent, InvocationToken?, String?) -> Boolean)? = null
     private var micExposureProvider: (() -> MicExposure)? = null
 
     @Volatile
@@ -321,7 +322,7 @@ class VoiceAsrEngine @Inject constructor(
         // The dispatch handler receives the INVOCATION token for this specific dispatch, or null when
         // the intent belongs to no retained capture. Results are reported back against that token.
         // The admitted request id rides along so the executor can mark the utterance's timing table.
-        onIntent: (VoiceIntent, InvocationToken?, String?) -> Unit,
+        onIntent: (VoiceIntent, InvocationToken?, String?) -> Boolean,
         // Invoked when the processing job ends for any reason, so the service can clear capture
         // state the pipeline no longer backs. The job ends on an intentional stop too; the caller
         // scopes the reaction to its start generation so only an unexpected end is acted on.
@@ -623,7 +624,39 @@ class VoiceAsrEngine @Inject constructor(
                                 // the executor's logical id. CloudRequestSent, LocalActionExecuted
                                 // and FirstAudible mark through the registry by that id.
                                 TurnTimingRecord.registerFor(request.admittedId, timing)
-                                transcribeSegment(result, request, timing)
+                                val busyJob = recognitionJob
+                                if (busyJob != null && busyJob.isActive) {
+                                    // NO QUEUE: another utterance is in local recognition. This one
+                                    // never starts ASR and is never processed later. Its wake result
+                                    // already played WAKE_WORD and reset grace as usual; a wake-positive
+                                    // utterance additionally plays ERROR once, because whatever followed
+                                    // the wake word could not be acted on. A wake-negative one is silent.
+                                    // Nothing is buffered for later, so audio is never acted on after
+                                    // the moment it was spoken.
+                                    Timber.i(
+                                        "[VoicePipeline] no-queue drop (wake=%s) id=%s",
+                                        request.wakePositive,
+                                        request.admittedId,
+                                    )
+                                    if (request.wakePositive) {
+                                        audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
+                                    }
+                                    segmentObserver.cancelled(openContext, "RecognitionBusy")
+                                    timing.publish()
+                                } else {
+                                    recognitionJob = scope.launch {
+                                        // The collector used to catch everything inline; recognition
+                                        // now runs beside it, so it catches its own faults the same
+                                        // way — an ASR or routing fault must not kill the engine.
+                                        try {
+                                            transcribeSegment(result, request, timing)
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (e: Exception) {
+                                            Timber.e(e, "[VoicePipeline] recognition failed")
+                                        }
+                                    }
+                                }
                             } else {
                                 // Nothing ran for this utterance: publish the table so the
                                 // dropped turn is still visible with its real stages.
@@ -765,13 +798,15 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     /**
-     * Dispatch through the token-binding seam. The token is bound BEFORE the handler runs, so a
-     * result can never beat the binding or be attributed by intent value. The Executed join is
-     * DEFERRED to the token's finalization (settle/report/stop-time abandonment), because that
-     * join arms publication — finalizing before publication is what lets the record carry a
-     * result instead of a permanent unknown.
+     * Dispatch through the token-binding seam: the token is bound BEFORE the handler runs, so a
+     * result can never beat the binding or be attributed by intent value, and the Executed join
+     * is DEFERRED to the token's finalization (settle/report/stop-time abandonment) — that join
+     * arms publication. The return value is OWNERSHIP: true when the handler took responsibility
+     * for the utterance's no-queue execution signal (the real dispatcher settles it on every
+     * exit), false when it did not dispatch it — then the engine completes the signal itself.
+     * A synchronous throw still settles the token first.
      */
-    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Unit), intent: VoiceIntent, admittedId: String?) {
+    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
@@ -795,7 +830,7 @@ class VoiceAsrEngine @Inject constructor(
             }
         }
         try {
-            handler(intent, token, admittedId)
+            return handler(intent, token, admittedId)
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
             // invocation finalizes (recorded fact or explicit unknown) exactly once. The
@@ -884,6 +919,31 @@ class VoiceAsrEngine @Inject constructor(
      * and open a second connection that no turn ever claims.
      */
     private var inFlightUtteranceId: String? = null
+
+    /**
+     * The utterance currently in local recognition, from ASR start until intent routing
+     * returns. Reads the collector keeps serving capture/VAD/wake while this job runs; an
+     * utterance that ends while the job is active is dropped without starting ASR.
+     */
+    @Volatile
+    private var recognitionJob: Job? = null
+
+    /**
+     * Per-utterance execution signals, keyed by admitted id: the dispatcher completes one when
+     * the LOCAL call has executed (before any spoken response renders). The no-queue slot stays
+     * busy until then; a stale or other turn cannot release another's signal.
+     */
+    private val executionSignals = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /**
+     * The dispatcher signals that the dispatched LOCAL call for [requestId] has executed (or its
+     * dispatch settled on any exit). Idempotent; unknown or null ids are ignored, so a stale or
+     * other turn cannot release someone else's slot.
+     */
+    fun noteExecutionSettled(requestId: String?) {
+        if (requestId == null) return
+        executionSignals.remove(requestId)?.complete(Unit)
+    }
 
     /**
      * Opens the route connection early, if this utterance is one the app should answer at all.
@@ -1160,12 +1220,16 @@ class VoiceAsrEngine @Inject constructor(
         val retainedCaptureId = request.capture?.captureId
         var dispatched = false
         var cancelled = false
+        // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
+        // set at admission, cleared when the segment settles, so later lines are unattributed.
+        VoiceTurnRequestId.current = request.admittedId
         try {
             transcribeSegmentBody(segment, request, timing) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
         } finally {
+            VoiceTurnRequestId.current = null
             gracePeriodSignal.noteUtteranceSettled()
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
@@ -1533,28 +1597,46 @@ class VoiceAsrEngine @Inject constructor(
             routed(intentCategory(intent))
             pendingExecutionContext = capture
             onDispatch(intent is VoiceIntent.CloudRoute)
-            invokeHandler(
-                handler,
-                // Bind the immutable input for this recognition, not model-authored cloud text.
-                // Local intents keep their English routing protocol unchanged.
-                (
-                    if (intent is VoiceIntent.CloudRoute) {
-                        intent.copy(
-                            request = input.sourceTranscript ?: input.routerTranscript,
-                            sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                            // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
-                            speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
+            // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
+            // dispatcher signals keyed by this utterance's admitted id, before any spoken
+            // response renders. A cloud answer is not local recognition; its slot ends at
+            // dispatch, which is this function's return for it.
+            val executionSignal = if (intent is VoiceIntent.CloudRoute) {
+                null
+            } else {
+                CompletableDeferred<Unit>().also { executionSignals[admittedId] = it }
+            }
+            // STRUCTURAL COMPLETION: the handler reports ownership; if it did not take the
+            // signal, the engine completes it here. The finally removes the entry on throw or
+            // cancel so the map never leaks a wedge for a later utterance.
+            try {
+                val handled = invokeHandler(
+                    handler,
+                    // Bind the immutable input for this recognition, not model-authored cloud text.
+                    // Local intents keep their English routing protocol unchanged.
+                    (
+                        if (intent is VoiceIntent.CloudRoute) {
+                            intent.copy(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
+                                // PER-SPEECH IDENTITY: this utterance's frozen speech onset time.
+                                speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
+                            )
+                        } else {
+                            intent
+                        }
                         )
-                    } else {
-                        intent
-                    }
-                    )
-                    .stampedForWindow(windowAtRequest)
-                    // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
-                    // prepared once and may be retried. A local intent has no wire identity to reuse.
-                    .let { it.withLogicalRequest(admittedId) },
-                admittedId,
-            )
+                        .stampedForWindow(windowAtRequest)
+                        // Only a CLOUD turn carries a logical identity: it is the one dispatch that is
+                        // prepared once and may be retried. A local intent has no wire identity to reuse.
+                        .let { it.withLogicalRequest(admittedId) },
+                    admittedId,
+                )
+                if (!handled) executionSignal?.complete(Unit)
+                executionSignal?.await()
+            } finally {
+                executionSignals.remove(admittedId)
+            }
             // The record's lifetime transfers with the intent: the engine does NOT publish
             // here — publish() unregisters the admitted id, and the async arm downstream (the
             // executor for a local action, the route sink for a cloud turn, the audio player for
@@ -1724,12 +1806,15 @@ class VoiceAsrEngine @Inject constructor(
             )
         }
 
-        val ready = translationStage.ensureReady(detected)
-        if (ready.isFailure) {
-            // P1: the translator could not run at all — known SKIP, owning vocabulary.
+        // Recognition never waits for a translation model: an unready model drops this
+        // utterance and starts the download for the next one, so the download cannot hold
+        // local recognition open.
+        if (!translationStage.isReady(detected)) {
+            translationStage.startDownload(detected)
+            Timber.i("translation model for %s not downloaded; utterance dropped, download started", detected)
             return RoutePrep(
                 input = null,
-                translateNote = "translate=fail($detected)",
+                translateNote = "translate=unready($detected)",
                 dropWithError = true,
                 translationSkipReason = "translator_unavailable",
             )
@@ -1824,6 +1909,27 @@ class VoiceAsrEngine @Inject constructor(
         val translationFailed: Boolean = false,
     )
 
+    /** Shutdown bookkeeping shared by every job stop() cancels: prune finished entries, track
+     *  this one until it actually finishes, and record its outcome. Only a job that was still
+     *  running counts as cancelled by us — one that already failed or was cancelled elsewhere
+     *  keeps its own outcome, and relabelling it as expected shutdown would hide a real failure. */
+    private fun retire(job: Job?) {
+        if (job == null) return
+        unfinished.removeAll { it.isCompleted }
+        unfinished.add(job)
+        if (job.isActive) {
+            cancelledJobs.add(job)
+        }
+        // Capture the outcome AT REGISTRATION. Waiting until the shutdown snapshot misses jobs
+        // that finished (and were pruned) before it, and would replay the outcome later.
+        job.invokeOnCompletion { cause ->
+            // ConcurrentHashMap REJECTS null values, and a CLEAN completion has no cause, so the
+            // entries are typed nullable and store a sentinel for "finished cleanly".
+            outcomes[job] = cause ?: CLEAN_COMPLETION
+            unfinished.remove(job)
+        }
+    }
+
     fun stop() {
         // A capture interrupted by stop() may never reach its SpeechEnded, so its `finally`
         // never runs: the engine releases any handed-over hold here, so stopping mid-utterance
@@ -1833,6 +1939,9 @@ class VoiceAsrEngine @Inject constructor(
             // seq-bound release cannot run. The sink owner-checks whatever is still waiting.
             scope.launch { bargeIn.releaseHandedOverHold(captureId = null) }
         }
+        // A stopped pipeline releases every held no-queue slot: the recognition jobs are
+        // retired below, so no signal may survive a stop and wedge a later session.
+        executionSignals.clear()
         // Listening closure: discard ONLY the current partial through the same serialized
         // observer lifecycle (one monitor guards pipeline events and external signals alike);
         // never resume capture to complete an example. Completed contributions survive.
@@ -1843,28 +1952,15 @@ class VoiceAsrEngine @Inject constructor(
         // engine's OWN SupervisorJob+IO scope, so cancelling serviceScope's root does not wait for
         // It. A noncooperative ASR/native call or its `finally` can otherwise
         // outlive stop() and overlap VoiceControlService's backend release.
-        processingJob?.let { cancelled ->
-            // Prune finished entries so a long-lived service does not accumulate them, then track
-            // this one until it actually finishes.
-            unfinished.removeAll { it.isCompleted }
-            unfinished.add(cancelled)
-            // Only a job that was still running counts as cancelled by us: a job
-            // that had already failed or been cancelled elsewhere keeps its own outcome, and
-            // relabelling it as expected shutdown would hide a real failure.
-            if (cancelled.isActive) {
-                cancelledJobs.add(cancelled)
-            }
-            // Capture the outcome AT REGISTRATION. Waiting until the shutdown snapshot misses jobs
-            // that finished (and were pruned) before it, and would replay the outcome later.
-            cancelled.invokeOnCompletion { cause ->
-                // ConcurrentHashMap REJECTS null values, and a CLEAN completion has no cause, so the
-                // entries are typed nullable and store a sentinel for "finished cleanly".
-                outcomes[cancelled] = cause ?: CLEAN_COMPLETION
-                unfinished.remove(cancelled)
-            }
-        }
+        retire(processingJob)
         processingJob?.cancel()
         processingJob = null
+        // The recognition job runs beside the processing loop (no queue), so it needs the same
+        // retirement: an in-flight recognition must not dispatch after stop(), hold the no-queue
+        // slot across a restart, or outlive backend teardown.
+        retire(recognitionJob)
+        recognitionJob?.cancel()
+        recognitionJob = null
         // Tear down native capture directly too: the processing job's flow `finally` only runs
         // when the event loop was collected, and a capture attached but never collected must
         // still be stopped. Idempotent with the flow's own teardown.

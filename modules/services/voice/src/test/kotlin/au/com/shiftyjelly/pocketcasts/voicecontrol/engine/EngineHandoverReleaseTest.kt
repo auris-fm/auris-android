@@ -95,7 +95,9 @@ class EngineHandoverReleaseTest {
         intent: au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?,
         handsOver: Boolean = true,
         intents: List<au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent?>? = null,
-        onIntent: (au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent, VoiceAsrEngine.InvocationToken?, String?) -> Unit = { _, _, _ -> },
+        // NO OWNERSHIP by default: the harness does not settle no-queue signals, so the engine
+        // must complete them itself (the real dispatcher settles on every exit and reports true).
+        onIntent: (au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent, VoiceAsrEngine.InvocationToken?, String?) -> Boolean = { _, _, _ -> false },
     ): VoiceAsrEngine {
         val context = mock<Context>()
         val audioManager = mock<AudioManager>()
@@ -212,13 +214,19 @@ class EngineHandoverReleaseTest {
             intent = null,
         )
         advanceUntilIdle()
-        assertTrue("both captures were recognised", bargeIn.stopCalls >= 1)
+        assertTrue("both onsets handed the hold over", bargeIn.stopCalls >= 2)
         assertEquals(
-            "only the interrupted capture's end releases the handed-over hold",
-            1,
+            "NO capture end releases here: the second onset superseded the first capture's " +
+                "binding (its end cannot release), and no-queue busy-drops the superseding " +
+                "capture's recognition while the first is still in flight, so its end never " +
+                "runs either",
+            0,
             bargeIn.releases,
         )
         engine.stop()
+        advanceUntilIdle()
+        // The hold is not stranded: stop() releases what no capture end could.
+        assertEquals("stop releases the hold no capture end could", 1, bargeIn.releases)
     }
 
     /** ONE handover, ONE capture: another capture's cloud dispatch
@@ -414,7 +422,7 @@ class EngineHandoverReleaseTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -500,7 +508,7 @@ class EngineHandoverReleaseTest {
             listeningMode = ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
 
@@ -534,6 +542,7 @@ class EngineHandoverReleaseTest {
                 if (intent is au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute) {
                     throw IllegalStateException("dispatch refused before registration")
                 }
+                true
             },
         )
         advanceUntilIdle()
@@ -603,7 +612,7 @@ class EngineHandoverReleaseTest {
                 kotlinx.coroutines.awaitCancellation()
             },
             intent = cloudRoute,
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
         advanceUntilIdle()
         assertTrue("the dispatch claimed the waiting handover", bargeIn.claimedCount >= 1)
@@ -636,7 +645,7 @@ class EngineHandoverReleaseTest {
                 kotlinx.coroutines.awaitCancellation()
             },
             intent = cloudRoute,
-            onIntent = { _, token, _ -> settledToken = token },
+            onIntent = { _, token, _ -> settledToken = token; true },
         )
         advanceUntilIdle()
         assertTrue("the dispatch attempted the claim", bargeIn.claimedCount >= 1)

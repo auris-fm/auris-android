@@ -202,7 +202,7 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             playbackBufferProvider = reference,
             onsetReferenceProvider = onsetReferenceProvider,
             micExposureProvider = { MicExposure.Exposed },
-            onIntent = { _, _, _ -> },
+            onIntent = { _, _, _ -> false },
         )
     }
 

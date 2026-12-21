@@ -338,12 +338,14 @@ class FingerprintTimingManager @Inject constructor(
             is CloudFingerprintReferenceFetcher.Fetch.Fresh -> {
                 cloudReferenceStore.save(episodeUuid, fetched.payload, fetched.etag)
                 Timber.d("FingerprintTimingManager: cloud reference loaded (${fetched.payload.size} bytes) for $episodeUuid")
+                fingerprintSource(episodeUuid, source = "cloud", reason = "fetch", status = "ok")
                 return resolved(fetched.payload)
             }
 
             is CloudFingerprintReferenceFetcher.Fetch.NotModified -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: cloud reference revalidated (304) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "revalidated", status = "ok")
                     return resolved(stored.payload)
                 }
                 // 304 but the stored payload is missing or corrupt: one unconditional refetch.
@@ -351,20 +353,40 @@ class FingerprintTimingManager @Inject constructor(
                 if (refetched is CloudFingerprintReferenceFetcher.Fetch.Fresh) {
                     cloudReferenceStore.save(episodeUuid, refetched.payload, refetched.etag)
                     Timber.d("FingerprintTimingManager: cloud reference refetched (${refetched.payload.size} bytes) for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = "refetch", status = "ok")
                     return resolved(refetched.payload)
                 }
+                fingerprintSource(
+                    episodeUuid,
+                    source = "fallback",
+                    reason = "refetch-" + ((refetched as? CloudFingerprintReferenceFetcher.Fetch.Unavailable)?.reason ?: "no-reference"),
+                    status = "no-reference",
+                )
             }
 
-            CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
+            is CloudFingerprintReferenceFetcher.Fetch.Unavailable -> {
                 if (stored != null && ReferenceFingerprint.decode(stored.payload, ReferenceFingerprint.AURIS_FORMAT)?.libraryCheckpoints()?.isNotEmpty() == true) {
                     Timber.d("FingerprintTimingManager: revalidation failed; keeping stored cloud reference for $episodeUuid")
+                    fingerprintSource(episodeUuid, source = "cloud", reason = fetched.reason, status = "kept-stored")
                     return resolved(stored.payload)
                 }
                 // No refetch here: with nothing stored, offline / 404 / persistent 401 ends now.
+                fingerprintSource(episodeUuid, source = "fallback", reason = fetched.reason, status = "no-reference")
             }
         }
         Timber.d("FingerprintTimingManager: cloud reference unavailable for $episodeUuid")
         return null
+    }
+
+    /**
+     * THE one decision line per resolve: which reference source the episode used, and why.
+     * The fetcher reports its reason through [CloudFingerprintReferenceFetcher.Fetch.Unavailable]
+     * instead of logging its own decision, so a resolve can never log two contradicting lines.
+     * Carries the episode id (the same non-secret id the Timber.d lines above name) and never a
+     * token or a URL.
+     */
+    private fun fingerprintSource(episodeUuid: String, source: String, reason: String, status: String) {
+        Timber.i("fingerprint source=%s reason=%s status=%s episode=%s", source, reason, status, episodeUuid)
     }
 
     private fun resolved(payload: ByteArray): ResolvedCloudReference = ResolvedCloudReference(
@@ -1197,6 +1219,7 @@ class FingerprintTimingManager @Inject constructor(
             }
         } else {
             Timber.d("FingerprintTimingManager: cloud alignment off — no gateway URL (cutover inactive) for $episodeUuid")
+            fingerprintSource(episodeUuid, source = "fallback", reason = "cloud-disabled", status = "skipped")
         }
 
         // Try loading cached reference from disk. A reference cached while streaming is still valid

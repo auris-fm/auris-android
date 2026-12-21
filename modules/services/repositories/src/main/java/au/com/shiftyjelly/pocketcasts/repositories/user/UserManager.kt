@@ -1,4 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.repositories.user
+
 import android.accounts.AccountManager
 import android.accounts.OnAccountsUpdateListener
 import android.content.Context

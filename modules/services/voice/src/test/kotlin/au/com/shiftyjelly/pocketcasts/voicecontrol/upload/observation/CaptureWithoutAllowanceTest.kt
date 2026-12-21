@@ -27,6 +27,9 @@ private val ISSUED_AUTHORITY = IssuedAuthority("a@b.c", "epoch-1", "disclosure-1
  */
 class CaptureWithoutAllowanceTest {
 
+    private val CAPTURE_ID = java.util.UUID.randomUUID()
+
+
     private fun observer(
         decision: AuthorityDecision = LIVE_CONSENT,
     ): Pair<SegmentObserver, ContributionRetentionSink> {
@@ -54,6 +57,7 @@ class CaptureWithoutAllowanceTest {
         val admission = refusedObserver.speechStartedAdmitting(
             captureSession = 1L,
             routeClass = "Headset",
+            captureId = CAPTURE_ID,
             producerSize = 8,
         )
         assertEquals("consent refusal closes admission", null, admission)
@@ -66,6 +70,7 @@ class CaptureWithoutAllowanceTest {
         val admission = observer.speechStartedAdmitting(
             captureSession = 1L,
             routeClass = "Headset",
+            captureId = CAPTURE_ID,
             producerSize = 8,
         )
 
@@ -83,7 +88,7 @@ class CaptureWithoutAllowanceTest {
         // no no_backup/voice_allowance directory exists in this test at all.
         val (observer, sink) = observer()
 
-        val admission = observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8)
+        val admission = observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8, captureId = CAPTURE_ID)
         assertNotNull("a fresh install must capture", admission)
 
         // And the admission reaches the REAL sink rather than a permissive stub.
@@ -103,7 +108,7 @@ class CaptureWithoutAllowanceTest {
         assertEquals(
             "removing the allowance must not remove the consent gate",
             null,
-            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8),
+            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8, captureId = CAPTURE_ID),
         )
     }
 
@@ -116,7 +121,7 @@ class CaptureWithoutAllowanceTest {
         assertEquals(
             "removing the allowance must not remove the revocation gate",
             null,
-            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8),
+            observer.speechStartedAdmitting(1L, "Headset", routeShareable = false, 8, captureId = CAPTURE_ID),
         )
     }
 }

@@ -14,6 +14,9 @@ private val ISSUED = IssuedAuthority("a@b.c", "epoch-1", "disclosure-1")
 
 class SegmentObserverTest {
 
+    private val CAPTURE_ID = java.util.UUID.randomUUID()
+
+
     // Handoff validation is exercised by dedicated controls; lifecycle tests use an accepting
     // validator with authority frozen at start.
     private class FrameSpy {
@@ -180,7 +183,7 @@ class SegmentObserverTest {
             },
         )
         val spy = FrameSpy()
-        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
 
         observer.wakeCompleted(context, 0, 300, SegmentObservation.WakeState.NotDetected, null, spy.provider(listOf(shortArrayOf(1, 2)), 16000))
 
@@ -206,12 +209,12 @@ class SegmentObserverTest {
         var allocated = false
         val producerSizeSamples = 80 // 160 bytes > the 100-byte clip cap: refused BEFORE any ShortArray
 
-        val context = observer.speechStartedAdmitting(20L, "Headset", routeShareable = false, producerSizeSamples)
+        val context = observer.speechStartedAdmitting(20L, "Headset", routeShareable = false, producerSizeSamples, captureId = CAPTURE_ID)
 
         assertNull(context) // refused at admission
         assertFalse(allocated)
         // Admitted path: size fits, THEN the caller allocates and transfers ownership.
-        val ok = observer.speechStartedAdmitting(21L, "Headset", routeShareable = false, 40) // 80 bytes <= 100
+        val ok = observer.speechStartedAdmitting(21L, "Headset", routeShareable = false, 40, captureId = CAPTURE_ID) // 80 bytes <= 100
         assertNotNull(ok)
         val chunk = shortArrayOf(1, 2, 3, 4) // producer allocates AFTER admission succeeded
         allocated = true
@@ -372,7 +375,7 @@ class SegmentObserverTest {
         val a = observer.speechStarted(10L, "Headset", ShortArray(0))!!
         // Admission is single-occupancy (blocker b1): a second start while A is open is REFUSED —
         // no context, no charge, and A stays the one open capture. Stale-context deltas are refused.
-        assertNull(observer.speechStartedAdmitting(11L, "Speaker", routeShareable = false, 0))
+        assertNull(observer.speechStartedAdmitting(11L, "Speaker", routeShareable = false, 0, captureId = java.util.UUID.randomUUID()))
         observer.speechIncremental(a, ShortArray(100)) // reserved? no: sink default reserveDelta refuses -> ignored
         assertEquals(0, sink.retainedSnapshot().count { it.incrementalSamplesAccounted > 0 && it.context == a })
         assertTrue(observer.isOpen(a.captureId))
@@ -408,7 +411,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(11L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(11L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         // The selected input changed while the segment was being spoken: the platform reports a
@@ -430,7 +433,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(12L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))
@@ -447,7 +450,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(14L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(14L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         assertTrue(observer.noteCaptureInputChanged(context))
@@ -472,7 +475,7 @@ class MidSpeechInputChangeTest {
         // not by reaching into the pending set.
         val (observer, sink) = observerWithSink()
 
-        val refused = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val refused = observer.speechStartedAdmitting(15L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(refused)
         observer.speechIncremental(refused, ShortArray(50))
         assertTrue(observer.noteCaptureInputChanged(refused))
@@ -493,7 +496,7 @@ class MidSpeechInputChangeTest {
         val (observer, sink) = observerWithSink()
         val spy = FrameSpy()
 
-        val context = observer.speechStartedAdmitting(13L, "Headset", routeShareable = true, producerSize = 0)!!.context
+        val context = observer.speechStartedAdmitting(13L, "Headset", routeShareable = true, producerSize = 0, captureId = java.util.UUID.randomUUID())!!.context
         assertNotNull(context)
         observer.speechIncremental(context, ShortArray(50))
         observer.wakeCompleted(context, 0, 99, SegmentObservation.WakeState.Detected, null, spy.provider(listOf(shortArrayOf(1, 2, 3)), 16000))

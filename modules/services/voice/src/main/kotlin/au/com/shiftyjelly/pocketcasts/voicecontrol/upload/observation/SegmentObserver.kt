@@ -135,6 +135,11 @@ class SegmentObserver(
             au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
         /** Real grace state frozen at segment start (spec phase 2): true = wake word required. */
         wakeRequired: Boolean = true,
+        /** THE CAPTURE'S OWN ID: one id per capture, everywhere. The engine
+         *  generates it at the onset and the handover releases are keyed by it, so the admission
+         *  context, the claim token and the releases must all carry THIS id, not a fresh one.
+         *  REQUIRED — no default: a silently minted second id would split the capture. */
+        captureId: java.util.UUID,
     ): AdmissionHandle? {
         // Refusals consume nothing: a refused gate must not reserve sink bytes or allocate an
         // engine buffer.
@@ -152,16 +157,16 @@ class SegmentObserver(
         // and fail closed when it was absent; that reserve-before-capture rule is removed, and the
         // daily limit is metered server-side at acceptance instead. Admission is now gated only by
         // consent/policy (above) and the compiled per-clip ceiling (below).
-        return speechStartedAdmittingLocked(captureSession, routeClass, routeShareable, producerSize, issued, permitted, asrModel, wakeRequired)?.let {
+        return speechStartedAdmittingLocked(captureSession, routeClass, routeShareable, producerSize, issued, permitted, asrModel, wakeRequired, captureId)?.let {
             onAdmittedForTest?.invoke(it)
             Timber.i("voice-capture admission: accepted capture=%s", it.captureId)
             AdmissionHandle(it, admissionToken, ContributionCeilings.MAX_CLIP_BYTES, ContributionCeilings.MAX_METADATA_BYTES)
         }
     }
 
-    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, routeShareable: Boolean, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean): CaptureContext? {
+    private fun speechStartedAdmittingLocked(captureSession: Long, routeClass: String, routeShareable: Boolean, producerSize: Int, issued: IssuedAuthority, permitted: Boolean, asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef, wakeRequired: Boolean, captureId: java.util.UUID): CaptureContext? {
         val context = CaptureContext(
-            UUID.randomUUID(),
+            captureId,
             captureSession,
             routeClass,
             routeShareable,
@@ -273,8 +278,11 @@ class SegmentObserver(
     ): CaptureContext? {
         // An EMPTY chunk needs no adoption: the empty-prefix admission already opened the prefix
         // and settled its token, and adopting an empty array would double-start the sink prefix.
-        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, routeShareable, 0)?.context
-        val admitted = speechStartedAdmitting(captureSession, routeClass, routeShareable, firstChunk.size) ?: return null
+        // This legacy convenience path is not the engine's onset (the engine mints the capture's
+        // own id and hands it in); it mints one id for THIS capture and uses it for both calls.
+        val captureId = java.util.UUID.randomUUID()
+        if (firstChunk.isEmpty()) return speechStartedAdmitting(captureSession, routeClass, routeShareable, 0, captureId = captureId)?.context
+        val admitted = speechStartedAdmitting(captureSession, routeClass, routeShareable, firstChunk.size, captureId = captureId) ?: return null
         if (!adoptFirstChunk(admitted, firstChunk)) releaseInitialChunk(admitted)
         return admitted.context
     }

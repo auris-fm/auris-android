@@ -77,6 +77,12 @@ data class CloudRouteTurn(
      * unknown: the turn is not identifiable as a tail, so it submits.
      */
     val speechStartedAtMs: Long? = null,
+
+    /** The dispatching capture: the engine capture this turn belongs to, carried on every
+     *  engine dispatch; a handover adoption matches it against the claimed hold's capture.
+     *  Null when the dispatch came from outside the engine's pipeline (a controller retry, a
+     *  dialog caller). */
+    val captureId: java.util.UUID? = null,
     /** Optional ASR source language; absence is unknown, not the UI locale. */
     val sourceLanguage: String? = null,
     /**

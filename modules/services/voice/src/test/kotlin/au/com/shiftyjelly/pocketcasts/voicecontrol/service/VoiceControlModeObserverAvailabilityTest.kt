@@ -1178,7 +1178,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // The SCO state broadcast arrives first: the route reads Headset and the observer
             // starts the stream itself, before the acquisition has observed selection.
             harness.scoPlatform.deliverScoUpBroadcast()
-            // LOST-OR-LATE CLASSIFIER (spec): if the budget expires, keep waiting on the WALL
+            // LOST-OR-LATE CLASSIFIER: if the budget expires, keep waiting on the WALL
             // CLOCK (no virtual-time grants) well past it. Attaching later proves timing/starva-
             // tion (test fix: generous budget); never attaching proves the observer DROPS the
             // SCO-up trigger under contention (product fix with a red test).
@@ -2811,7 +2811,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * PUBLICATION MODE, production path (spec): the Live publication publishes the OWNER's
+     * PUBLICATION MODE, production path: the Live publication publishes the OWNER's
      * session mode and applies a mode that changed after the native start to the LIVE engine —
      * the engine's actual mode and the published posture (cue and notification) must agree.
      * Drives the real publication function over a real attach; the mode is then advanced on the

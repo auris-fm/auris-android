@@ -160,6 +160,13 @@ class VoiceAsrEngine @Inject constructor(
      * exists — the engine asks, the SINK decides whether anything is actually playing.
      */
     private val cloudAnswerBargeIn: au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn? = null,
+    // The dispatcher recognition runs on. Ordinary constructor injection: production is
+    // handed IO by VoiceControlModule (the engine scope's own dispatcher — behaviour
+    // unchanged); null, the Kotlin default, means "the engine scope's own dispatcher", so
+    // existing Kotlin call sites keep today's scheduling. A test may inject its own to drive
+    // the recognition job's scheduling by hand. Dagger does not apply Kotlin defaults, so
+    // the module binding is required.
+    private val recognitionDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
 ) {
 
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -245,6 +252,38 @@ class VoiceAsrEngine @Inject constructor(
     /** The capture-instant placement the gate uses; constructor-injected, never replaced. */
     private val utteranceCaptureInstantMs: UtteranceCaptureInstantMs? = injectedUtteranceCaptureInstantMs
 
+    /**
+     * THE HANDOVER'S CAPTURE BINDING (voice-intents.md, "A barge-in takes over the hold"), ONE
+     * capture counter. [captureSeq] increments per SpeechStarted on the pipeline thread only;
+     * onset jobs read it to stamp their verdict with the interrupted capture's seq, hence
+     * @Volatile. The handover hold itself is owned by [HandoverHoldOwner], which binds the hold
+     * to a capture seq and decides every release, give-back, claim and stop in arrival order.
+     */
+    @Volatile
+    private var captureSeq: Long = 0L
+
+    /**
+     * THE OPEN CAPTURE'S OWN SEQ, snapshotted when its SpeechStarted was processed. no-queue runs
+     * recognition beside the collector, so [captureSeq] has advanced past an in-flight segment by
+     * the time it reads the counter; the handover binding decisions for a segment read this
+     * snapshot instead, so a later capture's start can never lend its binding to an older
+     * segment.
+     */
+    private var openCaptureSeq: Long = NO_HANDOVER_SEQ
+
+    /** THE OPEN CAPTURE'S OWN IDENTITY: generated per SpeechStarted, independent of the
+     *  voice-sharing admission (a refused capture has no context id). This is the handover
+     *  pair's id, so every release names its capture even with sharing off. */
+    private var openCaptureIdentity: java.util.UUID? = null
+
+    /**
+     * THE ONE HOLD OWNER: every handover-hold decision (verdict apply, busy-drop, capture end,
+     * claim, unclaimed settlement, stop) is granted by this owner under its single fair mutex,
+     * in the order the callers request the lock — no CAS, no cross-thread re-checks. Created
+     * per start(), its stop() decided off-thread but named by the cancelled capture's own id.
+     */
+    private var holdOwner: HandoverHoldOwner? = null
+
     /** The onset time of the speech being captured, read off the SpeechStarted event: the VAD
      *  raised the event (and stamped it) on the audio thread, so the value is the physical
      *  onset even if a previous segment's recognition delays this event's processing. */
@@ -253,6 +292,9 @@ class VoiceAsrEngine @Inject constructor(
 
     /** The running onset gate for the current segment; cancelled at the segment's end. */
     private var bargeInGateJob: kotlinx.coroutines.Job? = null
+
+    /** The no-reader onset job: tracked so the capture's release waits for its verdict. */
+    private var bargeInOnsetJob: kotlinx.coroutines.Job? = null
 
     private var backend: AsrBackend? = null
 
@@ -277,6 +319,21 @@ class VoiceAsrEngine @Inject constructor(
     /** Context whose dispatched intent is about to execute; consumed by the wrapped handler. */
     @Volatile
     private var pendingExecutionContext: CaptureContext? = null
+
+    /** THE PENDING DISPATCH'S CAPTURE IDENTITY: set with the context, so the invocation token —
+     *  and with it the handover claim — can name the capture even when voice sharing refused it
+     *  and no context exists. Consumed with the context at the dispatch entry. */
+    private var pendingCaptureIdentity: java.util.UUID? = null
+
+    /** THE HANDOVER CLAIM'S OWN ID SPACE, independent of invocation tokens: a refused admission
+     *  produces no token, but its dispatch still claims — and must settle — the handed-over hold. */
+    private val nextHandoverClaimId = java.util.concurrent.atomic.AtomicLong(0L)
+    private val NO_HANDOVER_CLAIM_ID = 0L
+
+    /** THE DISPATCH'S PENDING HANDOVER CLAIMS, keyed by the utterance's admitted request id (the
+     *  dispatcher's timingRequestId): every dispatcher exit settles its claim by that id, the
+     *  same boundary that settles a context-gated token. Guarded by [invocationLock]. */
+    private val pendingHandoverClaims = java.util.HashMap<String, Pair<Long, java.util.UUID>>()
 
     /**
      * ONE DISPATCH's identity. Reports are addressed by this token, never by the intent value:
@@ -329,6 +386,7 @@ class VoiceAsrEngine @Inject constructor(
         // follows, so an attach-then-die sequence is never mistaken for a failed start.
         onAttached: () -> Unit = {},
     ): CaptureAttachment {
+        holdOwner = HandoverHoldOwner { cloudAnswerBargeIn }
         this.backend = backend
         this.currentMode = listeningMode
         // The handler receives the invocation token for THIS dispatch; the binding lives in
@@ -422,6 +480,14 @@ class VoiceAsrEngine @Inject constructor(
                             // render time: an utterance whose speech started at or before the
                             // failure's render is the late tail; later speech submits.
                             utteranceSpeechOnsetMs = result.startedAtMs
+                            // A new capture begins: the handover binding is per capture.
+                            captureSeq += 1L
+                            openCaptureSeq = captureSeq
+                            // THE CAPTURE'S OWN IDENTITY: every capture carries one, generated
+                            // HERE, independent of the voice-sharing admission — a refused
+                            // capture has no context id, but its hold releases must still name
+                            // it, never the release-everything form.
+                            openCaptureIdentity = java.util.UUID.randomUUID()
                             // BARGE-IN (interruption contract): the user's genuine speech stops a
                             // playing cloud answer before anything else about this utterance is
                             // decided. The SINK decides whether an answer is actually playing; the
@@ -447,7 +513,14 @@ class VoiceAsrEngine @Inject constructor(
                                     // EVERY route — wired, Bluetooth and USB routes carry echo
                                     // too; only the anchored delay window differs (the route's
                                     // reported output latency, re-read every window).
-                                    val bargeInJob = scope.launch { bargeIn.stopForSpeechOnset() }
+                                    val seqAtSpeechStarted = captureSeq
+                                    val onsetCaptureId = openCaptureIdentity
+                                    val bargeInJob = scope.launch {
+                                        if (bargeIn.stopForSpeechOnset(onsetCaptureId)) {
+                                            holdOwner?.verdictApplied(seqAtSpeechStarted, onsetCaptureId)
+                                        }
+                                    }
+                                    bargeInOnsetJob = bargeInJob
                                     unfinished.add(bargeInJob)
                                     bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
                                 } else {
@@ -462,24 +535,18 @@ class VoiceAsrEngine @Inject constructor(
                                         captureInstantMs = this@VoiceAsrEngine.utteranceCaptureInstantMs,
                                         outputLatencyMsProvider = { routeOutputLatencyMs?.currentMs() },
                                     )
+                                    val seqAtSpeechStarted = captureSeq
+                                    val onsetCaptureId = openCaptureIdentity
                                     val bargeInJob = scope.launch {
-                                        if (gate.isAcceptedSpeech()) bargeIn.stopForSpeechOnset()
+                                        if (gate.isAcceptedSpeech() && bargeIn.stopForSpeechOnset(onsetCaptureId)) {
+                                            holdOwner?.verdictApplied(seqAtSpeechStarted, onsetCaptureId)
+                                        }
                                     }
                                     unfinished.add(bargeInJob)
                                     bargeInJob.invokeOnCompletion { unfinished.remove(bargeInJob) }
                                     bargeInGateJob = bargeInJob
                                 }
                             }
-                            // A new utterance must not inherit a verdict or an identity scored for
-                            // the last one. Both live across the endpoint (SpeechEnded), where the
-                            // endpoint path still needs them: the turn must carry the SAME id the
-                            // early connection was opened under, or it replaces that connection
-                            // with one no turn will ever claim.
-                            inFlightUtteranceId = null
-                            earlyWakeResult = null
-                            earlyUtteranceGeneration = null
-                            earlyScoringRetired = false
-                            earlyWakeAcknowledged = false
                             // Freeze the capture context SYNCHRONOUSLY here — before any await
                             // boundary — and keep the ISSUED value for every later stage of THIS
                             // capture. Refused captures yield null and are excluded downstream.
@@ -507,6 +574,9 @@ class VoiceAsrEngine @Inject constructor(
                             // the daily limit is metered server-side at acceptance of actual audio
                             // bytes. A refusal here is therefore FINAL for this utterance and
                             // means no eligible collection, never "waiting for a batch".
+                            // THE CONTEXT CARRIES THE CAPTURE'S OWN IDENTITY:
+                            // the id was generated at the onset, so the admission context, the
+                            // claim token and every handover release name the SAME capture.
                             // The selected input identity is FROZEN at segment start; every
                             // later chunk is compared against it, so a mid-speech change of the
                             // selected input is caught on the chunk that carries it.
@@ -523,8 +593,21 @@ class VoiceAsrEngine @Inject constructor(
                                 // REAL GRACE STATE FROZEN AT SEGMENT START (spec phase 2):
                                 // wake word required unless the follow-up grace window is active.
                                 wakeRequired = !gracePeriodSignal.isActive.value,
+                                captureId = openCaptureIdentity ?: error(
+                                    "the capture identity is generated at this capture's onset, before the admission runs",
+                                ),
                             )
                             openContext = admission?.context
+                            // A new utterance must not inherit a verdict or an identity scored for
+                            // the last one. Both live across the endpoint (SpeechEnded), where the
+                            // endpoint path still needs them: the turn must carry the SAME id the
+                            // early connection was opened under, or it replaces that connection
+                            // with one no turn will ever claim.
+                            inFlightUtteranceId = null
+                            earlyWakeResult = null
+                            earlyUtteranceGeneration = null
+                            earlyScoringRetired = false
+                            earlyWakeAcknowledged = false
                             // PER-UTTERANCE accounting: the clip starts from zero each time, so
                             // the previous utterance's committed size must never leak into this
                             // one's final-tail arithmetic.
@@ -632,7 +715,7 @@ class VoiceAsrEngine @Inject constructor(
                             // the acoustic end and distinct from it.
                             timing.mark(TurnTimingRecord.Stage.EndpointDecision, TurnTimingRecord.clockNanos())
 
-                            val request = shouldTranscribe(result, openContext, timing)
+                            val request = shouldTranscribe(result, openContext, timing, openCaptureSeq)
                             if (request != null) {
                                 // Registered under the turn's ADMITTED id, the one every producer
                                 // outside the engine knows: the wire request id on the route socket,
@@ -657,20 +740,28 @@ class VoiceAsrEngine @Inject constructor(
                                         audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
                                     }
                                     segmentObserver.cancelled(openContext, "RecognitionBusy")
+                                    // A BUSY-DROPPED CAPTURE GIVES THE HOLD BACK: if this
+                                    // capture's onset took the hold, its displaced predecessor is
+                                    // the in-flight recognition this drop just refused, so the
+                                    // hold returns to it and its end releases. If the verdict is
+                                    // still in flight, the apply sees this capture's seq and gives
+                                    // the hold back there — a dropped capture never reaches an end
+                                    // that could release, so it must never keep the hold.
+                                    holdOwner?.busyDropped(
+                                        openCaptureSeq,
+                                        verdictPending = bargeInOnsetJob?.isActive == true,
+                                    )
                                     timing.publish()
                                 } else {
-                                    recognitionJob = scope.launch {
-                                        // The collector used to catch everything inline; recognition
-                                        // now runs beside it, so it catches its own faults the same
-                                        // way — an ASR or routing fault must not kill the engine.
-                                        try {
-                                            transcribeSegment(result, request, timing)
-                                        } catch (ce: CancellationException) {
-                                            throw ce
-                                        } catch (e: Exception) {
-                                            Timber.e(e, "[VoicePipeline] recognition failed")
-                                        }
-                                    }
+                                    // THE ONE HOLD OWNER learns the recognition started HERE, on
+                                    // the collector, before the job is launched: the in-flight fact
+                                    // is then ordered before any later busy-drop the collector
+                                    // itself sends, so a give-back can trust it. Deciding it inside
+                                    // the launched job could lose the race with a following drop.
+                                    holdOwner?.recognitionStarted(request.captureSeqAtStart)
+                                    recognitionJob = recognitionDispatcher
+                                        ?.let { scope.launch(it) { recognize(result, request, timing) } }
+                                        ?: scope.launch { recognize(result, request, timing) }
                                 }
                             } else {
                                 // Nothing ran for this utterance: publish the table so the
@@ -678,12 +769,24 @@ class VoiceAsrEngine @Inject constructor(
                                 timing.publish()
                             }
                             openContext = null
+                            openCaptureIdentity = null
+                            openCaptureSeq = NO_HANDOVER_SEQ
                         }
 
                         is VoiceSegmenterResult.Rejected -> {
                             Timber.w("[VoicePipeline] vad rejected - %s", result.reason)
                             segmentObserver.cancelled(openContext, result.reason.name)
                             openContext = null
+                            openCaptureIdentity = null
+                            openCaptureSeq = NO_HANDOVER_SEQ
+                            // THE CAPTURE ENDED WITHOUT transcribeSegment (too short, timeout):
+                            // if the barge-in handed the hold to THIS capture, its end still
+                            // releases it -- a rejected capture must not strand the pause. The
+                            // SAME capture check as transcribeSegment: another capture's
+                            // rejection must not release the retained capture's hold. The onset
+                            // verdict is joined first; the sink owner-checks the release.
+                            bargeInOnsetJob?.join()
+                            holdOwner?.captureEnded(captureSeq, readRetained = null, captureId = null)
                         }
 
                         VoiceSegmenterResult.Silence -> { /* no speech */ }
@@ -748,6 +851,24 @@ class VoiceAsrEngine @Inject constructor(
      */
     fun settleInvocation(token: InvocationToken): Boolean = settleAndReport(token)
 
+    /** THE CLAIM'S SETTLEMENT, BY ITS OWN ID: the dispatcher calls
+     *  this at every exit for the dispatched utterance — the same boundary a context-gated
+     *  token settles at — so a sharing-off dispatch releases an un-adopted claim without any
+     *  token or observation side effect. A no-op when nothing is pending for the request. */
+    internal fun settleHandoverClaim(requestId: String?) {
+        if (requestId == null) return
+        val claim = synchronized(invocationLock) { pendingHandoverClaims.remove(requestId) } ?: return
+        releaseHandoverClaim(claim.first, claim.second)
+    }
+
+    private fun releaseHandoverClaim(claimId: Long, captureId: java.util.UUID?) {
+        if (claimId == NO_HANDOVER_CLAIM_ID) return
+        synchronized(invocationLock) {
+            pendingHandoverClaims.entries.removeAll { it.value.first == claimId }
+        }
+        holdOwner?.let { owner -> scope.launch { owner.unclaimedSettlement(claimId, captureId) } }
+    }
+
     /**
      * Returns true when THIS call consumed the invocation (mismatched or already-settled tokens
      * return false and change nothing).
@@ -761,15 +882,27 @@ class VoiceAsrEngine @Inject constructor(
             if (candidate != null && candidate.token == token) openInvocations.remove(token.id) else null
         }
         record?.let {
-            finalizePublication(it.token, aggregateObservations(it.observations))
+            finalizePublication(it, aggregateObservations(it.observations))
             return true
         }
         return false
     }
 
-    private fun finalizePublication(token: InvocationToken, outcome: ExecutionOutcome?) {
+    private fun finalizePublication(record: InvocationRecord, outcome: ExecutionOutcome?) {
+        val token = record.token
         if (outcome != null) segmentObserver.noteExecutionOutcome(token.captureId, outcome)
         joinOutcome(CollectionOutcome.Executed(token.captureId, dispatchedWithoutThrowing = true))
+        // THE CLAIM'S LAST CHANCE (voice-intents.md, "A barge-in takes over the hold"): if THIS
+        // invocation claimed the handed-over hold and no registration adopted it (the dispatch
+        // was refused -- prepare, claim, superseded -- before routeTurn, or the invocation was
+        // abandoned by a stop/restart), the finalization releases it: every exit funnels through
+        // here, so no refusal can strand the episode paused. A registered turn has made the
+        // claim its own (Owned), so this is a no-op for it.
+        // The settlement arrives from any exit path (often a non-suspending one): the owner
+        // decides it in arrival order on the engine scope.
+        // The claim is NOT settled here: it has ONE settlement path — the dispatcher's exits
+        // settle it by its own id, and a stop drains whatever is still pending. The owner makes
+        // the second settlement a no-op, but the paths are kept apart.
     }
 
     /**
@@ -783,10 +916,20 @@ class VoiceAsrEngine @Inject constructor(
             openInvocations.clear()
             open
         }
+        // The pending handover claims are abandoned like their invocations: every pending claim
+        // releases by its own id — a stop must not strand a claimed hold either.
+        val abandonedClaims: List<Pair<Long, java.util.UUID>> = synchronized(invocationLock) {
+            val claims = pendingHandoverClaims.values.toList()
+            pendingHandoverClaims.clear()
+            claims
+        }
+        abandonedClaims.forEach { (claimId, captureId) ->
+            holdOwner?.let { owner -> scope.launch { owner.unclaimedSettlement(claimId, captureId) } }
+        }
         // An abandoned invocation publishes its supported aggregate — the agreed fact, or the
         // explicit unknown when observations disagree — never an invented claim over known facts
         // never silence over a loss.
-        abandoned.forEach { finalizePublication(it.token, aggregateObservations(it.observations)) }
+        abandoned.forEach { finalizePublication(it, aggregateObservations(it.observations)) }
     }
 
     /**
@@ -798,19 +941,63 @@ class VoiceAsrEngine @Inject constructor(
      * exit), false when it did not dispatch it — then the engine completes the signal itself.
      * A synchronous throw still settles the token first.
      */
-    private fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String?): Boolean {
+    private suspend fun invokeHandler(handler: ((VoiceIntent, InvocationToken?, String?) -> Boolean), intent: VoiceIntent, admittedId: String, claimSeq: Long = NO_HANDOVER_SEQ): Boolean {
         val capture = pendingExecutionContext
         pendingExecutionContext = null
+        val identityCaptureId = pendingCaptureIdentity
+        pendingCaptureIdentity = null
+        // THE TOKEN STAYS CONTEXT-GATED: observation, publication and
+        // reporting exist only for captures the voice-sharing pipeline admitted. The handover
+        // claim below is carried SEPARATELY, by its own id, so a sharing-off dispatch still
+        // claims and settles the hold without any token existing.
         val token = capture?.let { InvocationToken(id = nextInvocationId.incrementAndGet(), captureId = it.captureId) }
         if (token != null) synchronized(invocationLock) { openInvocations[token.id] = InvocationRecord(token) }
+        // THE DISPATCH CLAIMS THE HANDED-OVER HOLD SYNCHRONOUSLY, BEFORE CONTROL RETURNS TO THE
+        // ENGINE (voice-intents.md, "A barge-in takes over the hold"): the retained capture's
+        // finally cannot release the hold out from under a dispatch still in flight. The claim
+        // is lifted when the turn adopts the hold at commitment; a dispatch that fails before
+        // commitment releases it -- here on a synchronous throw, and on the sink's own
+        // pre-commitment exits (claim/prepare/admission failures).
+        // ONE HANDOVER, ONE CAPTURE: only the retained capture's cloud dispatch claims the
+        // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
+        // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
+        // its settlement can release an un-adopted claim.
+        var handoverClaimId = NO_HANDOVER_CLAIM_ID
+        val claimCaptureId = identityCaptureId ?: capture?.captureId
+        // THE CLAIM SETTLES BY THE DISPATCH'S ADMITTED REQUEST ID: each dispatcher exit settles
+        // its claim by that id, so a claim can never outlive its dispatch; the stop drain is
+        // the backstop.
+        if (intent is VoiceIntent.CloudRoute && claimCaptureId != null) {
+            // THE OWNER DECIDES the claim in order: true only when the binding named this capture
+            // at its recognition read AND the sink holds a waiting handover for it. The owner
+            // records the CLAIM'S OWN ID — never a token id, which a refused admission does not
+            // produce — so the claim is settleable with sharing off.
+            handoverClaimId = nextHandoverClaimId.incrementAndGet()
+            holdOwner?.claim(claimSeq, handoverClaimId, claimCaptureId)
+            synchronized(invocationLock) {
+                pendingHandoverClaims[admittedId] = handoverClaimId to claimCaptureId
+            }
+        }
         try {
-            return handler(intent, token, admittedId)
+            val handled = handler(intent, token, admittedId)
+            if (!handled) {
+                // The handler did NOT dispatch: no executor will run, so no dispatcher exit will
+                // settle — release the claim here.
+                releaseHandoverClaim(handoverClaimId, claimCaptureId)
+            }
+            return handled
         } catch (t: Throwable) {
             // A SYNCHRONOUS handler throw must not strand the token: settle it here so the
-            // invocation finalizes (recorded fact or explicit unknown) exactly once.
+            // invocation finalizes (recorded fact or explicit unknown) exactly once. The claim
+            // is released by its own id — with or without a token.
             if (token != null) settleInvocation(token)
+            releaseHandoverClaim(handoverClaimId, claimCaptureId)
             throw t
         }
+        // THE HANDLER IS FIRE-AND-FORGET (VoiceIntentDispatcher launches the executor): the claim
+        // is NOT released here -- it is released when the invocation SETTLES (see
+        // [handoverClaimTokenId] at [settleAndReport]), the boundary every exit (executor finally,
+        // debounce refusal, throw) funnels through.
     }
 
     fun updateListeningMode(mode: ListeningMode) {
@@ -832,6 +1019,20 @@ class VoiceAsrEngine @Inject constructor(
      */
     private data class TranscribeRequest(
         val capture: CaptureContext?,
+        /** THE CAPTURE'S OWN IDENTITY, generated at its SpeechStarted and echoed by the
+         *  admission context when sharing admits it. Nullable by DESIGN, not by default:
+         *  a request can exist without a prior onset on this path
+         *  (wake-only and rejection tails build a request with no SpeechStarted behind it). Null
+         *  here mints NO second id — it carries no handover identity; the verdict and the claim
+         *  always read the identity set at the onset, and the admission (when it runs) is handed
+         *  that same value. */
+        val captureIdentity: java.util.UUID?,
+        /** SNAPSHOT AT THE CAPTURE'S START: this utterance's own capture seq, read when its
+         *  SpeechStarted was processed — never the shared counter at recognition time, which a
+         *  later capture's start has already advanced (no-queue runs recognition beside the
+         *  collector). Every handover binding decision for this segment reads this, not the
+         *  live counter. */
+        val captureSeqAtStart: Long = NO_HANDOVER_SEQ,
         /** Records the ACTUAL translation provenance when the stage runs for this capture. */
         val noteTranslation: (au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.TranslationProvenance) -> Unit = {},
         val samples: FloatArray,
@@ -1046,6 +1247,7 @@ class VoiceAsrEngine @Inject constructor(
         segment: VoiceSegmenterResult.SpeechEnded,
         capture: CaptureContext?,
         timing: TurnTimingRecord,
+        captureSeqAtStart: Long,
     ): TranscribeRequest? {
         // Build float samples from the segment
         val totalSamples = segment.frames.sumOf { it.samples.size }
@@ -1120,6 +1322,8 @@ class VoiceAsrEngine @Inject constructor(
             openEarlyConnectionIfAddressed()
             val addressed = TranscribeRequest(
                 capture = capture,
+                captureIdentity = openCaptureIdentity,
+                captureSeqAtStart = captureSeqAtStart,
                 noteTranslation = { provenance -> capture?.let { segmentObserver.noteTranslation(it, provenance) } },
                 samples = floatSamples,
                 speechEndSample = segment.speechEndSample,
@@ -1139,6 +1343,8 @@ class VoiceAsrEngine @Inject constructor(
                 Timber.i("[VoicePipeline] wake %s → ASR (grace/continuous)", wakeCmp)
                 TranscribeRequest(
                     capture = capture,
+                    captureIdentity = openCaptureIdentity,
+                    captureSeqAtStart = captureSeqAtStart,
                     noteTranslation = { provenance -> capture?.let { segmentObserver.noteTranslation(it, provenance) } },
                     samples = floatSamples,
                     wakePositive = false,
@@ -1160,6 +1366,24 @@ class VoiceAsrEngine @Inject constructor(
         }
     }
 
+    /** THE RECOGNITION BODY (no-queue runs it beside the collector): an ASR or routing fault
+     *  must not kill the engine, so faults are contained here; cancellation still propagates.
+     *  No release at this level: transcribeSegment's own finally reports the capture end to
+     *  THE ONE HOLD OWNER, which decides the release in order. */
+    private suspend fun recognize(
+        segment: VoiceSegmenterResult.SpeechEnded,
+        request: TranscribeRequest,
+        timing: TurnTimingRecord,
+    ) {
+        try {
+            transcribeSegment(segment, request, timing)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Timber.e(e, "[VoicePipeline] recognition failed")
+        }
+    }
+
     private suspend fun transcribeSegment(
         segment: VoiceSegmenterResult.SpeechEnded,
         request: TranscribeRequest,
@@ -1176,6 +1400,15 @@ class VoiceAsrEngine @Inject constructor(
         // run inside the body — so the expiry recheck defers from here, and the matching finally
         // settles. Marking only at routing still let the deadline fire during ASR/translation.
         gracePeriodSignal.noteUtteranceInRecognition()
+        // THE HANDOVER'S CAPTURE BINDING: only the capture whose onset handed the hold over
+        // releases it or CLAIMS it at dispatch; another segment's local end and another
+        // capture's dispatch must leave it waiting. The onset verdict is joined BEFORE the
+        // binding is read, so the claim and the release decide on a settled value.
+        bargeInOnsetJob?.join()
+        // THE READ IS A DECISION: the owner answers in queue order, so this capture's
+        // retained-at-read fact is settled against every verdict and give-back already sent —
+        // never a racing peek over a shared atomic.
+        val handoverOfThisCapture = holdOwner?.isRetained(request.captureSeqAtStart) ?: false
         var dispatched = false
         var cancelled = false
         // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
@@ -1192,6 +1425,11 @@ class VoiceAsrEngine @Inject constructor(
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }
+            // THE ONE RELEASE POINT (voice-intents.md, "A barge-in takes over the hold"): the
+            // retained capture's end, whatever its outcome, named by its capture id. The sink
+            // owner-checks the rest: a claimed dispatch owns the hold until its own exits, and
+            // a committed turn's hold is that turn's own.
+            holdOwner?.captureEnded(request.captureSeqAtStart, handoverOfThisCapture, request.captureIdentity)
         }
     }
 
@@ -1199,7 +1437,7 @@ class VoiceAsrEngine @Inject constructor(
         segment: VoiceSegmenterResult.SpeechEnded,
         request: TranscribeRequest,
         timing: TurnTimingRecord,
-        onDispatch: () -> Unit,
+        onDispatch: (toCloud: Boolean) -> Unit,
     ) {
         val b = backend ?: return
         val sampleRateHz = segment.frames.firstOrNull()?.sampleRateHz ?: 16000
@@ -1404,7 +1642,9 @@ class VoiceAsrEngine @Inject constructor(
             routePrep.input!!,
             addressed = request.wakePositive,
             capture = request.capture,
+            captureIdentity = request.captureIdentity,
             admittedId = request.admittedId,
+            claimSeq = request.captureSeqAtStart,
             timing = timing,
             onDispatch = onDispatch,
         )
@@ -1446,9 +1686,11 @@ class VoiceAsrEngine @Inject constructor(
         input: IntentRoutingInput,
         addressed: Boolean,
         capture: CaptureContext?,
+        captureIdentity: java.util.UUID?,
         admittedId: String,
+        claimSeq: Long = NO_HANDOVER_SEQ,
         timing: TurnTimingRecord? = null,
-        onDispatch: () -> Unit = {},
+        onDispatch: (toCloud: Boolean) -> Unit = {},
     ) {
         val recognizer = intentRecognizer
         val handler = onIntent ?: run {
@@ -1525,7 +1767,8 @@ class VoiceAsrEngine @Inject constructor(
             // that window's identity and cannot extend a later one.
             routed(intentCategory(intent))
             pendingExecutionContext = capture
-            onDispatch()
+            pendingCaptureIdentity = captureIdentity
+            onDispatch(intent is VoiceIntent.CloudRoute)
             // NO QUEUE: a local call keeps the recognition slot busy until it has EXECUTED — the
             // dispatcher signals keyed by this utterance's admitted id, before any spoken
             // response renders. A cloud answer is not local recognition; its slot ends at
@@ -1560,6 +1803,7 @@ class VoiceAsrEngine @Inject constructor(
                         // prepared once and may be retried. A local intent has no wire identity to reuse.
                         .let { it.withLogicalRequest(admittedId) },
                     admittedId,
+                    claimSeq = claimSeq,
                 )
                 if (!handled) executionSignal?.complete(Unit)
                 executionSignal?.await()
@@ -1654,8 +1898,9 @@ class VoiceAsrEngine @Inject constructor(
                 }
                 routed("cloud_escalation")
                 pendingExecutionContext = capture
+                pendingCaptureIdentity = captureIdentity
                 Timber.i("[VoicePipeline] cloud escalation ← '%s' (reason=%s)", input.routerTranscript, reason)
-                onDispatch()
+                onDispatch(true)
                 invokeHandler(
                     handler,
                     VoiceIntent.CloudRoute(
@@ -1674,6 +1919,7 @@ class VoiceAsrEngine @Inject constructor(
                         speechStartedAtMs = speechOnsetAtRequest.takeIf { it > 0 },
                     ),
                     admittedId,
+                    claimSeq = claimSeq,
                 )
             }
         }
@@ -1860,6 +2106,9 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     fun stop() {
+        // A capture interrupted by stop() may never reach its SpeechEnded, so its `finally`
+        // never runs: the engine releases any handed-over hold here, so stopping mid-utterance
+        // cannot strand the player paused. The sink owner-checks; engine scope outlives stop().
         // A stopped pipeline releases every held no-queue slot: the recognition jobs are
         // retired below, so no signal may survive a stop and wedge a later session.
         executionSignals.clear()
@@ -1891,6 +2140,16 @@ class VoiceAsrEngine @Inject constructor(
         // model reload on the next start, and everything spoken during that reload is lost.
         // The ASR backend is owned by VoiceControlService and released in its teardown.
         backend = null
+        // LAST-RESORT binding: a capture cancelled by stop() never reaches its end, so its end
+        // decision cannot run. THE ONE HOLD OWNER releases whatever is still bound, NAMED BY
+        // THAT CAPTURE'S OWN id (the sink owner-checks it), so this stop can never free a
+        // LATER session's hold even though the decision runs off-thread. It refuses every
+        // decision that arrives later: no decision can follow a stop.
+        val owner = holdOwner
+        holdOwner = null
+        // The owner releases whatever is still bound NAMED BY THE BOUND CAPTURE'S OWN id (the
+        // verdict recorded it), so this stop can never free a LATER session's hold.
+        if (owner != null) scope.launch { owner.stop() }
         Timber.i("[VoicePipeline] engine stopped")
     }
 
@@ -1901,6 +2160,9 @@ class VoiceAsrEngine @Inject constructor(
     private fun VoiceIntent.stampedForWindow(generation: Long): VoiceIntent = if (this is VoiceIntent.CloudRoute) copy(windowGeneration = generation) else this
 
     companion object {
+        /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
+        const val NO_HANDOVER_SEQ = -1L
+
         /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
         private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
         private const val ONSET_DECISION_BOUND_MS = 300L

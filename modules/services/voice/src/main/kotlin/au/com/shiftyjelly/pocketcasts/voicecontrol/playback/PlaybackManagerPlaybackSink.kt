@@ -51,12 +51,11 @@ class PlaybackManagerPlaybackSink @Inject constructor(
     // androidx.media — a dependency this module does not carry (FocusManager in :repositories uses it).
     // Migrating means adding that dependency; suppressing is the smaller change until then.
     @Suppress("DEPRECATION")
-    override suspend fun duck(): VoiceResponse = duckReporting(null)
+    override suspend fun duck(): VoiceResponse = duckMutex.withLock { duckInternal(null) }
 
     // the callback is a PARAMETER all the way down — no shared mutable slot.
     // Serialized by [duckMutex] because the focus request itself is not reentrant-safe, not to
     // guard a slot: every caller's facts travel inside its own call frame.
-    suspend fun duckReporting(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse = duckMutex.withLock { duckInternal(onOutcome) }
 
     // The effects the CURRENT duck actually made, tracked individually: an in-app volume cause
     // and/or an outstanding transient focus request. Both can be outstanding at once (a duck
@@ -104,6 +103,11 @@ class PlaybackManagerPlaybackSink @Inject constructor(
 
     private val duckMutex = kotlinx.coroutines.sync.Mutex()
 
+    companion object {
+        /** The auxiliary operation name for the answer hold, as reported on the outcome channel. */
+        const val AUXILIARY_HOLD = "answer_hold"
+    }
+
     /** Restore retires exactly the effects the duck actually made — volume, focus, or both. */
     @Suppress("DEPRECATION") // Same reason as duck(): see the note there.
     override suspend fun restore(): VoiceResponse = duckMutex.withLock { restoreInternal() }
@@ -132,9 +136,14 @@ class PlaybackManagerPlaybackSink @Inject constructor(
      * The turn's own hold pause. Identical to [pause] through the playback interface, so it declares
      * its ownership before the call: `VOICE_COMMANDS` is the interface, not the owner, and the user's
      * own pause arrives through the same one.
+     *
+     * It reports an AUXILIARY fact on the per-call channel, the way the duck did: the hold's pause is
+     * a real observation, but it is not the turn's action result, so the caller must still record the
+     * primary action as unobserved. An auxiliary fact never stands in for one.
      */
-    override suspend fun pauseAsHold(): VoiceResponse {
+    override suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)?): VoiceResponse {
         playbackManager.pauseSuspend(sourceView = SourceView.VOICE_COMMANDS, asVoiceHold = true)
+        onOutcome?.invoke(VoiceActionOutcome.AuxiliaryPerformed(AUXILIARY_HOLD))
         return VoiceResponse.Earcon(EarconId.SUCCESS)
     }
 

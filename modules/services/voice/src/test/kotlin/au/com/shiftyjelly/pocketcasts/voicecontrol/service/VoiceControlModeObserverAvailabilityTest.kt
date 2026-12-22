@@ -1170,7 +1170,7 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
             harness.scoPlatform.holdScoDown = true
-            awaitState(
+            settleUntil(
                 "acquisition started",
                 probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
             ) { harness.scoPlatform.scoStarts >= 1 }
@@ -1178,36 +1178,12 @@ class VoiceControlModeObserverAvailabilityTest {
             // The SCO state broadcast arrives first: the route reads Headset and the observer
             // starts the stream itself, before the acquisition has observed selection.
             harness.scoPlatform.deliverScoUpBroadcast()
-            // LOST-OR-LATE CLASSIFIER: if the budget expires, keep waiting on the WALL
-            // CLOCK (no virtual-time grants) well past it. Attaching later proves timing/starva-
-            // tion (test fix: generous budget); never attaching proves the observer DROPS the
-            // SCO-up trigger under contention (product fix with a red test).
-            try {
-                awaitState(
-                    "capture up mid-acquisition",
-                    probe = { "attach=${harness.hardware.attachCount} scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
-                ) { harness.hardware.attachCount >= 1 }
-            } catch (e: IllegalStateException) {
-                if (!e.message.orEmpty().contains("capture up mid-acquisition")) throw e
-                val deadline = System.currentTimeMillis() + 180_000
-                var attachedLate = false
-                while (System.currentTimeMillis() < deadline) {
-                    testScheduler.runCurrent()
-                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                    Thread.sleep(20)
-                    if (harness.hardware.attachCount >= 1) {
-                        attachedLate = true
-                        break
-                    }
-                }
-                error(
-                    if (attachedLate) {
-                        "CLASSIFIED: capture attaches LATE (starvation/timing, not a lost trigger)"
-                    } else {
-                        "CLASSIFIED: SCO-up trigger LOST -- observer never attached (product bug candidate)"
-                    },
-                )
-            }
+            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
+            // time can expire the wedge's timed guards behind the subject's real work.
+            settleUntil(
+                "capture up mid-acquisition",
+                probe = { "attach=${harness.hardware.attachCount} scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+            ) { harness.hardware.attachCount >= 1 }
 
             // Selection completes; the acquisition returns Acquired through the reuse path.
             harness.scoPlatform.bringScoUp()
@@ -1401,21 +1377,14 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
             harness.scoPlatform.holdScoDown = true
-            awaitState("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
+            settleUntil("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
                 harness.scoPlatform.scoStarts >= 1
             }
             // The SCO state broadcast arrives first: the route reads Headset and the observer starts
             // the stream itself, before the acquisition has observed selection. Held here.
             harness.scoPlatform.deliverScoUpBroadcast()
-            // NO VIRTUAL GRANTS ON THIS WAIT (the same hygiene the staging waits below use).
-            // awaitState here advances the shared scheduler while the SCO link is held down,
-            // and on a starved host that granted time outruns the subject's real work: the
-            // wait expired at its 60 s virtual budget with the capture still behind, which
-            // reads as a lost trigger and is not one (queue failure, #android:#56). The
-            // capture's attach needs no simulated time (proven: it lands with the clock
-            // untouched), so a wall-clock wait with the same probe is strictly safer: no
-            // timed guard in the wedge can be expired by granted time, and genuine
-            // starvation gets the full wall budget before this reads as a lost trigger.
+            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
+            // time can expire the wedge's timed guards behind the subject's real work.
             settleUntil("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }

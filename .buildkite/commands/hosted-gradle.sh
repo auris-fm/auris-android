@@ -41,8 +41,15 @@ set -euo pipefail
 # otherwise satisfy a step with the previous run's JUnit XML, which is the evidence the steps judge.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Daemon and Kotlin-daemon sizing is overridable per agent: command-line -D beats every
+# gradle.properties, and la-ci's 8 GB budget ("≈ 7 GB" worst case above) does not fit a
+# smaller VM. Overrides come from the step's plugin environment; unset means the la-ci
+# defaults below, so la-ci's behaviour is byte-identical.
+GRADLE_DAEMON_JVMARGS="${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}"
+KOTLIN_DAEMON_JVMARGS="${KOTLIN_DAEMON_JVMARGS:--Xmx1500m -XX:MaxMetaspaceSize=512m}"
+EXTRA_GRADLE_PROPS="${EXTRA_GRADLE_PROPS:-}"
 exec ./gradlew --no-daemon --build-cache --max-workers=2 \
   --init-script "$SCRIPT_DIR/hosted-mirror-init.gradle" \
   --init-script "$SCRIPT_DIR/hosted-tests-always-run-init.gradle" \
-  '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC' \
-  '-Pkotlin.daemon.jvmargs=-Xmx1500m -XX:MaxMetaspaceSize=512m' "$@"
+  "-Dorg.gradle.jvmargs=$GRADLE_DAEMON_JVMARGS" \
+  "-Pkotlin.daemon.jvmargs=$KOTLIN_DAEMON_JVMARGS" $EXTRA_GRADLE_PROPS "$@"

@@ -1407,7 +1407,16 @@ class VoiceControlModeObserverAvailabilityTest {
             // The SCO state broadcast arrives first: the route reads Headset and the observer starts
             // the stream itself, before the acquisition has observed selection. Held here.
             harness.scoPlatform.deliverScoUpBroadcast()
-            awaitState("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
+            // NO VIRTUAL GRANTS ON THIS WAIT (the same hygiene the staging waits below use).
+            // awaitState here advances the shared scheduler while the SCO link is held down,
+            // and on a starved host that granted time outruns the subject's real work: the
+            // wait expired at its 60 s virtual budget with the capture still behind, which
+            // reads as a lost trigger and is not one (queue failure, #android:#56). The
+            // capture's attach needs no simulated time (proven: it lands with the clock
+            // untouched), so a wall-clock wait with the same probe is strictly safer: no
+            // timed guard in the wedge can be expired by granted time, and genuine
+            // starvation gets the full wall budget before this reads as a lost trigger.
+            settleUntil("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the

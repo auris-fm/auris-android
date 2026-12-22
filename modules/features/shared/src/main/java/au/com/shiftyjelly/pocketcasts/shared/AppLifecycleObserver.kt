@@ -117,10 +117,6 @@ class AppLifecycleObserver(
     }
 
     private fun handleNewInstallOrUpgrade() {
-        // Analytics became opt-in, and the consent stored before this release is cleared
-        // where SettingsImpl builds the setting — before anything can read it, which is
-        // earlier than this runs.
-
         // Track app upgrade and install
         val previousVersionCode = settings.getMigratedVersionCode()
 

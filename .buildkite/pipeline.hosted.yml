@@ -108,6 +108,14 @@ steps:
       echo "DOCKER_HOST=$${DOCKER_HOST:-unset}"; docker context ls; docker images | head -5
       # Which daemon is this, and what does the tag hold BEFORE this build runs?
       docker image inspect auris-android-sdk:37-ndk27 --format 'BEFORE {{.Id}} {{.Architecture}}' 2>&1 || true
+      # Why did the last test step's Gradle daemon die? The daemon writes its own
+      # out-log under GRADLE_USER_HOME (bind-mounted at /gradle-home), and its tail
+      # distinguishes SIGKILL (OOM killer), a JVM crash, and a Rosetta fault -
+      # which dmesg in a step that runs BEFORE the tests cannot.
+      echo "=== gradle daemon logs"
+      ls -lt /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -3 || true
+      tail -50 "$(ls -t /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -1)" 2>/dev/null || echo "(no daemon log yet)"
+      ls /tmp/home/hs_err_pid*.log /app/hs_err_pid*.log 2>/dev/null || true
       ls -ld /Volumes/ORICO/bklinuxla/.colima/default /Users/bklinuxla/.colima/default 2>&1 || true
       # Both homes: probing one cannot show a second VM. The full path matters — the agent's
       # PATH may not include Homebrew, and a "command not found" eaten by `|| true` would

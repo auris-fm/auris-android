@@ -105,6 +105,8 @@ steps:
       # $$ escaping: Buildkite substitutes $var at pipeline upload, so a bare $home
       # arrived empty in build 775 and both colima probes ran against one home.
       echo "DOCKER_HOST=$${DOCKER_HOST:-unset}"; docker context ls; docker images | head -5
+      # Which daemon is this, and what does the tag hold BEFORE this build runs?
+      docker image inspect auris-android-sdk:37-ndk27 --format 'BEFORE {{.Id}} {{.Architecture}}' 2>&1 || true
       ls -ld /Volumes/ORICO/bklinuxla/.colima/default /Users/bklinuxla/.colima/default 2>&1 || true
       # Both homes: probing one cannot show a second VM. The full path matters — the agent's
       # PATH may not include Homebrew, and a "command not found" eaten by `|| true` would
@@ -123,6 +125,9 @@ steps:
       # timing is meant to capture, not a difference to hide.
       docker pull --platform linux/amd64 ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
       docker build --platform linux/amd64 --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+      # What the tag holds AFTER this build: if this prints amd64 but the test step still
+      # cannot find the tag, the two steps are talking to different daemons.
+      docker image inspect auris-android-sdk:37-ndk27 --format 'AFTER {{.Id}} {{.Architecture}}'
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
@@ -148,8 +153,12 @@ steps:
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
           volumes:
-            - "/home/buildkite/.gradle-cache:/gradle-home"
-            - "/home/buildkite/.m2-cache:/m2"
+            # This canary agent's host is macOS (bklinuxla); the la-ci paths
+            # (/home/buildkite/...) do not exist here and a missing bind source
+            # is a hard docker run error. Both of these exist on the host and
+            # sit inside a colima mount.
+            - "/Volumes/ORICO/bklinuxla/gradle-home:/gradle-home"
+            - "/Volumes/ORICO/bklinuxla/m2-seed/repository:/m2"
     agents:
       queue: linux-la-canary
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the

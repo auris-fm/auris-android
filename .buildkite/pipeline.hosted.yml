@@ -158,7 +158,7 @@ steps:
             # is a hard docker run error. Both of these exist on the host and
             # sit inside a colima mount.
             - "/Volumes/ORICO/bklinuxla/gradle-home:/gradle-home"
-            - "/Volumes/ORICO/bklinuxla/m2-seed/repository:/m2"
+            - "/Volumes/ORICO/bklinuxla/m2-seed:/m2"
     agents:
       queue: linux-la-canary
     # BK 475's warm run was 5m17s; cold it also seeds every android-all jar and compiles the

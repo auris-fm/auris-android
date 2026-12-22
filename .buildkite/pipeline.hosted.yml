@@ -102,16 +102,18 @@ steps:
       # report Rosetta: its /proc/sys/fs/binfmt_misc is not the VM's, so reading the flag
       # inside one says nothing either way (an earlier version of this step did exactly
       # that and reported NO_ROSETTA on a VM that may well have had it).
-      echo "DOCKER_HOST=${DOCKER_HOST:-unset}"; docker context ls; docker images | head -5
+      # $$ escaping: Buildkite substitutes $var at pipeline upload, so a bare $home
+      # arrived empty in build 775 and both colima probes ran against one home.
+      echo "DOCKER_HOST=$${DOCKER_HOST:-unset}"; docker context ls; docker images | head -5
       ls -ld /Volumes/ORICO/bklinuxla/.colima/default /Users/bklinuxla/.colima/default 2>&1 || true
       # Both homes: probing one cannot show a second VM. The full path matters — the agent's
       # PATH may not include Homebrew, and a "command not found" eaten by `|| true` would
       # read as "no VM here".
       for home in /Volumes/ORICO/bklinuxla/.colima /Users/bklinuxla/.colima; do
-        echo "=== COLIMA_HOME=$home"
-        env COLIMA_HOME="$home" /opt/homebrew/bin/colima status 2>&1 || true
-        env COLIMA_HOME="$home" /opt/homebrew/bin/colima ssh -- ls /proc/sys/fs/binfmt_misc/ 2>&1 || true
-        env COLIMA_HOME="$home" /opt/homebrew/bin/colima ssh -- cat /proc/sys/fs/binfmt_misc/rosetta 2>&1 || true
+        echo "=== COLIMA_HOME=$$home"
+        env COLIMA_HOME="$$home" /opt/homebrew/bin/colima status 2>&1 || true
+        env COLIMA_HOME="$$home" /opt/homebrew/bin/colima ssh -- ls /proc/sys/fs/binfmt_misc/ 2>&1 || true
+        env COLIMA_HOME="$$home" /opt/homebrew/bin/colima ssh -- cat /proc/sys/fs/binfmt_misc/rosetta 2>&1 || true
       done
       # The one thing a container CAN prove: whether amd64 binaries run here at all.
       docker run --rm --platform linux/amd64 alpine uname -m | grep -qx x86_64

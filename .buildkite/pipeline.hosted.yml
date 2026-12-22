@@ -124,10 +124,16 @@ steps:
       # work. Pinning amd64 makes Colima run it under emulation — which is the cost the
       # timing is meant to capture, not a difference to hide.
       docker pull --platform linux/amd64 ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
-      docker build --platform linux/amd64 --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
-      # What the tag holds AFTER this build: if this prints amd64 but the test step still
-      # cannot find the tag, the two steps are talking to different daemons.
-      docker image inspect auris-android-sdk:37-ndk27 --format 'AFTER {{.Id}} {{.Architecture}}'
+      # BuildKit honours --platform against a multi-arch index; the legacy builder
+      # resolves FROM to whatever architecture the local store already holds for the
+      # reference, which on this arm host produced an arm64 image tagged as ours (779).
+      DOCKER_BUILDKIT=1 docker build --platform linux/amd64 --pull -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+      # Guard: a wrong-architecture image must not reach the test step. The test step's
+      # docker run is pinned to linux/amd64 and will try to pull (and fail) rather than
+      # reuse an arm64 image under this tag.
+      arch="$(docker image inspect auris-android-sdk:37-ndk27 --format '{{.Architecture}}')"
+      echo "AFTER $(docker image inspect auris-android-sdk:37-ndk27 --format '{{.Id}}') $arch"
+      [ "$$arch" = "amd64" ] || { echo "IMAGE_NOT_AMD64: built $arch"; exit 1; }
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests

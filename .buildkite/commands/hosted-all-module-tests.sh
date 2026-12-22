@@ -46,7 +46,9 @@ grep -iE "android-all|robolectric.*\.m2" all-module-test-output.log | head -20 |
 # VM memory samples while the tests run: a container's `free` reads the VM's
 # /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
 # The after-tests witness step uploads the file.
-while :; do date +%T; free -m | sed -n 2p; sleep 10; done > vm-mem.log &
+# /gradle-home is the bind mount to the host gradle-home, so the log survives
+# the container dying and the after-tests witness step can read it on the host.
+while :; do date +%T; free -m | sed -n 2p; sleep 10; done > /gradle-home/vm-mem.log &
 VM_SAMPLER_PID=$!
 trap 'kill $VM_SAMPLER_PID 2>/dev/null' EXIT
 

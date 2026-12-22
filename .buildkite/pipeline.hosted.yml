@@ -159,11 +159,11 @@ steps:
             - "GRADLE_USER_HOME=/gradle-home"
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
-            # Canary VM budget (5 GB): daemon 2560m + 768m metaspace, Kotlin compiled
-            # in-process (no separate daemon), 2 test forks x 512m ~= 4.3 GB worst case,
-            # under the VM cap. la-ci runs the same script with its own defaults.
-            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=768m -XX:+UseG1GC"
-            - "KOTLIN_DAEMON_JVMARGS="
+            # Canary VM budget (5 GB): daemon 2560m + 512m metaspace, Kotlin compiled
+            # in-process (the kotlin.daemon.jvmargs default is unused there), 2 test
+            # forks x 512m ~= 4.0 GB worst case, under the VM cap. la-ci runs the same
+            # script with its own defaults.
+            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC"
             - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=in-process"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths

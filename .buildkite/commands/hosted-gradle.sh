@@ -44,7 +44,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Daemon and Kotlin-daemon sizing is overridable per agent: command-line -D beats every
 # gradle.properties, and la-ci's 8 GB budget ("≈ 7 GB" worst case above) does not fit a
 # smaller VM. Overrides come from the step's plugin environment; unset means the la-ci
-# defaults below, so la-ci's behaviour is byte-identical.
+# defaults below, so la-ci's behaviour is byte-identical. EXTRA_GRADLE_PROPS also
+# overrides: space-separated extra -P/-D flags, deliberately unquoted so the shell
+# splits them into separate arguments.
 GRADLE_DAEMON_JVMARGS="${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}"
 KOTLIN_DAEMON_JVMARGS="${KOTLIN_DAEMON_JVMARGS:--Xmx1500m -XX:MaxMetaspaceSize=512m}"
 EXTRA_GRADLE_PROPS="${EXTRA_GRADLE_PROPS:-}"

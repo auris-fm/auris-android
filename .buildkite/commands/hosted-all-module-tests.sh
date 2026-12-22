@@ -43,6 +43,13 @@ find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null
 echo "--- resolver lines from the test log ---"
 grep -iE "android-all|robolectric.*\.m2" all-module-test-output.log | head -20 || true
 
+# VM memory samples while the tests run: a container's `free` reads the VM's
+# /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
+# The after-tests witness step uploads the file.
+while :; do date +%T; free -m | sed -n 2p; sleep 10; done > vm-mem.log &
+VM_SAMPLER_PID=$!
+trap 'kill $VM_SAMPLER_PID 2>/dev/null' EXIT
+
 # Green is not evidence: a task can execute and run nothing. The JUnit XML is. Voice is excluded
 # from this step, so it is excluded from the count too; the voice step asserts its own.
 bash .buildkite/commands/assert-tests-ran.sh . "the all-module unit tests" --exclude /modules/services/voice \

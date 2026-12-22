@@ -108,14 +108,6 @@ steps:
       echo "DOCKER_HOST=$${DOCKER_HOST:-unset}"; docker context ls; docker images | head -5
       # Which daemon is this, and what does the tag hold BEFORE this build runs?
       docker image inspect auris-android-sdk:37-ndk27 --format 'BEFORE {{.Id}} {{.Architecture}}' 2>&1 || true
-      # Why did the last test step's Gradle daemon die? The daemon writes its own
-      # out-log under GRADLE_USER_HOME (bind-mounted at /gradle-home), and its tail
-      # distinguishes SIGKILL (OOM killer), a JVM crash, and a Rosetta fault -
-      # which dmesg in a step that runs BEFORE the tests cannot.
-      echo "=== gradle daemon logs"
-      ls -lt /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -3 || true
-      tail -50 "$(ls -t /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -1)" 2>/dev/null || echo "(no daemon log yet)"
-      ls /tmp/home/hs_err_pid*.log /app/hs_err_pid*.log 2>/dev/null || true
       ls -ld /Volumes/ORICO/bklinuxla/.colima/default /Users/bklinuxla/.colima/default 2>&1 || true
       # Both homes: probing one cannot show a second VM. The full path matters — the agent's
       # PATH may not include Homebrew, and a "command not found" eaten by `|| true` would
@@ -186,6 +178,31 @@ steps:
     # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
     # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
     timeout_in_minutes: 180
+
+  - label: "witness: why did the test daemon die"
+    key: test-witness
+    depends_on: all-module-tests
+    allow_dependency_failure: true
+    # Runs after the tests (win or lose), in a container on the same queue: the daemon's
+    # own out-log distinguishes an OOM SIGKILL, a JVM crash, and a Rosetta fault, which a
+    # dmesg read in a step that ran BEFORE the tests cannot. The memory sampler's log
+    # (vm-mem.log, written inside the test container's /app) is uploaded from here because
+    # a hard-killed step can still upload from a later one.
+    command: |
+      echo "=== gradle daemon logs"
+      ls -lt /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -3 || true
+      tail -50 "$(ls -t /gradle-home/daemon/*/daemon-*.out.log 2>/dev/null | head -1)" 2>/dev/null || echo "(no daemon log)"
+      echo "=== hs_err files"
+      ls /app/hs_err_pid*.log /tmp/home/hs_err_pid*.log 2>/dev/null || echo "(none)"
+      echo "=== dmesg (if the container may read it)"
+      dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -20 || echo "(dmesg unavailable)"
+      echo "=== VM memory samples"
+      cat /app/vm-mem.log 2>/dev/null || echo "(no vm-mem.log)"
+      env COLIMA_HOME=/Volumes/ORICO/bklinuxla/.colima /opt/homebrew/bin/colima ssh -- sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -20 || true
+    artifact_paths:
+      - "vm-mem.log"
+    agents:
+      queue: linux-la-canary
     artifact_paths:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"

@@ -41,7 +41,6 @@ import au.com.shiftyjelly.pocketcasts.models.converter.UserEpisodeServerStatusCo
 import au.com.shiftyjelly.pocketcasts.models.db.dao.AlternateEnclosureDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.BlazeAdDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.BookmarkDao
-import au.com.shiftyjelly.pocketcasts.models.db.dao.BumpStatsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.ChapterDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.EndOfYearDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.EpisodeChatDao
@@ -61,7 +60,6 @@ import au.com.shiftyjelly.pocketcasts.models.db.dao.UpNextHistoryDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserCategoryVisitsDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserEpisodeDao
 import au.com.shiftyjelly.pocketcasts.models.db.dao.UserNotificationsDao
-import au.com.shiftyjelly.pocketcasts.models.entity.AnonymousBumpStat
 import au.com.shiftyjelly.pocketcasts.models.entity.BlazeAd
 import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.models.entity.ChapterIndices
@@ -95,7 +93,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 @Database(
     entities = [
-        AnonymousBumpStat::class,
         Bookmark::class,
         PodcastEpisode::class,
         Folder::class,
@@ -121,7 +118,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
         EpisodeChatMessage::class,
         EpisodeAlternateEnclosure::class,
     ],
-    version = 140,
+    version = 141,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 81, to = 82, spec = AppDatabase.Companion.DeleteSilenceRemovedMigration::class),
@@ -131,7 +128,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
     ],
 )
 @TypeConverters(
-    AnonymousBumpStat.CustomEventPropsTypeConverter::class,
     BundlePaidTypeConverter::class,
     DateTypeConverter::class,
     SafeDateTypeConverter::class,
@@ -165,7 +161,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userEpisodeDao(): UserEpisodeDao
     abstract fun folderDao(): FolderDao
     abstract fun suggestedFoldersDao(): SuggestedFoldersDao
-    abstract fun bumpStatsDao(): BumpStatsDao
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun podcastRatingsDao(): PodcastRatingsDao
     abstract fun bookmarkDao(): BookmarkDao
@@ -1542,6 +1537,11 @@ abstract class AppDatabase : RoomDatabase() {
             database.execSQL("ALTER TABLE `episode_chat_messages` ADD COLUMN `rating` TEXT")
         }
 
+        val MIGRATION_140_141 = addMigration(140, 141) { database ->
+            // Bump stats are no longer uploaded, so the queue that fed them is gone.
+            database.execSQL("DROP TABLE IF EXISTS `bump_stats`")
+        }
+
         fun addMigrations(databaseBuilder: Builder<AppDatabase>, context: Context) {
             databaseBuilder.addMigrations(
                 addMigration(1, 2) { },
@@ -1971,6 +1971,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_137_138,
                 MIGRATION_138_139,
                 MIGRATION_139_140,
+                MIGRATION_140_141,
             )
         }
 

@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.content.Context
 import androidx.core.os.ConfigurationCompat
-import au.com.shiftyjelly.pocketcasts.models.entity.AnonymousBumpStat
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocation
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocationMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodePlayingStatus
@@ -13,7 +12,6 @@ import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortType
 import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortTypeMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.adapters.ExecutorEnqueueAdapterFactory
@@ -23,7 +21,6 @@ import au.com.shiftyjelly.pocketcasts.servers.addInterceptors
 import au.com.shiftyjelly.pocketcasts.servers.analytics.AnalyticsLiveService
 import au.com.shiftyjelly.pocketcasts.servers.analytics.EventProperties
 import au.com.shiftyjelly.pocketcasts.servers.analytics.EventPropertiesJsonAdapter
-import au.com.shiftyjelly.pocketcasts.servers.bumpstats.WpComService
 import au.com.shiftyjelly.pocketcasts.servers.cdn.StaticService
 import au.com.shiftyjelly.pocketcasts.servers.list.ListDownloadService
 import au.com.shiftyjelly.pocketcasts.servers.list.ListUploadService
@@ -110,7 +107,6 @@ class NetworkModule {
             .add(MediaKind::class.java, MediaKindMoshiAdapter().nullSafe())
             .add(AutoCompleteResult.jsonAdapter)
             .add(CombinedResult.jsonAdapter)
-            .add(AnonymousBumpStat.Adapter)
             .add(LoginIdentity.Adapter)
             .add(ListTypeMoshiAdapter())
             .add(DisplayStyleMoshiAdapter())
@@ -255,19 +251,6 @@ class NetworkModule {
     ): Retrofit {
         return builder
             .baseUrl(gatewayUrlProvider.serverApiUrl())
-            .callFactory { request -> httpClient.get().newCall(request) }
-            .build()
-    }
-
-    @Provides
-    @WpComServiceRetrofit
-    @Singleton
-    fun provideWpComApiRetrofit(
-        builder: Retrofit.Builder,
-        @Cached httpClient: Lazy<OkHttpClient>,
-    ): Retrofit {
-        return builder
-            .baseUrl(Settings.WP_COM_API_URL)
             .callFactory { request -> httpClient.get().newCall(request) }
             .build()
     }
@@ -449,10 +432,6 @@ class NetworkModule {
 
     @Provides
     @Singleton
-    fun provideWpComService(@WpComServiceRetrofit retrofit: Retrofit): WpComService = retrofit.create()
-
-    @Provides
-    @Singleton
     fun provideSyncService(@SyncServiceRetrofit retrofit: Retrofit): SyncService = retrofit.create()
 
     @Provides
@@ -520,10 +499,6 @@ annotation class Artwork
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class SyncServiceRetrofit
-
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class WpComServiceRetrofit
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)

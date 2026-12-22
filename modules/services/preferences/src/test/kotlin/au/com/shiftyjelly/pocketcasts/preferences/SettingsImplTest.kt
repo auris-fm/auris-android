@@ -32,23 +32,75 @@ class SettingsImplTest {
         )
     }
 
-    private val settings = SettingsImpl(
+    private val moshi = Moshi.Builder()
+        .add(
+            Instant::class.java,
+            object : JsonAdapter<Instant>() {
+                override fun fromJson(reader: JsonReader): Instant = Instant.parse(reader.nextString())
+                override fun toJson(writer: JsonWriter, value: Instant?) {
+                    writer.value(value?.toString())
+                }
+            },
+        )
+        .build()
+
+    private val settings = buildSettings()
+
+    private fun buildSettings() = SettingsImpl(
         sharedPreferences = publicPrefs,
         privatePreferences = privatePrefs,
         context = RuntimeEnvironment.getApplication(),
         firebaseRemoteConfig = mock<FirebaseRemoteConfig>(),
-        moshi = Moshi.Builder()
-            .add(
-                Instant::class.java,
-                object : JsonAdapter<Instant>() {
-                    override fun fromJson(reader: JsonReader): Instant = Instant.parse(reader.nextString())
-                    override fun toJson(writer: JsonWriter, value: Instant?) {
-                        writer.value(value?.toString())
-                    }
-                },
-            )
-            .build(),
+        moshi = moshi,
     )
+
+    @Test
+    fun `analytics is off until the user turns it on`() {
+        assertFalse(
+            "the policy promises analytics only when the user turns it on, so a fresh install must not send events",
+            settings.collectAnalytics.value,
+        )
+    }
+
+    @Test
+    fun `the reset happens once, so a later choice survives`() {
+        // The reset already ran for this install; a rebuild must not clear a choice made after it.
+        publicPrefs.edit()
+            .putBoolean("SendUsageStatsKey", true)
+            .putBoolean("AnalyticsConsentResetToOff", true)
+            .commit()
+
+        assertTrue(
+            "after the one-time reset, the user's own choice must be respected",
+            buildSettings().collectAnalytics.value,
+        )
+    }
+
+    @Test
+    fun `a stored consent from the old policy is never read back as on`() {
+        // The upgrade case, and the one that matters for privacy: the old release stored
+        // on-by-default consent, and the app is built with that value already in storage.
+        // Every reader — the settings screen, the analytics tracker — takes the value from
+        // the built setting, so the stored true must be gone by the time anyone can read it.
+        // The prefs are shared across tests in this class, and the reset flag is set by the
+        // class-level instance. A real upgrade has neither the flag nor a cleared value.
+        publicPrefs.edit()
+            .putBoolean("SendUsageStatsKey", true)
+            .remove("SendUsageStatsKeyModifiedAt")
+            .remove("AnalyticsConsentResetToOff")
+            .commit()
+
+        val upgraded = buildSettings()
+
+        assertFalse(
+            "a value stored under the old policy must not be readable as consent",
+            upgraded.collectAnalytics.value,
+        )
+        assertTrue(
+            "the upgrade must consume the one-time reset, so it does not run again",
+            publicPrefs.getBoolean("AnalyticsConsentResetToOff", false),
+        )
+    }
 
     @Test
     fun `clearUserPreferences removes user keys from both preferences`() {

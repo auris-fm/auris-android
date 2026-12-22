@@ -98,6 +98,7 @@ steps:
     timeout_in_minutes: 60
     command: |
       docker info
+      docker buildx version
       # Diagnose the Docker/VM arrangement before anything expensive. A container cannot
       # report Rosetta: its /proc/sys/fs/binfmt_misc is not the VM's, so reading the flag
       # inside one says nothing either way (an earlier version of this step did exactly
@@ -132,8 +133,8 @@ steps:
       # docker run is pinned to linux/amd64 and will try to pull (and fail) rather than
       # reuse an arm64 image under this tag.
       arch="$(docker image inspect auris-android-sdk:37-ndk27 --format '{{.Architecture}}')"
-      echo "AFTER $(docker image inspect auris-android-sdk:37-ndk27 --format '{{.Id}}') $arch"
-      [ "$$arch" = "amd64" ] || { echo "IMAGE_NOT_AMD64: built $arch"; exit 1; }
+      echo "AFTER $(docker image inspect auris-android-sdk:37-ndk27 --format '{{.Id}}') $$arch"
+      [ "$$arch" = "amd64" ] || { echo "IMAGE_NOT_AMD64: built $$arch"; exit 1; }
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests

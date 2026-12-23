@@ -189,7 +189,11 @@ steps:
             # --no-parallel so two modules' test tasks never share the VM at once
             # (the init script's cap is per task; workers=2 would allow two test JVMs
             # next to the 2g build daemon).
-            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=daemon --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
+            # useFallbackStrategy=false: if the Kotlin daemon fails to start (a bad JVM
+            # flag), KGP silently falls back to compiling INSIDE the build JVM — that
+            # recreates 824 and dies ~22 min later looking like a memory result. Off, a
+            # bad flag fails in the first minutes.
+            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=daemon -Pkotlin.daemon.useFallbackStrategy=false --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths
             # (/home/buildkite/...) do not exist here and a missing bind source

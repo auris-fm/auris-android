@@ -48,6 +48,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.EarlyWakeScore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeTranscriptTrimmer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController
+import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
@@ -128,6 +130,14 @@ class VoiceAsrEngine @Inject constructor(
      * that segment is then discarded whatever the identification said at segment start.
      */
     private val captureInputDeviceId: CaptureInputDeviceId? = null,
+    /**
+     * The same-speaker check during grace (recognition-pipeline spec). Null disables it:
+     * the DI graph supplies one in DEBUG builds only (SpeakerCheckFlag), so a release
+     * build runs the null path and no shipped behaviour changes. When supplied, the
+     * engine starts its consumer, feeds it wake and follow-up events in production
+     * order, and holds routing until the decision (deadline: ASR completion).
+     */
+    private val speakerCheck: SpeakerCheckController? = null,
     /**
      * The current route's reported output latency in ms (the barge-in onset gate anchors its
      * delay search on it, re-reading on every route change). Null when the route reports none.
@@ -408,6 +418,21 @@ class VoiceAsrEngine @Inject constructor(
 
         val attached = CompletableDeferred<Boolean>()
         lateinit var started: Job
+        // The check's consumer rides the engine scope, so it lives and dies with listening.
+        // The engine only feeds it events in production order; its collaborators arrive on the
+        // constructor from the composition that supplies it (the model-download slice lands them).
+        // The DROP is driven by the window's close transition itself, not by a later
+        // submission comparing generations: a successor command or a re-wake advances the
+        // generation without closing anything (a re-wake replaces the reference by its own
+        // rule), and a window that closes with nobody speaking again must still drop the
+        // reference NOW — an embedding, or seconds of pending raw audio, must not outlive
+        // the window. The close event carries the signal's close epoch; the controller
+        // ignores a stale close that arrives after a newer reference, so the delivery
+        // order of a close racing a wake cannot wipe the new window's reference.
+        speakerCheck?.let { check ->
+            check.start(scope)
+            gracePeriodSignal.onWindowClosed = { closeEpoch -> check.submitGraceEnded(closeEpoch) }
+        }
         started = scope.launch {
             Timber.i("[VoicePipeline] start route=%s bluetoothCandidate=%b", audioRoute, audioRoute is AudioRoute.BluetoothA2dpOnly)
             // Prepare the backend on every start. Not because a pause releases it — stop()
@@ -1041,6 +1066,13 @@ class VoiceAsrEngine @Inject constructor(
         val speechEndSample: Int = 0,
         val sampleRateHz: Int = 16000,
         /**
+         * THIS utterance's own same-speaker check, submitted when the request was built
+         * and read at its own gate (ASR completion — the check's deadline). Null when no
+         * controller exists or the utterance is wake-positive. Carried on the request so
+         * a newer capture's check can never be read for this one.
+         */
+        val speakerCheckAnswer: CompletableDeferred<SpeakerCheckReference.Outcome>? = null,
+        /**
          * MINTED AT CAPTURE ADMISSION: the shared utterance identity for this
          * logical turn. Created when the segment is admitted for transcription,
          * before ASR/trim/translation/routing, so every diagnostic and log from
@@ -1147,6 +1179,22 @@ class VoiceAsrEngine @Inject constructor(
      * is opened later, at the moment the verdict turns positive.
      */
     private var wakePositiveForCurrentUtterance: Boolean = false
+
+    /**
+     * SPEECH seconds: the VAD's own speech span (onset sample to last speech sample),
+     * not the retained segment, whose pre-roll and hangover pad it — the contract's
+     * 1.2 s rule is about speech. Falls back to the frames' total length only when the
+     * VAD did not report the span ([VoiceSegmenterResult.SpeechEnded.speechEndSample]
+     * defaults to 0 for segmenters that do not report it, read as unknown).
+     */
+    private fun VoiceSegmenterResult.SpeechEnded.speechSeconds(): Float {
+        val rate = frames.firstOrNull()?.sampleRateHz ?: 16_000
+        if (rate <= 0) return 0f
+        if (speechEndSample > 0 && speechEndSample > speechOnsetSample) {
+            return (speechEndSample - speechOnsetSample) / rate.toFloat()
+        }
+        return frames.sumOf { it.samples.size } / rate.toFloat()
+    }
 
     /** The wake result scored from the in-progress utterance, or null before the cutoff was reached. */
     private var earlyWakeResult: WakeWordResult? = null
@@ -1320,6 +1368,14 @@ class VoiceAsrEngine @Inject constructor(
             // case outside grace), this is the moment the connection may be opened.
             wakePositiveForCurrentUtterance = true
             openEarlyConnectionIfAddressed()
+            // The opener's (or re-opener's) complete segment, submitted in collector order:
+            // the FIFO sees every wake before any follow-up that came after it. The close
+            // epoch stamps which close the reference is created under.
+            speakerCheck?.submitWake(
+                closeEpoch = gracePeriodSignal.closeEpoch(),
+                speechSeconds = segment.speechSeconds(),
+                audio = floatSamples,
+            )
             val addressed = TranscribeRequest(
                 capture = capture,
                 captureIdentity = openCaptureIdentity,
@@ -1341,6 +1397,14 @@ class VoiceAsrEngine @Inject constructor(
         return when (mode) {
             ListeningMode.Continuous -> {
                 Timber.i("[VoicePipeline] wake %s → ASR (grace/continuous)", wakeCmp)
+                // A grace follow-up: submitted before ASR, awaited after it (the check's
+                // deadline). The deferred rides THE REQUEST ITSELF, so each utterance reads
+                // its own decision at its own gate — a newer capture's submission can never
+                // overwrite it, and there is no slot or seq matching to defend.
+                val speakerCheckAnswer = speakerCheck?.submitFollowUp(
+                    speechSeconds = segment.speechSeconds(),
+                    audio = floatSamples,
+                )
                 TranscribeRequest(
                     capture = capture,
                     captureIdentity = openCaptureIdentity,
@@ -1349,6 +1413,7 @@ class VoiceAsrEngine @Inject constructor(
                     samples = floatSamples,
                     wakePositive = false,
                     admittedId = inFlightUtteranceId ?: java.util.UUID.randomUUID().toString(),
+                    speakerCheckAnswer = speakerCheckAnswer,
                 )
             }
 
@@ -1411,17 +1476,20 @@ class VoiceAsrEngine @Inject constructor(
         val handoverOfThisCapture = holdOwner?.isRetained(request.captureSeqAtStart) ?: false
         var dispatched = false
         var cancelled = false
+        // A different-speaker drop is the ONLY close that must not re-arm the grace timer
+        // (the utterance never extended the window); the body reports it through this flag.
+        var droppedBySpeakerCheck = false
         // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
         // set at admission, cleared when the segment settles, so later lines are unattributed.
         VoiceTurnRequestId.current = request.admittedId
         try {
-            transcribeSegmentBody(segment, request, timing) { dispatched = true }
+            transcribeSegmentBody(segment, request, timing, onSpeakerDrop = { droppedBySpeakerCheck = true }) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
         } finally {
             VoiceTurnRequestId.current = null
-            gracePeriodSignal.noteUtteranceSettled()
+            gracePeriodSignal.noteUtteranceSettled(resetTimer = !droppedBySpeakerCheck)
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)
             }
@@ -1437,6 +1505,7 @@ class VoiceAsrEngine @Inject constructor(
         segment: VoiceSegmenterResult.SpeechEnded,
         request: TranscribeRequest,
         timing: TurnTimingRecord,
+        onSpeakerDrop: () -> Unit,
         onDispatch: (toCloud: Boolean) -> Unit,
     ) {
         val b = backend ?: return
@@ -1468,7 +1537,6 @@ class VoiceAsrEngine @Inject constructor(
         // keep provenance and a replacement between SpeechStarted and here cannot misattribute.
         val invokedIdentity = verifiedLoadedIdentity(b)
         request.capture?.let { segmentObserver.noteAsrInvocation(it, invokedIdentity) }
-        // ASR
         val asrStartedAt = System.currentTimeMillis()
         val asrResult = try {
             b.transcribe(floatSamples, sampleRateHz)
@@ -1483,6 +1551,26 @@ class VoiceAsrEngine @Inject constructor(
             request.capture?.let { joinOutcome(CollectionOutcome.AsrFailed(it.captureId)) }
             Timber.w(t, "[VoicePipeline] asr provider failed")
             return
+        }
+        // THE SAME-SPEAKER GATE, read once at ASR COMPLETION — the check's deadline. This
+        // request carries its OWN check's deferred, so the read cannot see a newer
+        // capture's submission. THE DEADLINE RULE: a verdict already in is honoured; one
+        // that missed the deadline is skipped — routing NEVER waits on the check queue
+        // (the check still counted when it started, in the controller, before its
+        // embedding ran). A different speaker that was read returns before ANY routing:
+        // the words never reach a provider, and the caller skips the timer reset.
+        request.speakerCheckAnswer?.let { answer ->
+            if (answer.isCompleted) {
+                val outcome = answer.await()
+                if (outcome.decision == SpeakerCheckReference.Decision.Different) {
+                    speakerCheck?.let { check -> check.analytics.checkDropped() }
+                }
+                if (!outcome.proceeds) {
+                    Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing (score=%s)", outcome.score)
+                    onSpeakerDrop()
+                    return
+                }
+            }
         }
         timing.mark(TurnTimingRecord.Stage.AsrDone, TurnTimingRecord.clockNanos())
         val asrMs = System.currentTimeMillis() - asrStartedAt

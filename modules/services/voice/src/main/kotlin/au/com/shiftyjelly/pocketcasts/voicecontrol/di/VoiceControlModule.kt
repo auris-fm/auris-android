@@ -395,6 +395,22 @@ abstract class VoiceControlModule {
         fun provideEnumeratedDeviceTypes(): (() -> AndroidAudioRouteMonitor.EnumeratedDevices)? = null
 
         /**
+         * The same-speaker check during the follow-up window (recognition-pipeline.md,
+         * "Same-speaker check during grace"). DEBUG BUILDS ONLY: [SpeakerCheckFlag.enabled]
+         * is false in release, so a shipped app supplies null and the engine's null default
+         * is what runs — no check, no behaviour change. Without this binding Hilt would
+         * build a controller for every build (the class has a no-arg constructor), which
+         * would turn an unvalidated threshold loose in release.
+         */
+        @Provides
+        fun provideSpeakerCheck(): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
+            if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
+                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController()
+            } else {
+                null
+            }
+
+        /**
          * The live capture route, read from the capture stream's own device id. Provided rather than
          * defaulted because this is the observation PR124 requires: without it the monitor can only
          * see device availability, which is not the routing. Null while no capture stream is live,

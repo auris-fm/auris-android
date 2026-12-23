@@ -9,7 +9,6 @@ import kotlin.math.sqrt
  */
 class SpeakerVoiceMatch(
     private val source: Source,
-    private val threshold: Float,
     /** The current reference embedding, or null while none is set (the score is then undefined). */
     private val reference: () -> FloatArray?,
 ) {
@@ -28,6 +27,8 @@ class SpeakerVoiceMatch(
     suspend fun score(samples: FloatArray, sampleRateHz: Int): Float? {
         val ref = reference() ?: return null
         val candidate = source.embed(samples, sampleRateHz) ?: return null
+        // A dimension mismatch is not a low score but a broken model: no score, proceed.
+        if (ref.size != candidate.size) return null
         return cosine(ref, candidate)
     }
 

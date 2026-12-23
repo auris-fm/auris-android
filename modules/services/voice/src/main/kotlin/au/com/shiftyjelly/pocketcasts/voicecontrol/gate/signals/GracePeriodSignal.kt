@@ -212,11 +212,16 @@ class GracePeriodSignal @Inject constructor() {
      * Marks an utterance's recognition settled. If the window is still open with no holds and
      * no timer (the deferred-expiry case), a fresh timer is armed: recognition was the last
      * work the window had, and the follow-up window survives until it truly goes quiet.
+     *
+     * [resetTimer] false skips ONLY the re-arm: the in-flight accounting still settles, but the
+     * timer keeps its last reset. That is a different-speaker drop (same-speaker check): the
+     * utterance never extended the window, and grace ends at once if its earlier deadline
+     * passed while the utterance was being spoken.
      */
-    fun noteUtteranceSettled() {
+    fun noteUtteranceSettled(resetTimer: Boolean = true) {
         val rearm = synchronized(windowLock) {
             if (utterancesInFlight > 0) utterancesInFlight--
-            if (utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
+            if (resetTimer && utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
                 generation
             } else {
                 null

@@ -20,13 +20,15 @@ sealed interface SetupLaunch {
 
     companion object {
         /**
-         * Called when the flow is presented. One stored fact — the step it is on — records that
-         * this install has begun setup, so a kill before the first step change resumes instead of
-         * skipping.
+         * Called when the flow is presented: decides whether it opens ([decision]) and, when it
+         * does, records that this install has begun setup — the step it is on — so a kill before
+         * the first step change resumes instead of skipping. An install that does not open setup
+         * (an upgraded install, or a finished setup) writes nothing.
          */
-        fun onPresent(settings: Settings): SetupLaunch {
-            SetupFlowModel(settings).recordStarted()
-            return decision(settings, firstRunRequested = false)
+        fun onPresent(settings: Settings, firstRunRequested: Boolean): SetupLaunch {
+            val launch = decision(settings, firstRunRequested)
+            if (launch != None) SetupFlowModel(settings).recordStarted()
+            return launch
         }
 
         fun decision(settings: Settings, firstRunRequested: Boolean): SetupLaunch {

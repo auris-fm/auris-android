@@ -47,7 +47,14 @@ class SetupLaunchTest {
 
     @Test
     fun `presenting the flow records that setup began`() {
-        assertEquals(SetupLaunch.Resume(SetupStep.Headset), SetupLaunch.onPresent(settings()))
+        assertEquals(SetupLaunch.FirstRun, SetupLaunch.onPresent(settings(), firstRunRequested = true))
         assertEquals(SetupLaunch.Resume(SetupStep.Headset), SetupLaunch.decision(settings(), firstRunRequested = false))
+    }
+
+    @Test
+    fun `presenting is not recorded for an upgraded install that never started setup`() {
+        assertEquals(SetupLaunch.None, SetupLaunch.onPresent(settings(), firstRunRequested = false))
+        assertEquals(SetupLaunch.None, SetupLaunch.decision(settings(), firstRunRequested = false))
+        assertEquals(false, SetupFlowModel(settings()).hasStarted)
     }
 }

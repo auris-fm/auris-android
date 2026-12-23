@@ -212,11 +212,16 @@ class GracePeriodSignal @Inject constructor() {
      * Marks an utterance's recognition settled. If the window is still open with no holds and
      * no timer (the deferred-expiry case), a fresh timer is armed: recognition was the last
      * work the window had, and the follow-up window survives until it truly goes quiet.
+     *
+     * [resetTimer] false skips ONLY the re-arm: the in-flight accounting still settles, but the
+     * timer keeps its last reset. That is a different-speaker drop (same-speaker check): the
+     * utterance never extended the window, and grace ends at once if its earlier deadline
+     * passed while the utterance was being spoken.
      */
-    fun noteUtteranceSettled() {
+    fun noteUtteranceSettled(resetTimer: Boolean = true) {
         val rearm = synchronized(windowLock) {
             if (utterancesInFlight > 0) utterancesInFlight--
-            if (utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
+            if (resetTimer && utterancesInFlight == 0 && _isActive.value && cloudTurns.isEmpty() && timerJob == null) {
                 generation
             } else {
                 null
@@ -568,7 +573,9 @@ class GracePeriodSignal @Inject constructor() {
         }
         // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
         // deadlock against a component that calls back in.
+        val closedEpoch = bumpCloseEpochLocked()
         onWindowEnded?.invoke(ended)
+        onWindowClosed?.invoke(closedEpoch)
     }
 
     /**
@@ -578,6 +585,30 @@ class GracePeriodSignal @Inject constructor() {
      * is about the window rather than about why it closed.
      */
     var onWindowEnded: ((generation: Long) -> Unit)? = null
+
+    /**
+     * Told WHEN a close happens, with the close's epoch: the timeout expiry and every
+     * privacy close. NOT a successor open — [onCommandRecognized] advancing to a
+     * successor and a re-wake are not closes (a re-wake replaces the reference by its
+     * own rule). This is the same-speaker check's drop signal: the reference and the
+     * pending audio must die with the window, even if nobody speaks again, and the
+     * epoch lets the consumer ignore a stale close that arrives after a newer
+     * reference was established.
+     */
+    var onWindowClosed: ((closeEpoch: Long) -> Unit)? = null
+
+    /**
+     * How many closes have happened. Incremented by every close (timeout expiry, privacy
+     * close) under the window monitor, never by a successor open. The same-speaker check
+     * stamps its reference with the epoch it was created under and drops on a close
+     * whose epoch is not older than the reference's; a late event for an older close
+     * cannot wipe a newer reference.
+     */
+    private val closeEpochCounter = java.util.concurrent.atomic.AtomicLong(0)
+
+    fun closeEpoch(): Long = closeEpochCounter.get()
+
+    private fun bumpCloseEpochLocked(): Long = closeEpochCounter.incrementAndGet()
 
     /** Called when audio route changes — immediately ends grace period. */
     fun onAudioRouteChanged(source: Source = Source.Route) = closeByPrivacy(Reason.RouteChanged, source)
@@ -628,6 +659,10 @@ class GracePeriodSignal @Inject constructor() {
             _isActive.value = false
             generation
         } ?: return
+        val closedEpoch = bumpCloseEpochLocked()
+        // DELIVERED OUTSIDE the monitor: a callback running other components' code inside the lock could
+        // deadlock against a component that calls back in.
         onWindowEnded?.invoke(ended)
+        onWindowClosed?.invoke(closedEpoch)
     }
 }

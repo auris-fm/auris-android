@@ -37,6 +37,11 @@ end
 # forgotten by this suite.
 controls = Dir[File.join(ROOT, '.buildkite/scripts/*.test.sh')] +
            Dir[File.join(ROOT, '.buildkite/scripts/*.test.rb')]
+# Command controls guard the PR pipeline, not the release upload: they must run on PRs
+# (checked below) but the release-gating pair does not apply to them. Discovering them
+# here means a NEW command control cannot be added without the PR-run assertion.
+command_controls = Dir[File.join(ROOT, '.buildkite/commands/*.test.sh')]
+check('found command control scripts to gate on') { command_controls.size >= 1 }
 check('found control scripts to gate on') { controls.size >= 5 }
 
 # Which job runs each control, in each workflow.
@@ -44,6 +49,15 @@ runner_of = lambda do |wf, script|
   wf.fetch('jobs').select do |_name, job|
     Array(job['steps']).any? { |s| s['run'].to_s.include?(script) }
   end.keys
+end
+
+# Command controls: they must run on PRs (the workflow above), which is the whole
+# assertion -- their subject is the PR pipeline, not the release upload.
+command_controls.sort.each do |path|
+  rel = path.sub("#{ROOT}/", '')
+  name = File.basename(rel)
+  pr_jobs = runner_of.call(pr, rel)
+  check("#{name} runs on pull requests") { !pr_jobs.empty? }
 end
 
 controls.sort.each do |path|

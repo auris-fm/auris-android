@@ -32,6 +32,9 @@ set +e
 # Marks the start of this step's Gradle run: only test reports newer than this count as
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
+# Stale crash logs from earlier runs would muddle the witness read: start clean,
+# like vm-mem.log above.
+rm -f /gradle-home/hs_err_pid*.log 2>/dev/null || true
 # VM memory samples WHILE the tests run: a container's `free` reads the VM's
 # /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
 # Started BEFORE the Gradle run and written to /gradle-home (the bind mount), so the

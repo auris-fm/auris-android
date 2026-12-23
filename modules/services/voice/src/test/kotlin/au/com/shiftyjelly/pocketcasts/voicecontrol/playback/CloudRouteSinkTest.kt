@@ -5774,6 +5774,7 @@ class CloudRouteSinkTest {
         )
     }
 
+
     @Test
     fun `pre-Connected refusal joins request ID across transport, persisted log, service and renderer`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
@@ -5901,9 +5902,12 @@ class CloudRouteSinkTest {
                 "the hold must still be pending while output is in flight (survived sink return)",
                 graceSignal.hasOutputHold(testWireId),
             )
-            // A live hold keeps the window open past its own timeout while the refusal is sounding:
-            // pumped dwell, then the still-open assertion.
-            pumpBounded(testScheduler)
+            // A live hold keeps the window open past its own timeout while the refusal is sounding.
+            // The window's timer is a delay on the signal's MAIN-looper scope, so its clock —
+            // not the test scheduler's — is what must pass the timeout; the hold must keep the
+            // window open through it.
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(30_100))
             assertTrue("in-flight refusal output must hold the grace window open", graceSignal.isActive.value)
 
             tts.speakGate?.complete(Unit)
@@ -6243,8 +6247,11 @@ class CloudRouteSinkTest {
             // both the cancel request AND the blocked cleanup, releasing only after the gate
             // completes.
             renderer.release()
-            // Pump until the cancellation has propagated into the job (the hold stays held).
-            pumpBounded(testScheduler)
+            // The turn reports the cancellation as it propagates into the render — a positive
+            // condition, so the step cannot pass with the cancellation never arriving.
+            pumpUntil(testScheduler, "the cancellation must propagate into the render") {
+                dispatched.isCompleted
+            }
             // THE HOLD MUST STILL SURVIVE AFTER CANCELLATION (while cleanup remains blocked).
             assertTrue("the hold must survive cancellation while clear is still blocked", graceSignal.hasOutputHold(testWireId))
             // Let the blocked cleanup complete — the real output terminal.
@@ -6331,16 +6338,6 @@ class CloudRouteSinkTest {
             found != null
         }
         return found!!
-    }
-
-    /** A bounded pump with no predicate: drives queued work (dwell, cancellation propagation). */
-    private fun pumpBounded(scheduler: kotlinx.coroutines.test.TestCoroutineScheduler, iterations: Int = 40) {
-        for (i in 0 until iterations) {
-            scheduler.runCurrent()
-            scheduler.advanceTimeBy(25)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(2)
-        }
     }
 
     // CONDITION-DRIVEN WAIT: the release path runs on the renderer's virtual dispatcher,

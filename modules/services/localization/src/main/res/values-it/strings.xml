@@ -2689,4 +2689,6 @@ Language: it
     <string name="onboarding_guided_try_waiting">In attesa degli auricolari o del cuffietto…</string>
     <string name="onboarding_guided_try_listening">In ascolto…</string>
     <string name="onboarding_guided_try_confirmed">Funziona. Di\' “Auris” quando vuoi chiedere.</string>
+    <string name="onboarding_setup_step_of">Passo %1$d di %2$d</string>
+    <string name="onboarding_setup_slogan">Ascolta mentre la vita accade</string>
 </resources>

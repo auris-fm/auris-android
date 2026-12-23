@@ -3139,4 +3139,6 @@
     <string name="onboarding_guided_try_listening">Listening…</string>
     <string name="onboarding_guided_try_confirmed">It works. Say \u201cAuris\u201d any time to ask.</string>
     <string name="onboarding_language_offer_line">Voice isn\u2019t available in your phone\u2019s language. Use voice in one of these languages?</string>
+    <string name="onboarding_setup_step_of">Step %1$d of %2$d</string>
+    <string name="onboarding_setup_slogan">Listen while life happens</string>
 </resources>

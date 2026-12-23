@@ -2648,4 +2648,6 @@ Language: zh_CN
     <string name="onboarding_guided_try_waiting">正在等待你的耳机或耳麦…</string>
     <string name="onboarding_guided_try_listening">正在聆听…</string>
     <string name="onboarding_guided_try_confirmed">成功了。随时说“Auris”即可提问。</string>
+    <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_setup_slogan">边生活，边聆听</string>
 </resources>

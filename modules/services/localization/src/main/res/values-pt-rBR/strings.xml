@@ -2690,4 +2690,6 @@ Language: pt_BR
     <string name="onboarding_guided_try_waiting">Aguardando seus fones ou headset…</string>
     <string name="onboarding_guided_try_listening">Ouvindo…</string>
     <string name="onboarding_guided_try_confirmed">Funcionou. Diga “Auris” quando quiser perguntar.</string>
+    <string name="onboarding_setup_step_of">Etapa %1$d de %2$d</string>
+    <string name="onboarding_setup_slogan">Ouça enquanto a vida acontece</string>
 </resources>

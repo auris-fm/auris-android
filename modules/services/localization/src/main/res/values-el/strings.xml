@@ -2662,4 +2662,6 @@ Language: el_GR
     <string name="onboarding_guided_try_waiting">Αναμονή για τα ακουστικά σου…</string>
     <string name="onboarding_guided_try_listening">Ακούω…</string>
     <string name="onboarding_guided_try_confirmed">Λειτουργεί. Πες “Auris” όποτε θέλεις να ρωτήσεις.</string>
+    <string name="onboarding_setup_step_of">Βήμα %1$d από %2$d</string>
+    <string name="onboarding_setup_slogan">Άκου ενώ η ζωή κυλάει</string>
 </resources>

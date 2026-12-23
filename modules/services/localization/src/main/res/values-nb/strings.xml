@@ -1399,4 +1399,6 @@ Language: nb_NO
     <string name="onboarding_guided_try_waiting">Venter på ørepluggene eller headsettet ditt…</string>
     <string name="onboarding_guided_try_listening">Lytter…</string>
     <string name="onboarding_guided_try_confirmed">Det fungerer. Si “Auris” når du vil spørre.</string>
+    <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
+    <string name="onboarding_setup_slogan">Lytt mens livet skjer</string>
 </resources>

@@ -45,6 +45,8 @@ class OnboardingStringsCoverageTest {
         "onboarding_guided_try_listening",
         "onboarding_guided_try_confirmed",
         "onboarding_voice_channel",
+        "onboarding_setup_step_of",
+        "onboarding_setup_slogan",
     )
 
     /** Locale folders that carry real translations (English falls back to

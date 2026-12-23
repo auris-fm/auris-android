@@ -2646,4 +2646,6 @@ Language: zh_TW
     <string name="onboarding_guided_try_waiting">正在等待你的耳機或耳麥…</string>
     <string name="onboarding_guided_try_listening">正在聆聽…</string>
     <string name="onboarding_guided_try_confirmed">成功了。隨時說“Auris”即可提問。</string>
+    <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_setup_slogan">邊生活，邊聆聽</string>
 </resources>

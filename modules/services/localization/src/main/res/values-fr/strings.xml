@@ -2690,4 +2690,6 @@ Language: fr
     <string name="onboarding_guided_try_waiting">En attente de tes écouteurs ou de ton casque…</string>
     <string name="onboarding_guided_try_listening">Écoute en cours…</string>
     <string name="onboarding_guided_try_confirmed">Ça marche. Dis « Auris » à tout moment pour demander.</string>
+    <string name="onboarding_setup_step_of">Étape %1$d sur %2$d</string>
+    <string name="onboarding_setup_slogan">Écoutez pendant que la vie continue</string>
 </resources>

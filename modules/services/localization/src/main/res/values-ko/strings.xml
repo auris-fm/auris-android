@@ -2648,4 +2648,6 @@ Language: ko_KR
     <string name="onboarding_guided_try_waiting">이어폰이나 헤드셋을 기다리는 중…</string>
     <string name="onboarding_guided_try_listening">듣고 있어요…</string>
     <string name="onboarding_guided_try_confirmed">잘 작동해요. 언제든지 “Auris”라고 말해 질문하세요.</string>
+    <string name="onboarding_setup_step_of">단계 %1$d / %2$d</string>
+    <string name="onboarding_setup_slogan">일상 속에서 듣는</string>
 </resources>

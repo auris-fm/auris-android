@@ -2732,4 +2732,6 @@ Language: ru
     <string name="onboarding_guided_try_waiting">Ожидаем ваши наушники…</string>
     <string name="onboarding_guided_try_listening">Слушаем…</string>
     <string name="onboarding_guided_try_confirmed">Работает. Скажите «Auris», чтобы задать вопрос.</string>
+    <string name="onboarding_setup_step_of">Шаг %1$d из %2$d</string>
+    <string name="onboarding_setup_slogan">Слушайте, пока идёт жизнь</string>
 </resources>

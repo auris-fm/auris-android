@@ -2690,4 +2690,6 @@ Language: de
     <string name="onboarding_guided_try_waiting">Warte auf deine Ohrhörer oder dein Headset…</string>
     <string name="onboarding_guided_try_listening">Hört zu…</string>
     <string name="onboarding_guided_try_confirmed">Es funktioniert. Sag jederzeit „Auris“, um zu fragen.</string>
+    <string name="onboarding_setup_step_of">Schritt %1$d von %2$d</string>
+    <string name="onboarding_setup_slogan">Hören, während das Leben läuft</string>
 </resources>

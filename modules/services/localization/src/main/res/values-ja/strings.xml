@@ -2648,4 +2648,6 @@ Language: ja_JP
     <string name="onboarding_guided_try_waiting">イヤホンやヘッドセットの接続を待っています…</string>
     <string name="onboarding_guided_try_listening">聞いています…</string>
     <string name="onboarding_guided_try_confirmed">うまくいきました。「Auris」と話すといつでも質問できます。</string>
+    <string name="onboarding_setup_step_of">ステップ %1$d / %2$d</string>
+    <string name="onboarding_setup_slogan">暮らしながら聴ける</string>
 </resources>

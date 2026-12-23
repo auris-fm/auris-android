@@ -2690,4 +2690,6 @@ Language: sv_SE
     <string name="onboarding_guided_try_waiting">Väntar på dina hörlurar eller headset…</string>
     <string name="onboarding_guided_try_listening">Lyssnar…</string>
     <string name="onboarding_guided_try_confirmed">Det fungerar. Säg ”Auris” när du vill fråga något.</string>
+    <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
+    <string name="onboarding_setup_slogan">Lyssna medan livet händer</string>
 </resources>

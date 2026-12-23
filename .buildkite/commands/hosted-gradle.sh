@@ -41,18 +41,14 @@ set -euo pipefail
 # otherwise satisfy a step with the previous run's JUnit XML, which is the evidence the steps judge.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Daemon and Kotlin-daemon sizing is overridable per agent: command-line -D beats every
-# gradle.properties, and la-ci's 8 GB budget ("≈ 7 GB" worst case above) does not fit a
-# smaller VM. Overrides come from the step's plugin environment; unset means the la-ci
-# defaults below, so la-ci's behaviour is byte-identical. EXTRA_GRADLE_PROPS also
-# overrides: space-separated extra -P/-D flags, deliberately unquoted so the shell
-# splits them into separate arguments.
+# Per-host sizing. The defaults below are the budget above (la-ci's 8 GB); a smaller host
+# sets these in its agent environment hook, and the step's docker environment passes the
+# names through, so one pipeline file serves both hosts. Command-line -D/-P beats every
+# gradle.properties. EXTRA_GRADLE_PROPS is space-separated extra -P/-D flags, deliberately
+# unquoted so the shell splits them into separate arguments.
 GRADLE_DAEMON_JVMARGS="${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}"
 KOTLIN_DAEMON_JVMARGS="${KOTLIN_DAEMON_JVMARGS:--Xmx1500m -XX:MaxMetaspaceSize=512m}"
 EXTRA_GRADLE_PROPS="${EXTRA_GRADLE_PROPS:-}"
-# Worker count overridable per invocation: the canary's test phase runs with 1 (two
-# parallel test executors were the 840 trough), the compile phase keeps 2. Default 2
-# keeps la-ci byte-identical.
 GRADLE_MAX_WORKERS="${GRADLE_MAX_WORKERS:-2}"
 exec ./gradlew --no-daemon --build-cache --max-workers="$GRADLE_MAX_WORKERS" \
   --init-script "$SCRIPT_DIR/hosted-mirror-init.gradle" \

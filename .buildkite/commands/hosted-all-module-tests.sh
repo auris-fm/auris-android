@@ -32,70 +32,32 @@ set +e
 # Marks the start of this step's Gradle run: only test reports newer than this count as
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
-# Stale crash logs from earlier runs would muddle the witness read: start clean,
-# like vm-mem.log below.
-rm -f /gradle-home/hs_err_pid*.log 2>/dev/null || true
-# VM memory samples WHILE the tests run: a container's `free` reads the VM's
-# /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
-# Started BEFORE the Gradle run and written to /gradle-home (the bind mount), so the
-# log covers the whole run and survives the container dying; the after-tests witness
-# step uploads it.
-# Every 30 s (every 3rd tick) also list the java processes with RSS, so we can
-# see WHICH process grows — the hypothesis under test is outside-heap build-up
-# (Robolectric classloaders/metaspace) in one long-lived worker.
-SAMPLER_TICK=0
-while :; do
-  date +%T; free -m | sed -n 2p
-  if [ $((SAMPLER_TICK % 3)) -eq 0 ]; then
-    ps -eo pid,rss,args | grep '[j]ava' | cut -c1-160 || true
-    # The Kotlin daemon (strategy=daemon) is a separate JVM; name it explicitly so
-    # the RSS lines can be attributed even if its args hide behind the 160-char cut.
-    ps -eo pid,rss,args | grep '[K]otlinCompileDaemon' | cut -c1-160 || true
-  fi
-  # Every 5 min: NMT summary of the build JVM — the NativeMemoryTracking flag on
-  # the daemon records data nobody reads unless something prints it. The build
-  # pid is the single-use Gradle daemon this --no-daemon gradlew run creates.
-  if [ $((SAMPLER_TICK % 30)) -eq 0 ]; then
-    JCMD="$(command -v jcmd || true)"
-    [ -z "$JCMD" ] && [ -n "${JAVA_HOME:-}" ] && JCMD="$JAVA_HOME/bin/jcmd"
-    if [ -n "$JCMD" ]; then
-      BUILD_PID="$(pgrep -f GradleDaemon | head -1)"
-      [ -n "$BUILD_PID" ] && { echo "--- NMT summary (pid $BUILD_PID)"; "$JCMD" "$BUILD_PID" VM.native_memory summary 2>&1 | grep -E '^(Total|-)' || true; }
-    fi
-  fi
-  SAMPLER_TICK=$((SAMPLER_TICK + 1))
-  sleep 10
-done > /gradle-home/vm-mem.log &
-VM_SAMPLER_PID=$!
-trap 'kill $VM_SAMPLER_PID 2>/dev/null; rm -f "$TESTS_RAN_SENTINEL"' EXIT
-# Two-step compile → test (canary only): the Kotlin daemon (about 1.1 GB) is resident
-# for the whole single-invocation run because Gradle interleaves compile and test per
-# module. The 6 GB VM's sum budget (build JVM 3.5 + Kotlin 1.1 + executor + docker)
-# does not fit that way (838 died of the sum). Compile every module's unit-test
-# sources first, stop the Kotlin daemon, then run the tests — compile is up to date,
-# so the test phase holds no Kotlin daemon (peak about 3.5 + one executor).
-# Task-name selectors (no project paths) match every module that has the task, the
-# same way the testDebugUnitTest line below does; the Android modules have the
-# DebugUnitTest names and the pure-JVM modules the plain Test ones. Voice is excluded
-# here too, matching the -x on the test run.
-set +e   # both pipelines capture their rc; errexit would abort before the capture
-bash .buildkite/commands/hosted-gradle.sh compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac \
-  compileTestKotlin compileTestJava --continue \
-  -x :modules:services:voice:compileDebugUnitTestKotlin \
-  -x :modules:services:voice:compileDebugUnitTestJavaWithJavac 2>&1 | tee all-module-compile-output.log
-compile_rc=$?
-# Stop the Kotlin daemon before the test phase: no compile remains pending, and its
-# ~1.1 GB is the slack the sum budget needs. Best-effort: a daemon already gone is
-# not an error.
-pkill -f KotlinCompileDaemon 2>/dev/null || true
-# Test invocation only: 840's trough was two parallel test executors (1.22 + 0.98 GB)
-# next to the 3.0 GB build JVM; one executor gives ~1.2 GB headroom at the cost of
-# test-phase time. The compile invocation above keeps the default of 2 workers.
-GRADLE_MAX_WORKERS=1 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
-  -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
-suite_rc=$?
+trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
+if [ "${HOSTED_COMPILE_TEST_SPLIT:-0}" = 1 ]; then
+  # Small host: compile every module's unit-test sources first, stop the Kotlin daemon, then run
+  # the tests. Gradle interleaves compile and test per module, so in one invocation the Kotlin
+  # daemon stays resident through the test phase; on a host whose memory does not fit the daemon
+  # next to the build JVM and a test executor, dropping it before the tests is the room. Task
+  # names (no project paths) match every module that has the task; voice is excluded, as below.
+  bash .buildkite/commands/hosted-gradle.sh compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac \
+    compileTestKotlin compileTestJava --continue \
+    -x :modules:services:voice:compileDebugUnitTestKotlin \
+    -x :modules:services:voice:compileDebugUnitTestJavaWithJavac 2>&1 | tee all-module-compile-output.log
+  compile_rc=$?
+  pkill -f KotlinCompileDaemon 2>/dev/null || true
+  # GRADLE_TEST_MAX_WORKERS, when the host sets it, lowers the worker count for the test phase
+  # only (a small host fits one test executor at a time); empty, hosted-gradle.sh's default holds.
+  GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-}" \
+    bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
+    -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
+  suite_rc=$?
+  [ "$compile_rc" -eq 0 ] || suite_rc=$compile_rc
+else
+  bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
+    -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
+  suite_rc=$?
+fi
 set -e
-[ "$compile_rc" -eq 0 ] || suite_rc=$compile_rc
 
 echo "--- android-all files present under the local Maven repository ---"
 find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true

@@ -50,7 +50,8 @@ abort "steps without exactly one docker plugin: #{missing.join(', ')}" unless mi
 first = blocks.first
 drifted = steps.each_with_index.reject { |_, i| blocks[i] == first }.map { |s, _| s["label"] }
 abort "steps with a different plugin block: #{drifted.join(', ')}" unless drifted.empty?
-abort "the shared plugin block carries no image" unless first.first.values.first["image"].to_s.match?(/\Asha256:[0-9a-f]{64}\z/)
+# The image is a TAG, not a host-local sha256 id: every host on the queue builds the same tag.
+abort "the shared plugin block carries no image" unless first.first.values.first["image"].to_s == "auris-android-sdk:37-ndk27"
 
 # 4. The labels the merge-queue ruleset requires are still the labels (the commit statuses are
 #    derived from them, so a rename silently un-gates the queue).

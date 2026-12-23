@@ -114,13 +114,19 @@ if grep -E "curl|wget" "$DIR/.buildkite/commands/hosted-gradle.sh" | grep -q .; 
 else
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
+# The derived image is built on each host that runs the job and never pushed, so it has no
+# registry digest. The PR-test pipeline names it by the ONE local tag every host builds
+# (docker/android-sdk.Dockerfile); any other tag on it would be a floating image, and any
+# other pipeline must still pin a sha256.
+DERIVED_TAG="auris-android-sdk:37-ndk27"
 for pipe in $BK; do
   # The pipelines run container images where they run containers at all; every image must
-  # be pinned by sha256 — a repo digest for pushed images, the local IMAGE ID for the
-  # derived build — never a floating tag.
+  # be pinned by sha256 — a repo digest for pushed images — never a floating tag, except
+  # pipeline.hosted.yml's derived local build, which must carry exactly $DERIVED_TAG.
   if grep -E 'image:' "$pipe" | grep -q .; then
-    if grep -E 'image:.*"sha256:[0-9a-f]{64}"|image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q .; then
-      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image by sha256"
+    if grep -E 'image:.*"sha256:[0-9a-f]{64}"|image:.*@sha256:[0-9a-f]{64}' "$pipe" | grep -q . \
+      || { [ "$(basename "$pipe")" = pipeline.hosted.yml ] && grep -qE "image: \"$DERIVED_TAG\"" "$pipe"; }; then
+      PASS=$((PASS+1)); echo "ok: $(basename "$pipe") pins its image (sha256, or the derived local tag)"
     else
       FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") uses a floating image tag"
     fi
@@ -130,9 +136,11 @@ for pipe in $BK; do
     if ruby -ryaml -e '
          d = YAML.load_file(ARGV[0], aliases: true)
          imgs = (d["steps"] || []).flat_map { |s| (s["plugins"] || []).flat_map { |p| p.is_a?(Hash) ? p.values.map { |v| v.is_a?(Hash) ? v["image"] : nil } : [] } }.compact
-         bad = imgs.reject { |i| i.match?(/\Asha256:[0-9a-f]{64}\z/) || i.match?(/@sha256:[0-9a-f]{64}\z/) }
+         ok_pin = ->(i) { i.match?(/\Asha256:[0-9a-f]{64}\z/) || i.match?(/@sha256:[0-9a-f]{64}\z/) }
+         ok_derived = ARGV[1] == "pipeline.hosted.yml" ? ->(i) { i == ARGV[2] } : ->(_) { false }
+         bad = imgs.reject { |i| ok_pin.(i) || ok_derived.(i) }
          abort(bad.join(",")) unless bad.empty?
-       ' "$pipe" >/dev/null 2>&1; then
+       ' "$pipe" "$(basename "$pipe")" "$DERIVED_TAG" >/dev/null 2>&1; then
       PASS=$((PASS+1)); echo "ok: $(basename "$pipe") has no unpinned image (resolved through aliases)"
     else
       FAIL=$((FAIL+1)); echo "FAIL: $(basename "$pipe") has an unpinned image"
@@ -152,8 +160,9 @@ done
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
 # The first is prose (comment-anchored); the rest are the YAML itself, so their presence
 # is checked literally — a comment that merely mentions them is not what runs.
-# The derived image is la-ci-local, so the honest anchor is its IMAGE ID, not a registry digest.
-for need in 'IMAGE ID' 'la-ci-local'; do
+# The derived image is built on each host that runs the job and never pushed; the header
+# must say so, and name the tag the steps use.
+for need in 'auris-android-sdk:37-ndk27' 'never pushed'; do
   if grep -qE "^#[[:space:]]+.*$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else
@@ -203,13 +212,13 @@ if [ "$docker_blocks" -gt 0 ] && [ "$docker_blocks" = "$gradle_home_lines" ]; th
 else
   FAIL=$((FAIL+1)); echo "FAIL: $gradle_home_lines of $docker_blocks containers set GRADLE_USER_HOME (a home-less container defaults to /)"
 fi
-# The image must be pinned by sha256 — the local build's IMAGE ID, since an unpushed
-# image has no repo digest — and never the base image: the derived image carries the
-# SDK parts a non-root container user cannot install (BK 537).
-if grep -qE 'image: "sha256:[0-9a-f]{64}"' "$DIR/.buildkite/pipeline.hosted.yml"; then
-  PASS=$((PASS+1)); echo "ok: the image is pinned by sha256"
+# The image must be the derived local tag (built on each host, never pushed) and never the
+# base image: the derived image carries the SDK parts a non-root container user cannot
+# install (BK 537).
+if grep -qE "image: \"$DERIVED_TAG\"" "$DIR/.buildkite/pipeline.hosted.yml"; then
+  PASS=$((PASS+1)); echo "ok: the image is the derived local tag"
 else
-  FAIL=$((FAIL+1)); echo "FAIL: the image is not pinned by sha256"
+  FAIL=$((FAIL+1)); echo "FAIL: the image is not the derived local tag"
 fi
 if grep -qE 'image: "ghcr.io/cirruslabs' "$DIR/.buildkite/pipeline.hosted.yml"; then
   FAIL=$((FAIL+1)); echo "FAIL: a step uses the base image directly (the derived image carries the SDK parts a non-root user cannot install)"
@@ -267,9 +276,11 @@ case "$(grep -A 6 '^agents:' "$PIPE" | grep queue)" in
 esac
 [ "$QUEUE_GB" -gt 0 ] && PASS=$((PASS+1)) || { FAIL=$((FAIL+1)); echo "FAIL: cannot read the hosted queue from pipeline.hosted.yml"; }
 HG="$DIR/.buildkite/commands/hosted-gradle.sh"
-GRAD_XMX="$(grep -Eo 'org.gradle.jvmargs=-Xmx[0-9]+g' "$HG" | head -1 | grep -Eo '[0-9]+')"
-KOTLIN_XMX="$(grep -Eo 'kotlin.daemon.jvmargs=-Xmx[0-9]+m' "$HG" | head -1 | grep -Eo '[0-9]+')"
-WORKERS="$(grep -Eo -- '--max-workers=[0-9]+' "$HG" | head -1 | grep -Eo '[0-9]+')"
+# The defaults are the ${VAR:-<default>} fallbacks: a host with its own environment hook
+# overrides them, and la-ci (nothing set) gets exactly these values.
+GRAD_XMX="$(grep -Eo 'GRADLE_DAEMON_JVMARGS:--Xmx[0-9]+g' "$HG" | head -1 | grep -Eo '[0-9]+g' | tr -dc '0-9')"
+KOTLIN_XMX="$(grep -Eo 'KOTLIN_DAEMON_JVMARGS:--Xmx[0-9]+m' "$HG" | head -1 | grep -Eo '[0-9]+m' | tr -dc '0-9')"
+WORKERS="$(grep -Eo 'GRADLE_MAX_WORKERS:-[0-9]+' "$HG" | head -1 | grep -Eo '[0-9]+')"
 # Test-JVM forks count toward the cap too. No build script sets maxHeapSize/maxParallelForks,
 # so the Gradle defaults apply: 512m per fork, 1 fork per test task — bounded by the worker
 # count. If someone later raises them in a build script, this control must see it.

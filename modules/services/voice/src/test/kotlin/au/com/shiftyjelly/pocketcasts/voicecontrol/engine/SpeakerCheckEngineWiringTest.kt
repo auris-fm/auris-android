@@ -24,9 +24,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -131,9 +128,6 @@ class SpeakerCheckEngineWiringTest {
          * engine's virtual time (the in-time cases need that ordering).
          */
         fun start(consumerScope: kotlinx.coroutines.CoroutineScope? = null) {
-            // The consumer rides a REAL dispatcher: recognition runs on Dispatchers.IO
-            // (real threads), and the engine's submit sites only run there — a test-scheduler
-            // consumer would never be pumped while the test thread awaits the settled latch.
             controller.start(consumerScope ?: object : kotlinx.coroutines.CoroutineScope {
                 override val coroutineContext = kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default
             })
@@ -305,9 +299,6 @@ class SpeakerCheckEngineWiringTest {
     @Test
     fun `a different speaker is never routed and never re arms the grace timer`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(-1f)) // cosine(opener 1f, -1f) = -1: Different
-        // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
-        // complete synchronously before the gated transcribe resumes — the gate read
-        // is deterministic, not a race against the machine's speed.
         // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
         // complete in ONE scheduler turn; the gated transcribe resumes only after —
         // the gate read is deterministic, ordered by the scheduler, not the machine.

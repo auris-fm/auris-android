@@ -51,34 +51,35 @@ class SpeakerCheckControllerTest {
             })
         }
 
-        fun followUp(speechSeconds: Float, audio: FloatArray = FloatArray((speechSeconds * 16_000).toInt())): CompletableDeferred<Outcome> =
+        fun followUp(speechSeconds: Float, audio: FloatArray = FloatArray((speechSeconds * 16_000).toInt())): SpeakerCheckController.CheckHandle =
             controller.submitFollowUp(speechSeconds, audio)
     }
 
-    private fun await(deferred: CompletableDeferred<Outcome>): Outcome = runBlocking { deferred.await() }
+    private fun await(handle: SpeakerCheckController.CheckHandle): Outcome = runBlocking { handle.answer.await() }
 
     @Test
     fun `the window opens from the wake and the follow up proceeds`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         assertEquals(Decision.Same, await(rig.followUp(speechSeconds = 1.5f)).decision)
     }
 
     @Test
     fun `a bare second wake makes the reference pending and the next follow up proceeds unchecked`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
-        rig.controller.submitWake(speechSeconds = 0.4f, audio = FloatArray(6_400))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 0.4f, audio = FloatArray(6_400))
         assertEquals("the window settled", Decision.Same, await(rig.followUp(speechSeconds = 0.2f)).decision)
         val o = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals("pending accepts without a check", Decision.Same, o.decision)
         assertEquals("no score while unchecked", null, o.score)
+        assertFalse("a pending join is not a started check", o.counts)
     }
 
     @Test
     fun `a bare opener stays pending until joined speech is ready then ONE pass embeds the JOINED audio`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 0.4f, audio = floatArrayOf(1f, 2f))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 0.4f, audio = floatArrayOf(1f, 2f))
         assertEquals("still short: proceeds unchecked", Decision.Same, await(rig.followUp(speechSeconds = 0.5f, audio = floatArrayOf(3f))).decision)
         assertEquals("no embedding pass ran yet, only the opener's", 1, rig.embeddedInputs.size)
         rig.embedding = floatArrayOf(9f, 9f, 9f, 9f, 9f) // what the joined pass will return
@@ -102,7 +103,7 @@ class SpeakerCheckControllerTest {
     @Test
     fun `a stranger following a bare opener never becomes the reference`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 0.4f, audio = FloatArray(6_400))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 0.4f, audio = FloatArray(6_400))
         assertEquals(
             "the completing stranger proceeds unchecked",
             Decision.Same,
@@ -119,11 +120,13 @@ class SpeakerCheckControllerTest {
     @Test
     fun `a different speaker is dropped before routing and is the only non reset`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         assertEquals("the window settled before the stranger speaks", Decision.TooShort, await(rig.followUp(speechSeconds = 0.2f)).decision)
+        assertFalse("too short is not a started check", await(rig.followUp(speechSeconds = 0.2f)).counts)
         rig.embedding = floatArrayOf(-1f) // cosine with the opener's (1f) is -1: below any threshold
         val o = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals(Decision.Different, o.decision)
+        assertTrue("a checked utterance counts", o.counts)
         assertFalse("a drop must not proceed", o.proceeds)
         assertFalse("a drop must not reset the timer", o.resetsGraceTimer)
     }
@@ -131,7 +134,7 @@ class SpeakerCheckControllerTest {
     @Test
     fun `every follow up is answered exactly once and the queue settles through the production accessor`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         val dShort = rig.followUp(speechSeconds = 0.2f)
         val d1 = rig.followUp(speechSeconds = 1.5f)
         val d2 = rig.followUp(speechSeconds = 1.5f)
@@ -143,15 +146,15 @@ class SpeakerCheckControllerTest {
     @Test
     fun `grace end drops the reference and checks then answer error`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
-        rig.controller.submitGraceEnded()
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitGraceEnded(closeEpoch = 0)
         assertEquals(Decision.Error, await(rig.followUp(speechSeconds = 1.5f)).decision)
     }
 
     @Test
     fun `the model loads once when the window opens, not on the first follow up`() = runBlocking {
         val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         await(rig.followUp(speechSeconds = 0.2f))
         assertEquals("one load per window open, none per check", 1, rig.loads)
     }
@@ -176,10 +179,40 @@ class SpeakerCheckControllerTest {
         controller.start(object : CoroutineScope {
             override val coroutineContext = Job() + Dispatchers.Default
         })
-        controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         val o = controller.submitFollowUp(speechSeconds = 1.5f, audio = FloatArray(24_000))
-        val outcome = o.await()
+        val outcome = o.answer.await()
         assertEquals(Decision.Error, outcome.decision)
         assertTrue("an error proceeds", outcome.proceeds)
+    }
+
+    @Test
+    fun `a late close for an older epoch leaves the newer reference alone`() = runBlocking {
+        val rig = Rig(); rig.start()
+        // Reference created under close epoch 1 (a close happened before this window).
+        rig.controller.submitWake(closeEpoch = 1, speechSeconds = 2f, audio = FloatArray(32_000))
+        // A STALE close — an event for the older close, delivered late — must be ignored.
+        rig.controller.submitGraceEnded(closeEpoch = 0)
+        val kept = await(rig.followUp(speechSeconds = 1.5f))
+        assertEquals("the reference survived the stale close", Decision.Same, kept.decision)
+        assertTrue(kept.counts)
+        // The close the reference WAS created under (or any later one) drops it.
+        rig.controller.submitGraceEnded(closeEpoch = 1)
+        val dropped = await(rig.followUp(speechSeconds = 1.5f))
+        assertEquals("the window's own close drops the reference", Decision.Error, dropped.decision)
+        assertFalse("no reference, no check started", dropped.counts)
+    }
+
+    @Test
+    fun `a successor command is not a close so the reference survives it`() = runBlocking {
+        val rig = Rig(); rig.start()
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
+        // A successor command advances the window generation WITHOUT a close: no
+        // GraceEnded is submitted, so no epoch moves — the reference must survive.
+        // The successor's own wake replaces the reference by its own rule (still frozen).
+        rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
+        val o = await(rig.followUp(speechSeconds = 1.5f))
+        assertEquals("checked against the reference the successor did not wipe", Decision.Same, o.decision)
+        assertTrue(o.counts)
     }
 }

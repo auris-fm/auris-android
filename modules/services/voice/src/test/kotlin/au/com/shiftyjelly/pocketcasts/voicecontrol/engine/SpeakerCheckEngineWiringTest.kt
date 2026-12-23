@@ -24,6 +24,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -267,7 +268,7 @@ class SpeakerCheckEngineWiringTest {
             rig = rig,
         )
         advanceUntilIdle()
-        assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
+        awaitSettled(rig)
         assertTrue("both utterances were routed", routed.isNotEmpty())
         job.cancel()
     }
@@ -289,7 +290,7 @@ class SpeakerCheckEngineWiringTest {
             rig = rig,
         )
         advanceUntilIdle()
-        assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
+        awaitSettled(rig)
         assertEquals("only the wake utterance was routed: the follow-up never reached a provider", 1, routed.size)
         // The wake utterance's own close resets the timer; the DROPPED follow-up is the one
         // close that must not: exactly one true (the opener) then one false (the drop).
@@ -319,7 +320,7 @@ class SpeakerCheckEngineWiringTest {
             rig = rig,
         )
         advanceUntilIdle()
-        assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
+        awaitSettled(rig)
         assertTrue("the utterance was routed", routed.isNotEmpty())
         // Both closes reset the timer: the opener's own and the Same-speaker follow-up's.
         verify(signal, org.mockito.kotlin.times(2)).noteUtteranceSettled(resetTimer = true)
@@ -353,16 +354,15 @@ class SpeakerCheckEngineWiringTest {
     }
 
     @Test
-    fun `a window move between two submissions delivers the old close before the new window's follow up`() = runTest {
-        // The mocked controller records only; no reference logic runs behind it.
+    fun `a successor command is not a close and never submits a grace end`() = runTest {
+        // A successor command advances the captured generation (2 after 1) WITHOUT a
+        // close; the check must not see a GraceEnded and the reference must survive.
         val controller = mock<SpeakerCheckController>()
         val box = GenerationBox().apply { value = 1L }
         val signal = graceSignal(box)
+        whenever(controller.submitFollowUp(any(), any())).thenReturn(SpeakerCheckController.CheckHandle())
         val routed = mutableListOf<Boolean>()
-        // The window moves to generation 2 after the wake's submission: a close (timeout,
-        // route change, backgrounding) then a quick reopen, both settled before the
-        // follow-up's own end reached the collector.
-        whenever(controller.submitWake(any(), any())).thenAnswer { box.value = 2L }
+        whenever(controller.submitWake(any(), any(), any())).thenAnswer { box.value = 2L }
         val (_, job) = startEngine(
             this,
             wakeThenFollowUpEvents(),
@@ -372,13 +372,151 @@ class SpeakerCheckEngineWiringTest {
             wakeFirstSegment = true,
         )
         advanceUntilIdle()
-        val order = inOrder(controller)
-        order.verify(controller).submitWake(any(), any())
-        // The window moved (generation 1 -> 2) before the follow-up: its close is submitted
-        // first, so a reopen's reference can never be wiped by a late close — and a quick
-        // close/reopen the signal's edge conflated away still lands exactly one close.
-        order.verify(controller).submitGraceEnded()
-        order.verify(controller).submitFollowUp(any(), any())
+        verify(controller, never()).submitGraceEnded(any())
+        job.cancel()
+    }
+
+    @Test
+    fun `the reference is dropped right after a timeout close with no further event`() = runTest {
+        val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
+        val signal = GracePeriodSignal(200)
+        val routed = mutableListOf<Boolean>()
+        val (_, job) = startEngine(
+            this,
+            wakeOnlyEvents(),
+            rig.controller,
+            signal,
+            routed,
+            wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
+        )
+        advanceUntilIdle()
+        // The window closes on its timer; NOTHING else is emitted afterwards.
+        kotlinx.coroutines.withTimeout(10_000) {
+            signal.isActive.first { !it }
+        }
+        // The reference (and pending audio) must be gone NOW, without any new wake or
+        // follow-up to carry the drop: a later check reads no-reference error, unchecked.
+        awaitReferenceDropped(rig.controller)
+        job.cancel()
+    }
+
+    @Test
+    fun `a privacy close drops the reference`() = runTest {
+        val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
+        val signal = GracePeriodSignal(60_000)
+        val routed = mutableListOf<Boolean>()
+        val (_, job) = startEngine(
+            this,
+            wakeOnlyEvents(),
+            rig.controller,
+            signal,
+            routed,
+            wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
+        )
+        advanceUntilIdle()
+        signal.onAppBackgrounded()
+        awaitReferenceDropped(rig.controller)
+        job.cancel()
+    }
+
+    /**
+     * The check's settlement latch is counted down on the consumer's REAL dispatcher,
+     * but the engine's gate resumes on the TEST scheduler: a resumption arriving after
+     * [advanceUntilIdle] returned would never run. Pump the scheduler while waiting.
+     */
+    private fun kotlinx.coroutines.test.TestScope.awaitSettled(rig: Rig) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!rig.settled.await(100, TimeUnit.MILLISECONDS)) {
+            if (System.currentTimeMillis() > deadline) break
+            advanceUntilIdle()
+        }
+        assertTrue("the follow-up's check settled", rig.settled.count == 0L)
+    }
+
+    private fun wakeOnlyEvents() = listOf(
+        VoiceSegmenterResult.SpeechStarted(0L),
+        VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+        VoiceSegmenterResult.TrailingSilenceBegan,
+        segment(WAKE_SAMPLES),
+    )
+
+    /** Polls with real follow-ups until the reference is gone: a check no longer starts. */
+    private suspend fun awaitReferenceDropped(controller: SpeakerCheckController) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            val outcome = controller.submitFollowUp(1.5f, FloatArray(24_000)).answer.await()
+            if (outcome.decision == au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error && !outcome.counts) return
+            kotlinx.coroutines.delay(50)
+        }
+        throw AssertionError("the reference was not dropped by the close")
+    }
+
+    @Test
+    fun `a too short follow up records nothing`() = runTest {
+        val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
+        val routed = mutableListOf<Boolean>()
+        val events = listOf(
+            VoiceSegmenterResult.SpeechStarted(0L),
+            VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+            VoiceSegmenterResult.TrailingSilenceBegan,
+            segment(WAKE_SAMPLES),
+            VoiceSegmenterResult.SpeechStarted(1L),
+            VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+            VoiceSegmenterResult.TrailingSilenceBegan,
+            segment((0.2 * RATE).toInt()),
+        )
+        val (_, job) = startEngine(
+            this,
+            events,
+            rig.controller,
+            graceSignal(),
+            routed,
+            wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
+        )
+        advanceUntilIdle()
+        assertTrue("a too-short utterance still routes", routed.isNotEmpty())
+        assertEquals("a too-short follow-up is not a started check", 0, rig.checks.size)
+        job.cancel()
+    }
+
+    @Test
+    fun `a follow up while the reference is pending records nothing`() = runTest {
+        val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
+        val routed = mutableListOf<Boolean>()
+        // A bare opener: the reference stays pending; the follow-up joins it unchecked.
+        val events = listOf(
+            VoiceSegmenterResult.SpeechStarted(0L),
+            VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+            VoiceSegmenterResult.TrailingSilenceBegan,
+            segment((0.5 * RATE).toInt()),
+            VoiceSegmenterResult.SpeechStarted(1L),
+            VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+            VoiceSegmenterResult.TrailingSilenceBegan,
+            segment(FOLLOWUP_SAMPLES),
+        )
+        val (_, job) = startEngine(
+            this,
+            events,
+            rig.controller,
+            graceSignal(),
+            routed,
+            wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
+        )
+        advanceUntilIdle()
+        assertTrue("a pending join still routes", routed.isNotEmpty())
+        assertEquals("a pending join is not a started check", 0, rig.checks.size)
         job.cancel()
     }
 }

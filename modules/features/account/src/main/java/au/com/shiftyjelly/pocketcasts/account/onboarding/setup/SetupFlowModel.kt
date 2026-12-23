@@ -68,6 +68,15 @@ class SetupFlowModel(private val settings: Settings) {
         saveStep(target)
     }
 
+    /**
+     * Step 2 needs an external microphone connected. Without one the flow belongs on step 1 (its
+     * waiting state says what is missing) — a resume at step 2 with no headset in, or a headset
+     * unplugged while step 2 is up.
+     */
+    fun ensureExternalMicrophone(hasExternalMicrophone: Boolean) {
+        if (!hasExternalMicrophone && step == SetupStep.Microphone) jumpTo(SetupStep.Headset)
+    }
+
     /** The player opened: the flow is complete and its resume point is wiped. */
     fun markDone() {
         settings.onboardingSetupDone.set(true, updateModifiedAt = false)

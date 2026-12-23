@@ -11,8 +11,9 @@ enum class MicrophonePermission {
 
 /**
  * Step 2 — microphone access. The system sheet appears only when the person taps "Allow", never
- * on the screen's appearance and never twice for one install. Granted goes on to the wake word;
- * denied turns voice off and lands on the account step.
+ * on the screen's appearance and never twice for one install. With the microphone already
+ * allowed (from Settings or an earlier run) the tap goes on without a prompt. Granted goes on to
+ * the wake word; denied turns voice off and lands on the account step.
  */
 class SetupMicrophoneModel(permission: MicrophonePermission) {
 
@@ -27,11 +28,19 @@ class SetupMicrophoneModel(permission: MicrophonePermission) {
     var voiceTurnedOff: Boolean = false
         private set
 
+    /** The microphone is already allowed: there is nothing to ask. */
+    val isGranted: Boolean get() = permission == MicrophonePermission.Granted
+
     /**
-     * True when this tap should show the system prompt: only while the permission is still
-     * undetermined, and only once.
+     * The "Allow microphone access" tap. True when this tap should show the system prompt: only
+     * while the permission is still undetermined, and only once. With the microphone already
+     * granted the tap continues without a prompt (returns false, advances).
      */
-    fun tappedAllow(): Boolean {
+    fun tappedAllow(flow: SetupFlowModel, settings: Settings): Boolean {
+        if (isGranted) {
+            resolve(granted = true, flow, settings)
+            return false
+        }
         if (didRequest || permission != MicrophonePermission.NotDetermined) return false
         didRequest = true
         return true

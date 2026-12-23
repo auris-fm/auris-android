@@ -53,17 +53,63 @@ class SetupVoiceStepsTest {
 
     @Test
     fun `the microphone prompt is asked only on tap and only once`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Microphone)
         val microphone = SetupMicrophoneModel(MicrophonePermission.NotDetermined)
 
-        assertTrue(microphone.tappedAllow())
-        assertFalse(microphone.tappedAllow())
+        assertTrue(microphone.tappedAllow(flow, settings))
+        assertFalse(microphone.tappedAllow(flow, settings))
+        assertEquals(SetupStep.Microphone, flow.step)
     }
 
     @Test
     fun `a granted microphone was already asked about and does not ask again`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Microphone)
         val microphone = SetupMicrophoneModel(MicrophonePermission.Granted)
 
-        assertFalse(microphone.tappedAllow())
+        assertFalse(microphone.tappedAllow(flow, settings))
+    }
+
+    @Test
+    fun `a granted microphone continues on the tap without a prompt`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Microphone)
+        val microphone = SetupMicrophoneModel(MicrophonePermission.Granted)
+
+        assertFalse(microphone.tappedAllow(flow, settings))
+
+        assertEquals(SetupStep.WakeWord, flow.step)
+    }
+
+    @Test
+    fun `step 2 with no external microphone connected is on step 1`() {
+        val flow = flowAt(SetupStep.Microphone)
+
+        flow.ensureExternalMicrophone(hasExternalMicrophone = false)
+
+        assertEquals(SetupStep.Headset, flow.step)
+        assertEquals(SetupStep.Headset, SetupFlowModel(settings()).step)
+    }
+
+    @Test
+    fun `step 2 with an external microphone connected stays on step 2`() {
+        val flow = flowAt(SetupStep.Microphone)
+
+        flow.ensureExternalMicrophone(hasExternalMicrophone = true)
+
+        assertEquals(SetupStep.Microphone, flow.step)
+    }
+
+    @Test
+    fun `a missing external microphone does not move the later steps`() {
+        for (step in listOf(SetupStep.Headset, SetupStep.WakeWord, SetupStep.Commands, SetupStep.Account)) {
+            val flow = flowAt(step)
+
+            flow.ensureExternalMicrophone(hasExternalMicrophone = false)
+
+            assertEquals(step, flow.step)
+        }
     }
 
     @Test

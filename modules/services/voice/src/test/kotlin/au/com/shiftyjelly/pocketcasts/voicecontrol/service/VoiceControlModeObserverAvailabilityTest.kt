@@ -1329,14 +1329,15 @@ class VoiceControlModeObserverAvailabilityTest {
         val flight = b.javaClass.getDeclaredField("restartInFlight").apply { isAccessible = true }.get(b)
         return "available=$avail inFlight=$flight pending=${getField(service, "pendingAutomaticRestart")} " +
             "expired=${getField(service, "restartReconfirmationExpired")} timer=${getField(service, "reconfirmationTimer")} " +
-            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount}"
+            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount} " +
+            "scoStarts=${scoPlatform.scoStarts} scoLinkUp=${scoPlatform.scoLinkUp}"
     }
 
     /** Runs what is due WITHOUT moving the virtual clock, so time-bound state can be inspected. */
     private fun settle() {
         repeat(10) {
             testScheduler.runCurrent()
-            runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+            runCatching { shadowOf(Looper.getMainLooper()).idle() }
             Thread.sleep(10)
         }
     }
@@ -1347,11 +1348,17 @@ class VoiceControlModeObserverAvailabilityTest {
         // the suite on the same host, so a 10 s deadline expired on a starved machine with the
         // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
         // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
+        // BK 828: this wait starved with attach=0 for the full 60 s. Each pump here ran
+        // exactly ONE due main-looper task (runOneTask); on a loaded host, continuously
+        // re-posting background tasks bury the queue, and the one task a pump pops is
+        // not guaranteed to be the attach's — the drain (idle, still without advancing
+        // the virtual clock) can only run what is already due, so the wedge contract
+        // ("no granted time inside the held link") holds and no pump leaves work behind.
         val deadline = System.currentTimeMillis() + 60_000
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
-            runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+            runCatching { shadowOf(Looper.getMainLooper()).idle() }
             Thread.sleep(10)
         }
     }

@@ -58,8 +58,11 @@ interface Settings : RemoteConfigFetchSettings {
         const val GOOGLE_SIGN_IN_SERVER_CLIENT_ID = BuildConfig.GOOGLE_SIGN_IN_SERVER_CLIENT_ID
 
         const val INFO_LEARN_MORE_URL = "https://www.pocketcasts.com/plus/"
-        const val INFO_TOS_URL = "https://support.pocketcasts.com/article/terms-of-use-overview/"
-        const val INFO_PRIVACY_URL = "https://support.pocketcasts.com/article/privacy-policy/"
+        // Auris's own legal pages, not the inherited Pocket Casts support articles: those describe
+        // another product and another data policy. Every screen that opens these pages reads these
+        // two constants; until auris.fm's /terms and /privacy deploy, the links open the homepage.
+        const val INFO_TOS_URL = "https://auris.fm/terms"
+        const val INFO_PRIVACY_URL = "https://auris.fm/privacy"
         const val INFO_CANCEL_URL = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"
         const val INFO_FAQ_URL = "https://support.pocketcasts.com/android/?device=android"
         const val INFO_DOWNLOAD_AND_PLAYBACK_URL = "https://support.pocketcasts.com/knowledge-base/download-errors/"

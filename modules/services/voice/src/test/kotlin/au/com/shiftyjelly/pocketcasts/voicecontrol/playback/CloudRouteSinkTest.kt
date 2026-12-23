@@ -5846,8 +5846,6 @@ class CloudRouteSinkTest {
             // driver THREAD fires the transport's own listener callbacks, so main never blocks
             // waiting for main-bound work.
             val dispatched = CompletableDeferred<Unit>()
-            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
-            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = startWireDriver(wireClient) { l, sock ->
                 l.onMessage(
                     sock,
@@ -6002,7 +6000,7 @@ class CloudRouteSinkTest {
      */
     @Test
     fun `a stream that ends with no terminal speaks the connection-lost line instead of silence`() = kotlinx.coroutines.runBlocking {
-            val wireClient = CapturingWebSocketClient()
+        val wireClient = CapturingWebSocketClient()
         val deps = TestDeps(
             // Real resources: the line must be the shipped one, not a map this test invented.
             templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
@@ -6033,7 +6031,7 @@ class CloudRouteSinkTest {
         driver.start()
         turn.join()
         turnScope.cancel()
-        driver.join()
+        joinWireDriver(driver, wireClient)
 
         assertNotNull("the turn must end rather than hang", result)
         val ended = requireNotNull(result) { "the turn must end rather than hang" }
@@ -6093,8 +6091,6 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
-            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
-            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = startWireDriver(wireClient) { l, sock ->
                 l.onMessage(
                     sock,
@@ -6203,8 +6199,6 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
-            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
-            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = startWireDriver(wireClient) { l, sock ->
                 l.onMessage(
                     sock,
@@ -6385,8 +6379,6 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
-            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
-            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = startWireDriver(wireClient) { l, sock ->
                 l.onMessage(
                     sock,
@@ -7227,7 +7219,7 @@ class CloudRouteSinkTest {
                 driver = drive(client, frame)
                 turn.join()
                 turnScope.cancel()
-                driver.join()
+                joinWireDriver(driver, client)
             }
             runTurn(testWireId, """{"type":"action","tool":"playback"}""")
             runTurn(hostileWireId, """{"type":"seek\u0000to\u00e9villain","x":1}""")

@@ -48,6 +48,9 @@ while :; do
   date +%T; free -m | sed -n 2p
   if [ $((SAMPLER_TICK % 3)) -eq 0 ]; then
     ps -eo pid,rss,args | grep '[j]ava' | cut -c1-160 || true
+    # The Kotlin daemon (strategy=daemon) is a separate JVM; name it explicitly so
+    # the RSS lines can be attributed even if its args hide behind the 160-char cut.
+    ps -eo pid,rss,args | grep 'KotlinCompileDaemon' | cut -c1-160 || true
   fi
   # Every 5 min: NMT summary of the build JVM — the NativeMemoryTracking flag on
   # the daemon records data nobody reads unless something prints it. The build

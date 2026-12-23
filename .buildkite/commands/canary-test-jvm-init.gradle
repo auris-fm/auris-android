@@ -7,9 +7,12 @@
 //   android-all jars (none counted by -Xmx), with JIT output Rosetta-translated
 //   on the amd64 image. So: fresh worker every 200 test classes, and a metaspace
 //   ceiling on every Test JVM. la-ci never loads this script.
+// - Kotlin daemon: stays resident through the test phase, so the budget is a sum
+//   (build JVM ~3.1 + Kotlin daemon ~1.5 + worker): 1g worker heap keeps the
+//   worst case ~5.7 GB; 824's workers never went past 0.7 GB RSS.
 allprojects {
     tasks.withType(Test).configureEach {
-        maxHeapSize = "2g"
+        maxHeapSize = "1g"
         maxParallelForks = 1
         forkEvery = 200
         jvmArgs "-XX:MaxMetaspaceSize=512m"

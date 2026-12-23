@@ -159,34 +159,37 @@ steps:
             - "GRADLE_USER_HOME=/gradle-home"
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
-            # Canary VM budget (6 GB): daemon 2g heap + 512m metaspace + 256m code
-            # cache; Kotlin compiled out-of-process (its JVM bounded by
-            # MaxRAMPercentage=15); test JVMs capped by the init script below (2g heap,
-            # 512m metaspace, 1 fork, fresh worker every 200 classes).
+            # Canary VM budget (6 GB): build daemon 2g heap + 512m metaspace + 256m
+            # code cache; Kotlin in its own daemon (1g heap + 384m metaspace + 128m
+            # code cache); test JVMs capped by the init script below (1g heap, 512m
+            # metaspace, 1 fork, fresh worker every 200 classes).
             # la-ci runs the same script with its own defaults and never loads that
             # script. JAVA_TOOL_OPTIONS puts -XX:ErrorFile on EVERY JVM in the container (the Robolectric test forks die
             # more often than the daemon), onto the mounted gradle-home so the witness
             # step survives to read it (the checkout dir is wiped by its fresh checkout).
             # 824's per-process table: the BUILD JVM (heap capped 2560m) still grew to
-            # 4.1 GB — the Kotlin compiler runs inside it (in-process strategy below) and
+            # 4.1 GB — the Kotlin compiler runs inside it (in-process strategy) and
             # its caches sit outside the heap. So: smaller daemon heap, metaspace and
             # code-cache ceilings, NativeMemoryTracking to see the non-heap split, and
-            # Kotlin OUT of the build JVM (out-of-process strategy; each fresh compiler
-            # JVM is bounded by MaxRAMPercentage=15 below). la-ci proves the
-            # Kotlin-out-of-daemon shape works; its exact 4g daemon does not fit 6 GB.
+            # Kotlin in its own daemon process with a hard cap (la-ci's shape; its 4g
+            # build daemon does not fit 6 GB, so the cap is smaller).
             - "GRADLE_DAEMON_JVMARGS=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:ReservedCodeCacheSize=256m -XX:NativeMemoryTracking=summary -XX:+UseG1GC"
-            # MaxRAMPercentage=15 (~0.9 GB of 6) bounds the out-of-process Kotlin compiler
-            # JVM, which starts with NO explicit -Xmx and would otherwise take 1/4 of the
-            # VM (~1.5 GB) plus its own metaspace. JVMs WITH an explicit -Xmx (build JVM
-            # 2g, test workers 2g) are unaffected.
-            - "JAVA_TOOL_OPTIONS=-XX:ErrorFile=/gradle-home/hs_err_pid%p.log -XX:MaxRAMPercentage=15"
+            # The Kotlin daemon is capped through hosted-gradle.sh's own
+            # -Pkotlin.daemon.jvmargs=$KOTLIN_DAEMON_JVMARGS (the step env below), so
+            # there is one flag, not a duplicate in EXTRA_GRADLE_PROPS. The budget is
+            # a SUM: the Kotlin daemon stays resident through the test phase, so the
+            # peak is build JVM (~3.1) + Kotlin daemon (~1.5 all-in) + test worker
+            # (1g heap cap in the init script; 824's workers never went past 0.7 GB).
+            - "KOTLIN_DAEMON_JVMARGS=-Xmx1g -XX:MaxMetaspaceSize=384m -XX:ReservedCodeCacheSize=128m"
+            - "JAVA_TOOL_OPTIONS=-XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
             # Canary-only test-JVM cap: the guest kernel OOM-killed test JVMs that grew
             # past what the 6 GB VM had left (804: 29m48s, 811: 23m52s, dmesg = 3 kills
-            # of java at 4.5-5.2 GB anon). Bounded: 2g heap, 1 fork per task, and
+            # of java at 4.5-5.2 GB anon). Bounded: 1g heap (the budget is a sum now —
+            # the resident Kotlin daemon takes ~1.5 GB), 1 fork per task, and
             # --no-parallel so two modules' test tasks never share the VM at once
-            # (the init script's cap is per task; workers=2 would allow two 2g JVMs
-            # next to the 2g daemon).
-            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=out-of-process --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
+            # (the init script's cap is per task; workers=2 would allow two test JVMs
+            # next to the 2g build daemon).
+            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=daemon --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths
             # (/home/buildkite/...) do not exist here and a missing bind source

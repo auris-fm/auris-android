@@ -47,7 +47,7 @@ SAMPLER_TICK=0
 while :; do
   date +%T; free -m | sed -n 2p
   if [ $((SAMPLER_TICK % 3)) -eq 0 ]; then
-    ps -eo pid,rss,args | grep java | grep -v grep || true
+    ps -eo pid,rss,args | grep '[j]ava' | cut -c1-160 || true
   fi
   SAMPLER_TICK=$((SAMPLER_TICK + 1))
   sleep 10

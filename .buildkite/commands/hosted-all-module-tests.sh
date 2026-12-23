@@ -68,10 +68,31 @@ while :; do
 done > /gradle-home/vm-mem.log &
 VM_SAMPLER_PID=$!
 trap 'kill $VM_SAMPLER_PID 2>/dev/null; rm -f "$TESTS_RAN_SENTINEL"' EXIT
+# Two-step compile → test (canary only): the Kotlin daemon (about 1.1 GB) is resident
+# for the whole single-invocation run because Gradle interleaves compile and test per
+# module. The 6 GB VM's sum budget (build JVM 3.5 + Kotlin 1.1 + executor + docker)
+# does not fit that way (838 died of the sum). Compile every module's unit-test
+# sources first, stop the Kotlin daemon, then run the tests — compile is up to date,
+# so the test phase holds no Kotlin daemon (peak about 3.5 + one executor).
+# Task-name selectors (no project paths) match every module that has the task, the
+# same way the testDebugUnitTest line below does; the Android modules have the
+# DebugUnitTest names and the pure-JVM modules the plain Test ones. Voice is excluded
+# here too, matching the -x on the test run.
+set +e   # both pipelines capture their rc; errexit would abort before the capture
+bash .buildkite/commands/hosted-gradle.sh compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac \
+  compileTestKotlin compileTestJava --continue \
+  -x :modules:services:voice:compileDebugUnitTestKotlin \
+  -x :modules:services:voice:compileDebugUnitTestJavaWithJavac 2>&1 | tee all-module-compile-output.log
+compile_rc=$?
+# Stop the Kotlin daemon before the test phase: no compile remains pending, and its
+# ~1.1 GB is the slack the sum budget needs. Best-effort: a daemon already gone is
+# not an error.
+pkill -f KotlinCompileDaemon 2>/dev/null || true
 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
   -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
 suite_rc=$?
 set -e
+[ "$compile_rc" -eq 0 ] || suite_rc=$compile_rc
 
 echo "--- android-all files present under the local Maven repository ---"
 find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true

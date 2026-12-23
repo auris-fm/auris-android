@@ -40,7 +40,18 @@ rm -f /gradle-home/hs_err_pid*.log 2>/dev/null || true
 # Started BEFORE the Gradle run and written to /gradle-home (the bind mount), so the
 # log covers the whole run and survives the container dying; the after-tests witness
 # step uploads it.
-while :; do date +%T; free -m | sed -n 2p; sleep 10; done > /gradle-home/vm-mem.log &
+# Every 30 s (every 3rd tick) also list the java processes with RSS, so we can
+# see WHICH process grows — the hypothesis under test is outside-heap build-up
+# (Robolectric classloaders/metaspace) in one long-lived worker.
+SAMPLER_TICK=0
+while :; do
+  date +%T; free -m | sed -n 2p
+  if [ $((SAMPLER_TICK % 3)) -eq 0 ]; then
+    ps -eo pid,rss,args | grep java | grep -v grep || true
+  fi
+  SAMPLER_TICK=$((SAMPLER_TICK + 1))
+  sleep 10
+done > /gradle-home/vm-mem.log &
 VM_SAMPLER_PID=$!
 trap 'kill $VM_SAMPLER_PID 2>/dev/null; rm -f "$TESTS_RAN_SENTINEL"' EXIT
 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \

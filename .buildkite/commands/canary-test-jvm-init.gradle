@@ -1,9 +1,17 @@
-// Canary-only (see pipeline.hosted.yml): the 6 GB VM's guest kernel OOM-killed test
-// JVMs growing to 4.5-5.2 GB anon (builds 804/811). Cap every Test JVM and forbid
-// extra forks so the worst case stays bounded; la-ci never loads this script.
+// Canary-only (see pipeline.hosted.yml): bound the test JVMs so the 6.5 GB VM
+// candidate can carry them.
+// - 804/811 (uncapped): the guest kernel OOM-killed test JVMs at 4.5-5.2 GB anon.
+// - 816 (2g heap cap): VM used memory still climbed 0.4 -> 4.2 GB in 7 min and
+//   kept going -> the growth is OUTSIDE the heap: one long-lived worker piles up
+//   Robolectric per-SDK sandbox classloaders, metaspace, code cache and mmapped
+//   android-all jars (none counted by -Xmx), with JIT output Rosetta-translated
+//   on the amd64 image. So: fresh worker every 200 test classes, and a metaspace
+//   ceiling on every Test JVM. la-ci never loads this script.
 allprojects {
     tasks.withType(Test).configureEach {
         maxHeapSize = "2g"
         maxParallelForks = 1
+        forkEvery = 200
+        jvmArgs "-XX:MaxMetaspaceSize=512m"
     }
 }

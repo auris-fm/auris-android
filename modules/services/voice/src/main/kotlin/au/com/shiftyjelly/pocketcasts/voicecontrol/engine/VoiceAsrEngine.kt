@@ -419,7 +419,7 @@ class VoiceAsrEngine @Inject constructor(
         val attached = CompletableDeferred<Boolean>()
         lateinit var started: Job
         // The check's consumer rides the engine scope, so it lives and dies with listening.
-        // The engine only feeds it events in production order; collaborators are configured
+        // The engine only feeds it events in production order; its collaborators arrive on the constructor
         // by the composition that supplies it (the model-download slice lands them).
         // The DROP is driven by the window's close transition itself, not by a later
         // submission comparing generations: a successor command or a re-wake advances the
@@ -1563,7 +1563,7 @@ class VoiceAsrEngine @Inject constructor(
             if (answer.isCompleted) {
                 val outcome = answer.await()
                 if (outcome.decision == SpeakerCheckReference.Decision.Different) {
-                    speakerCheck?.analytics?.checkDropped()
+                    speakerCheck?.analytics.checkDropped()
                 }
                 if (!outcome.proceeds) {
                     Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing (score=%s)", outcome.score)

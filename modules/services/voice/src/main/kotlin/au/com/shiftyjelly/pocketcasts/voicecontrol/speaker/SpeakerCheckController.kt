@@ -90,14 +90,10 @@ class SpeakerCheckController(
                             Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null),
                         )
                     }
-                    timberW(t)
+                    Timber.w(t, "[SpeakerCheck] apply failed; follow-up reads as error")
                 }
             }
         }
-    }
-
-    private fun timberW(t: Throwable) {
-        Timber.w(t, "[SpeakerCheck] apply failed; follow-up reads as error")
     }
 
     /** Submit in production order: call sites are synchronous, the consumer applies in FIFO order.

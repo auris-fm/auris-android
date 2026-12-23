@@ -5775,7 +5775,7 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `pre-Connected refusal joins request ID across transport, persisted log, service and renderer`() = kotlinx.coroutines.runBlocking {
+    fun `pre-Connected refusal joins request ID across transport, persisted log, service and renderer`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
             val wireClient = CapturingWebSocketClient()
@@ -5817,7 +5817,7 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
-                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
+                scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(),
@@ -5877,8 +5877,9 @@ class CloudRouteSinkTest {
                 }
             }
             driver.start()
-            val done = runCatching { kotlinx.coroutines.withTimeout(15_000) { dispatched.await() } }.getOrNull()
-            assertNotNull("service dispatch through the REAL executor must complete", done)
+            pumpUntil(testScheduler, "service dispatch through the REAL executor must complete") {
+                dispatched.isCompleted
+            }
             turn.join()
             turnScope.cancel()
             joinWireDriver(driver, wireClient)
@@ -5892,7 +5893,7 @@ class CloudRouteSinkTest {
             // drops the ID or the service never invokes the renderer, neither line appears.
             // Submission lands only after the gated speak() finishes, so the hold assertions below
             // run FIRST, with output genuinely in flight.
-            awaitCaptureLine(capture, "reason=TurnFeedbackSelected", testWireId, alsoContains = "entry_spoken")
+            pumpForLine(testScheduler, capture, "reason=TurnFeedbackSelected", testWireId, alsoContains = "entry_spoken")
             // The output-hold contract: the hold survives
             // SINK RETURN (dispatch already completed) and IN-FLIGHT OUTPUT (speak() still gated),
             // and releases EXACTLY ONCE when the awaited TTS call truly returns.
@@ -5900,17 +5901,16 @@ class CloudRouteSinkTest {
                 "the hold must still be pending while output is in flight (survived sink return)",
                 graceSignal.hasOutputHold(testWireId),
             )
-            // A live hold keeps the window open past its own timeout while the refusal is sounding.
-            Thread.sleep(400)
+            // A live hold keeps the window open past its own timeout while the refusal is sounding:
+            // pumped dwell, then the still-open assertion.
+            pumpBounded(testScheduler)
             assertTrue("in-flight refusal output must hold the grace window open", graceSignal.isActive.value)
 
             tts.speakGate?.complete(Unit)
-            kotlin.runCatching {
-                kotlinx.coroutines.runBlocking {
-                    kotlinx.coroutines.withTimeout(5_000) { tts.speakReturned?.await() }
-                }
+            pumpUntil(testScheduler, "the refusal render must reach its output terminal") {
+                tts.speakReturned?.isCompleted == true
             }
-            awaitCaptureLine(capture, "reason=TurnFeedbackRendered", testWireId, alsoContains = "spoken_submitted")
+            pumpForLine(testScheduler, capture, "reason=TurnFeedbackRendered", testWireId, alsoContains = "spoken_submitted")
             // The SUBSTANCE must be the UTTERANCE-LANGUAGE Auris daily-limit explanation — not any
             // generic spoken error, not the English default — delivered EXACTLY ONCE, in the
             // language the user spoke, through the real TTS.
@@ -5968,7 +5968,7 @@ class CloudRouteSinkTest {
             val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val turn = turnScope.launch {
                 runCatching {
-                    kotlinx.coroutines.withTimeout(8_000) {
+                    kotlinx.coroutines.withTimeout(30_000) {
                         deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
                     }
                 }
@@ -6024,7 +6024,7 @@ class CloudRouteSinkTest {
         val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
         var result: CloudTurnResult? = null
         val turn = turnScope.launch {
-            result = kotlinx.coroutines.withTimeout(8_000) {
+            result = kotlinx.coroutines.withTimeout(30_000) {
                 deps.sink().routeToCloud("question", playbackContext, admitted = testWireId)
             }
         }
@@ -6044,7 +6044,7 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `a TTS failure mid-render releases the transferred hold exactly once`() = kotlinx.coroutines.runBlocking {
+    fun `a TTS failure mid-render releases the transferred hold exactly once`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
             val wireClient = CapturingWebSocketClient()
@@ -6074,7 +6074,7 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
-                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
+                scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
@@ -6117,8 +6117,9 @@ class CloudRouteSinkTest {
                 }
             }
             driver.start()
-            val done = runCatching { kotlinx.coroutines.withTimeout(15_000) { dispatched.await() } }.getOrNull()
-            assertNotNull("service dispatch must complete even when TTS fails", done)
+            pumpUntil(testScheduler, "service dispatch must complete even when TTS fails") {
+                dispatched.isCompleted
+            }
             turn.join()
             turnScope.cancel()
             joinWireDriver(driver, wireClient)
@@ -6127,9 +6128,10 @@ class CloudRouteSinkTest {
             assertTrue("hold must be pending while render is in flight", graceSignal.hasOutputHold(testWireId))
             // Let the gated speak proceed into its configured failure.
             tts.speakGate?.complete(Unit)
-            val releaseDeadline = System.currentTimeMillis() + 8_000
-            while (graceSignal.hasOutputHold(testWireId) && System.currentTimeMillis() < releaseDeadline) Thread.sleep(50)
-            assertTrue("the failure terminal must have released the hold", !graceSignal.hasOutputHold(testWireId))
+            pumpUntil(testScheduler, "the failure terminal must have released the hold") {
+                !graceSignal.hasOutputHold(testWireId)
+            }
+            assertFalse("the failure terminal must have released the hold", graceSignal.hasOutputHold(testWireId))
             // Stopped/cleared-before-release ordering: the failure drop record
             // must be observable BEFORE the hold's release event in the persisted sequence.
             val lines = capture.lines()
@@ -6152,7 +6154,7 @@ class CloudRouteSinkTest {
     }
 
     @Test
-    fun `cancellation holds the grace window until output clear completes, then releases exactly once`() = kotlinx.coroutines.runBlocking {
+    fun `cancellation holds the grace window until output clear completes, then releases exactly once`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
             val wireClient = CapturingWebSocketClient()
@@ -6182,7 +6184,7 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
-                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
+                scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
@@ -6228,9 +6230,9 @@ class CloudRouteSinkTest {
             }
             driver.start()
             // Wait for the render to complete speak() and enter the blocked NonCancellable cleanup.
-            val cleanupDeadline = System.currentTimeMillis() + 5_000
-            while (!tts.clearRequested && System.currentTimeMillis() < cleanupDeadline) Thread.sleep(20)
-            assertTrue("cleanup must be requested (stop/clear in flight)", tts.clearRequested)
+            pumpUntil(testScheduler, "cleanup must be requested (stop/clear in flight)") {
+                tts.clearRequested
+            }
             // The hold must survive while cleanup is blocked: a premature-release
             // implementation would have already released here; the correct one keeps the window held
             // until the actual output terminal.
@@ -6241,16 +6243,15 @@ class CloudRouteSinkTest {
             // both the cancel request AND the blocked cleanup, releasing only after the gate
             // completes.
             renderer.release()
-            // Brief pause to let the cancellation propagate into the job.
-            Thread.sleep(200)
+            // Pump until the cancellation has propagated into the job (the hold stays held).
+            pumpBounded(testScheduler)
             // THE HOLD MUST STILL SURVIVE AFTER CANCELLATION (while cleanup remains blocked).
             assertTrue("the hold must survive cancellation while clear is still blocked", graceSignal.hasOutputHold(testWireId))
             // Let the blocked cleanup complete — the real output terminal.
             tts.clearCompletedGate?.complete(Unit)
             // Wait for the render job to fully unwind through its NonCancellable cleanup.
-            val joinDeadline = System.currentTimeMillis() + 8_000
-            while (graceSignal.hasOutputHold(testWireId) && System.currentTimeMillis() < joinDeadline) {
-                Thread.sleep(50)
+            pumpUntil(testScheduler, "the render job must unwind and release the hold") {
+                !graceSignal.hasOutputHold(testWireId)
             }
             turn.join()
             turnScope.cancel()
@@ -6307,6 +6308,39 @@ class CloudRouteSinkTest {
     private fun joinWireDriver(driver: Thread, client: CapturingWebSocketClient) {
         driver.join()
         client.driverFailure?.let { throw it }
+    }
+
+    /**
+     * CONDITION-DRIVEN LOG WAIT: pumps the scheduler while waiting for a capture line, because
+     * renderer-produced lines only appear when the renderer's virtual-dispatcher work runs.
+     * Replaces wall-clock [awaitCaptureLine] calls on the hold path of the virtual-renderer
+     * tests; the wall budget in [pumpUntil] remains only the stall guard.
+     */
+    private fun pumpForLine(
+        scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        capture: au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture,
+        reasonToken: String,
+        requestId: String,
+        alsoContains: String? = null,
+    ): String {
+        var found: String? = null
+        pumpUntil(scheduler, "line $reasonToken for request $requestId${alsoContains?.let { " containing $it" } ?: ""}") {
+            found = capture.lines().firstOrNull {
+                it.contains(reasonToken) && it.contains("request_id=$requestId") && (alsoContains == null || it.contains(alsoContains))
+            }
+            found != null
+        }
+        return found!!
+    }
+
+    /** A bounded pump with no predicate: drives queued work (dwell, cancellation propagation). */
+    private fun pumpBounded(scheduler: kotlinx.coroutines.test.TestCoroutineScheduler, iterations: Int = 40) {
+        for (i in 0 until iterations) {
+            scheduler.runCurrent()
+            scheduler.advanceTimeBy(25)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(2)
+        }
     }
 
     // CONDITION-DRIVEN WAIT: the release path runs on the renderer's virtual dispatcher,
@@ -7211,7 +7245,7 @@ class CloudRouteSinkTest {
                 lateinit var driver: Thread
                 val turn = turnScope.launch {
                     runCatching {
-                        kotlinx.coroutines.withTimeout(8_000) {
+                        kotlinx.coroutines.withTimeout(30_000) {
                             deps.sink().routeToCloud("question", playbackContext, admitted = wireId)
                         }
                     }

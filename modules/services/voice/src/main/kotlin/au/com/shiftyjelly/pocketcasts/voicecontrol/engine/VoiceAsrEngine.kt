@@ -419,8 +419,8 @@ class VoiceAsrEngine @Inject constructor(
         val attached = CompletableDeferred<Boolean>()
         lateinit var started: Job
         // The check's consumer rides the engine scope, so it lives and dies with listening.
-        // The engine only feeds it events in production order; its collaborators arrive on the constructor
-        // by the composition that supplies it (the model-download slice lands them).
+        // The engine only feeds it events in production order; its collaborators arrive on the
+        // constructor from the composition that supplies it (the model-download slice lands them).
         // The DROP is driven by the window's close transition itself, not by a later
         // submission comparing generations: a successor command or a re-wake advances the
         // generation without closing anything (a re-wake replaces the reference by its own

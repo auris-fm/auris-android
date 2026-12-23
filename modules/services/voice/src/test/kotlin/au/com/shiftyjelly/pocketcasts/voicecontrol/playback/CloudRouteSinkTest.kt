@@ -6325,8 +6325,28 @@ class CloudRouteSinkTest {
         }
     }
 
+    // CONDITION-DRIVEN WAIT: the release path runs on the renderer's virtual dispatcher,
+    // so waiting for it means PUMPING the scheduler, not sleeping against a wall deadline.
+    // A wall budget remains only as the stall guard for a genuinely wedged harness — the
+    // subject's own steps are millisecond-scale when they run. This is the BK 798 flake's
+    // fix: the predecessor's hold release lands as a condition, never a race.
+    private fun pumpUntil(
+        scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        what: String,
+        predicate: () -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + 60_000
+        while (!predicate()) {
+            if (System.currentTimeMillis() > deadline) error("timed out waiting for $what")
+            scheduler.runCurrent()
+            scheduler.advanceTimeBy(25)
+            runCatching { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).runOneTask() }
+            Thread.sleep(5)
+        }
+    }
+
     @Test
-    fun `supersession releases the predecessor hold only after its output terminal is recorded`() = kotlinx.coroutines.runBlocking {
+    fun `supersession releases the predecessor hold only after its output terminal is recorded`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
             val wireClient = CapturingWebSocketClient()
@@ -6354,7 +6374,11 @@ class CloudRouteSinkTest {
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
             )
-            renderer.scopeDispatcherForTest = kotlinx.coroutines.Dispatchers.Default
+            // The renderer's scope drives the supersession cancellation and the predecessor's
+            // hold-releasing unwind. On the test dispatcher those runs happen when THIS wait
+            // pumps, which makes the release observable as a condition instead of a race
+            // against an 8 s wall deadline on a loaded host (BK 798).
+            renderer.scopeDispatcherForTest = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6405,15 +6429,25 @@ class CloudRouteSinkTest {
                 }
             }
             driver.start()
-            val startedDeadline = System.currentTimeMillis() + 5_000
-            while (!graceSignal.hasOutputHold(testWireId) && System.currentTimeMillis() < startedDeadline) Thread.sleep(20)
-            assertTrue("hold must transfer and stay pending while output is in flight", graceSignal.hasOutputHold(testWireId))
+            // PUMP until the predecessor has STARTED and is waiting at its output gate: on the
+            // test dispatcher the renderer's job only runs when pumped, and the supersession
+            // below must exercise the STARTED-predecessor path (cancel → unwind → release),
+            // which is what production and BK 798 raced on.
+            pumpUntil(testScheduler, "the predecessor must reach its output gate") {
+                tts.speakEntered
+            }
+            pumpUntil(testScheduler, "hold must transfer and stay pending while output is in flight") {
+                graceSignal.hasOutputHold(testWireId)
+            }
 
             // A SUCCESSOR render replaces the in-flight predecessor (real renderer supersession).
             renderer.render(VoiceResponse.Silent, requestId = "successor-supersede")
-            val releasedDeadline = System.currentTimeMillis() + 8_000
-            while (graceSignal.hasOutputHold(testWireId) && System.currentTimeMillis() < releasedDeadline) Thread.sleep(20)
-            assertFalse("supersession must release the predecessor's hold", graceSignal.hasOutputHold(testWireId))
+            // The predecessor's cancellation unwind runs on the virtual dispatcher: pumping
+            // drives it, so the release is observed as a condition. Wall waits here were the
+            // BK 798 flake — under host load the unwind lost the 8 s deadline race.
+            pumpUntil(testScheduler, "supersession must release the predecessor's hold") {
+                !graceSignal.hasOutputHold(testWireId)
+            }
 
             // Stopped/cleared-before-release ordering: the predecessor's
             // superseded/cancelled drop record must appear BEFORE the hold release event.
@@ -6427,6 +6461,17 @@ class CloudRouteSinkTest {
             assertTrue("supersession drop must be recorded before the hold release", supersededIdx in 0 until holdReleaseIdx)
             // The successor must not be blocked: the gate completes and the window can expire.
             tts.speakGate?.complete(Unit)
+            // Let the successor's render unwind on the virtual dispatcher before releasing
+            // the renderer scope, so nothing is left mid-flight.
+            pumpUntil(testScheduler, "the successor's render settles") {
+                tts.speakGate!!.isCompleted
+            }
+            // A bounded pump so the successor's unwound cleanup (NonCancellable tail) and any
+            // queued renderer runs complete before the scope is released.
+            for (i in 0 until 200) {
+                testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(25)
+            }
             renderer.release()
             turn.join()
             turnScope.cancel()

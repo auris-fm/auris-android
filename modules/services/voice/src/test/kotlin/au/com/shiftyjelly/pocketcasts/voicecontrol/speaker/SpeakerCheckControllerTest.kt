@@ -18,28 +18,34 @@ import org.junit.Test
 /**
  * The controller contract: one ordered FIFO, one consumer, submission order = decision
  * order; a bare opener's reference freezes on ONE embedding over the JOINED audio; a
- * stranger's check drops; every path answers; the check is counted once per started
- * utterance, dropped only on Different.
+ * stranger's check drops; every path answers. Collaborators arrive on the constructor —
+ * there is no configure step — so an instance built the way DI builds it can never run
+ * an unconfigured path (the first wake loads the model and embeds, or embeds nothing).
  */
 class SpeakerCheckControllerTest {
 
-    private class Rig {
+    private class Rig(
+        initialEmbedding: FloatArray? = floatArrayOf(1f),
+        onChecked: (dropped: Boolean) -> Unit = {},
+    ) {
         val embeddedInputs = Collections.synchronizedList(mutableListOf<FloatArray>())
-        @Volatile var embedding: FloatArray? = floatArrayOf(1f)
-        @Volatile var loads = 0
-        val checks = Collections.synchronizedList(mutableListOf<Boolean>())
 
-        val controller = SpeakerCheckController()
+        // A DIFFERENT NAME from the constructor param: a lambda in a property initializer
+        // whose simple name matches a constructor param captures the PARAM, not the
+        // property, so mutations from the test thread would never be seen.
+        @Volatile var embedding: FloatArray? = initialEmbedding
+        @Volatile var loads = 0
+
+        val controller = SpeakerCheckController(
+            embed = { samples ->
+                embeddedInputs.add(samples.copyOf())
+                embedding
+            },
+            loadModel = { loads++ },
+            onChecked = onChecked,
+        )
 
         fun start() {
-            controller.configure(
-                embed = { samples ->
-                    embeddedInputs.add(samples.copyOf())
-                    embedding
-                },
-                loadModel = { loads++ },
-                analytics = { dropped -> checks.add(dropped) },
-            )
             controller.start(object : CoroutineScope {
                 override val coroutineContext = Job() + Dispatchers.Default
             })
@@ -120,7 +126,6 @@ class SpeakerCheckControllerTest {
         assertEquals(Decision.Different, o.decision)
         assertFalse("a drop must not proceed", o.proceeds)
         assertFalse("a drop must not reset the timer", o.resetsGraceTimer)
-        assertTrue("the drop is counted as dropped", rig.checks.last())
     }
 
     @Test
@@ -133,29 +138,14 @@ class SpeakerCheckControllerTest {
         assertEquals(Decision.TooShort, await(dShort).decision)
         assertEquals(Decision.Same, await(d1).decision)
         assertEquals(Decision.Same, await(d2).decision)
-        assertTrue("FIFO decisions landed in submission order", rig.checks.size == 3)
     }
 
     @Test
-    fun `grace end and privacy closure drop the reference and checks then answer error`() = runBlocking {
+    fun `grace end drops the reference and checks then answer error`() = runBlocking {
         val rig = Rig(); rig.start()
         rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
         rig.controller.submitGraceEnded()
         assertEquals(Decision.Error, await(rig.followUp(speechSeconds = 1.5f)).decision)
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
-        rig.controller.submitPrivacyClosure()
-        assertEquals(Decision.Error, await(rig.followUp(speechSeconds = 1.5f)).decision)
-    }
-
-    @Test
-    fun `the check is counted once per started utterance and dropped only on a different speaker`() = runBlocking {
-        val rig = Rig(); rig.start()
-        rig.controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
-        await(rig.followUp(speechSeconds = 0.2f))
-        await(rig.followUp(speechSeconds = 1.5f))
-        assertEquals("one count per started check", 2, rig.checks.size)
-        assertFalse("a too-short utterance counts but does not drop", rig.checks[0])
-        assertFalse(rig.checks[1])
     }
 
     @Test
@@ -176,5 +166,20 @@ class SpeakerCheckControllerTest {
             latch.countDown()
         }.start()
         assertTrue("all twenty answered within 10 seconds", latch.await(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a controller built the way DI builds it answers every wake and follow up without a crash`() = runBlocking {
+        // DI's composition until the model slice lands: the embedder answers null, the
+        // load is a no-op — every check reads Error and proceeds.
+        val controller = SpeakerCheckController(embed = { null }, loadModel = {}, onChecked = {})
+        controller.start(object : CoroutineScope {
+            override val coroutineContext = Job() + Dispatchers.Default
+        })
+        controller.submitWake(speechSeconds = 2f, audio = FloatArray(32_000))
+        val o = controller.submitFollowUp(speechSeconds = 1.5f, audio = FloatArray(24_000))
+        val outcome = o.await()
+        assertEquals(Decision.Error, outcome.decision)
+        assertTrue("an error proceeds", outcome.proceeds)
     }
 }

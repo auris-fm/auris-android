@@ -158,10 +158,6 @@ class SpeakerCheckReference(private val threshold: Float) {
         drop()
     }
 
-    /** Privacy closure always wins: the reference is overwritten and released. */
-    fun onPrivacyClosure() {
-        drop()
-    }
 
     private fun drop() {
         // Overwrite before release, so no stale floats linger in a reused buffer.

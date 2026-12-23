@@ -100,6 +100,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindCloudRouteAnalytics(impl: TimberCloudRouteAnalytics): CloudRouteAnalytics
 
+    @Binds abstract fun bindSpeakerCheckAnalytics(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.TimberSpeakerCheckAnalytics): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics
+
     @Binds abstract fun bindPlaybackContextProvider(impl: PlaybackManagerPlaybackContextProvider): PlaybackContextProvider
 
     @Binds abstract fun bindVoiceQueueSink(impl: UpNextQueueSink): VoiceQueueSink
@@ -399,13 +401,23 @@ abstract class VoiceControlModule {
          * "Same-speaker check during grace"). DEBUG BUILDS ONLY: [SpeakerCheckFlag.enabled]
          * is false in release, so a shipped app supplies null and the engine's null default
          * is what runs — no check, no behaviour change. Without this binding Hilt would
-         * build a controller for every build (the class has a no-arg constructor), which
-         * would turn an unvalidated threshold loose in release.
+         * build a controller for every build (an @Inject constructor injects everywhere),
+         * which would turn an unvalidated threshold loose in release.
+         *
+         * Collaborators arrive on the constructor: the embedder and the model load are the
+         * download slice's seam (until that lands the embedder answers null, so every
+         * check reads Error and proceeds), and the counts go to [SpeakerCheckAnalytics].
          */
         @Provides
-        fun provideSpeakerCheck(): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
+        fun provideSpeakerCheck(
+            speakerCheckAnalytics: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
             if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
-                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController()
+                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
+                    embed = { null },
+                    loadModel = {},
+                    onChecked = speakerCheckAnalytics::recordSpeakerCheck,
+                )
             } else {
                 null
             }

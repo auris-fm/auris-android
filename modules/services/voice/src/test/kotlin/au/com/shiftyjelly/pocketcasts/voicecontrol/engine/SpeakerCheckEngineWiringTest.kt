@@ -22,7 +22,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckControlle
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Collections
-import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -46,7 +45,9 @@ import org.robolectric.annotation.Config
  * The engine feeds the same-speaker check its events in PRODUCTION order (the wake's
  * segment before the follow-up that came after it), holds routing until the decision —
  * with ASR completion as the deadline — and a different-speaker drop never routes and
- * never re-arms the grace timer, while every other close still resets it.
+ * never re-arms the grace timer, while every other close still resets it. A window move
+ * between two submissions delivers the old window's close BEFORE the next window's
+ * event, in the check's FIFO, so a reopen can never see its reference wiped.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -76,35 +77,35 @@ class SpeakerCheckEngineWiringTest {
     ) {
         val submittedWakes = Collections.synchronizedList(mutableListOf<Float>())
         val submittedFollowUps = Collections.synchronizedList(mutableListOf<Float>())
+        val checks = Collections.synchronizedList(mutableListOf<Boolean>())
         val settled = CountDownLatch(1)
-        val asrHold = CountDownLatch(1)
         val openerRecognized = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val followUpEmbedStarted = CountDownLatch(1)
+        val followUpEmbedStarted = java.util.concurrent.CountDownLatch(1)
 
-        val controller = SpeakerCheckController()
+        val controller = SpeakerCheckController(
+            embed = { samples ->
+                when {
+                    blockFollowUpEmbed && samples.size == FOLLOWUP_SAMPLES -> {
+                        followUpEmbedStarted.countDown()
+                        // The consumer is stuck in here for far longer than ASR's 300 ms:
+                        // the check misses its deadline.
+                        java.util.concurrent.TimeUnit.SECONDS.sleep(2)
+                        null
+                    }
+                    samples.size == FOLLOWUP_SAMPLES -> embedForFollowUp
+                    else -> floatArrayOf(1f)
+                }
+            },
+            loadModel = { },
+            onChecked = { dropped ->
+                // Recorded at the engine's read site: ASR has completed, the decision has
+                // been read, and routing (if any) is about to run.
+                checks.add(dropped)
+                settled.countDown()
+            },
+        )
 
         fun start() {
-            controller.configure(
-                embed = { samples ->
-                    when {
-                        blockFollowUpEmbed && samples.size == FOLLOWUP_SAMPLES -> {
-                            followUpEmbedStarted.countDown()
-                            // The consumer is stuck in here: the check misses its deadline.
-                            java.util.concurrent.TimeUnit.SECONDS.sleep(2)
-                            null
-                        }
-                        samples.size == FOLLOWUP_SAMPLES -> embedForFollowUp
-                        else -> floatArrayOf(1f)
-                    }
-                },
-                loadModel = { },
-                analytics = { _ ->
-                    // The consumer calls this after applying a follow-up: recognition's IO
-                    // thread is past the gate once this runs.
-                    settled.countDown()
-                    asrHold.countDown()
-                },
-            )
             // The consumer rides a REAL dispatcher: recognition runs on Dispatchers.IO
             // (real threads), and the engine's submit sites only run there — a test-scheduler
             // consumer would never be pumped while the test thread awaits the settled latch.
@@ -114,12 +115,11 @@ class SpeakerCheckEngineWiringTest {
         }
     }
 
-    private fun backend(asrHold: CountDownLatch? = null) = object : AsrBackend {
+    /** ASR takes a real 300 ms: the consumer answers well inside it, a blocked one misses it. */
+    private fun backend() = object : AsrBackend {
         override suspend fun ensureReady() = Result.success(Unit)
         override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
-            // ASR completion is the check's deadline: hold recognition open until the
-            // consumer has answered (the latch), THEN let ASR complete.
-            asrHold?.await(10, TimeUnit.SECONDS)
+            kotlinx.coroutines.delay(300)
             return AsrResult("play jazz", detectedLanguage = "en")
         }
         override val requiredModel = ModelSpec(emptyList(), "")
@@ -154,16 +154,13 @@ class SpeakerCheckEngineWiringTest {
         return context
     }
 
-    private fun recognizer(routed: MutableList<Boolean>, asrHold: CountDownLatch?, rig: Rig? = null): VoiceRecognizer = object : VoiceRecognizer {
+    private fun recognizer(routed: MutableList<Boolean>, rig: Rig? = null): VoiceRecognizer = object : VoiceRecognizer {
         override suspend fun ensureReady() = Result.success(Unit)
         override suspend fun recognize(
             input: IntentRoutingInput,
             context: VoiceRecognitionContext,
             logicalRequestId: String,
         ): VoiceRecognizeResult {
-            // ASR completion is the check's deadline: hold recognition open until the
-            // consumer has answered (the latch), THEN route.
-            asrHold?.await(10, TimeUnit.SECONDS)
             routed.add(true)
             rig?.openerRecognized?.complete(Unit)
             return VoiceRecognizeResult(null)
@@ -186,22 +183,23 @@ class SpeakerCheckEngineWiringTest {
     private suspend fun startEngine(
         scope: kotlinx.coroutines.CoroutineScope,
         events: List<VoiceSegmenterResult>,
-        rig: Rig,
+        controller: SpeakerCheckController,
         signal: GracePeriodSignal,
         routed: MutableList<Boolean>,
         wakeFirstSegment: Boolean,
+        openerRecognized: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
+        rig: Rig? = null,
     ): Pair<VoiceAsrEngine, kotlinx.coroutines.Job> {
-        rig.start()
         // After the opener's SpeechEnded (index 3) the follow-up's SpeechStarted (index 4)
         // must wait until the opener's recognition completed: production never emits the
         // next utterance while the previous one is still in recognition (no-queue).
-        val holds = if (events.size > 4) mapOf(4 to rig.openerRecognized) else emptyMap()
+        val holds = if (events.size > 4 && openerRecognized != null) mapOf(4 to openerRecognized) else emptyMap()
         val engine = VoiceAsrEngine(
             voiceAudioProcessor = processor(events, holds),
             utteranceFilter = mock<UtteranceFilter>().also {
                 whenever(it.shouldProcessReference(any(), any(), any(), anyOrNull(), anyOrNull())).thenReturn(true)
             },
-            intentRecognizer = recognizer(routed, rig.asrHold, rig),
+            intentRecognizer = recognizer(routed, rig),
             wakeWordDetector = wakeDetector(wakeFirstSegment),
             gracePeriodSignal = signal,
             audioFeedbackRenderer = mock(),
@@ -211,12 +209,12 @@ class SpeakerCheckEngineWiringTest {
             retentionSink = org.mockito.kotlin.mock(),
             segmentObserver = org.mockito.kotlin.mock(),
             context = context(),
-            speakerCheck = rig.controller,
+            speakerCheck = controller,
         )
         val job = kotlinx.coroutines.Job(scope.coroutineContext[kotlinx.coroutines.Job])
         engine.scope = kotlinx.coroutines.CoroutineScope(scope.coroutineContext + job)
         engine.start(
-            backend(rig.asrHold),
+            backend(),
             AudioRoute.Speaker,
             au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), RATE, null) },
@@ -226,32 +224,47 @@ class SpeakerCheckEngineWiringTest {
         return engine to job
     }
 
-    private fun graceSignal(): GracePeriodSignal = mock<GracePeriodSignal>().also {
+    /** The rig's controller, so the harness can reach the rig's latches through the engine call. */
+    private fun Rig.recognized() = openerRecognized
+
+    /** The window is OPEN throughout; the generation answers from [box] so a test can move the window between submissions. */
+    private fun graceSignal(box: GenerationBox? = null): GracePeriodSignal = mock<GracePeriodSignal>().also {
         // The window is OPEN for the whole test: the engine maps a false edge to
         // submitGraceEnded, which would drop the reference before the follow-up.
         whenever(it.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(true))
+        whenever(it.capturedGeneration()).thenAnswer { box?.value ?: 0L }
     }
+
+    /** A mutable box the signal's [GracePeriodSignal.capturedGeneration] answers from. */
+    private class GenerationBox {
+        @Volatile var value: Long = 0L
+    }
+
+    private fun wakeThenFollowUpEvents() = listOf(
+        VoiceSegmenterResult.SpeechStarted(0L),
+        VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+        VoiceSegmenterResult.TrailingSilenceBegan,
+        segment(WAKE_SAMPLES),
+        VoiceSegmenterResult.SpeechStarted(1L),
+        VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
+        VoiceSegmenterResult.TrailingSilenceBegan,
+        segment(FOLLOWUP_SAMPLES),
+    )
 
     @Test
     fun `the wake segment is submitted before the follow up that came after it`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
             this,
-            listOf(
-                VoiceSegmenterResult.SpeechStarted(0L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(WAKE_SAMPLES),
-                VoiceSegmenterResult.SpeechStarted(1L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(FOLLOWUP_SAMPLES),
-            ),
-            rig,
+            wakeThenFollowUpEvents(),
+            rig.controller,
             graceSignal(),
             routed,
             wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
         )
         advanceUntilIdle()
         assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
@@ -262,24 +275,18 @@ class SpeakerCheckEngineWiringTest {
     @Test
     fun `a different speaker is never routed and never re arms the grace timer`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(-1f)) // cosine(opener 1f, -1f) = -1: Different
+        rig.start()
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
             this,
-            listOf(
-                VoiceSegmenterResult.SpeechStarted(0L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(WAKE_SAMPLES),
-                VoiceSegmenterResult.SpeechStarted(1L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(FOLLOWUP_SAMPLES),
-            ),
-            rig,
+            wakeThenFollowUpEvents(),
+            rig.controller,
             signal,
             routed,
             wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
         )
         advanceUntilIdle()
         assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
@@ -290,30 +297,26 @@ class SpeakerCheckEngineWiringTest {
         closes.verify(signal).noteUtteranceSettled(resetTimer = true)
         closes.verify(signal).noteUtteranceSettled(resetTimer = false)
         verify(signal, org.mockito.kotlin.times(1)).noteUtteranceSettled(resetTimer = false)
+        // The count is read HERE, once, and the drop is counted as dropped.
+        assertEquals("one read, counted as dropped", listOf(true), rig.checks.toList())
         job.cancel()
     }
 
     @Test
     fun `a same speaker follow up routes and closes with the timer reset`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f)) // cosine 1: Same
+        rig.start()
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
             this,
-            listOf(
-                VoiceSegmenterResult.SpeechStarted(0L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(WAKE_SAMPLES),
-                VoiceSegmenterResult.SpeechStarted(1L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(FOLLOWUP_SAMPLES),
-            ),
-            rig,
+            wakeThenFollowUpEvents(),
+            rig.controller,
             signal,
             routed,
             wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
         )
         advanceUntilIdle()
         assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
@@ -325,31 +328,57 @@ class SpeakerCheckEngineWiringTest {
 
     @Test
     fun `a check that missed its deadline proceeds as an error`() = runTest {
-        val rig = Rig(blockFollowUpEmbed = true) // the consumer never answers: deadline passes
+        val rig = Rig(blockFollowUpEmbed = true) // the consumer never answers in time: deadline passes
+        rig.start()
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
             this,
-            listOf(
-                VoiceSegmenterResult.SpeechStarted(0L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(WAKE_SAMPLES),
-                VoiceSegmenterResult.SpeechStarted(1L),
-                VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
-                VoiceSegmenterResult.TrailingSilenceBegan,
-                segment(FOLLOWUP_SAMPLES),
-            ),
-            rig,
+            wakeThenFollowUpEvents(),
+            rig.controller,
             signal,
             routed,
             wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
         )
         advanceUntilIdle()
         assertTrue("the check reached the embed pass", rig.followUpEmbedStarted.await(10, TimeUnit.SECONDS))
         assertTrue("the check settled", rig.settled.await(10, TimeUnit.SECONDS))
         assertTrue("an unanswered check must not drop the wearer's utterance", routed.isNotEmpty())
         verify(signal, org.mockito.kotlin.times(2)).noteUtteranceSettled(resetTimer = true)
+        // The missed deadline read as an error: counted, not dropped.
+        assertEquals("one read, counted but not dropped", listOf(false), rig.checks.toList())
+        job.cancel()
+    }
+
+    @Test
+    fun `a window move between two submissions delivers the old close before the new window's follow up`() = runTest {
+        // The mocked controller records only; no reference logic runs behind it.
+        val controller = mock<SpeakerCheckController>()
+        val box = GenerationBox().apply { value = 1L }
+        val signal = graceSignal(box)
+        val routed = mutableListOf<Boolean>()
+        // The window moves to generation 2 after the wake's submission: a close (timeout,
+        // route change, backgrounding) then a quick reopen, both settled before the
+        // follow-up's own end reached the collector.
+        whenever(controller.submitWake(any(), any())).thenAnswer { box.value = 2L }
+        val (_, job) = startEngine(
+            this,
+            wakeThenFollowUpEvents(),
+            controller,
+            signal,
+            routed,
+            wakeFirstSegment = true,
+        )
+        advanceUntilIdle()
+        val order = inOrder(controller)
+        order.verify(controller).submitWake(any(), any())
+        // The window moved (generation 1 -> 2) before the follow-up: its close is submitted
+        // first, so a reopen's reference can never be wiped by a late close — and a quick
+        // close/reopen the signal's edge conflated away still lands exactly one close.
+        order.verify(controller).submitGraceEnded()
+        order.verify(controller).submitFollowUp(any(), any())
         job.cancel()
     }
 }

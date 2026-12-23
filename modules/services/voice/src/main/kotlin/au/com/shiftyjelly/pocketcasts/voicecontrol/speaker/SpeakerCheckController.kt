@@ -4,7 +4,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Outcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
@@ -13,6 +12,10 @@ import kotlinx.coroutines.launch
  * "Same-speaker check during grace"): fed by ONE ordered event stream, drained by ONE
  * consumer, so every decision lands in submission order and the reference rules in
  * [SpeakerCheckReference] see the same order production produced.
+ *
+ * Collaborators arrive on the constructor — there is no configure step — so an instance
+ * built the way DI builds it has no unconfigured path: the first wake loads the model
+ * and embeds (or embeds nothing, and every check reads Error and proceeds).
  *
  * Submitters never touch the reference: an event is submitted synchronously into the
  * FIFO and the consumer applies it. Every follow-up event carries its own answer
@@ -26,8 +29,18 @@ import kotlinx.coroutines.launch
  * A dropped utterance (Different) is the ONLY outcome that does not reset the grace
  * timer; the engine reads [Outcome.resetsGraceTimer].
  */
-@OptIn(ExperimentalCoroutinesApi::class)
-class SpeakerCheckController {
+class SpeakerCheckController(
+    /** Embeds samples on device; null without a model. */
+    private val embed: (FloatArray) -> FloatArray?,
+    /** The model's one-time load; runs when the first window opens. */
+    private val loadModel: () -> Unit,
+    /**
+     * One count per checked follow-up, read at the engine's read site (the check's
+     * deadline); true only when the read decision was Different. The controller
+     * supplies the implementation; the engine decides WHEN the check is counted.
+     */
+    val onChecked: (dropped: Boolean) -> Unit,
+) {
 
     sealed interface Event {
         /** A wake-positive utterance: outside grace it opens the window; during grace it replaces the reference. */
@@ -42,14 +55,11 @@ class SpeakerCheckController {
 
         /** The grace window closed for any ordinary reason; the reference is dropped. */
         data object GraceEnded : Event
-
-        /** Privacy closure always wins; the reference is dropped. */
-        data object PrivacyClosure : Event
     }
 
     private val events = Channel<Event>(Channel.UNLIMITED)
 
-    /** Captured at [start], never re-read: the consumer outlives any single caller's reference. */
+    /** Idempotence flag for [start]: the consumer launches once, on the first window's scope. */
     private var started = false
 
     /**
@@ -83,10 +93,6 @@ class SpeakerCheckController {
         events.trySend(Event.GraceEnded)
     }
 
-    fun submitPrivacyClosure() {
-        events.trySend(Event.PrivacyClosure)
-    }
-
     private fun apply(event: Event) {
         when (event) {
             is Event.Wake -> {
@@ -94,7 +100,7 @@ class SpeakerCheckController {
                 // audio happens in the same consumer turn.
                 loadModel()
                 reference.onOpener(
-                    embedding = embedFn(event.audio),
+                    embedding = embed(event.audio),
                     speechSeconds = event.speechSeconds,
                     audio = event.audio,
                 )
@@ -103,27 +109,25 @@ class SpeakerCheckController {
             is Event.FollowUp -> {
                 val outcome = applyFollowUp(event.speechSeconds, event.audio)
                 // The answer is published FIRST: the engine reads the deferred at ASR
-                // completion, and analytics must never delay (or race) that read.
+                // completion, and nothing must delay (or race) that read.
                 event.answer.complete(outcome)
-                analytics(outcome.decision == Decision.Different)
             }
 
             Event.GraceEnded -> reference.onGraceEnded()
-            Event.PrivacyClosure -> reference.onPrivacyClosure()
         }
     }
 
     private fun applyFollowUp(speechSeconds: Float, audio: FloatArray): Outcome {
         if (reference.isPending) {
             // Accepted WITHOUT a check; its audio joins the pending ones. When the joined
-            // audio is ready, ONE embedding pass over ALL of it freezes the reference; the
+            // speech holds 1.2 s, ONE embedding pass over ALL of it freezes the reference; the
             // completing utterance itself still proceeds unchecked (iOS contract: the NEXT
             // follow-up is the first checked one).
             reference.followUpAppendedWhilePending(speechSeconds, audio)
             if (reference.isReadyForJoinedEmbedding) {
                 val joined = reference.joinedAudioForEmbedding()
                     ?: return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
-                reference.freezeFromJoinedAudio(embedFn(joined))
+                reference.freezeFromJoinedAudio(embed(joined))
             }
             return Outcome(Decision.Same, proceeds = true, resetsGraceTimer = true, score = null)
         }
@@ -133,33 +137,14 @@ class SpeakerCheckController {
         if (!reference.hasReference) {
             return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
         }
-        val candidate = embedFn(audio) ?: return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
+        val candidate = embed(audio) ?: return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
         val score = reference.scoreAgainst(candidate)
         return reference.check(score = score, speechSeconds = speechSeconds)
-    }
-
-    // ---- collaborators -------------------------------------------------------------------
-
-    /** Injected by [configure] (engine DI): embeds samples on device; null without a model. */
-    private lateinit var embedFn: (FloatArray) -> FloatArray?
-
-    /** Injected: the model's one-time load; runs when the first window opens. */
-    private lateinit var loadModel: () -> Unit
-
-    /** Injected: one count per started check; true only on a Different decision. */
-    private lateinit var analytics: (dropped: Boolean) -> Unit
-
-    fun configure(embed: (FloatArray) -> FloatArray?, loadModel: () -> Unit, analytics: (dropped: Boolean) -> Unit) {
-        this.embedFn = embed
-        this.loadModel = loadModel
-        this.analytics = analytics
     }
 
     private val reference = SpeakerCheckReference(threshold = DEFAULT_THRESHOLD)
 
     companion object {
-        const val SAMPLE_RATE_HZ = 16_000
-
         /**
          * Placeholder until the threshold recording set exists (spec: at most 2 % of the
          * wearer's follow-ups dropped). The check is debug-only until then.

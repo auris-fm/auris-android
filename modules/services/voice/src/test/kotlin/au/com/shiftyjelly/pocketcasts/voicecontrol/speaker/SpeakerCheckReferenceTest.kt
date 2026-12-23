@@ -134,10 +134,10 @@ class SpeakerCheckReferenceTest {
     }
 
     @Test
-    fun `privacy closure drops a set reference`() {
+    fun `grace end drops a set reference`() {
         val r = ref()
         r.onOpener(embedding = floatArrayOf(1f), speechSeconds = 2f, audio = FloatArray(32_000))
-        r.onPrivacyClosure()
+        r.onGraceEnded()
         assertFalse(r.hasReference)
         assertFalse(r.isPending)
     }

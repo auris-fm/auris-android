@@ -1352,7 +1352,7 @@ class VoiceControlModeObserverAvailabilityTest {
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
-            runCatching { shadowOf(Looper.getMainLooper()).idle() }
+            runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
             Thread.sleep(10)
         }
     }

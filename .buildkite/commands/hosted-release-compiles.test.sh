@@ -43,16 +43,16 @@ mkmodule "$ROOT" "modules/features/profile"
 mkmodule "$ROOT" "modules/services/analytics"
 RELEASE_COMPILES_ROOT="$ROOT" RELEASE_COMPILES_GRADLE="$GRADLE_STUB" bash "$SCRIPT" >/dev/null \
   || fail "case 2: the two-module invocation failed"
-TRAVESED="$(tr '\n' ' ' < "$GRADLE_ARGS_FILE" | sed 's/ $//')"
-  [ "$TRAVESED" = ":modules:features:profile:compileReleaseKotlin :modules:services:analytics:compileReleaseKotlin" ] \
-    || fail "case 2: expected both tasks sorted in one invocation, got '$TRAVESED'"
+TRAVERSED="$(tr '\n' ' ' < "$GRADLE_ARGS_FILE" | sed 's/ $//')"
+[ "$TRAVERSED" = ":modules:features:profile:compileReleaseKotlin :modules:services:analytics:compileReleaseKotlin" ] \
+  || fail "case 2: expected both tasks sorted in one invocation, got '$TRAVERSED'"
 
 # 3. No release source set anywhere -> hard fail (never a vacuous pass).
 ROOT="$WORK/r3"
 mkdir -p "$ROOT/modules/services/analytics/src/main/kotlin"
-RELEASE_COMPILES_ROOT="$ROOT" RELEASE_COMPILES_GRADLE="$GRADLE_STUB" bash "$SCRIPT" >/dev/null 2>&1 \
-  && fail "case 3: an empty discovery passed vacuously"
-[ $? -ne 0 ] || fail "case 3: the empty discovery did not fail"
+if RELEASE_COMPILES_ROOT="$ROOT" RELEASE_COMPILES_GRADLE="$GRADLE_STUB" bash "$SCRIPT" >/dev/null 2>&1; then
+  fail "case 3: an empty discovery passed vacuously"
+fi
 
 # 4. A gradle failure propagates.
 ROOT="$WORK/r4"

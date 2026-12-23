@@ -193,6 +193,10 @@ jobs:
         run: bash .buildkite/scripts/release-variant-check.test.sh
 
       - if: steps.scope.outputs.run == 'true'
+        name: Release source-set compile control
+        run: bash .buildkite/commands/hosted-release-compiles.test.sh
+
+      - if: steps.scope.outputs.run == 'true'
         name: Debug log release guard control
         run: bash .buildkite/scripts/debuglog-release-guard.test.sh
 

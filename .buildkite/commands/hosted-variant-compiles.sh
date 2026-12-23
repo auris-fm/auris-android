@@ -4,10 +4,8 @@
 # command stays a single .buildkite/commands/*.sh call (robolectric-cache.test.sh asserts
 # that shape for every Buildkite step).
 #
-# The release half exists because Android CI never compiled the release variant: PR 221
-# left a dangling `@Binds @IntoSet` in the analytics release source set and main's
-# release build went red with every PR check green. See hosted-release-compiles.sh for
-# the discovery and the app-module exclusion.
+# The release half is hosted-release-compiles.sh; see that script for why it exists,
+# its limits, and the app-module exclusion.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

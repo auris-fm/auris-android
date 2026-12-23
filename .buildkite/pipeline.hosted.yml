@@ -83,13 +83,10 @@ steps:
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
     # The label is a required merge-queue status, so this step ALSO compiles every module's
-    # release-variant Kotlin (hosted-release-compiles.sh discovers the src/release/kotlin
-    # source sets): a release-only source-set break used to merge silently, because no PR
-    # step compiled release. A NEW label would need the GitHub ruleset to list it before it
-    # blocked anything, so the release compile rides this already-required step instead.
-    # The app module itself is not compiled in release: its release source set has no
-    # Kotlin, and the app's google-services plugin needs the release-only JSON that only
-    # the release jobs hold (see hosted-release-compiles.sh).
+    # release-variant Kotlin (hosted-release-compiles.sh; see that script for why, its
+    # limits, and the app-module exclusion). A NEW label would need the GitHub ruleset to
+    # list it before it blocked anything, so the release compile rides this
+    # already-required step instead.
     timeout_in_minutes: 45
     command: ".buildkite/commands/hosted-variant-compiles.sh"
     plugins: *la_ci_docker

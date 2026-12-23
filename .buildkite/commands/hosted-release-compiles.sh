@@ -7,10 +7,17 @@
 # exactly the modules that HAVE a `src/release/kotlin` source set — discovered here, not
 # listed, so a module gaining one is covered without touching the pipeline.
 #
-# The app module is NOT compiled: its release source set carries no Kotlin (manifest
-# only), and the app's google-services plugin needs the release google-services.json,
-# which only the release jobs hold. Module release Kotlin is where the class of break
-# lives.
+# THE LIMITS (what a green run does NOT prove):
+#   - MODULE RELEASE KOTLIN ONLY. A release-only break in the Hilt graph (a missing or
+#     duplicate binding) fails at `:app` release, which is NOT compiled here: the app's
+#     google-services plugin needs the release google-services.json, which only the
+#     release jobs hold. Whether to also build `:app` release with a placeholder JSON is
+#     a separate, timing-dependent decision.
+#   - `src/release/java` is NOT discovered (only `src/release/kotlin`). No module has a
+#     Java release source set today; if one appears, extend the discovery above.
+#
+# The app module is therefore excluded on both counts: its release source set carries
+# no Kotlin (manifest only) and it is where the Hilt graph is validated.
 #
 # discovery failure is a HARD FAIL: a glob that silently finds nothing would check
 # nothing (the PR 214 vacuous-guard trap).
@@ -34,4 +41,5 @@ if [ "${#TASKS[@]}" -eq 0 ]; then
 fi
 
 echo "release-compiles: ${TASKS[*]}"
+echo "release-compiles: covers module release Kotlin only -- the Hilt graph is validated only at :app release, which this step does not compile"
 exec "$GRADLE" "${TASKS[@]}"

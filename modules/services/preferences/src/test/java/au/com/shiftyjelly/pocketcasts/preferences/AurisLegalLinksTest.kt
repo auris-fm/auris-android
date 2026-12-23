@@ -8,10 +8,9 @@ import java.net.URI
 /**
  * The legal links point at Auris's own terms and privacy pages.
  *
- * These two constants are the only place the app names those pages: Settings, About, the TV and
- * automotive builds, the watch and the onboarding upgrade screen all read them, so a test here
- * covers every surface at once. Before this they pointed at Pocket Casts support articles, which
- * describe a different product and a different data policy.
+ * Every screen that opens these pages reads these two constants, so a test here covers every
+ * surface at once. Before this they pointed at Pocket Casts support articles, which describe a
+ * different product and a different data policy.
  */
 class AurisLegalLinksTest {
     private fun pathOf(url: String): String = URI(url).path

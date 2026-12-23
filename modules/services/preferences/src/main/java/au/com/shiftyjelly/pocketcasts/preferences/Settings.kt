@@ -59,9 +59,8 @@ interface Settings : RemoteConfigFetchSettings {
 
         const val INFO_LEARN_MORE_URL = "https://www.pocketcasts.com/plus/"
         // Auris's own legal pages, not the inherited Pocket Casts support articles: those describe
-        // another product and another data policy. Settings, About, TV, automotive, watch and the
-        // onboarding upgrade screen all read these two constants. The pages go live with the site
-        // deploy, so the merge that points here waits for it.
+        // another product and another data policy. Every screen that opens these pages reads these
+        // two constants; until auris.fm's /terms and /privacy deploy, the links open the homepage.
         const val INFO_TOS_URL = "https://auris.fm/terms"
         const val INFO_PRIVACY_URL = "https://auris.fm/privacy"
         const val INFO_CANCEL_URL = "https://support.pocketcasts.com/knowledge-base/how-to-cancel-a-subscription/"

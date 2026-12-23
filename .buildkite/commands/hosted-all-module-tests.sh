@@ -32,7 +32,14 @@ set +e
 # Marks the start of this step's Gradle run: only test reports newer than this count as
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
-trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
+# VM memory samples WHILE the tests run: a container's `free` reads the VM's
+# /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
+# Started BEFORE the Gradle run and written to /gradle-home (the bind mount), so the
+# log covers the whole run and survives the container dying; the after-tests witness
+# step uploads it.
+while :; do date +%T; free -m | sed -n 2p; sleep 10; done > /gradle-home/vm-mem.log &
+VM_SAMPLER_PID=$!
+trap 'kill $VM_SAMPLER_PID 2>/dev/null; rm -f "$TESTS_RAN_SENTINEL"' EXIT
 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
   -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
 suite_rc=$?
@@ -42,15 +49,6 @@ echo "--- android-all files present under the local Maven repository ---"
 find "$HOME/.m2/repository/org/robolectric" -name 'android-all*.jar' 2>/dev/null || true
 echo "--- resolver lines from the test log ---"
 grep -iE "android-all|robolectric.*\.m2" all-module-test-output.log | head -20 || true
-
-# VM memory samples while the tests run: a container's `free` reads the VM's
-# /proc/meminfo, so this is the VM total, sampled from inside (no colima in here).
-# The after-tests witness step uploads the file.
-# /gradle-home is the bind mount to the host gradle-home, so the log survives
-# the container dying and the after-tests witness step can read it on the host.
-while :; do date +%T; free -m | sed -n 2p; sleep 10; done > /gradle-home/vm-mem.log &
-VM_SAMPLER_PID=$!
-trap 'kill $VM_SAMPLER_PID 2>/dev/null' EXIT
 
 # Green is not evidence: a task can execute and run nothing. The JUnit XML is. Voice is excluded
 # from this step, so it is excluded from the count too; the voice step asserts its own.

@@ -159,11 +159,13 @@ steps:
             - "GRADLE_USER_HOME=/gradle-home"
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
-            # Canary VM budget (5 GB): daemon 2560m + 512m metaspace, Kotlin compiled
-            # in-process (the kotlin.daemon.jvmargs default is unused there), 2 test
-            # forks x 512m ~= 4.0 GB worst case, under the VM cap. la-ci runs the same
-            # script with its own defaults.
-            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC"
+            # Canary VM budget (6 GB after Merlin's resize): daemon 2560m + 512m
+            # metaspace, Kotlin compiled in-process (the kotlin.daemon.jvmargs default is
+            # unused there), 2 test forks x 512m ~= 4.0 GB worst case, under the VM cap.
+            # la-ci runs the same script with its own defaults. ErrorFile puts a JVM
+            # crash log on the mounted gradle-home so the witness step survives to read
+            # it (the checkout dir is wiped by the witness's fresh checkout).
+            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC -XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
             - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=in-process"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths
@@ -178,6 +180,10 @@ steps:
     # modules, and the seeding alone is bounded by a 3000 s max time per jar. 180 bounds a stuck
     # seed or a wedged Gradle instead of letting it hold the pipeline (agent spawn=1) for hours.
     timeout_in_minutes: 180
+    artifact_paths:
+      - "**/build/reports/tests/testDebugUnitTest/**"
+      - "**/build/test-results/testDebugUnitTest/**"
+      - "all-module-test-output.log"
 
   - label: "witness: why did the test daemon die"
     key: test-witness
@@ -186,8 +192,9 @@ steps:
     # Runs after the tests (win or lose), in a container on the same queue: the daemon's
     # own out-log distinguishes an OOM SIGKILL, a JVM crash, and a Rosetta fault, which a
     # dmesg read in a step that ran BEFORE the tests cannot. The memory sampler's log
-    # (vm-mem.log, written inside the test container's /app) is uploaded from here because
-    # a hard-killed step can still upload from a later one.
+    # (vm-mem.log, written on the mounted /gradle-home) is uploaded from here because
+    # a hard-killed step can still upload from a later one. JVM crash logs land on the
+    # same mount (ErrorFile in GRADLE_DAEMON_JVMARGS) for the same reason.
     # This step is deliberately bare (no docker plugin): it runs on the host, where the
     # mounted gradle-home and the colima CLI live. Container paths do not exist here.
     command: |
@@ -198,15 +205,11 @@ steps:
       echo "=== VM memory samples"
       cat "$GH/vm-mem.log" 2>/dev/null || echo "(no vm-mem.log)"
       echo "=== hs_err files"
-      ls "$BUILDKITE_BUILD_CHECKOUT_PATH"/hs_err_pid*.log 2>/dev/null || echo "(none)"
+      ls "$GH"/hs_err_pid*.log 2>/dev/null || echo "(none)"
       echo "=== dmesg from the VM"
       env COLIMA_HOME=/Volumes/ORICO/bklinuxla/.colima /opt/homebrew/bin/colima ssh -- sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -20 || echo "(no dmesg lines)"
     agents:
       queue: linux-la-canary
-    artifact_paths:
-      - "**/build/reports/tests/testDebugUnitTest/**"
-      - "**/build/test-results/testDebugUnitTest/**"
-      - "all-module-test-output.log"
 
   - label: "lint errors (app + dependencies)"
     key: lint

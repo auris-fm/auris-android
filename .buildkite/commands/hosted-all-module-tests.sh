@@ -51,13 +51,13 @@ while :; do
   fi
   # Every 5 min: NMT summary of the build JVM — the NativeMemoryTracking flag on
   # the daemon records data nobody reads unless something prints it. The build
-  # pid is the Gradle daemon (single daemon, --no-daemon is not used here).
+  # pid is the single-use Gradle daemon this --no-daemon gradlew run creates.
   if [ $((SAMPLER_TICK % 30)) -eq 0 ]; then
     JCMD="$(command -v jcmd || true)"
     [ -z "$JCMD" ] && [ -n "${JAVA_HOME:-}" ] && JCMD="$JAVA_HOME/bin/jcmd"
     if [ -n "$JCMD" ]; then
       BUILD_PID="$(pgrep -f GradleDaemon | head -1)"
-      [ -n "$BUILD_PID" ] && { echo "--- NMT summary (pid $BUILD_PID)"; "$JCMD" "$BUILD_PID" VM.native_memory summary 2>&1 | sed -n '1,25p' || true; }
+      [ -n "$BUILD_PID" ] && { echo "--- NMT summary (pid $BUILD_PID)"; "$JCMD" "$BUILD_PID" VM.native_memory summary 2>&1 | grep -E '^(Total|-)' || true; }
     fi
   fi
   SAMPLER_TICK=$((SAMPLER_TICK + 1))

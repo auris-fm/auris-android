@@ -171,9 +171,8 @@ steps:
             # 4.1 GB — the Kotlin compiler runs inside it (in-process strategy below) and
             # its caches sit outside the heap. So: smaller daemon heap, metaspace and
             # code-cache ceilings, NativeMemoryTracking to see the non-heap split, and
-            # Kotlin OUT of the build JVM (out-of-process strategy; the Kotlin daemon
-            # then gets hosted-gradle.sh's default -Xmx1500m/-XX:MaxMetaspaceSize=512m,
-            # since this step does not set KOTLIN_DAEMON_JVMARGS). la-ci proves the
+            # Kotlin OUT of the build JVM (out-of-process strategy; each fresh compiler
+            # JVM is bounded by MaxRAMPercentage=15 below). la-ci proves the
             # Kotlin-out-of-daemon shape works; its exact 4g daemon does not fit 6 GB.
             - "GRADLE_DAEMON_JVMARGS=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:ReservedCodeCacheSize=256m -XX:NativeMemoryTracking=summary -XX:+UseG1GC"
             # MaxRAMPercentage=15 (~0.9 GB of 6) bounds the out-of-process Kotlin compiler

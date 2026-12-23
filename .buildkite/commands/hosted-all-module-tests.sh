@@ -45,12 +45,46 @@ if [ "${HOSTED_COMPILE_TEST_SPLIT:-0}" = 1 ]; then
     -x :modules:services:voice:compileDebugUnitTestJavaWithJavac 2>&1 | tee all-module-compile-output.log
   compile_rc=$?
   pkill -f KotlinCompileDaemon 2>/dev/null || true
+  # Free the compile phase's build JVM before the test phase: the test run starts its own
+  # (different -Dorg.gradle.jvmargs), and the old 2 GB JVM should not sit beside it. Inside
+  # this job's container only: on a host `--stop` would kill other lanes' daemons.
+  ./gradlew --stop > /dev/null 2>&1 || true
+  # THE TEST PHASE'S BUILD JVM: a fresh single-use daemon (--no-daemon) with a smaller heap —
+  # during tests the build JVM only orchestrates, the test executor forks do the work — and
+  # G1PeriodicGCInterval so G1 hands unused heap back to the OS every 60 s. -Dorg.gradle.jvmargs
+  # REPLACES the compile phase's list rather than adding to it, so every flag it carried is
+  # kept and only the -Xmx value is replaced: GRADLE_DAEMON_JVMARGS is the host hook's value (or
+  # hosted-gradle.sh's default when the host sets none, la-ci).
+  test_daemon_jvmargs="$(printf '%s' "${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}" |
+    sed -E 's/-Xmx[0-9]+[kKmMgG]?/-Xmx1536m/') -XX:G1PeriodicGCInterval=60000"
+  # WITNESS: the test phase's build JVM reports its own flags while it runs — pid, command line
+  # and VM.flags — so the log proves which heap the tests actually ran with, not only what was
+  # passed on the command line. Started before the run; prints once, when the daemon appears.
+  (
+    for _ in $(seq 1 300); do
+      pid="$(pgrep -f 'org.gradle.launcher.daemon.bootstrap.GradleDaemon' | head -n 1 || true)"
+      if [ -n "$pid" ]; then
+        {
+          echo "--- witness: the test phase's build JVM (pid $pid)"
+          tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || ps -o args= -p "$pid" || true
+          echo
+          jcmd "$pid" VM.flags 2>/dev/null || echo "(jcmd VM.flags unavailable)"
+        } | tee -a build-jvm-witness.txt
+        break
+      fi
+      sleep 1
+    done
+  ) &
+  witness_pid=$!
   # GRADLE_TEST_MAX_WORKERS, when the host sets it, lowers the worker count for the test phase
   # only (a small host fits one test executor at a time); empty, hosted-gradle.sh's default holds.
-  GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-}" \
+  GRADLE_DAEMON_JVMARGS="$test_daemon_jvmargs" GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-}" \
     bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
     -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
   suite_rc=$?
+  # The run is over: the daemon is gone, so a witness still polling has seen nothing to print.
+  kill "$witness_pid" 2>/dev/null || true
+  wait "$witness_pid" 2>/dev/null || true
   [ "$compile_rc" -eq 0 ] || suite_rc=$compile_rc
 else
   bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \

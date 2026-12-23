@@ -131,6 +131,7 @@ steps:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"
       - "all-module-test-output.log"
+      - "build-jvm-witness.txt"
 
   - label: "lint errors (app + dependencies)"
     key: lint

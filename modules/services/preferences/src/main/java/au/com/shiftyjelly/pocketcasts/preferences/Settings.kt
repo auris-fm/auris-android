@@ -494,6 +494,10 @@ interface Settings : RemoteConfigFetchSettings {
      *  offered once, and can be dismissed). */
     val onboardingGuidedTryOffered: UserSetting<Boolean>
 
+    /** Whether the practice step's three commands were all confirmed: the guided first try
+     *  need not offer the practice again when it was already done. */
+    val onboardingGuidedFirstTryPractised: UserSetting<Boolean>
+
     /** The podcast UUIDs picked (or imported) at onboarding step 5, comma-separated.
      *  Step 7 chooses the newest episode among ONLY these podcasts. Cleared after
      *  step 7 has loaded the chosen episode or onboarding finished another way. */

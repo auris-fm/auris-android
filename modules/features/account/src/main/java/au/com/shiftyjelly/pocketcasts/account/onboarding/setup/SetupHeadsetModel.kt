@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
 /**
  * Step 1 — the headset check. Setup asks for an external microphone; without one the truth is

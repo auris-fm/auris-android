@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -22,6 +23,7 @@ internal fun setupTestSettings(prefs: SharedPreferences): Settings = mock {
     on { onboardingSetupOpeningPlayed } doReturn UserSetting.BoolPref("onboardingSetupOpeningPlayed", false, prefs)
     on { voiceControlUserDisabled } doReturn UserSetting.BoolPref("voiceControlUserDisabled", false, prefs)
     on { voiceLanguageOverride } doReturn UserSetting.StringPref("voiceLanguageOverride", "", prefs)
+    on { onboardingGuidedFirstTryPractised } doReturn UserSetting.BoolPref("onboardingGuidedFirstTryPractised", false, prefs)
     on { hasCompletedOnboarding() } doAnswer { prefs.getBoolean("CompletedOnboardingKey", false) }
     on { setHasDoneInitialOnboarding() } doAnswer { prefs.edit().putBoolean("CompletedOnboardingKey", true).apply() }
 }

@@ -2643,4 +2643,23 @@ Language: zh_TW
     <string name="onboarding_setup_microphone_on_device">手機會將語音轉成文字。音訊在裝置上處理。</string>
     <string name="onboarding_setup_microphone_router">當您提問時，本地路由器會檢查手機能否回答。如果需要雲端，Auris 會傳送文字和正在播放的內容。</string>
     <string name="onboarding_setup_allow_microphone">允許存取麥克風</string>
+    <string name="onboarding_setup_wake_title">說「Auris」</string>
+    <string name="onboarding_setup_wake_body">只要說名字就好。Auris 聽到時會顯示聲波。</string>
+    <string name="onboarding_setup_listening">正在聆聽…</string>
+    <string name="onboarding_setup_heard_you">我聽到了。</string>
+    <string name="onboarding_setup_heard_confirmation">麥克風和喚醒詞都能用了。接下來，試著控制一段練習片段。</string>
+    <string name="onboarding_setup_wake_hint">還沒有反應？把麥克風靠近一點再試一次。</string>
+    <string name="onboarding_setup_practice_later">稍後再練習</string>
+    <string name="onboarding_setup_practice_title">試試練習片段</string>
+    <string name="onboarding_setup_say_pause">說「Auris，暫停」</string>
+    <string name="onboarding_setup_say_play">說「Auris，播放」</string>
+    <string name="onboarding_setup_say_skip">說「Auris，快轉 30 秒」</string>
+    <string name="onboarding_setup_pause_hint">聽聲音是否停下來。</string>
+    <string name="onboarding_setup_play_hint">聽節目是否重新開始。</string>
+    <string name="onboarding_setup_skip_hint">看時間有沒有變化。</string>
+    <string name="onboarding_setup_practice_done">成功了。</string>
+    <string name="onboarding_setup_practice_done_body">暫停、播放和快轉都能用了。</string>
+    <string name="onboarding_setup_finish_practice">完成練習</string>
+    <string name="onboarding_setup_playing">正在播放</string>
+    <string name="onboarding_setup_paused">已暫停</string>
 </resources>

@@ -2687,4 +2687,23 @@ Language: pt_BR
     <string name="onboarding_setup_microphone_on_device">Seu celular transforma fala em texto. O áudio é processado no dispositivo.</string>
     <string name="onboarding_setup_microphone_router">Quando você faz uma pergunta, um roteador local verifica se o celular consegue respondê-la. Se precisar da nuvem, o Auris envia o texto e o que está tocando.</string>
     <string name="onboarding_setup_allow_microphone">Permitir acesso ao microfone</string>
+    <string name="onboarding_setup_wake_title">Diga “Auris”</string>
+    <string name="onboarding_setup_wake_body">Só o nome. Fique de olho na onda quando o Auris ouvir você.</string>
+    <string name="onboarding_setup_listening">Ouvindo…</string>
+    <string name="onboarding_setup_heard_you">Eu ouvi você.</string>
+    <string name="onboarding_setup_heard_confirmation">O microfone e a palavra de ativação funcionam. Agora experimente controlar um clipe de prática.</string>
+    <string name="onboarding_setup_wake_hint">Nada ainda? Aproxime o microfone e tente de novo.</string>
+    <string name="onboarding_setup_practice_later">Praticar depois</string>
+    <string name="onboarding_setup_practice_title">Experimente um clipe de prática</string>
+    <string name="onboarding_setup_say_pause">Diga “Auris, pausar”</string>
+    <string name="onboarding_setup_say_play">Diga “Auris, reproduzir”</string>
+    <string name="onboarding_setup_say_skip">Diga “Auris, avançar 30 segundos”</string>
+    <string name="onboarding_setup_pause_hint">Escute até o som parar.</string>
+    <string name="onboarding_setup_play_hint">Escute até o episódio começar de novo.</string>
+    <string name="onboarding_setup_skip_hint">Veja o tempo mudar.</string>
+    <string name="onboarding_setup_practice_done">Você conseguiu.</string>
+    <string name="onboarding_setup_practice_done_body">Pausar, reproduzir e avançar funcionam.</string>
+    <string name="onboarding_setup_finish_practice">Concluir prática</string>
+    <string name="onboarding_setup_playing">Reproduzindo</string>
+    <string name="onboarding_setup_paused">Pausado</string>
 </resources>

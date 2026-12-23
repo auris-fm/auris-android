@@ -257,6 +257,19 @@ class VoiceAsrEngine @Inject constructor(
     @Volatile
     private var currentMode: ListeningMode = ListeningMode.Off
 
+    /**
+     * Onboarding step 3 (voice-control-core.md: the `ModelsReady` exception): only the bundled
+     * wake-word stage runs. A detection is reported through [onWakeWordHeard] and the turn ends
+     * there — nothing is passed to recognition, routing or the cloud, and the ASR backend (its
+     * models may not be downloaded yet) is never consulted.
+     */
+    @Volatile
+    var wakeWordStageOnly: Boolean = false
+
+    /** Called once per detection, from the wake-word stage: setup's step 3 waits for this. */
+    @Volatile
+    var onWakeWordHeard: (() -> Unit)? = null
+
     /** Route CLASS frozen into each capture context; set synchronously at start()/stop(). */
     @Volatile
     private var currentRouteClass: String = AudioRoute.Unknown::class.simpleName!!
@@ -884,6 +897,8 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun openEarlyConnectionIfAddressed() {
         val opener = earlyConnectionOpener ?: return
+        // Nothing past the wake word runs on setup step 3, so no connection is opened there.
+        if (wakeWordStageOnly) return
         val addressed = currentMode == ListeningMode.Continuous || wakePositiveForCurrentUtterance
         if (!addressed) return
         val tag = inFlightUtteranceId ?: java.util.UUID.randomUUID().toString().also { inFlightUtteranceId = it }
@@ -998,6 +1013,7 @@ class VoiceAsrEngine @Inject constructor(
         earlyWakeAcknowledged = true
         gracePeriodSignal.onWakeWordDetected()
         audioFeedbackRenderer.submitEarcon(EarconId.WAKE_WORD)
+        onWakeWordHeard?.invoke()
     }
 
     private suspend fun shouldTranscribe(
@@ -1062,6 +1078,19 @@ class VoiceAsrEngine @Inject constructor(
             wwResult.threshold.isNaN() -> if (wwResult.detected) "hit" else "miss"
             wwResult.detected -> "%.3f >= %.3f".format(wwResult.confidence, wwResult.threshold)
             else -> "%.3f < %.3f".format(wwResult.confidence, wwResult.threshold)
+        }
+
+        // ONBOARDING STEP 3: the bundled wake-word stage is the whole turn. A detection is
+        // reported to the screen and the turn ends here — before the early cloud connection, the
+        // recognition slot, admission, ASR, routing or anything that needs the models.
+        if (wakeWordStageOnly) {
+            if (wwResult.detected) {
+                acknowledgeEarlyWake()
+                Timber.i("[VoicePipeline] wake %s → setup step 3: wake-word stage only (no recognition)", wakeCmp)
+            } else {
+                Timber.i("[VoicePipeline] wake %s → drop (setup step 3: wake-word stage only)", wakeCmp)
+            }
+            return null
         }
 
         if (wwResult.detected) {

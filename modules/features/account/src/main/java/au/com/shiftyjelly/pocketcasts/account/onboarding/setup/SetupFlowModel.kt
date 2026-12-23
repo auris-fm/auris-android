@@ -1,24 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-
-/** The five steps of first-run setup, in the order the onboarding spec fixes them. */
-enum class SetupStep {
-    Headset,
-    Microphone,
-    WakeWord,
-    Commands,
-    Account,
-    ;
-
-    /** The one-based number the progress bar shows ("Step N of 5"). */
-    val number: Int get() = ordinal + 1
-
-    companion object {
-        /** How many steps setup has; the progress bar fills one segment per step. */
-        val count: Int get() = entries.size
-    }
-}
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
 /**
  * Which step the setup flow is on, the resume point, and whether the opening still has to play.

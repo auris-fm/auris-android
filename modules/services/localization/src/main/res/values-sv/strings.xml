@@ -2687,4 +2687,23 @@ Language: sv_SE
     <string name="onboarding_setup_microphone_on_device">Telefonen omvandlar tal till text. Ljudet bearbetas på enheten.</string>
     <string name="onboarding_setup_microphone_router">När du ställer en fråga kontrollerar en lokal router om telefonen kan svara. Om molnet behövs skickar Auris texten och det som spelas upp.</string>
     <string name="onboarding_setup_allow_microphone">Tillåt mikrofonåtkomst</string>
+    <string name="onboarding_setup_wake_title">Säg ”Auris”</string>
+    <string name="onboarding_setup_wake_body">Bara namnet. Håll utkik efter vågen när Auris hör dig.</string>
+    <string name="onboarding_setup_listening">Lyssnar…</string>
+    <string name="onboarding_setup_heard_you">Jag hörde dig.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofonen och aktiveringsordet fungerar. Prova nu att styra ett övningsklipp.</string>
+    <string name="onboarding_setup_wake_hint">Inget än? Flytta mikrofonen närmare och försök igen.</string>
+    <string name="onboarding_setup_practice_later">Öva senare</string>
+    <string name="onboarding_setup_practice_title">Prova ett övningsklipp</string>
+    <string name="onboarding_setup_say_pause">Säg ”Auris, pausa”</string>
+    <string name="onboarding_setup_say_play">Säg ”Auris, spela upp”</string>
+    <string name="onboarding_setup_say_skip">Säg ”Auris, hoppa fram 30 sekunder”</string>
+    <string name="onboarding_setup_pause_hint">Lyssna efter att ljudet stannar.</string>
+    <string name="onboarding_setup_play_hint">Lyssna efter att avsnittet startar igen.</string>
+    <string name="onboarding_setup_skip_hint">Se hur tiden ändras.</string>
+    <string name="onboarding_setup_practice_done">Snyggt.</string>
+    <string name="onboarding_setup_practice_done_body">Pausa, spela upp och hoppa fram fungerar.</string>
+    <string name="onboarding_setup_finish_practice">Avsluta övningen</string>
+    <string name="onboarding_setup_playing">Spelar</string>
+    <string name="onboarding_setup_paused">Pausad</string>
 </resources>

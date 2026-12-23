@@ -2645,4 +2645,23 @@ Language: ja_JP
     <string name="onboarding_setup_microphone_on_device">スマートフォンが音声をテキストに変換します。音声は端末上で処理されます。</string>
     <string name="onboarding_setup_microphone_router">質問すると、ローカルルーターがスマートフォンで答えられるかを確認します。クラウドが必要な場合、Auris はテキストと再生中の内容を送信します。</string>
     <string name="onboarding_setup_allow_microphone">マイクへのアクセスを許可</string>
+    <string name="onboarding_setup_wake_title">「Auris」と言ってみましょう</string>
+    <string name="onboarding_setup_wake_body">名前だけで大丈夫。Auris が聞き取ると波が表示されます。</string>
+    <string name="onboarding_setup_listening">聞き取り中…</string>
+    <string name="onboarding_setup_heard_you">聞こえました。</string>
+    <string name="onboarding_setup_heard_confirmation">マイクとウェイクワードが機能しました。次は練習用クリップを操作してみましょう。</string>
+    <string name="onboarding_setup_wake_hint">まだ反応がありませんか？マイクに近づいてもう一度試してください。</string>
+    <string name="onboarding_setup_practice_later">あとで練習する</string>
+    <string name="onboarding_setup_practice_title">練習用クリップを試す</string>
+    <string name="onboarding_setup_say_pause">「Auris、一時停止」と言う</string>
+    <string name="onboarding_setup_say_play">「Auris、再生」と言う</string>
+    <string name="onboarding_setup_say_skip">「Auris、30秒進む」と言う</string>
+    <string name="onboarding_setup_pause_hint">音が止まるのを確認しましょう。</string>
+    <string name="onboarding_setup_play_hint">エピソードが再び始まるのを確認しましょう。</string>
+    <string name="onboarding_setup_skip_hint">時間が変わるのを見てみましょう。</string>
+    <string name="onboarding_setup_practice_done">できました。</string>
+    <string name="onboarding_setup_practice_done_body">一時停止、再生、早送りがすべて機能します。</string>
+    <string name="onboarding_setup_finish_practice">練習を終える</string>
+    <string name="onboarding_setup_playing">再生中</string>
+    <string name="onboarding_setup_paused">一時停止中</string>
 </resources>

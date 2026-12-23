@@ -61,8 +61,8 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -305,6 +305,7 @@ class VoiceControlModeObserverAvailabilityTest {
          *  the mid-start window — the native start has the OLD mode, the owner can still receive
          *  a newer one. */
         @Volatile var holdAttachLatch: java.util.concurrent.CountDownLatch? = null
+
         @Volatile var startHoldReached = false
 
         override fun startCaptureAndVad(sampleRate: Int, channels: Int, assetManager: android.content.res.AssetManager): Boolean {
@@ -399,6 +400,7 @@ class VoiceControlModeObserverAvailabilityTest {
     private class HeldBackend : AsrBackend {
         val readiness = kotlinx.coroutines.CompletableDeferred<Unit>()
         private val calls = java.util.concurrent.atomic.AtomicInteger()
+
         @Volatile var holdReached = false
         override suspend fun ensureReady(): Result<Unit> {
             if (calls.incrementAndGet() < 2) return Result.success(Unit)
@@ -623,7 +625,7 @@ class VoiceControlModeObserverAvailabilityTest {
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
         setField(service, "gate", gate)
-       setField(service, "notificationManager", notificationManager)
+        setField(service, "notificationManager", notificationManager)
         setField(service, "voiceRecognizer", NoopRecognizer())
         setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
         setField(service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
@@ -654,6 +656,8 @@ class VoiceControlModeObserverAvailabilityTest {
         )
         setField(service, "modelDownloadController", downloadController)
         setField(service, "modelsReadyCondition", modelsReady)
+        setField(service, "setupAllowsListeningCondition", finishedSetupCondition())
+        setField(service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
         setField(service, "gracePeriodSignal", graceSignal)
         setField(service, "routeAcquisition", acquisition)
@@ -701,8 +705,7 @@ class VoiceControlModeObserverAvailabilityTest {
         .invoke(getField(service, "engineStart")) as Boolean
 
     /** The owner's current session id — it moves only when a start is ADMITTED. */
-    private fun Harness.admittedSessionId(): Int =
-        (getField(service, "engineStart") as EngineSessionLifecycle).currentSessionId()
+    private fun Harness.admittedSessionId(): Int = (getField(service, "engineStart") as EngineSessionLifecycle).currentSessionId()
 
     private fun Harness.restartAvailable(): Boolean {
         val budget = getField(service, "captureRestartBudget")!!
@@ -991,6 +994,7 @@ class VoiceControlModeObserverAvailabilityTest {
             val capturingField = captureHolder.javaClass.getDeclaredField("capturing")
                 .apply { isAccessible = true }
                 .get(captureHolder) as kotlinx.coroutines.flow.StateFlow<*>
+
             @Suppress("UNCHECKED_CAST")
             val capturing = capturingField as kotlinx.coroutines.flow.StateFlow<Boolean>
             assertFalse("capture must be off after the withheld restart", capturing.value)
@@ -2587,7 +2591,9 @@ class VoiceControlModeObserverAvailabilityTest {
             // DEATH sets the compare baseline: the settle rule compares the input capture
             // DIED on, so a death must land first (triggerless self-end) and set the baseline
             // to the SCO input identity.
-            fun bump(): Unit { restartSignal.value = restartSignal.value + 1L }
+            fun bump() {
+                restartSignal.value = restartSignal.value + 1L
+            }
             harness.hardware.capturing = false
             awaitState("triggerless death lands", probe = { harness.wedgeState() }) {
                 harness.hardware.vadStopCount >= 1
@@ -2801,13 +2807,6 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * PUBLICATION MODE, production path (spec): the Live publication publishes the OWNER's
-     * session mode and applies a mode that changed after the native start to the LIVE engine —
-     * the engine's actual mode and the published posture (cue and notification) must agree.
-     * Drives the real publication function over a real attach; the mode is then advanced on the
-     * owner's session, exactly as a requestStart posted while the engine was mid-start does.
-     */
-    /**
      * THE MID-START MODE CHANGE, through the real wiring: the native start is HELD before its
      * attach callback, the grace window opens (the observer posts the newer Continuous mode to
      * the owner while the session is Starting), then the attach is released. The owner's Live
@@ -2854,8 +2853,7 @@ class VoiceControlModeObserverAvailabilityTest {
             awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
             val lazyEngine = getField(harness.service, "voiceAsrEngine")!!
             val engine = lazyEngine.javaClass.methods.first { it.name == "get" || it.name == "getValue" }.invoke(lazyEngine) as Any
-            fun engineMode(): Any =
-                engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
+            fun engineMode(): Any = engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
             val sessionAtAssert = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
             assertEquals(
                 "the engine's actual mode follows the owner's session mode " +
@@ -2933,7 +2931,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // proof the rule processed this enumeration, before any no-change assertion.
             fun lastIdentity(): String = getField(harness.service, "lastConnectedInputIdentity") as String
 
-            fun observe(): Unit {
+            fun observe() {
                 restartSignal.value = restartSignal.value + 1L
                 Thread.sleep(600) // past the monitor's 500 ms debounce, so later steps see settled state
                 testScheduler.advanceTimeBy(600.milliseconds)
@@ -3095,5 +3093,16 @@ class VoiceControlModeObserverAvailabilityTest {
         val state = gate.javaClass.getMethod("getState").invoke(gate) as StateFlow<*>
         val allowed = state.value!!.javaClass.getMethod("getAllowed").invoke(state.value) as Boolean
         return allowed
+    }
+    private fun finishedSetupCondition(): au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition {
+        val step = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String>>()
+        org.mockito.kotlin.whenever(step.flow).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(""))
+        val done = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
+        org.mockito.kotlin.whenever(done.flow).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
+        val settings = mock(au.com.shiftyjelly.pocketcasts.preferences.Settings::class.java)
+        org.mockito.kotlin.whenever(settings.onboardingSetupStep).thenReturn(step)
+        org.mockito.kotlin.whenever(settings.onboardingSetupDone).thenReturn(done)
+        org.mockito.kotlin.whenever(settings.hasCompletedOnboarding()).thenReturn(true)
+        return au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings)
     }
 }

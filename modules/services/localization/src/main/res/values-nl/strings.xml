@@ -2686,4 +2686,23 @@ Language: nl
     <string name="onboarding_setup_microphone_on_device">Je telefoon zet spraak om in tekst. Audio wordt op het apparaat verwerkt.</string>
     <string name="onboarding_setup_microphone_router">Als je een vraag stelt, controleert een lokale router of de telefoon deze kan beantwoorden. Als de cloud nodig is, stuurt Auris de tekst en wat er wordt afgespeeld.</string>
     <string name="onboarding_setup_allow_microphone">Microfoontoegang toestaan</string>
+    <string name="onboarding_setup_wake_title">Zeg “Auris”</string>
+    <string name="onboarding_setup_wake_body">Alleen de naam. Let op de golf wanneer Auris je hoort.</string>
+    <string name="onboarding_setup_listening">Luistert…</string>
+    <string name="onboarding_setup_heard_you">Ik heb je gehoord.</string>
+    <string name="onboarding_setup_heard_confirmation">Je microfoon en wakeword werken. Probeer nu een oefenclip te bedienen.</string>
+    <string name="onboarding_setup_wake_hint">Nog niets? Houd de microfoon dichterbij en probeer het opnieuw.</string>
+    <string name="onboarding_setup_practice_later">Later oefenen</string>
+    <string name="onboarding_setup_practice_title">Probeer een oefenclip</string>
+    <string name="onboarding_setup_say_pause">Zeg “Auris, pauzeer”</string>
+    <string name="onboarding_setup_say_play">Zeg “Auris, afspelen”</string>
+    <string name="onboarding_setup_say_skip">Zeg “Auris, 30 seconden vooruit”</string>
+    <string name="onboarding_setup_pause_hint">Let op of het geluid stopt.</string>
+    <string name="onboarding_setup_play_hint">Let op of de aflevering weer begint.</string>
+    <string name="onboarding_setup_skip_hint">Kijk hoe de tijd verandert.</string>
+    <string name="onboarding_setup_practice_done">Gelukt.</string>
+    <string name="onboarding_setup_practice_done_body">Pauzeren, afspelen en vooruit springen werken.</string>
+    <string name="onboarding_setup_finish_practice">Oefening beëindigen</string>
+    <string name="onboarding_setup_playing">Speelt af</string>
+    <string name="onboarding_setup_paused">Gepauzeerd</string>
 </resources>

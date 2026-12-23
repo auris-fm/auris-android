@@ -26,6 +26,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCo
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition
+import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmIntentRouter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -111,6 +113,12 @@ abstract class VoiceControlModule {
     @Binds abstract fun bindAudioRouteMonitor(impl: AndroidAudioRouteMonitor): AudioRouteMonitor
 
     @Binds abstract fun bindExternalMicrophoneStatus(impl: AndroidAudioRouteMonitor): au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
+
+    @Binds abstract fun bindSetupWakeWordSignal(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
+
+    @Binds abstract fun bindSetupPracticeHandoff(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
+
+    @Binds abstract fun bindSetupDownloadStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupDownloadStatusRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector
 
@@ -223,6 +231,19 @@ abstract class VoiceControlModule {
         fun provideModelsReadyCondition(): ModelsReadyCondition = ModelsReadyCondition()
 
         @Provides @Singleton
+        fun provideSetupAllowsListeningCondition(
+            settings: Settings,
+            syncManager: au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager,
+            @ApplicationScope scope: CoroutineScope,
+        ): SetupAllowsListeningCondition = SetupAllowsListeningCondition(
+            settings = settings,
+            // Setup is never presented to a signed-in user (SetupLaunch.shouldOpen), so a stored
+            // step left behind by one reads as finished and never blocks listening.
+            isLoggedIn = { syncManager.isLoggedIn() },
+            scope = scope,
+        )
+
+        @Provides @Singleton
         fun provideNotOnCallCondition(
             @ApplicationContext context: Context,
         ): NotOnCallCondition {
@@ -278,6 +299,7 @@ abstract class VoiceControlModule {
             settings: Settings,
             deviceSupported: DeviceSupportedCondition,
             modelsReady: ModelsReadyCondition,
+            setupAllowsListening: SetupAllowsListeningCondition,
             notOnCall: NotOnCallCondition,
             notCasting: NotCastingCondition,
             batteryOk: BatteryOkCondition,
@@ -289,7 +311,10 @@ abstract class VoiceControlModule {
                 // Setup group
                 EnabledByUserCondition(settings, scope),
                 deviceSupported,
-                modelsReady,
+                // The step-3 wake-word exception sits on the gate's `models_ready` rule, not on
+                // the readiness report itself (voice-control-core.md).
+                SetupModelsReadyRule(modelsReady, setupAllowsListening, scope),
+                setupAllowsListening,
                 // Conflicts group — the route does not gate voice control here. Capture eligibility
                 // is `MicExposure` in `ListeningModePolicy.resolve`: only `Isolated` permits capture,
                 // so `Exposed` (built-in) blocks as well as `NoMic`.

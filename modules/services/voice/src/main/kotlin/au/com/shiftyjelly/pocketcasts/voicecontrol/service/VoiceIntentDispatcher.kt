@@ -1,10 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceActionOutcome
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ExecutionOutcome
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -25,7 +27,14 @@ import timber.log.Timber
  * WHAT IT DOES NOT OWN: outcome semantics (the engine's aggregation rules) or presentation.
  */
 @Singleton
-class VoiceIntentDispatcher @Inject constructor() {
+class VoiceIntentDispatcher @Inject constructor(
+    /**
+     * The practice step's voice handoff. When step 4 is on screen the practice clip takes its
+     * three commands instead of the person's player; the rest of this dispatch's lifecycle is
+     * unchanged, so the utterance still settles once.
+     */
+    private val setupPracticeHandoff: SetupPracticeHandoff,
+) {
 
     internal var debounceMs: Long = COMMAND_DEBOUNCE_MS
 
@@ -90,6 +99,9 @@ class VoiceIntentDispatcher @Inject constructor() {
         }
         return try {
             val executorOwnsRecord = AtomicBoolean(false)
+            // The practice step took the command: nothing was executed, so the executor's
+            // capability check (which reads what it executed) does not apply.
+            val practiceTook = AtomicBoolean(false)
             scope.launch(Dispatchers.IO) {
                 try {
                     val turnOutcome = VoicePlaybackIntentExecutor.TurnOutcome()
@@ -98,8 +110,17 @@ class VoiceIntentDispatcher @Inject constructor() {
                         // record. Marking at the top of the body instead leaves a gap: a cancellation
                         // between there and this call has an owner in name only, and the record stays
                         // live. From this point the executor's finally runs on every exit.
-                        executorOwnsRecord.set(true)
-                        executor.execute(intent, outcome = turnOutcome, onOutcome = onOutcome, timingRequestId = timingRequestId)
+                        val practiceCommand = SetupPracticeHandoffRelay.commandFor(intent)
+                        practiceTook.set(practiceCommand != null && setupPracticeHandoff.take(practiceCommand))
+                        if (practiceTook.get()) {
+                            // The practice clip took the command: nothing reaches the person's
+                            // episode and nothing is spoken for it. The record stays unowned, so
+                            // the completion handler below finishes it.
+                            au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse.Silent
+                        } else {
+                            executorOwnsRecord.set(true)
+                            executor.execute(intent, outcome = turnOutcome, onOutcome = onOutcome, timingRequestId = timingRequestId)
+                        }
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not
                         // happen": work may already have run. No fact is invented; the settle
@@ -111,7 +132,9 @@ class VoiceIntentDispatcher @Inject constructor() {
                     // so speech during the response is not dropped (NO QUEUE, recognition-pipeline).
                     engine.noteExecutionSettled(timingRequestId)
                     render(intent, response)
-                    if (executor.capabilityOf(intent, turnOutcome).allowsRecognition) onCommandRecognized(intent)
+                    if (!practiceTook.get() && executor.capabilityOf(intent, turnOutcome).allowsRecognition) {
+                        onCommandRecognized(intent)
+                    }
                 } catch (t: Throwable) {
                     // NO throw→failure inference: a generic throw after an unobserved effect
                     // cannot prove action_failed. A sink's own fact stands; otherwise settlement

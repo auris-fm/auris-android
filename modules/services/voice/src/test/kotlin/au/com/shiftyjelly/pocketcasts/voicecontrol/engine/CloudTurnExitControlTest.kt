@@ -81,7 +81,7 @@ class CloudTurnExitControlTest {
     }
 
     private fun aggregate(facts: List<VoiceActionOutcome>): ExecutionOutcome? {
-        val dispatcher = VoiceIntentDispatcher()
+        val dispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
         return VoiceAsrEngine.aggregateObservations(facts.mapNotNull { dispatcher.executionOutcomeOf(it) })
     }
 

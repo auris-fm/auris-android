@@ -2685,4 +2685,23 @@ Language: fr
     <string name="onboarding_setup_microphone_on_device">Votre téléphone convertit la parole en texte. L\'audio est traité sur l\'appareil.</string>
     <string name="onboarding_setup_microphone_router">Lorsque vous posez une question, un routeur local vérifie si le téléphone peut y répondre. S\'il faut le nuage, Auris envoie le texte et ce qui est en cours de lecture.</string>
     <string name="onboarding_setup_allow_microphone">Autoriser l\'accès au microphone</string>
+    <string name="onboarding_setup_wake_title">Dites « Auris »</string>
+    <string name="onboarding_setup_wake_body">Juste le nom. Guettez l\'onde quand Auris vous entend.</string>
+    <string name="onboarding_setup_listening">À l\'écoute…</string>
+    <string name="onboarding_setup_heard_you">Je vous ai entendu.</string>
+    <string name="onboarding_setup_heard_confirmation">Le micro et le mot de réveil fonctionnent. Essayez maintenant de piloter un extrait de pratique.</string>
+    <string name="onboarding_setup_wake_hint">Rien encore ? Rapprochez le micro et réessayez.</string>
+    <string name="onboarding_setup_practice_later">Pratiquer plus tard</string>
+    <string name="onboarding_setup_practice_title">Essayer un extrait de pratique</string>
+    <string name="onboarding_setup_say_pause">Dites « Auris, pause »</string>
+    <string name="onboarding_setup_say_play">Dites « Auris, lecture »</string>
+    <string name="onboarding_setup_say_skip">Dites « Auris, avance de 30 secondes »</string>
+    <string name="onboarding_setup_pause_hint">Attendez que le son s\'arrête.</string>
+    <string name="onboarding_setup_play_hint">Attendez que l\'épisode reprenne.</string>
+    <string name="onboarding_setup_skip_hint">Regardez le temps défiler.</string>
+    <string name="onboarding_setup_practice_done">Bravo.</string>
+    <string name="onboarding_setup_practice_done_body">Pause, lecture et avance fonctionnent.</string>
+    <string name="onboarding_setup_finish_practice">Terminer la pratique</string>
+    <string name="onboarding_setup_playing">Lecture en cours</string>
+    <string name="onboarding_setup_paused">En pause</string>
 </resources>

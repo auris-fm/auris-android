@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 import android.content.SharedPreferences
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

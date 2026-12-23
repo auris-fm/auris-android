@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
 import java.util.Locale
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
@@ -210,4 +211,196 @@ fun SetupMicrophoneStep(
 
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/**
+ * Step 3 — the wake word. Says "Auris" and watches for the wave while the microphone listens;
+ * hearing the name moves the flow on to the practice step.
+ */
+@Composable
+fun SetupWakeWordStep(
+    externalMicrophoneName: String?,
+    didHearYou: Boolean,
+    retryHintShown: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(32.dp))
+
+        Text(
+            text = if (didHearYou) {
+                stringResource(L10nR.string.onboarding_setup_heard_you)
+            } else {
+                stringResource(L10nR.string.onboarding_setup_wake_title)
+            },
+            fontSize = 28.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.theme.colors.primaryText01,
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            text = stringResource(L10nR.string.onboarding_setup_wake_body),
+            fontSize = 17.sp,
+            color = MaterialTheme.theme.colors.primaryText02,
+        )
+
+        Spacer(Modifier.height(24.dp))
+
+        if (externalMicrophoneName != null) {
+            Text(
+                text = if (externalMicrophoneName.isBlank()) {
+                    stringResource(L10nR.string.onboarding_setup_headset_connected)
+                } else {
+                    stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
+                },
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.theme.colors.primaryText02,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            text = if (didHearYou) {
+                stringResource(L10nR.string.onboarding_setup_heard_confirmation)
+            } else {
+                stringResource(L10nR.string.onboarding_setup_listening)
+            },
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.theme.colors.primaryText01,
+        )
+
+        if (retryHintShown) {
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(L10nR.string.onboarding_setup_wake_hint),
+                fontSize = 15.sp,
+                color = MaterialTheme.theme.colors.primaryText02,
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/**
+ * Step 4 — practice on the bundled clip. Says which command to try next, confirms it by the
+ * clip's real state, and while the models download shows their progress with "Practice later".
+ */
+@Composable
+fun SetupPracticeStep(
+    command: SetupPracticeCommand?,
+    downloadReady: Boolean,
+    downloadPercent: Int?,
+    playing: Boolean,
+    positionSeconds: Double,
+    onPracticeLater: () -> Unit,
+    onFinish: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(32.dp))
+
+        if (!downloadReady) {
+            Text(
+                text = stringResource(L10nR.string.onboarding_setup_heard_you),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.theme.colors.primaryText01,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(L10nR.string.onboarding_setup_heard_confirmation),
+                fontSize = 17.sp,
+                color = MaterialTheme.theme.colors.primaryText02,
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                text = stringResource(L10nR.string.onboarding_voice_getting_ready_progress, downloadPercent ?: 0),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.theme.colors.primaryText01,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            RowTextButton(
+                text = stringResource(L10nR.string.onboarding_setup_practice_later),
+                onClick = onPracticeLater,
+            )
+        } else {
+            Text(
+                text = stringResource(practiceTitle(command)),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.theme.colors.primaryText01,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(practiceHint(command)),
+                fontSize = 17.sp,
+                color = MaterialTheme.theme.colors.primaryText02,
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            Text(
+                text = stringResource(
+                    if (playing) L10nR.string.onboarding_setup_playing else L10nR.string.onboarding_setup_paused,
+                ) + " · " + SetupPracticeClock.format(positionSeconds),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.theme.colors.primaryText02,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            if (command == SetupPracticeCommand.Done) {
+                RowButton(
+                    text = stringResource(L10nR.string.onboarding_setup_finish_practice),
+                    onClick = onFinish,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun practiceTitle(command: SetupPracticeCommand?): Int = when (command) {
+    SetupPracticeCommand.Pause -> L10nR.string.onboarding_setup_say_pause
+    SetupPracticeCommand.Play -> L10nR.string.onboarding_setup_say_play
+    SetupPracticeCommand.SkipAhead -> L10nR.string.onboarding_setup_say_skip
+    SetupPracticeCommand.Done -> L10nR.string.onboarding_setup_practice_done
+    else -> L10nR.string.onboarding_setup_practice_title
+}
+
+private fun practiceHint(command: SetupPracticeCommand?): Int = when (command) {
+    SetupPracticeCommand.Pause -> L10nR.string.onboarding_setup_pause_hint
+    SetupPracticeCommand.Play -> L10nR.string.onboarding_setup_play_hint
+    SetupPracticeCommand.SkipAhead -> L10nR.string.onboarding_setup_skip_hint
+    SetupPracticeCommand.Done -> L10nR.string.onboarding_setup_practice_done_body
+    else -> L10nR.string.onboarding_setup_practice_title
 }

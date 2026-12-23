@@ -40,7 +40,7 @@ import org.mockito.kotlin.verify
  */
 class VoiceIntentDispatcherLifecycleTest {
 
-    private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher()
+    private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
 
     /**
      * A handler-throwing dispatch fails its Job; without supervision that failure escapes the
@@ -403,6 +403,7 @@ class VoiceIntentDispatcherLifecycleTest {
     fun `cancelled mid-body - cleanup runs on the body worker and leaves no live record`() {
         runCleanupShape(id = "wire-cleanup-async", cancelFromAnotherThread = true)
     }
+
     // NO QUEUE (recognition-pipeline): the dispatcher releases the engine's no-queue slot for a
     // LOCAL call when the call has EXECUTED — after the executor returns, BEFORE render — keyed
     // by the utterance's admitted id, and on every exit that never reached execution.

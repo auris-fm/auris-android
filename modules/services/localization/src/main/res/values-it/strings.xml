@@ -2686,4 +2686,23 @@ Language: it
     <string name="onboarding_setup_microphone_on_device">Il telefono trasforma il parlato in testo. L\'audio viene elaborato sul dispositivo.</string>
     <string name="onboarding_setup_microphone_router">Quando fai una domanda, un router locale verifica se il telefono può rispondere. Se serve il cloud, Auris invia il testo e ciò che è in riproduzione.</string>
     <string name="onboarding_setup_allow_microphone">Consenti accesso al microfono</string>
+    <string name="onboarding_setup_wake_title">Dì «Auris»</string>
+    <string name="onboarding_setup_wake_body">Solo il nome. Guarda l\'onda quando Auris ti sente.</string>
+    <string name="onboarding_setup_listening">In ascolto…</string>
+    <string name="onboarding_setup_heard_you">Ti ho sentito.</string>
+    <string name="onboarding_setup_heard_confirmation">Microfono e parola di attivazione funzionano. Ora prova a controllare una clip di pratica.</string>
+    <string name="onboarding_setup_wake_hint">Ancora niente? Avvicina il microfono e riprova.</string>
+    <string name="onboarding_setup_practice_later">Fai pratica dopo</string>
+    <string name="onboarding_setup_practice_title">Prova una clip di pratica</string>
+    <string name="onboarding_setup_say_pause">Dì «Auris, pausa»</string>
+    <string name="onboarding_setup_say_play">Dì «Auris, riproduci»</string>
+    <string name="onboarding_setup_say_skip">Dì «Auris, avanza di 30 secondi»</string>
+    <string name="onboarding_setup_pause_hint">Ascolta finché il suono non si ferma.</string>
+    <string name="onboarding_setup_play_hint">Ascolta finché l\'episodio non riparte.</string>
+    <string name="onboarding_setup_skip_hint">Guarda il tempo che cambia.</string>
+    <string name="onboarding_setup_practice_done">Fatto.</string>
+    <string name="onboarding_setup_practice_done_body">Pausa, riproduzione e avanti funzionano.</string>
+    <string name="onboarding_setup_finish_practice">Termina la pratica</string>
+    <string name="onboarding_setup_playing">In riproduzione</string>
+    <string name="onboarding_setup_paused">In pausa</string>
 </resources>

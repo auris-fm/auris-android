@@ -2687,4 +2687,23 @@ Language: de
     <string name="onboarding_setup_microphone_on_device">Dein Telefon wandelt Sprache in Text um. Die Audiodaten werden auf dem Gerät verarbeitet.</string>
     <string name="onboarding_setup_microphone_router">Wenn du eine Frage stellst, prüft ein lokaler Router, ob das Telefon sie beantworten kann. Wenn die Cloud nötig ist, sendet Auris den Text und das, was gerade läuft.</string>
     <string name="onboarding_setup_allow_microphone">Mikrofonzugriff erlauben</string>
+    <string name="onboarding_setup_wake_title">Sag „Auris“</string>
+    <string name="onboarding_setup_wake_body">Nur der Name. Achte auf die Welle, wenn Auris dich hört.</string>
+    <string name="onboarding_setup_listening">Hört zu…</string>
+    <string name="onboarding_setup_heard_you">Ich habe dich gehört.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofon und Schlüsselwort funktionieren. Probiere als Nächstes, einen Übungsclip zu steuern.</string>
+    <string name="onboarding_setup_wake_hint">Noch nichts? Bring das Mikrofon näher und versuche es noch einmal.</string>
+    <string name="onboarding_setup_practice_later">Später üben</string>
+    <string name="onboarding_setup_practice_title">Übungsclip ausprobieren</string>
+    <string name="onboarding_setup_say_pause">Sag „Auris, Pause“</string>
+    <string name="onboarding_setup_say_play">Sag „Auris, abspielen“</string>
+    <string name="onboarding_setup_say_skip">Sag „Auris, 30 Sekunden vorspulen“</string>
+    <string name="onboarding_setup_pause_hint">Warte, bis der Ton aufhört.</string>
+    <string name="onboarding_setup_play_hint">Warte, bis die Folge wieder anfängt.</string>
+    <string name="onboarding_setup_skip_hint">Achte auf die Zeit.</string>
+    <string name="onboarding_setup_practice_done">Geschafft.</string>
+    <string name="onboarding_setup_practice_done_body">Pause, Abspielen und Vorspulen funktionieren.</string>
+    <string name="onboarding_setup_finish_practice">Übung beenden</string>
+    <string name="onboarding_setup_playing">Läuft</string>
+    <string name="onboarding_setup_paused">Pausiert</string>
 </resources>

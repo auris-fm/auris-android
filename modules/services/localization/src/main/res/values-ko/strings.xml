@@ -2645,4 +2645,23 @@ Language: ko_KR
     <string name="onboarding_setup_microphone_on_device">휴대전화가 음성을 텍스트로 바꿉니다. 오디오는 기기에서 처리됩니다.</string>
     <string name="onboarding_setup_microphone_router">질문하면 로컬 라우터가 휴대전화에서 답할 수 있는지 확인합니다. 클라우드가 필요하면 Auris가 텍스트와 재생 중인 내용을 보냅니다.</string>
     <string name="onboarding_setup_allow_microphone">마이크 접근 허용</string>
+    <string name="onboarding_setup_wake_title">“Auris”라고 말하세요</string>
+    <string name="onboarding_setup_wake_body">이름만 말하면 됩니다. Auris가 듣고 있으면 파동이 나타납니다.</string>
+    <string name="onboarding_setup_listening">듣는 중…</string>
+    <string name="onboarding_setup_heard_you">당신의 말을 들었습니다.</string>
+    <string name="onboarding_setup_heard_confirmation">마이크와 호출어가 작동합니다. 이제 연습 클립을 제어해 보세요.</string>
+    <string name="onboarding_setup_wake_hint">아직 반응이 없나요? 마이크에 가까이 대고 다시 시도해 보세요.</string>
+    <string name="onboarding_setup_practice_later">나중에 연습하기</string>
+    <string name="onboarding_setup_practice_title">연습 클립 사용해 보기</string>
+    <string name="onboarding_setup_say_pause">“Auris, 일시 정지”라고 말하세요</string>
+    <string name="onboarding_setup_say_play">“Auris, 재생”이라고 말하세요</string>
+    <string name="onboarding_setup_say_skip">“Auris, 30초 앞으로”라고 말하세요</string>
+    <string name="onboarding_setup_pause_hint">소리가 멈추는지 들어 보세요.</string>
+    <string name="onboarding_setup_play_hint">에피소드가 다시 시작되는지 들어 보세요.</string>
+    <string name="onboarding_setup_skip_hint">시간이 바뀌는지 보세요.</string>
+    <string name="onboarding_setup_practice_done">성공했습니다.</string>
+    <string name="onboarding_setup_practice_done_body">일시 정지, 재생, 앞으로 건너뛰기가 모두 작동합니다.</string>
+    <string name="onboarding_setup_finish_practice">연습 마치기</string>
+    <string name="onboarding_setup_playing">재생 중</string>
+    <string name="onboarding_setup_paused">일시 정지됨</string>
 </resources>

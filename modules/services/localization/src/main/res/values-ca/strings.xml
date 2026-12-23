@@ -2687,4 +2687,23 @@ Language: ca
     <string name="onboarding_setup_microphone_on_device">El telèfon converteix la veu en text. L\'àudio es processa al dispositiu.</string>
     <string name="onboarding_setup_microphone_router">Quan fas una pregunta, un encaminador local comprova si el telèfon pot respondre-la. Si cal el núvol, Auris envia el text i el que s\'està reproduint.</string>
     <string name="onboarding_setup_allow_microphone">Permet l\'accés al micròfon</string>
+    <string name="onboarding_setup_wake_title">Digues «Auris»</string>
+    <string name="onboarding_setup_wake_body">Només el nom. Fixa\'t en l\'ona quan l\'Auris et senti.</string>
+    <string name="onboarding_setup_listening">Escoltant…</string>
+    <string name="onboarding_setup_heard_you">T\'he sentit.</string>
+    <string name="onboarding_setup_heard_confirmation">El micròfon i la paraula d\'activació funcionen. Ara prova de controlar un clip de pràctica.</string>
+    <string name="onboarding_setup_wake_hint">Encara res? Acosta el micròfon i torna-ho a provar.</string>
+    <string name="onboarding_setup_practice_later">Practica-ho més tard</string>
+    <string name="onboarding_setup_practice_title">Prova un clip de pràctica</string>
+    <string name="onboarding_setup_say_pause">Digues «Auris, pausa»</string>
+    <string name="onboarding_setup_say_play">Digues «Auris, reprodueix»</string>
+    <string name="onboarding_setup_say_skip">Digues «Auris, avança 30 segons»</string>
+    <string name="onboarding_setup_pause_hint">Escolta fins que el so s\'aturi.</string>
+    <string name="onboarding_setup_play_hint">Escolta fins que l\'episodi torni a començar.</string>
+    <string name="onboarding_setup_skip_hint">Mira com canvia el temps.</string>
+    <string name="onboarding_setup_practice_done">Ho has aconseguit.</string>
+    <string name="onboarding_setup_practice_done_body">Pausa, reproducció i salt endavant funcionen.</string>
+    <string name="onboarding_setup_finish_practice">Acaba la pràctica</string>
+    <string name="onboarding_setup_playing">Reproduint</string>
+    <string name="onboarding_setup_paused">En pausa</string>
 </resources>

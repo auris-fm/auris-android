@@ -2659,4 +2659,23 @@ Language: el_GR
     <string name="onboarding_setup_microphone_on_device">Το τηλέφωνό σας μετατρέπει την ομιλία σε κείμενο. Ο ήχος επεξεργάζεται στη συσκευή.</string>
     <string name="onboarding_setup_microphone_router">Όταν κάνετε μια ερώτηση, ένας τοπικός δρομολογητής ελέγχει αν το τηλέφωνο μπορεί να απαντήσει. Αν χρειάζεται το cloud, το Auris στέλνει το κείμενο και ό,τι αναπαράγεται.</string>
     <string name="onboarding_setup_allow_microphone">Να επιτραπεί η πρόσβαση στο μικρόφωνο</string>
+    <string name="onboarding_setup_wake_title">Πείτε «Auris»</string>
+    <string name="onboarding_setup_wake_body">Μόνο το όνομα. Προσέξτε το κύμα όταν το Auris σας ακούσει.</string>
+    <string name="onboarding_setup_listening">Ακούει…</string>
+    <string name="onboarding_setup_heard_you">Σας άκουσα.</string>
+    <string name="onboarding_setup_heard_confirmation">Το μικρόφωνο και η λέξη αφύπνισης λειτουργούν. Στη συνέχεια, δοκιμάστε να ελέγξετε ένα κλιπ πρακτικής.</string>
+    <string name="onboarding_setup_wake_hint">Τίποτα ακόμη; Φέρτε το μικρόφωνο πιο κοντά και δοκιμάστε ξανά.</string>
+    <string name="onboarding_setup_practice_later">Εξάσκηση αργότερα</string>
+    <string name="onboarding_setup_practice_title">Δοκιμάστε ένα κλιπ πρακτικής</string>
+    <string name="onboarding_setup_say_pause">Πείτε «Auris, παύση»</string>
+    <string name="onboarding_setup_say_play">Πείτε «Auris, αναπαραγωγή»</string>
+    <string name="onboarding_setup_say_skip">Πείτε «Auris, προχώρηση 30 δευτερολέπτων»</string>
+    <string name="onboarding_setup_pause_hint">Προσέξτε να σταματήσει ο ήχος.</string>
+    <string name="onboarding_setup_play_hint">Προσέξτε να ξεκινήσει ξανά το επεισόδιο.</string>
+    <string name="onboarding_setup_skip_hint">Δείτε να αλλάζει ο χρόνος.</string>
+    <string name="onboarding_setup_practice_done">Τα καταφέρατε.</string>
+    <string name="onboarding_setup_practice_done_body">Η παύση, η αναπαραγωγή και η προχώρηση λειτουργούν.</string>
+    <string name="onboarding_setup_finish_practice">Τέλος πρακτικής</string>
+    <string name="onboarding_setup_playing">Αναπαράγεται</string>
+    <string name="onboarding_setup_paused">Σε παύση</string>
 </resources>

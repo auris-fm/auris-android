@@ -30,11 +30,9 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDia
  */
 @Singleton
 class GracePeriodSignal @Inject constructor() {
-    /** Internal constructor for testing: custom timeout and an injectable timer scope,
-      * so a unit test can run the countdown on its own virtual-time scheduler. */
-    internal constructor(timeoutMs: Long, timerScope: CoroutineScope? = null) : this() {
+    /** Internal constructor for testing with custom timeout. */
+    internal constructor(timeoutMs: Long) : this() {
         this.timeoutMs = timeoutMs
-        timerScope?.let { this.scope = it }
     }
 
     private var timeoutMs: Long = 30_000L
@@ -231,7 +229,7 @@ class GracePeriodSignal @Inject constructor() {
         }
         if (rearm != null) armTimerForLocked(rearm)
     }
-    private var scope: CoroutineScope = CoroutineScope(Job() + Dispatchers.Main)
+    private val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     /**
      * All window transitions and liveness checks share this monitor. Dispatch ownership belongs to

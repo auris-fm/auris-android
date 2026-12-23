@@ -24,10 +24,15 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +86,14 @@ class SpeakerCheckEngineWiringTest {
         val starts = java.util.concurrent.atomic.AtomicInteger()
         val drops = java.util.concurrent.atomic.AtomicInteger()
         val settled = CountDownLatch(1)
+        /**
+         * Completed when the check STARTS. The IN-TIME cases' ASR gate awaits it: on a
+         * test-scheduler consumer, completing it lets the consumer run synchronously on
+         * to the answer before the gated transcribe resumes — the gate read is then
+         * deterministic, not a race against the machine's speed.
+         */
+        val answerGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
         val openerRecognized = kotlinx.coroutines.CompletableDeferred<Unit>()
         val followUpEmbedStarted = java.util.concurrent.CountDownLatch(1)
         val followUpEmbedBlocker = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -104,26 +117,38 @@ class SpeakerCheckEngineWiringTest {
             analytics = object : au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics {
                 // The START is counted by the controller when the checked branch begins;
                 // the DROP only when the engine READ a Different.
-                override fun checkStarted() { starts.incrementAndGet(); settled.countDown() }
+                override fun checkStarted() {
+                    starts.incrementAndGet(); settled.countDown(); answerGate.complete(Unit)
+                }
                 override fun checkDropped() { drops.incrementAndGet() }
             },
         )
 
-        fun start() {
+        /**
+         * [consumerScope] null → the consumer rides a REAL dispatcher (the deadline and
+         * routing cases need a consumer the test can leave stuck while ASR proceeds).
+         * A test-scheduler scope → the consumer runs deterministically ordered with the
+         * engine's virtual time (the in-time cases need that ordering).
+         */
+        fun start(consumerScope: kotlinx.coroutines.CoroutineScope? = null) {
             // The consumer rides a REAL dispatcher: recognition runs on Dispatchers.IO
             // (real threads), and the engine's submit sites only run there — a test-scheduler
             // consumer would never be pumped while the test thread awaits the settled latch.
-            controller.start(object : kotlinx.coroutines.CoroutineScope {
+            controller.start(consumerScope ?: object : kotlinx.coroutines.CoroutineScope {
                 override val coroutineContext = kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default
             })
         }
     }
 
-    /** ASR takes a real 300 ms: the consumer answers well inside it, a blocked one misses it. */
-    private fun backend() = object : AsrBackend {
+    private fun backend(followUpGate: (suspend () -> Unit)? = null) = object : AsrBackend {
         override suspend fun ensureReady() = Result.success(Unit)
         override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): AsrResult {
-            kotlinx.coroutines.delay(300)
+            // THE CONDITION, NOT THE CLOCK: no delay for the consumer to race. The
+            // in-time cases return only once the check has started AND the gate has
+            // hopped onto the consumer's own single thread — so the answer is in,
+            // deterministically. The missed-deadline and routing cases pass no gate:
+            // ASR completes while the consumer is provably stuck.
+            if (samples.size == FOLLOWUP_SAMPLES) followUpGate?.invoke()
             return AsrResult("play jazz", detectedLanguage = "en")
         }
         override val requiredModel = ModelSpec(emptyList(), "")
@@ -193,6 +218,7 @@ class SpeakerCheckEngineWiringTest {
         wakeFirstSegment: Boolean,
         openerRecognized: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
         rig: Rig? = null,
+        followUpGate: (suspend () -> Unit)? = null,
     ): Pair<VoiceAsrEngine, kotlinx.coroutines.Job> {
         // After the opener's SpeechEnded (index 3) the follow-up's SpeechStarted (index 4)
         // must wait until the opener's recognition completed: production never emits the
@@ -218,7 +244,7 @@ class SpeakerCheckEngineWiringTest {
         val job = kotlinx.coroutines.Job(scope.coroutineContext[kotlinx.coroutines.Job])
         engine.scope = kotlinx.coroutines.CoroutineScope(scope.coroutineContext + job)
         engine.start(
-            backend(),
+            backend(followUpGate),
             AudioRoute.Speaker,
             au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.Continuous,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), RATE, null) },
@@ -279,7 +305,15 @@ class SpeakerCheckEngineWiringTest {
     @Test
     fun `a different speaker is never routed and never re arms the grace timer`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(-1f)) // cosine(opener 1f, -1f) = -1: Different
-        rig.start()
+        // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
+        // complete synchronously before the gated transcribe resumes — the gate read
+        // is deterministic, not a race against the machine's speed.
+        // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
+        // complete in ONE scheduler turn; the gated transcribe resumes only after —
+        // the gate read is deterministic, ordered by the scheduler, not the machine.
+        rig.start(kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+        ))
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -291,6 +325,7 @@ class SpeakerCheckEngineWiringTest {
             wakeFirstSegment = true,
             openerRecognized = rig.openerRecognized,
             rig = rig,
+            followUpGate = { rig.answerGate.await() },
         )
         advanceUntilIdle()
         awaitSettled(rig)
@@ -310,7 +345,12 @@ class SpeakerCheckEngineWiringTest {
     @Test
     fun `a same speaker follow up routes and closes with the timer reset`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f)) // cosine 1: Same
-        rig.start()
+        // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
+        // complete in ONE scheduler turn; the gated transcribe resumes only after —
+        // the gate read is deterministic, ordered by the scheduler, not the machine.
+        rig.start(kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+        ))
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -322,6 +362,7 @@ class SpeakerCheckEngineWiringTest {
             wakeFirstSegment = true,
             openerRecognized = rig.openerRecognized,
             rig = rig,
+            followUpGate = { rig.answerGate.await() },
         )
         advanceUntilIdle()
         awaitSettled(rig)
@@ -391,10 +432,11 @@ class SpeakerCheckEngineWiringTest {
     fun `the reference is dropped right after a timeout close with no further event`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f))
         rig.start()
-        // Recognition completes on a REAL dispatcher, so the window opens (and the timer
-        // arms) off the test scheduler — virtual time cannot cover it. The waits below
-        // are therefore CONDITION-driven: await the close state, then await the
-        // follow-up's answer. No sleeps, no polling.
+        // BOUNDED VIRTUAL TIME: Main is virtual here (the test rule sets it), so
+        // advanceUntilIdle would run straight through the 200 ms expiry AND any longer
+        // timer. Advance a little, run current tasks, repeat — the opener is processed,
+        // the ENGINE opens the window itself (as in production), and exactly the 200 ms
+        // expiry fires. No wall clock, no sleeps, no polling.
         val signal = GracePeriodSignal(200)
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -407,9 +449,11 @@ class SpeakerCheckEngineWiringTest {
             openerRecognized = rig.openerRecognized,
             rig = rig,
         )
-        advanceUntilIdle()
-        // The window closes on its timer; NOTHING else is emitted afterwards.
-        kotlinx.coroutines.withTimeout(10_000) { signal.isActive.first { !it } }
+        repeat(20) {
+            advanceTimeBy(200)
+            runCurrent()
+        }
+        assertFalse("the timer must have closed the window", signal.isActive.value)
         assertTrue("the close must have bumped the epoch", signal.closeEpoch() > 0L)
         // The reference (and pending audio) must be gone NOW, without any new wake or
         // follow-up to carry the drop: a later check reads no-reference error, unchecked.
@@ -438,9 +482,17 @@ class SpeakerCheckEngineWiringTest {
             openerRecognized = rig.openerRecognized,
             rig = rig,
         )
-        advanceUntilIdle()
-        kotlinx.coroutines.withTimeout(10_000) { signal.isActive.first { true } } // the window IS open
+        // BOUNDED VIRTUAL TIME (see the timeout case): 4 s of virtual time processes the
+        // opener — the ENGINE opens the window itself, as in production — without
+        // touching the 60 s timer. No wall clock, no sleeps, no polling.
+        repeat(10) {
+            advanceTimeBy(400)
+            runCurrent()
+        }
+        assertTrue("the engine's wake must have opened the window", signal.isActive.value)
+        assertTrue("no close may have happened yet", signal.closeEpoch() == 0L)
         signal.onAppBackgrounded()
+        assertFalse("the privacy close must have ended the window", signal.isActive.value)
         assertEquals(
             "the reference was dropped by the close",
             au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error,

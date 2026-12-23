@@ -83,15 +83,17 @@ class SpeakerCheckEngineWiringTest {
         val settled = CountDownLatch(1)
         val openerRecognized = kotlinx.coroutines.CompletableDeferred<Unit>()
         val followUpEmbedStarted = java.util.concurrent.CountDownLatch(1)
+        val followUpEmbedBlocker = kotlinx.coroutines.CompletableDeferred<Unit>()
 
         val controller = SpeakerCheckController(
             embed = { samples ->
                 when {
                     blockFollowUpEmbed && samples.size == FOLLOWUP_SAMPLES -> {
                         followUpEmbedStarted.countDown()
-                        // The consumer is stuck in here for far longer than ASR's 300 ms:
-                        // the check misses its deadline.
-                        java.util.concurrent.TimeUnit.SECONDS.sleep(2)
+                        // The consumer is STUCK in here — until the test releases it —
+                        // far longer than ASR's 300 ms: the check misses its deadline.
+                        // A condition, not a clock.
+                        kotlinx.coroutines.runBlocking { followUpEmbedBlocker.await() }
                         null
                     }
                     samples.size == FOLLOWUP_SAMPLES -> embedForFollowUp
@@ -354,6 +356,7 @@ class SpeakerCheckEngineWiringTest {
         // unread verdict drops nothing.
         assertEquals("one started check", 1, rig.starts.get())
         assertEquals("an unread verdict drops nothing", 0, rig.drops.get())
+        rig.followUpEmbedBlocker.complete(Unit)
         job.cancel()
     }
 
@@ -388,6 +391,10 @@ class SpeakerCheckEngineWiringTest {
     fun `the reference is dropped right after a timeout close with no further event`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f))
         rig.start()
+        // Recognition completes on a REAL dispatcher, so the window opens (and the timer
+        // arms) off the test scheduler — virtual time cannot cover it. The waits below
+        // are therefore CONDITION-driven: await the close state, then await the
+        // follow-up's answer. No sleeps, no polling.
         val signal = GracePeriodSignal(200)
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -402,12 +409,15 @@ class SpeakerCheckEngineWiringTest {
         )
         advanceUntilIdle()
         // The window closes on its timer; NOTHING else is emitted afterwards.
-        kotlinx.coroutines.withTimeout(10_000) {
-            signal.isActive.first { !it }
-        }
+        kotlinx.coroutines.withTimeout(10_000) { signal.isActive.first { !it } }
+        assertTrue("the close must have bumped the epoch", signal.closeEpoch() > 0L)
         // The reference (and pending audio) must be gone NOW, without any new wake or
         // follow-up to carry the drop: a later check reads no-reference error, unchecked.
-        awaitReferenceDropped(rig.controller)
+        assertEquals(
+            "the reference was dropped by the close",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error,
+            rig.controller.submitFollowUp(1.5f, FloatArray(24_000)).await().decision,
+        )
         job.cancel()
     }
 
@@ -415,6 +425,7 @@ class SpeakerCheckEngineWiringTest {
     fun `a privacy close drops the reference`() = runTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f))
         rig.start()
+        // A far-out timer: only the PRIVACY close can end the window.
         val signal = GracePeriodSignal(60_000)
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -428,23 +439,21 @@ class SpeakerCheckEngineWiringTest {
             rig = rig,
         )
         advanceUntilIdle()
+        kotlinx.coroutines.withTimeout(10_000) { signal.isActive.first { true } } // the window IS open
         signal.onAppBackgrounded()
-        awaitReferenceDropped(rig.controller)
+        assertEquals(
+            "the reference was dropped by the close",
+            au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error,
+            rig.controller.submitFollowUp(1.5f, FloatArray(24_000)).await().decision,
+        )
         job.cancel()
     }
 
-    /**
-     * The check's settlement latch is counted down on the consumer's REAL dispatcher,
-     * but the engine's gate resumes on the TEST scheduler: a resumption arriving after
-     * [advanceUntilIdle] returned would never run. Pump the scheduler while waiting.
-     */
-    private fun kotlinx.coroutines.test.TestScope.awaitSettled(rig: Rig) {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (!rig.settled.await(100, TimeUnit.MILLISECONDS)) {
-            if (System.currentTimeMillis() > deadline) break
-            advanceUntilIdle()
-        }
-        assertTrue("the follow-up's check settled", rig.settled.count == 0L)
+    /** The gate never waits, so the engine holds no resumption hostage at idle: the
+     * settlement latch is counted by the controller's real consumer, and runTest
+     * processes the resumption while the body suspends on it. */
+    private fun awaitSettled(rig: Rig) {
+        assertTrue("the follow-up's check settled", rig.settled.await(10, TimeUnit.SECONDS))
     }
 
     @Test
@@ -455,12 +464,16 @@ class SpeakerCheckEngineWiringTest {
         val rig = Rig(embedForFollowUp = floatArrayOf(1f))
         rig.start()
         val routed = mutableListOf<Boolean>()
-        var slowWakeEmbed = true
+        val stuckWakeEmbed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var wakeEmbedBlocked = false
         val controller = SpeakerCheckController(
             embed = { samples ->
-                if (slowWakeEmbed && samples.size == WAKE_SAMPLES) {
-                    slowWakeEmbed = false
-                    java.util.concurrent.TimeUnit.SECONDS.sleep(2)
+                if (samples.size == WAKE_SAMPLES && !wakeEmbedBlocked) {
+                    wakeEmbedBlocked = true
+                    // The consumer is STUCK in here until the test releases it — a
+                    // condition, not a clock: the follow-up's gate must be read while
+                    // the wake's embedding is still running.
+                    kotlinx.coroutines.runBlocking { stuckWakeEmbed.await() }
                 }
                 if (samples.size == FOLLOWUP_SAMPLES) rig.embedForFollowUp else floatArrayOf(1f)
             },
@@ -488,6 +501,7 @@ class SpeakerCheckEngineWiringTest {
         // already have routed (gate read Error-not-in, proceeds) — routed is the wake's
         // own turn plus the follow-up's, never just one.
         assertTrue("routing must not wait on the check queue", routed.size >= 2)
+        stuckWakeEmbed.complete(Unit)
         job.cancel()
     }
 
@@ -497,17 +511,6 @@ class SpeakerCheckEngineWiringTest {
         VoiceSegmenterResult.TrailingSilenceBegan,
         segment(WAKE_SAMPLES),
     )
-
-    /** Polls with real follow-ups until the reference is gone: a check no longer starts. */
-    private suspend fun awaitReferenceDropped(controller: SpeakerCheckController) {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline) {
-            val outcome = controller.submitFollowUp(1.5f, FloatArray(24_000)).await()
-            if (outcome.decision == au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error) return
-            kotlinx.coroutines.delay(50)
-        }
-        throw AssertionError("the reference was not dropped by the close")
-    }
 
     @Test
     fun `a too short follow up records nothing`() = runTest {

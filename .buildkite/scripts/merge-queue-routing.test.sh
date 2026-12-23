@@ -54,7 +54,9 @@ abort "steps with a different plugin block: #{drifted.join(', ')}" unless drifte
 # The image is named by a tag DERIVED from its inputs — the first 12 hex of the sha256 of
 # docker/android-sdk.Dockerfile, whose FROM is pinned by digest — so the same commit names the
 # same tag on every host and every host builds that tag. Recomputed here: a Dockerfile edit
-# without a re-tag, or a step pointing at some other tag, fails this control.
+# without a re-tag, or a step pointing at some other tag, fails this control. Hashing the
+# Dockerfile alone covers the image's inputs only while it has no COPY, ADD or ARG; if one is
+# ever added, those inputs must go into the hash too.
 require "digest"
 dockerfile = File.expand_path("docker/android-sdk.Dockerfile", repo)
 expected_image = "auris-android-sdk:" + Digest::SHA256.file(dockerfile).hexdigest[0, 12]

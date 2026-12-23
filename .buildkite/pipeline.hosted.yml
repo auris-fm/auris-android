@@ -162,10 +162,12 @@ steps:
             # Canary VM budget (6 GB after Merlin's resize): daemon 2560m + 512m
             # metaspace, Kotlin compiled in-process (the kotlin.daemon.jvmargs default is
             # unused there), 2 test forks x 512m ~= 4.0 GB worst case, under the VM cap.
-            # la-ci runs the same script with its own defaults. ErrorFile puts a JVM
-            # crash log on the mounted gradle-home so the witness step survives to read
-            # it (the checkout dir is wiped by the witness's fresh checkout).
-            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC -XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
+            # la-ci runs the same script with its own defaults. JAVA_TOOL_OPTIONS puts
+            # -XX:ErrorFile on EVERY JVM in the container (the Robolectric test forks die
+            # more often than the daemon), onto the mounted gradle-home so the witness
+            # step survives to read it (the checkout dir is wiped by its fresh checkout).
+            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC"
+            - "JAVA_TOOL_OPTIONS=-XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
             - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=in-process"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths
@@ -189,7 +191,7 @@ steps:
     key: test-witness
     depends_on: all-module-tests
     allow_dependency_failure: true
-    # Runs after the tests (win or lose), in a container on the same queue: the daemon's
+    # Runs after the tests (win or lose), on the host of the same queue: the daemon's
     # own out-log distinguishes an OOM SIGKILL, a JVM crash, and a Rosetta fault, which a
     # dmesg read in a step that ran BEFORE the tests cannot. The memory sampler's log
     # (vm-mem.log, written on the mounted /gradle-home) is uploaded from here because
@@ -205,7 +207,8 @@ steps:
       echo "=== VM memory samples"
       cat "$GH/vm-mem.log" 2>/dev/null || echo "(no vm-mem.log)"
       echo "=== hs_err files"
-      ls "$GH"/hs_err_pid*.log 2>/dev/null || echo "(none)"
+      ls -lt "$GH"/hs_err_pid*.log 2>/dev/null || echo "(none)"
+      tail -60 "$(ls -t "$GH"/hs_err_pid*.log 2>/dev/null | head -1)" 2>/dev/null || true
       echo "=== dmesg from the VM"
       env COLIMA_HOME=/Volumes/ORICO/bklinuxla/.colima /opt/homebrew/bin/colima ssh -- sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -20 || echo "(no dmesg lines)"
     agents:

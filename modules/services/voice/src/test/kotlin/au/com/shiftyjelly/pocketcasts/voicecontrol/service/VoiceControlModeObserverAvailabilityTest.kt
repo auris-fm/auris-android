@@ -1172,7 +1172,7 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.scoPlatform.holdScoDown = true
             settleUntil(
                 "acquisition started",
-                probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+                probe = { harness.wedgeState() },
             ) { harness.scoPlatform.scoStarts >= 1 }
 
             // The SCO state broadcast arrives first: the route reads Headset and the observer
@@ -1182,7 +1182,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // time can expire the wedge's timed guards behind the subject's real work.
             settleUntil(
                 "capture up mid-acquisition",
-                probe = { "attach=${harness.hardware.attachCount} scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+                probe = { harness.wedgeState() },
             ) { harness.hardware.attachCount >= 1 }
 
             // Selection completes; the acquisition returns Acquired through the reuse path.

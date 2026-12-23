@@ -1,0 +1,9 @@
+// Canary-only (see pipeline.hosted.yml): the 6 GB VM's guest kernel OOM-killed test
+// JVMs growing to 4.5-5.2 GB anon (builds 804/811). Cap every Test JVM and forbid
+// extra forks so the worst case stays bounded; la-ci never loads this script.
+allprojects {
+    tasks.withType(Test).configureEach {
+        maxHeapSize = "2g"
+        maxParallelForks = 1
+    }
+}

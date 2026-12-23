@@ -50,7 +50,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GRADLE_DAEMON_JVMARGS="${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}"
 KOTLIN_DAEMON_JVMARGS="${KOTLIN_DAEMON_JVMARGS:--Xmx1500m -XX:MaxMetaspaceSize=512m}"
 EXTRA_GRADLE_PROPS="${EXTRA_GRADLE_PROPS:-}"
-exec ./gradlew --no-daemon --build-cache --max-workers=2 \
+# Worker count overridable per invocation: the canary's test phase runs with 1 (two
+# parallel test executors were the 840 trough), the compile phase keeps 2. Default 2
+# keeps la-ci byte-identical.
+GRADLE_MAX_WORKERS="${GRADLE_MAX_WORKERS:-2}"
+exec ./gradlew --no-daemon --build-cache --max-workers="$GRADLE_MAX_WORKERS" \
   --init-script "$SCRIPT_DIR/hosted-mirror-init.gradle" \
   --init-script "$SCRIPT_DIR/hosted-tests-always-run-init.gradle" \
   "-Dorg.gradle.jvmargs=$GRADLE_DAEMON_JVMARGS" \

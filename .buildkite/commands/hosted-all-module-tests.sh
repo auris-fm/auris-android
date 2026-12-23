@@ -88,7 +88,10 @@ compile_rc=$?
 # ~1.1 GB is the slack the sum budget needs. Best-effort: a daemon already gone is
 # not an error.
 pkill -f KotlinCompileDaemon 2>/dev/null || true
-bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
+# Test invocation only: 840's trough was two parallel test executors (1.22 + 0.98 GB)
+# next to the 3.0 GB build JVM; one executor gives ~1.2 GB headroom at the cost of
+# test-phase time. The compile invocation above keeps the default of 2 workers.
+GRADLE_MAX_WORKERS=1 bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
   -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
 suite_rc=$?
 set -e

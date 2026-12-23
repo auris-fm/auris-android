@@ -20,7 +20,17 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Class names in dex files are plain UTF-8 strings, so the route path constant
 # — written once, in HttpDebugLogTransport — is greppable in the dex bytes.
-unzip -o -q "$AAB" 'classes*.dex' -d "$WORK"
+# The bundle's dex files live at `base/dex/classes*.dex` (newer AGP nests them
+# under the module dir), so the pattern must match at ANY depth: a top-level
+# pattern matched nothing, unzip exited 11, and the guard died instead of
+# checking — the release build's only broken gate (builds 180 and 183).
+unzip -o -q "$AAB" '*classes*.dex' -d "$WORK" || [ $? -eq 11 ]
+# A layout change that matches nothing must fail LOUDLY, not read as clean:
+# zero dex files extracted means the proof examined no bytes at all.
+if [ -z "$(find "$WORK" -name '*.dex' -print -quit)" ]; then
+  echo "FAIL: no dex file extracted from $(basename "$AAB") — the dex layout moved again; fix the unzip pattern above" >&2
+  exit 1
+fi
 FOUND="$(grep -rlaF "$ROUTE" "$WORK" || true)"
 if [ -n "$FOUND" ]; then
   echo "FAIL: debug-log route path found in release artifact: $FOUND" >&2

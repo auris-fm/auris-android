@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Control for debuglog-release-guard.sh: the check FAILS on an artifact that
-# carries the route path (what a sink copy in `main` would produce) and PASSES
-# on a clean one. Runs on fake dex files; no AAB build needed.
+# carries the route path (what a sink copy in `main` would produce) — at the
+# dex layout the bundle actually ships (`base/dex/classes*.dex`, nested) — and
+# PASSES on a clean one. An artifact with NO dex at all must also fail with a
+# named cause, never read as clean. Runs on fake dex files; no AAB build needed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,16 +15,22 @@ trap 'rm -rf "$WORK"' EXIT
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 # A fake AAB whose dex carries the route string — what compiling the sink into
-# main would produce.
-make_aab() { # <path> <with-route: yes|no>
+# main would produce. The dex lives at the nested path the bundle actually
+# uses (`base/dex/`); the flat layout the old fixture used is exactly what let
+# a top-level unzip pattern "pass" without reading any dex bytes.
+make_aab() { # <path> <with-route: yes|no> [no-dex]
   local dir="$1/aab-root"
-  mkdir -p "$dir"
-  if [ "$2" = yes ]; then
-    printf 'Lpackage/au/com/shiftyjelly/pocketcasts/debuglog/HttpDebugLogTransport;\0/api/v1/debug/logs\0' > "$dir/classes3.dex"
-  else
-    printf 'Lpackage/au/com/shiftyjelly/pocketcasts/SomeOtherClass;\0/some/other/route\0' > "$dir/classes3.dex"
+  mkdir -p "$dir/base/dex"
+  if [ "${3:-}" = nodex ]; then
+    (cd "$dir" && zip -q -r "$1/fake.aab" base)
+    return
   fi
-  (cd "$dir" && zip -q -r "$1/fake.aab" classes3.dex)
+  if [ "$2" = yes ]; then
+    printf 'Lpackage/au/com/shiftyjelly/pocketcasts/debuglog/HttpDebugLogTransport;\0/api/v1/debug/logs\0' > "$dir/base/dex/classes2.dex"
+  else
+    printf 'Lpackage/au/com/shiftyjelly/pocketcasts/SomeOtherClass;\0/some/other/route\0' > "$dir/base/dex/classes2.dex"
+  fi
+  (cd "$dir" && zip -q -r "$1/fake.aab" base)
 }
 
 # 1. The control: a contaminated artifact must FAIL.
@@ -39,5 +47,19 @@ bash "$GUARD" "$WORK/clean/fake.aab" >/dev/null || fail "the guard failed a clea
 if bash "$GUARD" "$WORK/never-built.aab" >/dev/null 2>&1; then
   fail "the guard passed a missing artifact"
 fi
+
+# 4. A contaminated NESTED dex must FAIL (the layout the bundle ships).
+make_aab "$WORK/contaminated-nested" yes
+if bash "$GUARD" "$WORK/contaminated-nested/fake.aab" >/dev/null 2>&1; then
+  fail "the guard passed an artifact whose nested base/dex carries the route path"
+fi
+
+# 5. An artifact with NO dex at all must FAIL with a cause, never read as clean.
+make_aab "$WORK/nodex" no nodex
+OUT="$(bash "$GUARD" "$WORK/nodex/fake.aab" 2>&1 >/dev/null)" && fail "the guard passed a dex-less artifact"
+case "$OUT" in
+  *"no dex file extracted"*) : ;;
+  *) fail "the dex-less failure did not name its cause (got: $OUT)" ;;
+esac
 
 echo "debuglog-release-guard controls passed"

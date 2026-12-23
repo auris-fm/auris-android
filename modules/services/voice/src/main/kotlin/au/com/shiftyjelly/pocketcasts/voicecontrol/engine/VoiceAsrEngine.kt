@@ -1563,7 +1563,7 @@ class VoiceAsrEngine @Inject constructor(
             if (answer.isCompleted) {
                 val outcome = answer.await()
                 if (outcome.decision == SpeakerCheckReference.Decision.Different) {
-                    speakerCheck?.analytics.checkDropped()
+                    speakerCheck?.let { check -> check.analytics.checkDropped() }
                 }
                 if (!outcome.proceeds) {
                     Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing (score=%s)", outcome.score)

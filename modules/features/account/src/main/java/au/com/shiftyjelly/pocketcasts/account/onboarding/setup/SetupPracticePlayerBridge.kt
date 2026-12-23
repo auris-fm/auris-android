@@ -23,6 +23,17 @@ class SetupPracticePlayerBridge(
      */
     private var skipBaseline: Double? = null
 
+    /**
+     * How far the skip could actually move: the seconds asked for, or the clip's remaining length
+     * where the jump would pass its end (the player clamps the seek there). The practice confirms
+     * against the clip's real duration, so a clip shorter than the jump still ends in "Done".
+     */
+    private fun expectedSkipSeconds(asked: Int, baseline: Double): Double {
+        val duration = player.durationSeconds
+        if (duration <= 0.0) return asked.toDouble()
+        return minOf(asked.toDouble(), (duration - baseline).coerceAtLeast(0.0))
+    }
+
     /** The clip starting: practice needs it playing for "Auris, pause" to have something to stop. */
     fun started() {
         player.play()
@@ -74,8 +85,9 @@ class SetupPracticePlayerBridge(
                 val baseline = skipBaseline ?: return
                 if (player.isSeeking) return
                 skipBaseline = null
-                val moved = (player.currentPositionSeconds - baseline).roundToInt()
-                model.playerDidSkip(bySeconds = moved)
+                val moved = player.currentPositionSeconds - baseline
+                val expected = expectedSkipSeconds(commanded.skipSeconds ?: SetupPracticeCommand.SKIP_SECONDS, baseline)
+                model.playerDidSkip(bySeconds = moved.roundToInt(), expectedSeconds = expected.roundToInt())
             }
 
             else -> Unit

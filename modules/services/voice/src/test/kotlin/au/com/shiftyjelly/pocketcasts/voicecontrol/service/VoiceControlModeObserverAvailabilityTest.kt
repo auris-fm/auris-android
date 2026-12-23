@@ -3094,15 +3094,4 @@ class VoiceControlModeObserverAvailabilityTest {
         val allowed = state.value!!.javaClass.getMethod("getAllowed").invoke(state.value) as Boolean
         return allowed
     }
-    private fun finishedSetupCondition(): au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition {
-        val step = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String>>()
-        org.mockito.kotlin.whenever(step.flow).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(""))
-        val done = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
-        org.mockito.kotlin.whenever(done.flow).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
-        val settings = mock(au.com.shiftyjelly.pocketcasts.preferences.Settings::class.java)
-        org.mockito.kotlin.whenever(settings.onboardingSetupStep).thenReturn(step)
-        org.mockito.kotlin.whenever(settings.onboardingSetupDone).thenReturn(done)
-        org.mockito.kotlin.whenever(settings.hasCompletedOnboarding()).thenReturn(true)
-        return au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings)
-    }
 }

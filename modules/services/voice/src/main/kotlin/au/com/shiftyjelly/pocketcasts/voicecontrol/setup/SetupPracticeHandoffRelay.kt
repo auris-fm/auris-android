@@ -37,12 +37,15 @@ class SetupPracticeHandoffRelay @Inject constructor() : SetupPracticeHandoff {
 
             VoiceIntent.Playback.Resume -> SetupPracticeCommand.Play
 
-            is VoiceIntent.Playback.SeekRelative ->
-                if (intent.deltaSeconds == SetupPracticeCommand.SKIP_SECONDS && intent.direction != "backward") {
-                    SetupPracticeCommand.SkipAhead
-                } else {
-                    null
-                }
+            is VoiceIntent.Playback.SeekRelative -> {
+                val forward = intent.direction != "backward"
+                // The practice's thirty seconds, or a forward skip with no amount stated
+                // ("skip ahead" without a number): on step 4 the practice is what is playing, so
+                // its jump is the practice's thirty seconds, not the app's configured interval. A
+                // backward skip belongs to the person's episode, never to practice.
+                val practiceJump = intent.deltaSeconds == SetupPracticeCommand.SKIP_SECONDS || intent.deltaSeconds == null
+                if (forward && practiceJump) SetupPracticeCommand.SkipAhead else null
+            }
 
             else -> null
         }

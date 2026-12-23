@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.annotation.RequiresPermission
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupListening
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
@@ -145,6 +146,7 @@ class VoiceControlService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var modeJob: Job? = null
+    private var setupListeningJob: Job? = null
     private var acquisitionJob: Job? = null
 
     /**
@@ -631,12 +633,13 @@ class VoiceControlService : Service() {
                 // ONBOARDING STEP 3 runs only the bundled wake-word stage: the models may not be
                 // downloaded yet, and a detection goes to the setup screen — nothing to
                 // recognition, routing or the cloud (voice-control-core.md: the step-3
-                // `ModelsReady` exception).
+                // `ModelsReady` exception). The collector runs in the service scope, not in the
+                // start job: it observes the flow for as long as the service lives.
                 val engine = voiceAsrEngine.get()
                 engine.onWakeWordHeard = { setupWakeWordRelay.wakeWordHeard() }
-                setupAllowsListeningCondition.listening.collect { listening ->
-                    engine.wakeWordStageOnly = listening.runsWakeWordStageOnly
-                }
+                setupListeningJob = setupAllowsListeningCondition.listening
+                    .onEach { listening -> applySetupListeningStage(engine, listening) }
+                    .launchIn(serviceScope)
             }
             launch(Dispatchers.Main) {
                 modeJob = kotlinx.coroutines.flow.combine(
@@ -880,6 +883,34 @@ class VoiceControlService : Service() {
 
         Timber.i("Voice control service started, observing listening mode")
         return true
+    }
+
+    /** The last stage-only answer the setup listener read; null before the first reading. */
+    private var lastStageOnly: Boolean? = null
+
+    /**
+     * ONBOARDING STEP 3 → 4: the engine runs the bundled wake-word stage alone on step 3 (the
+     * models may not be downloaded yet), and that backend was chosen when the session started.
+     * The gate allows listening on both steps, so nothing else restarts the engine when the
+     * setup flow reaches step 4 — the session would keep the stage-only backend, whose
+     * `transcribe` fails every utterance. Leaving step 3 stops the session, runs the model
+     * readiness the step-3 start skipped ([ensureModelsReady]: select and wire the real backend,
+     * or stop the service when the models are not verified ready), and nudges the mode observer:
+     * the next start needs the models again and [runStartReadiness] picks the real backend.
+     */
+    private suspend fun applySetupListeningStage(engine: VoiceAsrEngine, listening: SetupListening) {
+        val stageOnly = listening.runsWakeWordStageOnly
+        engine.wakeWordStageOnly = stageOnly
+        val was = lastStageOnly
+        lastStageOnly = stageOnly
+        if (was != true || stageOnly) return
+        Timber.i("[VoicePipeline] setup left step 3: restarting capture on the full pipeline")
+        val wasRunning = engineStart.startedOrStarting
+        if (wasRunning) {
+            engineStart.stop(EngineSessionLifecycle.StopReason(EngineSessionLifecycle.StopReason.Kind.Intentional))
+        }
+        ensureModelsReady()
+        if (wasRunning) nudgeCaptureRestart()
     }
 
     private suspend fun ensureModelsReady() {
@@ -1558,7 +1589,10 @@ class VoiceControlService : Service() {
         clearPendingRestart()
         acquisitionJob?.cancel()
         acquisitionJob = null
+        setupListeningJob?.cancel()
+        setupListeningJob = null
         // The stage-only flag and the wake-word relay belong to this service's listening session.
+        lastStageOnly = null
         if (this::voiceAsrEngine.isInitialized) {
             voiceAsrEngine.get().wakeWordStageOnly = false
             voiceAsrEngine.get().onWakeWordHeard = null
@@ -1688,8 +1722,7 @@ class VoiceControlService : Service() {
         Timber.i("Stopping voice control service")
         // CAPTURE THE ROOT NOW, before the cancel below. A child that outlives this call (a job
         // created just before cancellation, or a child of a child) must not be able to make the
-        // completion job observe a DIFFERENT root than the one this teardown is cancelling
-        // .
+        // completion job observe a DIFFERENT root than the one this teardown is cancelling.
         val rootJob = serviceScope.coroutineContext[Job]
 
         // Cancel, stop, join, then release (reviewers 0bba7db5 + dbde4427).
@@ -1708,6 +1741,7 @@ class VoiceControlService : Service() {
             voiceSessionGate.beginRelease(session)
         }
         modeJob?.cancel()
+        setupListeningJob?.cancel()
         playbackBufferRecorder.stop()
         // Engine + capture teardown runs after the cancellation request. It stops the engine's
         // Capture synchronously, but the engine's PROCESSING job lives on the engine's own
@@ -1743,8 +1777,8 @@ class VoiceControlService : Service() {
                     }
                 }
                 // The engine's processing jobs are NOT children of the service scope, so they need
-                // their own join. SNAPSHOT THEM ONLY NOW, AFTER the service children have finished
-                // : the engine's stop() is called from several service children,
+                // their own join. SNAPSHOT THEM ONLY NOW, AFTER the service children have finished:
+                // the engine's stop() is called from several service children,
                 // and a child that ran during this teardown may have cancelled a job that did not
                 // exist when the teardown started. Sampling before the join made that job
                 // invisible and let the backend be released under it.
@@ -1895,7 +1929,7 @@ class VoiceControlService : Service() {
                         // FAILURE as quiescence, because the job had already dropped out of the live
                         // List. The retry now re-classifies what actually happened to each job the
                         // Hold covered, using `abnormalEngineFinish` and the engine's owned set,
-                        // Which deliberately outlives completion.
+                        // which deliberately outlives completion.
                         abnormalFinish = { job -> abnormalEngineFinish(job) },
                         heldJobs = { voiceAsrEngine.get().ownedJobs.toList() },
                         // A hold that is NOT about quiescence cannot be cured by an empty list

@@ -62,10 +62,14 @@ class SetupPracticeModel(
         currentCommand = SetupPracticeCommand.SkipAhead
     }
 
-    fun playerDidSkip(bySeconds: Int) {
+    /**
+     * The seek landed [bySeconds] from where the skip was asked for. [expectedSeconds] is the move
+     * the clip allowed — the seconds asked for, or less where the clip ended before the jump did.
+     */
+    fun playerDidSkip(bySeconds: Int, expectedSeconds: Int = SetupPracticeCommand.SKIP_SECONDS) {
         if (currentCommand != SetupPracticeCommand.SkipAhead) return
-        val asked = SetupPracticeCommand.SkipAhead.skipSeconds ?: return
-        if (kotlin.math.abs(bySeconds - asked) > skipToleranceSeconds) return
+        if (expectedSeconds <= 0) return
+        if (kotlin.math.abs(bySeconds - expectedSeconds) > skipToleranceSeconds) return
         currentCommand = SetupPracticeCommand.Done
     }
 

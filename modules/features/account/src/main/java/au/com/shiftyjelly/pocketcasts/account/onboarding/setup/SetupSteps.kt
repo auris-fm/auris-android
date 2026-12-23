@@ -222,7 +222,9 @@ fun SetupWakeWordStep(
     externalMicrophoneName: String?,
     didHearYou: Boolean,
     retryHintShown: Boolean,
+    showsListeningWave: Boolean,
     modifier: Modifier = Modifier,
+    reduceMotion: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -249,6 +251,11 @@ fun SetupWakeWordStep(
             fontSize = 17.sp,
             color = MaterialTheme.theme.colors.primaryText02,
         )
+
+        if (showsListeningWave) {
+            Spacer(Modifier.height(12.dp))
+            SetupListeningWave(reduceMotion = reduceMotion)
+        }
 
         Spacer(Modifier.height(24.dp))
 

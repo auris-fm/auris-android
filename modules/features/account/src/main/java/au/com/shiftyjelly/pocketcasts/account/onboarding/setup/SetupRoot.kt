@@ -25,9 +25,9 @@ fun SetupRoot(
     viewModel: SetupViewModel = hiltViewModel(),
 ) {
     val currentOnTail by rememberUpdatedState(onTail)
+    val reduceMotion = !ValueAnimator.areAnimatorsEnabled()
 
     if (viewModel.showingOpening) {
-        val reduceMotion = !ValueAnimator.areAnimatorsEnabled()
         SetupOpening(
             shouldPlayVideo = !reduceMotion,
             onEnd = viewModel::openingEnded,
@@ -75,6 +75,8 @@ fun SetupRoot(
                     externalMicrophoneName = externalMicrophoneName,
                     didHearYou = viewModel.didHearYou,
                     retryHintShown = viewModel.retryHintShown,
+                    showsListeningWave = viewModel.showsListeningWave,
+                    reduceMotion = reduceMotion,
                 )
             }
         }
@@ -93,7 +95,7 @@ fun SetupRoot(
             }
         }
 
-        // Step 5 arrives in the next increment; until then the flow continues on the interim tail.
+        // Step 5 is not built yet; until then the flow continues on the interim tail.
         SetupStep.Account -> {
             LaunchedEffect(step) { currentOnTail() }
         }

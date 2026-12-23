@@ -89,9 +89,9 @@ class SetupModelsReadyRuleTest {
         val models = ModelsReadyCondition(isReady = false, failed = false)
         SetupModelsReadyRule(models, SetupAllowsListeningCondition(FakeSetup().settings()))
 
-        // Other readers (the TTS pre-warmer) consult the raw condition: it still reports the real
-        // readiness, not the step-3 exception.
-        assertTrue(models.evaluate() is VoiceControlRuleState.Unknown)
+        // Other readers (the TTS pre-warmer) consult the raw condition's published state: it
+        // still reports the real readiness, not the step-3 exception.
+        assertTrue(models.state.value is VoiceControlRuleState.Unknown)
     }
 
     @Test

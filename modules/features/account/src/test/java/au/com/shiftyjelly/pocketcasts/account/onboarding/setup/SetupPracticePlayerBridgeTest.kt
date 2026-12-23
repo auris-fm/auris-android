@@ -15,10 +15,11 @@ class SetupPracticePlayerBridgeTest {
     private class PracticePlayerSpy(
         override var isCurrentlyPlaying: Boolean = true,
         override var currentPositionSeconds: Double = 0.0,
+        override val durationSeconds: Double = 60.0,
     ) : SetupPracticePlayer {
         var secondsActuallySkipped: Int? = null
         var ended = 0
-        override val isSeeking: Boolean = false
+        override var isSeeking: Boolean = false
 
         override fun play() {
             isCurrentlyPlaying = true
@@ -28,7 +29,8 @@ class SetupPracticePlayerBridgeTest {
         }
         override fun skip(bySeconds: Int) {
             val moved = secondsActuallySkipped ?: bySeconds
-            currentPositionSeconds += moved
+            // The player clamps a seek at the clip's end, like MediaPlayer.seekTo.
+            currentPositionSeconds = (currentPositionSeconds + moved).coerceAtMost(durationSeconds)
         }
         override fun end() {
             ended++
@@ -147,6 +149,47 @@ class SetupPracticePlayerBridgeTest {
         bridge.playerStateChanged(model)
 
         player.secondsActuallySkipped = 30
+        bridge.voiceCommand(SetupPracticeCommand.SkipAhead, model)
+        bridge.playerStateChanged(model)
+
+        assertEquals(SetupPracticeCommand.Done, model.currentCommand)
+    }
+
+    @Test
+    fun `a seek still in flight does not confirm the skip until it lands`() {
+        val player = PracticePlayerSpy(isCurrentlyPlaying = true, currentPositionSeconds = 14.0)
+        val bridge = reachesSkipCommand(player)
+        val model = SetupPracticeModel(downloadReady = true)
+        model.record(SetupPracticeCommand.Pause)
+        model.playerDidPause()
+        model.record(SetupPracticeCommand.Play)
+        model.playerDidPlay()
+
+        // The player reports its position while the seek is still running: the seek's target,
+        // not where the player landed.
+        player.isSeeking = true
+        bridge.voiceCommand(SetupPracticeCommand.SkipAhead, model)
+        bridge.playerStateChanged(model)
+        assertEquals(SetupPracticeCommand.SkipAhead, model.currentCommand)
+
+        // The seek lands where it was sent.
+        player.isSeeking = false
+        bridge.playerStateChanged(model)
+        assertEquals(SetupPracticeCommand.Done, model.currentCommand)
+    }
+
+    @Test
+    fun `a skip is confirmed against the clip's real duration when the clip ends before the jump does`() {
+        // A clip shorter than the jump: the seek is clamped at the end of the clip, so the move
+        // that lands is less than the thirty seconds asked for.
+        val player = PracticePlayerSpy(isCurrentlyPlaying = true, currentPositionSeconds = 14.0, durationSeconds = 29.3)
+        val bridge = reachesSkipCommand(player)
+        val model = SetupPracticeModel(downloadReady = true)
+        model.record(SetupPracticeCommand.Pause)
+        model.playerDidPause()
+        model.record(SetupPracticeCommand.Play)
+        model.playerDidPlay()
+
         bridge.voiceCommand(SetupPracticeCommand.SkipAhead, model)
         bridge.playerStateChanged(model)
 

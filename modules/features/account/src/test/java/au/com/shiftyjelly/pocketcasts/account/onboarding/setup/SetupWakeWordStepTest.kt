@@ -1,0 +1,54 @@
+package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
+
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import au.com.shiftyjelly.pocketcasts.compose.AppTheme
+import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Step 3 shows the wave while it listens (onboarding.md: "The screen shows a wave while it
+ * listens") and takes it away once the name is heard.
+ */
+@RunWith(RobolectricTestRunner::class)
+class SetupWakeWordStepTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun `the wave shows while step 3 is listening`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = false,
+                    retryHintShown = false,
+                    showsListeningWave = true,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertExists()
+    }
+
+    @Test
+    fun `the wave is gone once the name is heard`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = true,
+                    retryHintShown = false,
+                    showsListeningWave = false,
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithText("I heard you.").assertExists()
+    }
+}

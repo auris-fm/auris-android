@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadProgress
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
@@ -54,6 +55,7 @@ class SetupViewModelTest {
         },
         wakeWordSignal: SetupWakeWordSignal = FakeWakeWordSignal(),
         downloadStatus: SetupDownloadStatus = FakeDownloadStatus(),
+        captureStatus: SetupCaptureStatus = FakeCaptureStatus(),
         handoff: SetupPracticeHandoff = FakePracticeHandoff(),
         playerFactory: SetupPracticePlayerFactory = SetupPracticePlayerFactory { FakePracticePlayer() },
     ): SetupViewModel {
@@ -67,6 +69,7 @@ class SetupViewModelTest {
             voiceLanguageChooser,
             wakeWordSignal,
             downloadStatus,
+            captureStatus,
             handoff,
             playerFactory,
         )
@@ -75,6 +78,11 @@ class SetupViewModelTest {
     private class FakeDownloadStatus : SetupDownloadStatus {
         val emissions = MutableStateFlow(SetupDownloadProgress(percent = 0, ready = false))
         override val progress: kotlinx.coroutines.flow.StateFlow<SetupDownloadProgress> = emissions
+    }
+
+    private class FakeCaptureStatus(initial: Boolean = false) : SetupCaptureStatus {
+        val emissions = MutableStateFlow(initial)
+        override val capturing = emissions
     }
 
     private class FakePracticeHandoff : SetupPracticeHandoff {
@@ -91,6 +99,7 @@ class SetupViewModelTest {
     private class FakePracticePlayer : SetupPracticePlayer {
         override var isCurrentlyPlaying: Boolean = false
         override var currentPositionSeconds: Double = 0.0
+        override val durationSeconds: Double = 60.0
         override val isSeeking: Boolean = false
         var ended = 0
         override fun play() {
@@ -172,6 +181,58 @@ class SetupViewModelTest {
 
         assertEquals(SetupStep.Commands, viewModel.step)
         assertEquals(true, viewModel.didHearYou)
+    }
+
+    @Test
+    fun `leaving step 4 stops the practice clip and releases the voice handoff`() {
+        val player = FakePracticePlayer()
+        val handoff = FakePracticeHandoff()
+        val download = FakeDownloadStatus().also { it.emissions.value = SetupDownloadProgress(percent = 100, ready = true) }
+        val viewModel = viewModel(
+            settings = settingsAt(SetupStep.Commands),
+            downloadStatus = download,
+            handoff = handoff,
+            playerFactory = SetupPracticePlayerFactory { player },
+        )
+        assertEquals(true, handoff.take(SetupPracticeCommand.Pause))
+
+        val store = androidx.lifecycle.ViewModelStore()
+        store.put("setup", viewModel)
+        store.clear()
+
+        assertEquals("the clip is ended when setup is left", 1, player.ended)
+        assertEquals("the voice handoff no longer takes the person's commands", false, handoff.take(SetupPracticeCommand.Pause))
+    }
+
+    @Test
+    fun `eight seconds of capture on step 3 with no detection shows the hint and keeps listening`() {
+        val capture = FakeCaptureStatus(initial = true)
+        val viewModel = viewModel(settings = settingsAt(SetupStep.WakeWord), captureStatus = capture)
+
+        coroutineRule.testDispatcher.scheduler.advanceTimeBy(7_750)
+        coroutineRule.testDispatcher.scheduler.runCurrent()
+        assertEquals("7.75 s of active listening is not a miss yet", false, viewModel.retryHintShown)
+
+        coroutineRule.testDispatcher.scheduler.advanceTimeBy(250)
+        coroutineRule.testDispatcher.scheduler.runCurrent()
+        assertEquals(true, viewModel.retryHintShown)
+        assertEquals(SetupStep.WakeWord, viewModel.step)
+    }
+
+    @Test
+    fun `step 3's miss clock only runs while the microphone is capturing`() {
+        val capture = FakeCaptureStatus(initial = false)
+        val viewModel = viewModel(settings = settingsAt(SetupStep.WakeWord), captureStatus = capture)
+
+        // Thirty seconds pass while capture is blocked: none of it counts.
+        coroutineRule.testDispatcher.scheduler.advanceTimeBy(30_000)
+        coroutineRule.testDispatcher.scheduler.runCurrent()
+        assertEquals(false, viewModel.retryHintShown)
+
+        capture.emissions.value = true
+        coroutineRule.testDispatcher.scheduler.advanceTimeBy(8_000)
+        coroutineRule.testDispatcher.scheduler.runCurrent()
+        assertEquals(true, viewModel.retryHintShown)
     }
 
     @Test

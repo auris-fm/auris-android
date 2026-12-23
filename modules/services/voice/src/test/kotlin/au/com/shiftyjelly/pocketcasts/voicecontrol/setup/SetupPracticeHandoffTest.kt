@@ -30,6 +30,19 @@ class SetupPracticeHandoffTest {
     }
 
     @Test
+    fun `a forward skip with no amount stated is the practice's skip`() {
+        assertEquals(
+            SetupPracticeCommand.SkipAhead,
+            SetupPracticeHandoffRelay.commandFor(VoiceIntent.Playback.SeekRelative(deltaSeconds = null, direction = "forward")),
+        )
+    }
+
+    @Test
+    fun `a backward skip with no amount stated is not a practice command`() {
+        assertNull(SetupPracticeHandoffRelay.commandFor(VoiceIntent.Playback.SeekRelative(deltaSeconds = null, direction = "backward")))
+    }
+
+    @Test
     fun `a seek of another length or a backward seek is not a practice command`() {
         assertNull(SetupPracticeHandoffRelay.commandFor(VoiceIntent.Playback.SeekRelative(deltaSeconds = 15, direction = "forward")))
         assertNull(SetupPracticeHandoffRelay.commandFor(VoiceIntent.Playback.SeekRelative(deltaSeconds = 30, direction = "backward")))

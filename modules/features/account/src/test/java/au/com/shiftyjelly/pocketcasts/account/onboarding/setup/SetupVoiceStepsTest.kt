@@ -149,6 +149,21 @@ class SetupVoiceStepsTest {
     }
 
     @Test
+    fun `the wave is up while step 3 listens and gone once the name is heard`() {
+        val flow = flowAt(SetupStep.WakeWord)
+        val wakeWord = SetupWakeWordModel()
+
+        assertTrue(wakeWord.showsListeningWave)
+
+        wakeWord.showRetryHint()
+        assertTrue(wakeWord.showsListeningWave)
+
+        wakeWord.heardWakeWord(flow)
+        assertFalse(wakeWord.isListening)
+        assertFalse(wakeWord.showsListeningWave)
+    }
+
+    @Test
     fun `a missed wake word shows the hint and keeps listening`() {
         val wakeWord = SetupWakeWordModel()
 
@@ -157,5 +172,42 @@ class SetupVoiceStepsTest {
         assertTrue(wakeWord.retryHintShown)
         assertTrue(wakeWord.isListening)
         assertFalse(wakeWord.didHearYou)
+    }
+
+    @Test
+    fun `a miss is eight seconds of active listening with no detection`() {
+        val wakeWord = SetupWakeWordModel()
+
+        // 7.75 s of active listening: not a miss yet.
+        repeat(31) { wakeWord.tick(SetupWakeWordModel.TICK_SECONDS) }
+        assertFalse(wakeWord.retryHintShown)
+
+        wakeWord.tick(SetupWakeWordModel.TICK_SECONDS)
+        assertTrue(wakeWord.retryHintShown)
+        assertTrue("the hint is guidance, not an ending: setup keeps listening", wakeWord.isListening)
+        assertFalse(wakeWord.didHearYou)
+    }
+
+    @Test
+    fun `the hint stays shown and a later miss does not reset it`() {
+        val wakeWord = SetupWakeWordModel()
+        wakeWord.tick(SetupWakeWordModel.MISS_AFTER_SECONDS)
+        assertTrue(wakeWord.retryHintShown)
+
+        repeat(40) { wakeWord.tick(SetupWakeWordModel.TICK_SECONDS) }
+
+        assertTrue(wakeWord.retryHintShown)
+        assertTrue(wakeWord.isListening)
+    }
+
+    @Test
+    fun `once the name is heard the miss clock shows no hint`() {
+        val flow = flowAt(SetupStep.WakeWord)
+        val wakeWord = SetupWakeWordModel()
+
+        wakeWord.heardWakeWord(flow)
+        repeat(40) { wakeWord.tick(SetupWakeWordModel.TICK_SECONDS) }
+
+        assertFalse(wakeWord.retryHintShown)
     }
 }

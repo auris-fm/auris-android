@@ -120,6 +120,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindSetupDownloadStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupDownloadStatusRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 
+    @Binds abstract fun bindSetupCaptureStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlCaptureStateHolder): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
+
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector
 
     @Binds abstract fun bindTranslationStage(impl: GoogleMlKitTranslator): TranslationStage
@@ -227,6 +229,16 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideDeviceSupportedCondition(): DeviceSupportedCondition = DeviceSupportedCondition()
 
+        /**
+         * The gate's `models_ready` rule. It starts `Allowed` and the only writer is
+         * [au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlService], which sets it
+         * once the models are verified — so the condition on its own never holds a start back.
+         * The readiness BLOCK on a listening start is the service's `ensureModelsReady()`:
+         * `ModelReadinessGate.decideFor(modelDownloadController)` → `Block` → `stopSelf()`
+         * (voice-control-core.md: voice stays blocked until the models are installed). On
+         * onboarding step 3 the rule is `Allowed` without the models
+         * ([au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule]).
+         */
         @Provides @Singleton
         fun provideModelsReadyCondition(): ModelsReadyCondition = ModelsReadyCondition()
 

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -111,7 +112,12 @@ class VoiceIntentDispatcher @Inject constructor(
                         // between there and this call has an owner in name only, and the record stays
                         // live. From this point the executor's finally runs on every exit.
                         val practiceCommand = SetupPracticeHandoffRelay.commandFor(intent)
-                        practiceTook.set(practiceCommand != null && setupPracticeHandoff.take(practiceCommand))
+                        // The step's handler drives its MediaPlayer and its Compose state on
+                        // Main, so the offer is taken there, not on this IO worker.
+                        practiceTook.set(
+                            practiceCommand != null &&
+                                withContext(Dispatchers.Main.immediate) { setupPracticeHandoff.take(practiceCommand) },
+                        )
                         if (practiceTook.get()) {
                             // The practice clip took the command: nothing reaches the person's
                             // episode and nothing is spoken for it. The record stays unowned, so
@@ -159,8 +165,9 @@ class VoiceIntentDispatcher @Inject constructor(
                     if (timingRequestId != null && !executorOwnsRecord.get()) {
                         TurnTimingRecord.finishFor(
                             timingRequestId,
-                            // Nothing ran: no action was attempted and none failed.
-                            cancelled = true,
+                            // The practice step took the command: the turn ran, and nothing more
+                            // was asked of the episode. Otherwise nothing ran at all.
+                            cancelled = !practiceTook.get(),
                             failed = false,
                         )
                     }

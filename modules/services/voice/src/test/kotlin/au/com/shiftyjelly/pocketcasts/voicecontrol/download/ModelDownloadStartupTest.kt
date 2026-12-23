@@ -1,10 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -13,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -22,10 +26,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.junit.runner.RunWith
-import android.app.job.JobScheduler
-import android.content.ComponentName
-import android.content.Context
 
 /**
  * The disk-derived state must exist BEFORE the first listening start can read it: the
@@ -52,8 +52,7 @@ class ModelDownloadStartupTest {
         (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancelAll()
     }
 
-    private fun scheduler(): JobScheduler =
-        context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+    private fun scheduler(): JobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 
     private fun controller(
         verifiedOnDisk: Boolean,
@@ -88,6 +87,18 @@ class ModelDownloadStartupTest {
         val c = controller(verifiedOnDisk = false)
         val s = c.awaitDiskState()
         assertTrue(s !is ModelDownloadState.Ready)
+    }
+
+    @Test
+    fun `a listening start is blocked while the models are not verified ready`() = runTest {
+        // The gate's `models_ready` rule is `Allowed` from construction (the readiness report is
+        // only ever flipped to ready), so step 4 WITH THE MODELS MISSING is refused here: the
+        // service's ensureModelsReady() asks this gate and stops itself on a Block.
+        val c = controller(verifiedOnDisk = false)
+
+        val decision = ModelReadinessGate.decideFor(c)
+
+        assertTrue("a start without the models must be refused, got $decision", decision is ModelReadinessGate.Decision.Block)
     }
 
     @Test
@@ -285,12 +296,9 @@ class ModelDownloadStartupTest {
         assertTrue("overall percent must not drop from 50, got $s", s >= 50)
     }
 
-    private fun downloadingPercent(c: ModelDownloadController): Int =
-        (c.state.value as? ModelDownloadState.Downloading)?.progressPercent ?: -1
+    private fun downloadingPercent(c: ModelDownloadController): Int = (c.state.value as? ModelDownloadState.Downloading)?.progressPercent ?: -1
 
-    private fun realScheduler(): JobScheduler =
-        context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+    private fun realScheduler(): JobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 
-    private fun pendingJob() =
-        org.robolectric.Shadows.shadowOf(realScheduler()).getPendingJob(ModelDownloadController.JOB_ID)
+    private fun pendingJob() = org.robolectric.Shadows.shadowOf(realScheduler()).getPendingJob(ModelDownloadController.JOB_ID)
 }

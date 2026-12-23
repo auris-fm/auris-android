@@ -1037,6 +1037,7 @@ class VoiceLifecycleWiringTest {
             Dispatchers.resetMain()
         }
     }
+
     private fun setupStepSetting(value: String): au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String> {
         val setting = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String>>()
         whenever(setting.flow).thenReturn(MutableStateFlow(value))

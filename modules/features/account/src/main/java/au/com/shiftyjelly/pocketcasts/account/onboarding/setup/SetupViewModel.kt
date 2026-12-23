@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
@@ -22,7 +23,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -38,6 +41,7 @@ class SetupViewModel @Inject constructor(
     private val voiceLanguageChooser: VoiceLanguageChooser,
     private val wakeWordSignal: SetupWakeWordSignal,
     private val setupDownloadStatus: SetupDownloadStatus,
+    private val setupCaptureStatus: SetupCaptureStatus,
     private val practiceHandoff: SetupPracticeHandoff,
     private val practicePlayerFactory: SetupPracticePlayerFactory,
 ) : ViewModel() {
@@ -76,6 +80,10 @@ class SetupViewModel @Inject constructor(
     var retryHintShown: Boolean by mutableStateOf(false)
         private set
 
+    /** The wave step 3 shows while it listens; gone once the name is heard. */
+    var showsListeningWave: Boolean by mutableStateOf(true)
+        private set
+
     // ---- step 4 (practice): the commands, the clip's player and the download it needs ----
 
     var practiceCommand: SetupPracticeCommand? by mutableStateOf(null)
@@ -94,6 +102,9 @@ class SetupViewModel @Inject constructor(
         private set
 
     private var practiceSession: SetupPracticeSession? = null
+
+    /** Whether the microphone is capturing right now: step 3's miss clock only runs then. */
+    private var captureRunning: Boolean = false
 
     /** The connected external microphone's name; null when none is connected. */
     val externalMicrophoneName: StateFlow<String?> = externalMicrophoneStatus.name
@@ -119,7 +130,24 @@ class SetupViewModel @Inject constructor(
                 if (flow.step != SetupStep.WakeWord) return@collect
                 wakeWord.heardWakeWord(flow)
                 didHearYou = wakeWord.didHearYou
+                showsListeningWave = wakeWord.showsListeningWave
                 onStepChanged()
+            }
+        }
+
+        // A miss on step 3 is 8 seconds of ACTIVE listening: the miss clock is ticked only while
+        // the voice service is actually capturing (the gate blocked or the microphone was lost
+        // does not count), so the screen watches capture and ticks the clock.
+        viewModelScope.launch {
+            setupCaptureStatus.capturing.collect { running -> captureRunning = running }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(WAKE_WORD_TICK_MS)
+                if (flow.step == SetupStep.WakeWord && captureRunning) {
+                    wakeWord.tick(SetupWakeWordModel.TICK_SECONDS)
+                    retryHintShown = wakeWord.retryHintShown
+                }
             }
         }
 
@@ -220,12 +248,6 @@ class SetupViewModel @Inject constructor(
         onStepChanged()
     }
 
-    /** A miss on step 3: setup keeps listening and shows the hint. */
-    fun wakeWordMissed() {
-        wakeWord.showRetryHint()
-        retryHintShown = wakeWord.retryHintShown
-    }
-
     /** "Practice later" on step 4: the account step, practice left to the guided first try. */
     fun practiceLater() {
         val session = practiceSession ?: return
@@ -238,5 +260,18 @@ class SetupViewModel @Inject constructor(
         val session = practiceSession ?: return
         session.model.finish(flow, settings)
         onStepChanged()
+    }
+
+    companion object {
+        /** How often step 3's miss clock is ticked while its screen is up. */
+        const val WAKE_WORD_TICK_MS: Long = 250
+    }
+
+    override fun onCleared() {
+        // Leaving setup from step 4 (back, or the flow ending) stops the clip and releases the
+        // voice handoff: a MediaPlayer left playing outlives the screen, and the relay would keep
+        // offering the dead step's handler the person's real commands.
+        practiceSession?.stop()
+        practiceSession = null
     }
 }

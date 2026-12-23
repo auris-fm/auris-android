@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.preferences.voice
 
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
-
 /**
  * What first-run setup lets the microphone do right now — the `SetupAllowsListening` condition
  * and the step-3 `ModelsReady` exception of voice-control-core.md, read from the stored setup
@@ -38,14 +36,6 @@ enum class SetupListening {
     val runsWakeWordStageOnly: Boolean get() = this == WakeWord
 
     companion object {
-        /** The setup state as the app has it stored right now. */
-        fun of(settings: Settings, isLoggedIn: Boolean): SetupListening = of(
-            stepName = settings.onboardingSetupStep.value,
-            done = settings.onboardingSetupDone.value,
-            firstRunRequested = !settings.hasCompletedOnboarding(),
-            isLoggedIn = isLoggedIn,
-        )
-
         /**
          * [stepName] is the stored setup step's name, [done] whether setup finished,
          * [firstRunRequested] whether the app's own flag still says this install is on its first

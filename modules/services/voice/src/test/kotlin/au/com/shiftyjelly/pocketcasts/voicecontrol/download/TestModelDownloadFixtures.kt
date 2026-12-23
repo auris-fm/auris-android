@@ -12,4 +12,10 @@ object TestModelDownloadFixtures {
         // The service gate now AWAITS the first disk check.
         on { awaitDiskState() }.thenReturn(ModelDownloadState.Ready)
     }
+
+    /** The download has not started (or nothing verified yet): the start must be refused. */
+    fun notReadyController(): ModelDownloadController = mock {
+        on { state }.thenReturn(MutableStateFlow(ModelDownloadState.NotStarted))
+        on { awaitDiskState() }.thenReturn(ModelDownloadState.NotStarted)
+    }
 }

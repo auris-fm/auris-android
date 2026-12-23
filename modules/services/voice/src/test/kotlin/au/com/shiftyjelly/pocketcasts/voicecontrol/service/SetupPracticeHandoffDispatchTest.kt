@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.Mockito
@@ -21,7 +23,22 @@ import org.mockito.kotlin.anyOrNull
  * Step 4's practice takes its three commands before the person's player: a command the practice
  * accepted never reaches the executor, and one it did not accept goes through as usual.
  */
+@kotlinx.coroutines.ExperimentalCoroutinesApi
 class SetupPracticeHandoffDispatchTest {
+
+    /**
+     * The practice handoff is taken on Main (the step's handler drives its MediaPlayer and
+     * Compose state there), so these plain JVM tests install a Main dispatcher for the hop.
+     */
+    @org.junit.Before
+    fun setUpMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+    }
+
+    @org.junit.After
+    fun teardownMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.resetMain()
+    }
 
     private fun scope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

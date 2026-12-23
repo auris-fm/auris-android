@@ -2,8 +2,9 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 /**
  * Step 3 — the wake word. Setup sits listening, shows the wave while receiving input and
- * confirms "I heard you" when the bundled wake-word model detects the name; a miss keeps it
- * listening with a hint rather than moving on.
+ * confirms "I heard you" when the bundled wake-word model detects the name; a miss is 8 seconds
+ * of active listening with no detection, after which the "move the mic closer" hint appears and
+ * listening goes on.
  */
 class SetupWakeWordModel {
 
@@ -16,15 +17,45 @@ class SetupWakeWordModel {
     var retryHintShown: Boolean = false
         private set
 
+    /** The wave step 3 shows while it listens (onboarding.md): up while listening, gone once heard. */
+    val showsListeningWave: Boolean
+        get() = isListening
+
+    /** Active listening accrued so far; the caller only ticks it while capture is running. */
+    private var activeListeningSeconds: Double = 0.0
+
     /** The bundled model heard the name: confirm it and move on. */
     fun heardWakeWord(flow: SetupFlowModel) {
         didHearYou = true
+        isListening = false
         flow.advance()
     }
 
-    /** The hint is guidance, not an ending: setup keeps listening. */
+    /**
+     * The screen's timer ticked: [elapsedSeconds] of active listening just passed with no
+     * detection. Time the gate blocked or that was lost with the microphone never reaches here,
+     * so only real listening counts.
+     */
+    fun tick(elapsedSeconds: Double) {
+        if (!isListening || retryHintShown) return
+        activeListeningSeconds += elapsedSeconds
+        if (activeListeningSeconds >= MISS_AFTER_SECONDS) showRetryHint()
+    }
+
+    /**
+     * The hint is guidance, not an ending: setup keeps listening. Once shown it stays, so a later
+     * miss does not reset it.
+     */
     fun showRetryHint() {
         retryHintShown = true
         isListening = true
+    }
+
+    companion object {
+        /** onboarding.md, step 3: a miss is 8 seconds of active listening with no detection. */
+        const val MISS_AFTER_SECONDS: Double = 8.0
+
+        /** How often the step ticks the miss clock while it is up. */
+        const val TICK_SECONDS: Double = 0.25
     }
 }

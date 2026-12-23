@@ -15,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,7 +40,22 @@ import org.mockito.kotlin.verify
  * aggregation semantics have their own dedicated controls
  * ([VoiceAsrEngineAggregationTest]).
  */
+@kotlinx.coroutines.ExperimentalCoroutinesApi
 class VoiceIntentDispatcherLifecycleTest {
+
+    /**
+     * The practice handoff is taken on Main (the step's handler drives its MediaPlayer and
+     * Compose state there), so these plain JVM tests install a Main dispatcher for the hop.
+     */
+    @org.junit.Before
+    fun setUpMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+    }
+
+    @org.junit.After
+    fun teardownMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.resetMain()
+    }
 
     private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
 

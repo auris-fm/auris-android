@@ -49,7 +49,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.asCoroutineDispatcher
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,11 +59,12 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -309,6 +309,7 @@ class VoiceControlModeObserverAvailabilityTest {
          *  the mid-start window — the native start has the OLD mode, the owner can still receive
          *  a newer one. */
         @Volatile var holdAttachLatch: java.util.concurrent.CountDownLatch? = null
+
         @Volatile var startHoldReached = false
 
         override fun startCaptureAndVad(sampleRate: Int, channels: Int, assetManager: android.content.res.AssetManager): Boolean {
@@ -403,6 +404,7 @@ class VoiceControlModeObserverAvailabilityTest {
     private class HeldBackend : AsrBackend {
         val readiness = kotlinx.coroutines.CompletableDeferred<Unit>()
         private val calls = java.util.concurrent.atomic.AtomicInteger()
+
         @Volatile var holdReached = false
         override suspend fun ensureReady(): Result<Unit> {
             if (calls.incrementAndGet() < 2) return Result.success(Unit)
@@ -626,7 +628,7 @@ class VoiceControlModeObserverAvailabilityTest {
             android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         )
         setField(service, "gate", gate)
-       setField(service, "notificationManager", notificationManager)
+        setField(service, "notificationManager", notificationManager)
         setField(service, "voiceRecognizer", NoopRecognizer())
         setField(service, "voicePlaybackIntentExecutor", StubVoiceExecutor())
         setField(service, "voiceDialogManager", mock(au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager::class.java))
@@ -691,8 +693,7 @@ class VoiceControlModeObserverAvailabilityTest {
         .invoke(getField(service, "engineStart")) as Boolean
 
     /** The owner's current session id — it moves only when a start is ADMITTED. */
-    private fun Harness.admittedSessionId(): Int =
-        (getField(service, "engineStart") as EngineSessionLifecycle).currentSessionId()
+    private fun Harness.admittedSessionId(): Int = (getField(service, "engineStart") as EngineSessionLifecycle).currentSessionId()
 
     private fun Harness.restartAvailable(): Boolean {
         val budget = getField(service, "captureRestartBudget")!!
@@ -1001,6 +1002,7 @@ class VoiceControlModeObserverAvailabilityTest {
             val capturingField = captureHolder.javaClass.getDeclaredField("capturing")
                 .apply { isAccessible = true }
                 .get(captureHolder) as kotlinx.coroutines.flow.StateFlow<*>
+
             @Suppress("UNCHECKED_CAST")
             val capturing = capturingField as kotlinx.coroutines.flow.StateFlow<Boolean>
             assertFalse("capture must be off after the withheld restart", capturing.value)
@@ -1378,7 +1380,7 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
             harness.scoPlatform.holdScoDown = true
-            settleUntil("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
+            settleUntil("acquisition started", probe = { harness.wedgeState() }) {
                 harness.scoPlatform.scoStarts >= 1
             }
             // The SCO state broadcast arrives first: the route reads Headset and the observer starts
@@ -1386,7 +1388,7 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.scoPlatform.deliverScoUpBroadcast()
             // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
             // time can expire the wedge's timed guards behind the subject's real work.
-            settleUntil("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
+            settleUntil("capture up mid-acquisition", probe = { harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the
@@ -1613,7 +1615,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 Thread.sleep(10)
             }
             assertTrue(
-                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} open=${harness.hardware.openCount} attach=${harness.hardware.attachCount} " + harness.wedgeState() + ")",
+                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} " + harness.wedgeState() + ")",
                 withheldLogs[0] >= 1,
             )
             assertEquals("the fallback must not open a stream on a mic-less surface", opensBefore, harness.hardware.openCount)
@@ -2576,7 +2578,9 @@ class VoiceControlModeObserverAvailabilityTest {
             // DEATH sets the compare baseline: the settle rule compares the input capture
             // DIED on, so a death must land first (triggerless self-end) and set the baseline
             // to the SCO input identity.
-            fun bump(): Unit { restartSignal.value = restartSignal.value + 1L }
+            fun bump() {
+                restartSignal.value = restartSignal.value + 1L
+            }
             harness.hardware.capturing = false
             awaitState("triggerless death lands", probe = { harness.wedgeState() }) {
                 harness.hardware.vadStopCount >= 1
@@ -2790,18 +2794,17 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * PUBLICATION MODE, production path: the Live publication publishes the OWNER's
-     * session mode and applies a mode that changed after the native start to the LIVE engine —
-     * the engine's actual mode and the published posture (cue and notification) must agree.
-     * Drives the real publication function over a real attach; the mode is then advanced on the
-     * owner's session, exactly as a requestStart posted while the engine was mid-start does.
-     */
-    /**
      * THE MID-START MODE CHANGE, through the real wiring: the native start is HELD before its
      * attach callback, the grace window opens (the observer posts the newer Continuous mode to
      * the owner while the session is Starting), then the attach is released. The owner's Live
      * publication must apply the session's CURRENT mode to the live engine and publish it —
      * no reflection on the publication path.
+     *
+     * PUBLICATION MODE, production path: the Live publication publishes the OWNER's
+     * session mode and applies a mode that changed after the native start to the LIVE engine —
+     * the engine's actual mode and the published posture (cue and notification) must agree.
+     * Drives the real publication function over a real attach; the mode is then advanced on the
+     * owner's session, exactly as a requestStart posted while the engine was mid-start does.
      */
     @Test
     fun `the Live publication applies a mid-start mode change to the engine and publishes it`() = runBlocking {
@@ -2843,8 +2846,7 @@ class VoiceControlModeObserverAvailabilityTest {
             awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
             val lazyEngine = getField(harness.service, "voiceAsrEngine")!!
             val engine = lazyEngine.javaClass.methods.first { it.name == "get" || it.name == "getValue" }.invoke(lazyEngine) as Any
-            fun engineMode(): Any =
-                engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
+            fun engineMode(): Any = engine.javaClass.getDeclaredField("currentMode").apply { isAccessible = true }.get(engine) as Any
             val sessionAtAssert = (getField(harness.service, "engineStart") as EngineSessionLifecycle).currentSessionForTest
             assertEquals(
                 "the engine's actual mode follows the owner's session mode " +
@@ -2922,7 +2924,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // proof the rule processed this enumeration, before any no-change assertion.
             fun lastIdentity(): String = getField(harness.service, "lastConnectedInputIdentity") as String
 
-            fun observe(): Unit {
+            fun observe() {
                 restartSignal.value = restartSignal.value + 1L
                 Thread.sleep(600) // past the monitor's 500 ms debounce, so later steps see settled state
                 testScheduler.advanceTimeBy(600.milliseconds)

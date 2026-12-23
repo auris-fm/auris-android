@@ -1172,7 +1172,7 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.scoPlatform.holdScoDown = true
             settleUntil(
                 "acquisition started",
-                probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+                probe = { harness.wedgeState() },
             ) { harness.scoPlatform.scoStarts >= 1 }
 
             // The SCO state broadcast arrives first: the route reads Headset and the observer
@@ -1182,7 +1182,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // time can expire the wedge's timed guards behind the subject's real work.
             settleUntil(
                 "capture up mid-acquisition",
-                probe = { "attach=${harness.hardware.attachCount} scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+                probe = { harness.wedgeState() },
             ) { harness.hardware.attachCount >= 1 }
 
             // Selection completes; the acquisition returns Acquired through the reuse path.
@@ -1329,7 +1329,8 @@ class VoiceControlModeObserverAvailabilityTest {
         val flight = b.javaClass.getDeclaredField("restartInFlight").apply { isAccessible = true }.get(b)
         return "available=$avail inFlight=$flight pending=${getField(service, "pendingAutomaticRestart")} " +
             "expired=${getField(service, "restartReconfirmationExpired")} timer=${getField(service, "reconfirmationTimer")} " +
-            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount}"
+            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount} " +
+            "scoStarts=${scoPlatform.scoStarts} scoLinkUp=${scoPlatform.scoLinkUp}"
     }
 
     /** Runs what is due WITHOUT moving the virtual clock, so time-bound state can be inspected. */

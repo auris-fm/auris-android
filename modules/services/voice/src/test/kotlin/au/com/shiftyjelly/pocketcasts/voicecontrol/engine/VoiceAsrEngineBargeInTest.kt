@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
@@ -58,6 +59,7 @@ class VoiceAsrEngineBargeInTest {
     private val gracePeriodSignal = mock<GracePeriodSignal>()
     private val audioFeedbackRenderer = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer>()
     private val backend = mock<AsrBackend>()
+
     private val translationStage = mock<TranslationStage>()
     private val retentionSink = ContributionRetentionSink()
     private val observer = mock<SegmentObserver>()
@@ -69,11 +71,27 @@ class VoiceAsrEngineBargeInTest {
     private class RecordingBargeIn : CloudAnswerBargeIn {
         val asked = CompletableDeferred<Unit>()
         var calls = 0
-        override suspend fun stopForSpeechOnset(): Boolean {
+        var claimedCount = 0
+        val unclaimedReleases = mutableListOf<java.util.UUID?>()
+        val claimedIds = mutableListOf<java.util.UUID?>()
+        var handoverWaiting = false
+        override suspend fun stopForSpeechOnset(captureId: java.util.UUID?): Boolean {
             calls += 1
             asked.complete(Unit)
             return false
         }
+
+                override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+            unclaimedReleases += captureId
+        }
+
+override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+            claimedCount += 1
+            claimedIds += captureId
+            return handoverWaiting
+        }
+
+        override suspend fun releaseHandedOverHold(captureId: java.util.UUID?) {}
     }
 
     /** The reference PCM the device is currently playing (a deterministic pseudo-noise answer). */
@@ -144,6 +162,14 @@ class VoiceAsrEngineBargeInTest {
         whenever(voiceAudioProcessor.attachCapture()).thenReturn(true)
         whenever(voiceAudioProcessor.startProcessing()).thenReturn(capture)
         whenever(voiceAudioProcessor.peekSpeechDelta(any())).thenReturn(0 to ShortArray(0))
+        // The admission reads requiredModel and the grace state on every SpeechStarted, BEFORE
+        // the barge-in gate job launches: an unstubbed mock would throw there and silently
+        // kill the collector before the gate ever ran.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
+        whenever(gracePeriodSignal.isActive).thenReturn(kotlinx.coroutines.flow.MutableStateFlow(false))
+        // The admission reads requiredModel on every SpeechStarted, BEFORE the barge-in gate
+        // job launches: an unstubbed mock would throw there and silently kill the collector.
+        whenever(backend.requiredModel).thenReturn(ModelSpec(emptyList(), ""))
         kotlinx.coroutines.runBlocking {
             whenever(
                 wakeWordDetector.detect(any(), any(), any()),

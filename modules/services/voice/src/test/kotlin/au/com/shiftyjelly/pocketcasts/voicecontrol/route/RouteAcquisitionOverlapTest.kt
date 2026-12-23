@@ -21,6 +21,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class RouteAcquisitionOverlapTest {
     private class Hardware : RouteAcquisitionPlatform {
+        override fun hasUsbOutput(): Boolean = false
+
         var selected = false
         var opens = 0
         override fun bluetoothCandidates() = emptyList<BluetoothCandidate>()

@@ -141,8 +141,12 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // Local actions mark the timing table under it; a cloud turn's action is the server's, so
         // its timing belongs to the sink instead.
         timingRequestId: String? = null,
+        /** The engine capture this dispatch belongs to; null for a dispatch from outside the
+         *  engine's pipeline. A handed-over hold's adoption matches this against the claimed
+         *  capture (voice-intents.md). */
+        captureId: java.util.UUID? = null,
     ): VoiceResponse {
-        // AUXILIARY vs PRIMARY (reviewer 8c77f5aa): a cloud turn's audio FOCUS is an AUXILIARY
+        // AUXILIARY vs PRIMARY: a cloud turn's audio FOCUS is an AUXILIARY
         // operation — its success says nothing about whether the turn's own actions ran. So
         // primary results are tracked SEPARATELY from auxiliary ones: with no primary fact, the
         // explicit NotObserved is appended even when a duck fact WAS reported. Treating "any
@@ -150,20 +154,20 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         var primaryReported = false
         val observed: ((VoiceActionOutcome) -> Unit)? = onOutcome?.let { cb ->
             { fact: VoiceActionOutcome ->
-                // DISPATCH IS NOT A RESULT (reviewer 00b0d7a9): Dispatched says the call was made,
+                // DISPATCH IS NOT A RESULT: Dispatched says the call was made,
                 // never that it took effect, so it must not clear the unobserved fallback — the
                 // dispatcher maps it to nothing, which would otherwise drop the only unknown marker.
                 if (fact.isObservedPrimaryResult()) primaryReported = true
                 cb(fact)
             }
         }
-        // GUARANTEED COMPLETION (reviewer 00b0d7a9): the fallback runs on EVERY exit — a normal
+        // GUARANTEED COMPLETION: the fallback runs on EVERY exit — a normal
         // return, a throw, or cancellation. A cloud duck can report its auxiliary grant and then
         // the stream throws or cancels; the primary action's result is still unobserved then, and
         // saying so is what prevents the auxiliary success from being published as the turn's
         // outcome. Known facts are never overwritten: this only ADDS an observation.
         return try {
-            executeIntent(intent, outcome, observed, timingRequestId)
+            executeIntent(intent, outcome, observed, timingRequestId, captureId)
         } finally {
             if (onOutcome != null && !primaryReported) onOutcome(VoiceActionOutcome.NotObserved)
         }
@@ -174,6 +178,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         outcome: TurnOutcome,
         onOutcome: ((VoiceActionOutcome) -> Unit)?,
         timingRequestId: String? = null,
+        captureId: java.util.UUID? = null,
     ): VoiceResponse {
         fun report(outcome: VoiceActionOutcome) = onOutcome?.invoke(outcome)
         // SINK OWNERSHIP: a cloud turn's timing record is finished by the route sink at the turn's
@@ -263,7 +268,7 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         // mid-turn) owns the record's end — a set after return would let the
                         // finally publish a cancelled turn as ActionFailed.
                         sinkTookOwnership = true
-                        val retried = cloudRouteSink.dispatchPrepared(alreadyPrepared, isRetry = intent.isRetry)
+                        val retried = cloudRouteSink.dispatchPreparedReporting(alreadyPrepared, isRetry = intent.isRetry, onHold = onOutcome)
                         outcome.action = retried.action
                         outcome.feedbackLanguage = retried.feedbackLanguage
                         outcome.turnSucceeded = retried.succeeded
@@ -315,13 +320,17 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         sourceLanguage = intent.sourceLanguage,
                         // PER-SPEECH IDENTITY, carried from the engine onto the turn.
                         speechStartedAtMs = intent.speechStartedAtMs,
+                        // THE HANDOVER'S CAPTURE (voice-intents.md, "A barge-in takes over the
+                        // hold"): carried so the registration binds a pending claim to ITS OWN
+                        // turn, not to whichever turn registers next.
+                        captureId = captureId,
                     ) ?: return VoiceResponse.Silent
                     // DISPATCHED THROUGH THE ALREADY-PREPARED TURN, so the first attempt and a retry take
                     // the SAME path and the identity is the one fixed above rather than a second one minted
                     // here.
                     // SET BEFORE THE CALL, for the same reason as the retry site above.
                     sinkTookOwnership = true
-                    val dispatched = cloudRouteSink.dispatchPreparedReporting(preparedTurn, isRetry = intent.isRetry, onDuck = onOutcome)
+                    val dispatched = cloudRouteSink.dispatchPreparedReporting(preparedTurn, isRetry = intent.isRetry, onHold = onOutcome)
                     // THE REQUEST-OWNED RESULT IS CONSUMED HERE, at the production dispatch site. Its
                     // FEEDBACK is what the user hears; its ACTION OUTCOME is recorded so a caller can tell a
                     // confirmed action from one that was dispatched without a knowable outcome. Reading only
@@ -638,8 +647,12 @@ interface VoicePlaybackSink {
      * Deliberately distinct from [pause]: both reach the player through `VOICE_COMMANDS`, so a
      * listener cannot tell them apart by interface. The user's own pause must supersede the answer
      * hold, and the turn's hold must not be exempted from that rule merely because it shares the tag.
+     *
+     * [onOutcome] receives the AUXILIARY fact that the hold pause really happened. It is an auxiliary
+     * observation, not the turn's action result, so a caller must still record its own action as
+     * unobserved -- the same contract the duck had on this channel.
      */
-    suspend fun pauseAsHold(): VoiceResponse
+    suspend fun pauseAsHold(onOutcome: ((VoiceActionOutcome) -> Unit)? = null): VoiceResponse
 
     /**
      * Resume, only while [expectedEpisodeId] is still the selected episode.
@@ -806,6 +819,11 @@ interface VoiceCloudRouteSink {
         sourceLanguage: String? = null,
         /** PER-SPEECH IDENTITY of the utterance, stamped onto the prepared turn. */
         speechStartedAtMs: Long? = null,
+        /** The dispatching capture: the engine capture this turn belongs to, carried on every
+         *  engine dispatch; a handover adoption matches it against the claimed hold's capture.
+         *  Null when the dispatch came from outside the engine's pipeline (a controller retry, a
+         *  dialog caller). */
+        captureId: java.util.UUID? = null,
     ): au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn?
 
     /**
@@ -840,10 +858,16 @@ interface VoiceCloudRouteSink {
         isRetry: Boolean = false,
     ): CloudTurnResult
 
+    /**
+     * Dispatch through the same lifecycle, also reporting the answer hold's AUXILIARY fact.
+     *
+     * The default ignores the channel: a sink that takes no hold simply never calls it. A sink that
+     * does reports a real observation, which the caller must keep distinct from its own action result.
+     */
     suspend fun dispatchPreparedReporting(
         prepared: au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteTurn,
         isRetry: Boolean = false,
-        onDuck: ((VoiceActionOutcome) -> Unit)?,
+        onHold: ((VoiceActionOutcome) -> Unit)?,
     ): CloudTurnResult = dispatchPrepared(prepared, isRetry)
 
     /**

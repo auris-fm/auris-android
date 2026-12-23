@@ -82,8 +82,13 @@ steps:
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
+    # The label is a required merge-queue status, so this step ALSO compiles every module's
+    # release-variant Kotlin (hosted-release-compiles.sh; see that script for why, its
+    # limits, and the app-module exclusion). A NEW label would need the GitHub ruleset to
+    # list it before it blocked anything, so the release compile rides this
+    # already-required step instead.
     timeout_in_minutes: 45
-    command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
+    command: ".buildkite/commands/hosted-variant-compiles.sh"
     plugins: *la_ci_docker
 
   - label: "all modules:testDebugUnitTest"

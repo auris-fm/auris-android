@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.search
 
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.FolderItem
@@ -16,7 +17,6 @@ import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.discover.GlobalServerSearch
 import au.com.shiftyjelly.pocketcasts.servers.podcast.PodcastCacheServiceManager
 import com.automattic.eventhorizon.EventHorizon
-import com.automattic.eventhorizon.SearchFailedEvent
 import com.automattic.eventhorizon.SearchPerformedEvent
 import com.jakewharton.rxrelay2.BehaviorRelay
 import io.reactivex.Observable
@@ -294,10 +294,7 @@ class SearchHandler @Inject constructor(
             SearchUiState.SearchOperation.Loading(searchTerm.term)
         } else if (serverSearchResults.error != null) {
             eventHorizon.track(
-                SearchFailedEvent(
-                    term = searchTerm.term,
-                    source = source.analyticsValue,
-                ),
+                SearchEventFactory.searchFailed(source = source.analyticsValue),
             )
             SearchUiState.SearchOperation.Error(searchTerm = searchTerm.term, error = serverSearchResults.error!!)
         } else if (searchTerm.term.isBlank()) {
@@ -325,10 +322,7 @@ class SearchHandler @Inject constructor(
         .doOnError { Timber.e(it) }
         .onErrorReturn { exception ->
             eventHorizon.track(
-                SearchFailedEvent(
-                    term = searchQuery.value?.term.orEmpty(),
-                    source = source.analyticsValue,
-                ),
+                SearchEventFactory.searchFailed(source = source.analyticsValue),
             )
             SearchUiState.SearchOperation.Error(
                 searchTerm = searchQuery.value?.term.orEmpty(),

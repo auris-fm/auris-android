@@ -77,7 +77,13 @@ class RecordingUploader(
         val metadata: ByteArray = recording.metadata.readBytes()
         val audioBytes: ByteArray = recording.audio.readBytes()
         if (metadata.size > PlainRecordLimits.MAX_METADATA_BYTES) return null
-        if (audioBytes.size > PlainRecordLimits.MAX_AUDIO_BYTES) return null
+        // A legacy clip over the five-second bound can never upload; handing it back as a plain
+        // null retries it on every pass until the 7-day expiry. It is deleted as a refusal instead,
+        // on the one logged path every refused recording uses.
+        if (audioBytes.size > PlainRecordLimits.MAX_AUDIO_BYTES) {
+            deleteRefused(recording)
+            return null
+        }
 
         val boundary = "auris-" + UUID.randomUUID().toString().replace("-", "")
         val body = buildBody(boundary, metadata, audioBytes)
@@ -151,5 +157,5 @@ class RecordingUploader(
 /** The server's own bounds, so nothing here can send a request it would refuse on size alone. */
 internal object PlainRecordLimits {
     const val MAX_METADATA_BYTES = 65_536
-    const val MAX_AUDIO_BYTES = 1_920_044
+    const val MAX_AUDIO_BYTES = 160_044
 }

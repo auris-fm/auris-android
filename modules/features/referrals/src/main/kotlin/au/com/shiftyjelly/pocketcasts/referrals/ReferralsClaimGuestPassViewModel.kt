@@ -3,9 +3,6 @@ package au.com.shiftyjelly.pocketcasts.referrals
 import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Experiment
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Variation
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
 import au.com.shiftyjelly.pocketcasts.payment.PaymentClient
 import au.com.shiftyjelly.pocketcasts.payment.PurchaseResult
@@ -47,7 +44,6 @@ class ReferralsClaimGuestPassViewModel @Inject constructor(
     private val paymentClient: PaymentClient,
     private val settings: Settings,
     private val eventHorizon: EventHorizon,
-    private val experimentProvider: ExperimentProvider,
 ) : ViewModel() {
     private val _state: MutableStateFlow<UiState> = MutableStateFlow(UiState.Loading)
     val state: StateFlow<UiState> = _state
@@ -66,9 +62,7 @@ class ReferralsClaimGuestPassViewModel @Inject constructor(
 
     private fun loadReferralClaimOffer() {
         viewModelScope.launch {
-            val isFeatureEnabled = FeatureFlag.isEnabled(Feature.NEW_INSTALLMENT_PLAN)
-            val experimentVariation = experimentProvider.getVariation(Experiment.YearlyInstallments)
-            val isInstallmentEnabled = isFeatureEnabled && experimentVariation is Variation.Treatment
+            val isInstallmentEnabled = FeatureFlag.isEnabled(Feature.NEW_INSTALLMENT_PLAN)
 
             // Try installment offer first if feature flag AND experiment treatment are enabled
             val installmentPlan = if (isInstallmentEnabled) {

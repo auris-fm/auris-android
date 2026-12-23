@@ -2,7 +2,9 @@ package au.com.shiftyjelly.pocketcasts.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import au.com.shiftyjelly.pocketcasts.analytics.SearchEventFactory
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.EpisodeItem
 import au.com.shiftyjelly.pocketcasts.models.to.FolderItem
@@ -14,17 +16,13 @@ import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryMa
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.SearchDismissedEvent
-import com.automattic.eventhorizon.SearchEmptyResultsEvent
-import com.automattic.eventhorizon.SearchFailedEvent
 import com.automattic.eventhorizon.SearchFilterTappedEvent
 import com.automattic.eventhorizon.SearchListShownEvent
-import com.automattic.eventhorizon.SearchPredictiveFailedEvent
 import com.automattic.eventhorizon.SearchPredictiveShownEvent
-import com.automattic.eventhorizon.SearchPredictiveTermTappedEvent
-import com.automattic.eventhorizon.SearchPredictiveViewAllTappedEvent
 import com.automattic.eventhorizon.SearchResultFilterType
 import com.automattic.eventhorizon.SearchResultLegacyType
 import com.automattic.eventhorizon.SearchResultTappedEvent
+import com.automattic.eventhorizon.SearchResultType as EventHorizonSearchResultType
 import com.automattic.eventhorizon.SearchShownEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -32,8 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
-import com.automattic.eventhorizon.SearchResultType as EventHorizonSearchResultType
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -61,20 +57,14 @@ class SearchViewModel @Inject constructor(
                         when (operation) {
                             is SearchUiState.SearchOperation.Error -> {
                                 eventHorizon.track(
-                                    SearchPredictiveFailedEvent(
-                                        source = source.analyticsValue,
-                                        term = operation.searchTerm,
-                                    ),
+                                    SearchEventFactory.predictiveFailed(source = source.analyticsValue),
                                 )
                             }
 
                             is SearchUiState.SearchOperation.Success -> {
                                 if (operation.results.isEmpty() && operation.searchTerm.isNotEmpty()) {
                                     eventHorizon.track(
-                                        SearchEmptyResultsEvent(
-                                            source = source.analyticsValue,
-                                            term = operation.searchTerm,
-                                        ),
+                                        SearchEventFactory.emptyResults(source = source.analyticsValue),
                                     )
                                 }
                             }
@@ -137,10 +127,7 @@ class SearchViewModel @Inject constructor(
 
     fun reportEmptyResultsShown() {
         eventHorizon.track(
-            SearchEmptyResultsEvent(
-                term = state.value.searchTerm.orEmpty(),
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.emptyResults(source = source.analyticsValue),
         )
     }
 
@@ -155,10 +142,7 @@ class SearchViewModel @Inject constructor(
 
     fun reportErrorResultsShown() {
         eventHorizon.track(
-            SearchFailedEvent(
-                source = source.analyticsValue,
-                term = state.value.searchTerm.orEmpty(),
-            ),
+            SearchEventFactory.searchFailed(source = source.analyticsValue),
         )
     }
 
@@ -239,10 +223,7 @@ class SearchViewModel @Inject constructor(
 
     fun selectSuggestion(suggestion: String) {
         eventHorizon.track(
-            SearchPredictiveTermTappedEvent(
-                term = suggestion,
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.predictiveTermTapped(source = source.analyticsValue),
         )
 
         runSearchOnTerm(suggestion)
@@ -292,10 +273,7 @@ class SearchViewModel @Inject constructor(
 
     fun onViewAllSuggestionsClick(term: String) {
         eventHorizon.track(
-            SearchPredictiveViewAllTappedEvent(
-                term = term,
-                source = source.analyticsValue,
-            ),
+            SearchEventFactory.predictiveViewAllTapped(source = source.analyticsValue),
         )
 
         runSearchOnTerm(term)

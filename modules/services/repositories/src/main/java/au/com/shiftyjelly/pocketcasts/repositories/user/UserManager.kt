@@ -6,7 +6,6 @@ import android.content.Context
 import au.com.shiftyjelly.pocketcasts.analytics.AccountStatusInfo
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.models.db.dao.PlaylistDao
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
@@ -77,6 +76,7 @@ class UserManagerImpl @Inject constructor(
     val subscriptionManager: SubscriptionManager,
     val podcastManager: PodcastManager,
     val userEpisodeManager: UserEpisodeManager,
+    private val beforeSignOutHooks: BeforeSignOutHooks,
     private val playlistDao: PlaylistDao,
     private val playlistsInitializer: DefaultPlaylistsInitializer,
     private val analyticsController: AnalyticsController,
@@ -84,7 +84,6 @@ class UserManagerImpl @Inject constructor(
     private val accountStatusInfo: AccountStatusInfo,
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val crashLogging: CrashLogging,
-    private val experimentProvider: ExperimentProvider,
     private val endOfYearSync: EndOfYearSync,
     private val notificationScheduler: NotificationScheduler,
     private val whatsNewManager: Lazy<WhatsNewManager>,
@@ -180,6 +179,8 @@ class UserManagerImpl @Inject constructor(
         if (isSigningOut) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Signing out")
             signOutJob = applicationScope.launch {
+                // BEFORE the account is removed (the sign-out ordering rule): the credential still exists here.
+                beforeSignOutHooks.runAll()
                 syncManager.signOut {
                     whatsNewManager.get().forgetReadMessages()
                     settings.showWhatsNewDot.reset()
@@ -202,9 +203,7 @@ class UserManagerImpl @Inject constructor(
                     analyticsController.clearAllData()
                     analyticsController.refreshMetadata()
 
-                    val anonId = accountStatusInfo.recreateAnonId()
-                    experimentProvider.refreshExperiments(anonId)
-
+                    accountStatusInfo.recreateAnonId()
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }

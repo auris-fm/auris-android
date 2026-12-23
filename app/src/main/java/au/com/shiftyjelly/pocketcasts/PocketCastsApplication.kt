@@ -8,7 +8,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.work.Configuration
 import au.com.shiftyjelly.pocketcasts.analytics.AnalyticsController
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.crashlogging.InitializeRemoteLogging
 import au.com.shiftyjelly.pocketcasts.discover.worker.CuratedPodcastsSyncWorker
@@ -144,8 +143,6 @@ class PocketCastsApplication :
 
     @Inject lateinit var engageSdkBridge: EngageSdkBridge
 
-    @Inject lateinit var experimentProvider: ExperimentProvider
-
     @Inject lateinit var endOfYearSync: EndOfYearSync
 
     @Inject lateinit var notificationManager: NotificationManager
@@ -203,7 +200,6 @@ class PocketCastsApplication :
         analyticsController.clearAllData()
         analyticsController.refreshMetadata()
         downloadStatisticsReporter.setup()
-        experimentProvider.initialize()
     }
 
     private fun setupCrashLogging() {

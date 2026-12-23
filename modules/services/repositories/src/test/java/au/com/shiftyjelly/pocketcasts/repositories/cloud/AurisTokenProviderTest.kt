@@ -30,6 +30,30 @@ class AurisTokenProviderTest {
     }
 
     @Test
+    fun `a token is never served once the account's credential is gone`() = runTest {
+        // The sign-out question : the Auris bearer is minted from the
+        // account session's refresh token, so with that credential gone the provider fails closed.
+        // Voice sharing must not describe its pending-off attempt as guaranteed at sign-out.
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(200).setBody(tokensResponse("access-1"))
+            }
+            server.start()
+            val credential = FakeCredential("pc-session")
+            val provider = AurisTokenProvider(
+                clientProvider = { AurisAuthClient(server.url("/").toString().trimEnd('/')) },
+                credentialProvider = credential,
+            )
+            assertEquals("a signed-in account mints normally", "access-1", provider.currentToken())
+
+            credential.value = null // sign-out removes the account's session refresh token
+            assertNull("no credential means no token", provider.currentToken())
+            assertNull("and the synchronous cache read agrees", provider.peekCurrentToken())
+        }
+    }
+
+    @Test
     fun `a forced refresh answered inconclusively keeps the still-valid token`() = runTest {
         MockWebServer().use { server ->
             var responses = 0

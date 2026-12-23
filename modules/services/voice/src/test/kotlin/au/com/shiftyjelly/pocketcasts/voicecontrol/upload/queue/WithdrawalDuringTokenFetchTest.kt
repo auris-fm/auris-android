@@ -32,7 +32,7 @@ class WithdrawalDuringTokenFetchTest {
         server.enqueue(MockResponse().setResponseCode(201))
         server.start()
         try {
-            val queue = FolderQueue(tmp.newFolder("q"), 32, {})
+            val queue = FolderQueue(tmp.newFolder("q"))
             queue.publish(
                 captureId = UUID.randomUUID().toString(),
                 audioWriter = { it.writeBytes(ByteArray(8)) },

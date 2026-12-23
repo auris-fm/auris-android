@@ -29,6 +29,7 @@ KEYS="voice-tests androidtest-compile all-module-tests lint cloud-transport-test
 cat > "$WORK/check.rb" <<'RB'
 require "yaml"
 path = ARGV[0]
+repo = ARGV[1] || File.expand_path("../..", File.dirname(path))
 d = YAML.load_file(path, aliases: true)
 steps = d["steps"] || []
 abort "no steps" if steps.empty?
@@ -50,14 +51,21 @@ abort "steps without exactly one docker plugin: #{missing.join(', ')}" unless mi
 first = blocks.first
 drifted = steps.each_with_index.reject { |_, i| blocks[i] == first }.map { |s, _| s["label"] }
 abort "steps with a different plugin block: #{drifted.join(', ')}" unless drifted.empty?
-# The image is a TAG, not a host-local sha256 id: every host on the queue builds the same tag.
-abort "the shared plugin block carries no image" unless first.first.values.first["image"].to_s == "auris-android-sdk:37-ndk27"
+# The image is named by a tag DERIVED from its inputs — the first 12 hex of the sha256 of
+# docker/android-sdk.Dockerfile, whose FROM is pinned by digest — so the same commit names the
+# same tag on every host and every host builds that tag. Recomputed here: a Dockerfile edit
+# without a re-tag, or a step pointing at some other tag, fails this control.
+require "digest"
+dockerfile = File.expand_path("docker/android-sdk.Dockerfile", repo)
+expected_image = "auris-android-sdk:" + Digest::SHA256.file(dockerfile).hexdigest[0, 12]
+got_image = first.first.values.first["image"].to_s
+abort "the shared plugin block image is #{got_image.inspect}, expected #{expected_image} (derived from docker/android-sdk.Dockerfile)" unless got_image == expected_image
 
 # 4. The labels the merge-queue ruleset requires are still the labels (the commit statuses are
 #    derived from them, so a rename silently un-gates the queue).
 steps.each { |s| abort "step without a key: #{s['label']}" unless s["key"] }
 RB
-ruby "$WORK/check.rb" "$PIPE"
+ruby "$WORK/check.rb" "$PIPE" "$DIR/../.."
 check "the real pipeline: one queue, no per-step agent, one identical container" $?
 
 for key in $KEYS; do
@@ -109,11 +117,23 @@ for line in open(src).read().splitlines():
         done = True
 open(dst, "w").write("\n".join(out) + "\n")
 PY
-if ruby "$WORK/check.rb" "$MUT" >"$WORK/mut.out" 2>&1; then
+if ruby "$WORK/check.rb" "$MUT" "$DIR/../.." >"$WORK/mut.out" 2>&1; then
   check "mutation: a step with its own agents: queue: is rejected" 1
 else
   grep -q "steps override the agent" "$WORK/mut.out"
   check "mutation: a step with its own agents: queue: is rejected (for the right reason)" $?
+fi
+
+# MUTATION 2: point the shared image at a tag that is not derived from the Dockerfile -- the
+# shape a stale hand-written tag takes -- and require the image check to fail on it. If it
+# passes, the derived-tag check is not looking at the Dockerfile.
+MUT2="$WORK/mutated-tag.yml"
+sed 's/^          image: .*/          image: "auris-android-sdk:stale-tag"/' "$PIPE" > "$MUT2"
+if ruby "$WORK/check.rb" "$MUT2" "$DIR/../.." >"$WORK/mut2.out" 2>&1; then
+  check "mutation: a hand-written image tag is rejected" 1
+else
+  grep -q "shared plugin block image" "$WORK/mut2.out"
+  check "mutation: a hand-written image tag is rejected (for the right reason)" $?
 fi
 
 echo

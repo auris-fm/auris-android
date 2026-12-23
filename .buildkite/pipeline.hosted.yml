@@ -20,15 +20,27 @@
 # touch it, and MUST exclude queue branches, per spec.
 #
 # Container: every step runs the DERIVED image built from docker/android-sdk.Dockerfile —
-# the pinned cirruslabs/android-sdk:36 base plus ndk;27 and platforms;android-37.0, which a
-# non-root container cannot install into the base image's root-owned /opt (BK 537). So
+# the digest-pinned cirruslabs/android-sdk:36 base plus ndk;27 and platforms;android-37.0,
+# which a non-root container cannot install into the base image's root-owned /opt. So
 # compileSdk 37 and the NDK are IN the image: no job pays that install.
 #
-# The steps reference it by TAG (`auris-android-sdk:37-ndk27`), built on the host that runs
-# the job and never pushed (no registry, no credential). Every host on the queue builds the
-# same tag first:
+# The image is built on the host that runs the job and never pushed (no registry, no
+# credential). The steps reference it by a TAG DERIVED FROM THE IMAGE'S INPUTS: the first
+# 12 hex of the sha256 of docker/android-sdk.Dockerfile (whose FROM is pinned by digest, so
+# the same file means the same image on every host). The same commit therefore names the
+# same tag on every host, and a stale or re-tagged local image cannot be picked up unless
+# its inputs match. The tag is
 #
-#   DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
+#   auris-android-sdk:0ee6b9bd58e7   # sha256(docker/android-sdk.Dockerfile)[0:12]
+#
+# and each host builds exactly that tag before a job runs:
+#
+#   TAG="auris-android-sdk:$(sha256sum docker/android-sdk.Dockerfile | cut -c1-12)"   # macOS: shasum -a 256
+#   DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f docker/android-sdk.Dockerfile -t "$TAG" .
+#
+# Edit the Dockerfile and the tag changes with it: `merge-queue-routing.test.sh` recomputes
+# the tag and fails the control when this file's `image:` does not match the Dockerfile, so
+# a Dockerfile change cannot leave the steps naming an image they did not build.
 #
 # `--platform linux/amd64` is pinned in the plugin block as well: the NDK's prebuilt toolchain
 # is x86_64 only, so an arm64 host must run the amd64 image (under emulation) rather than
@@ -59,7 +71,7 @@ steps:
     command: ".buildkite/commands/hosted-voice-tests.sh"
     plugins: &la_ci_docker
       - docker#v5.12.0:
-          image: "auris-android-sdk:37-ndk27"
+          image: "auris-android-sdk:0ee6b9bd58e7"
           # The image is amd64 on every host (the NDK's prebuilt toolchain is x86_64 only).
           platform: linux/amd64
           workdir: /app

@@ -115,10 +115,11 @@ else
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh downloads nothing"
 fi
 # The derived image is built on each host that runs the job and never pushed, so it has no
-# registry digest. The PR-test pipeline names it by the ONE local tag every host builds
-# (docker/android-sdk.Dockerfile); any other tag on it would be a floating image, and any
-# other pipeline must still pin a sha256.
-DERIVED_TAG="auris-android-sdk:37-ndk27"
+# registry digest. Its tag is derived from its inputs: the first 12 hex of the sha256 of
+# docker/android-sdk.Dockerfile (the FROM is digest-pinned), so the same commit names the
+# same tag on every host and a stale image cannot match. The PR-test pipeline must name
+# exactly that tag; any other pipeline must still pin a sha256.
+DERIVED_TAG="auris-android-sdk:$(shasum -a 256 "$DIR/docker/android-sdk.Dockerfile" | cut -c1-12)"
 for pipe in $BK; do
   # The pipelines run container images where they run containers at all; every image must
   # be pinned by sha256 — a repo digest for pushed images — never a floating tag, except
@@ -162,7 +163,7 @@ HG="$DIR/.buildkite/commands/hosted-gradle.sh"
 # is checked literally — a comment that merely mentions them is not what runs.
 # The derived image is built on each host that runs the job and never pushed; the header
 # must say so, and name the tag the steps use.
-for need in 'auris-android-sdk:37-ndk27' 'never pushed'; do
+for need in "$DERIVED_TAG" 'never pushed'; do
   if grep -qE "^#[[:space:]]+.*$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else

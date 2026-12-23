@@ -31,6 +31,15 @@ sealed interface SetupLaunch {
             return launch
         }
 
+        /**
+         * Whether a launch starts onboarding at all: signed out, no pairing link, and setup is
+         * due — a first run, or a setup this install began and never finished. The onboarding
+         * gate calls this instead of keeping a second rule about when setup opens.
+         */
+        fun shouldOpen(settings: Settings, isLoggedIn: Boolean, isPairingDeepLink: Boolean): Boolean = !isLoggedIn &&
+            !isPairingDeepLink &&
+            decision(settings, firstRunRequested = !settings.hasCompletedOnboarding()) != None
+
         fun decision(settings: Settings, firstRunRequested: Boolean): SetupLaunch {
             val flow = SetupFlowModel(settings)
             if (flow.isDone) return None

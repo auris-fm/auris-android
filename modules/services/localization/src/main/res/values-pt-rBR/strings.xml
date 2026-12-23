@@ -2664,25 +2664,8 @@ Language: pt_BR
     <string name="onboarding_voice_getting_ready_progress">Preparando a voz · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Precisa de %1$s de espaço livre</string>
     <string name="onboarding_voice_download_failed">Falha ao baixar o modelo de voz</string>
-    <string name="onboarding_what_is_title">O que é o Auris</string>
-    <string name="onboarding_what_is_tab_ask">Perguntar</string>
-    <string name="onboarding_what_is_tab_jump">Ir para</string>
-    <string name="onboarding_what_is_tab_find">Encontrar</string>
-    <string name="onboarding_what_is_ask_request">Quanto tempo leva para um hábito se firmar?</string>
-    <string name="onboarding_what_is_ask_reply">Cerca de dois meses, diz ela. Não 21 dias.</string>
-    <string name="onboarding_what_is_jump_request">Volte para a parte sobre as manhãs.</string>
-    <string name="onboarding_what_is_jump_reply">Aqui é onde ela chega às manhãs.</string>
-    <string name="onboarding_what_is_find_request">Reproduza algo sobre a Roma antiga.</string>
-    <string name="onboarding_what_is_find_reply">Aqui vai um sobre as estradas romanas.</string>
-    <string name="onboarding_next">Avançar</string>
-    <string name="onboarding_mic_privacy_title">Microfone e privacidade</string>
-    <string name="onboarding_mic_privacy_on_device">O reconhecimento de voz acontece no seu telefone.</string>
-    <string name="onboarding_mic_privacy_cloud">Uma pergunta que precisa da nuvem envia o texto dela e o que está tocando — nunca áudio.</string>
-    <string name="onboarding_mic_privacy_earbuds">A voz funciona com fones ou headset conectados.</string>
-    <string name="onboarding_mic_privacy_continue">Continuar</string>
     <string name="onboarding_sign_in_to_ask">Entre para perguntar</string>
     <string name="onboarding_language_offer_line">A voz não está disponível no idioma do seu telefone. Usar a voz em um destes idiomas?</string>
-    <string name="onboarding_language_offer_title">Escolha um idioma de voz</string>
 
     <string name="onboarding_guided_try_title">Experimente sua voz</string>
     <string name="onboarding_voice_channel">Voz</string>
@@ -2692,4 +2675,16 @@ Language: pt_BR
     <string name="onboarding_guided_try_confirmed">Funcionou. Diga “Auris” quando quiser perguntar.</string>
     <string name="onboarding_setup_step_of">Etapa %1$d de %2$d</string>
     <string name="onboarding_setup_slogan">Ouça enquanto a vida acontece</string>
+    <string name="onboarding_setup_headset_title">Conecte fones de ouvido ou um headset</string>
+    <string name="onboarding_setup_headset_body">Conecte fones de ouvido, um headset ou outro microfone externo.</string>
+    <string name="onboarding_setup_headset_connected">Microfone externo conectado</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Conectado</string>
+    <string name="onboarding_setup_headset_waiting">Aguardando um microfone externo…</string>
+    <string name="onboarding_setup_listen_without_voice">Ouvir sem voz</string>
+    <string name="onboarding_setup_continue">Continuar</string>
+    <string name="onboarding_setup_microphone_title">Permitir que o Auris use o microfone</string>
+    <string name="onboarding_setup_microphone_external">Microfone externo necessário. O Auris usa o microfone conectado. Ele nunca escuta pelo microfone embutido do celular.</string>
+    <string name="onboarding_setup_microphone_on_device">Seu celular transforma fala em texto. O áudio é processado no dispositivo.</string>
+    <string name="onboarding_setup_microphone_router">Quando você faz uma pergunta, um roteador local verifica se o celular consegue respondê-la. Se precisar da nuvem, o Auris envia o texto e o que está tocando.</string>
+    <string name="onboarding_setup_allow_microphone">Permitir acesso ao microfone</string>
 </resources>

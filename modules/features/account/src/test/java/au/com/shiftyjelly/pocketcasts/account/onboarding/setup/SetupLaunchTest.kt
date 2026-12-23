@@ -3,6 +3,8 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 import android.content.SharedPreferences
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -56,5 +58,31 @@ class SetupLaunchTest {
         assertEquals(SetupLaunch.None, SetupLaunch.onPresent(settings(), firstRunRequested = false))
         assertEquals(SetupLaunch.None, SetupLaunch.decision(settings(), firstRunRequested = false))
         assertEquals(false, SetupFlowModel(settings()).hasStarted)
+    }
+
+    @Test
+    fun `a launch opens setup on a first run, a resume, and never on an upgraded install`() {
+        val prefs = setupTestPrefs("setup_launch_open_test")
+        val fresh = setupTestSettings(prefs)
+        assertTrue(SetupLaunch.shouldOpen(fresh, isLoggedIn = false, isPairingDeepLink = false))
+
+        SetupFlowModel(fresh).apply {
+            advance()
+            recordStarted()
+        }
+        assertTrue(SetupLaunch.shouldOpen(setupTestSettings(prefs), isLoggedIn = false, isPairingDeepLink = false))
+
+        // An upgraded install: onboarding is done, and setup was never begun.
+        val upgradedPrefs = setupTestPrefs("setup_launch_upgraded_test")
+        val upgraded = setupTestSettings(upgradedPrefs)
+        upgraded.setHasDoneInitialOnboarding()
+        assertFalse(SetupLaunch.shouldOpen(setupTestSettings(upgradedPrefs), isLoggedIn = false, isPairingDeepLink = false))
+    }
+
+    @Test
+    fun `a signed-in launch or a pairing link does not open setup`() {
+        val prefs = setupTestPrefs("setup_launch_signed_in_test")
+        assertFalse(SetupLaunch.shouldOpen(setupTestSettings(prefs), isLoggedIn = true, isPairingDeepLink = false))
+        assertFalse(SetupLaunch.shouldOpen(setupTestSettings(prefs), isLoggedIn = false, isPairingDeepLink = true))
     }
 }

@@ -3,9 +3,10 @@ package au.com.shiftyjelly.pocketcasts.account.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
+import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupFlowModel
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
-import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingExitInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -61,7 +62,8 @@ class OnboardingActivityViewModel @Inject constructor(
             }
 
             is OnboardingExitInfo.IntoApp -> {
-                // Step 7: reaching it marks the flow done; the persisted step is cleared.
+                // Into the app ends setup for good.
+                SetupFlowModel(settings).markDone()
                 settings.onboardingIntroStep.set("", updateModifiedAt = false)
                 viewModelScope.launch {
                     _finishState.emit(OnboardingFinish.DoneIntoApp)

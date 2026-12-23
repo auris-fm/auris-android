@@ -3,34 +3,34 @@ package au.com.shiftyjelly.pocketcasts.account.onboarding
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingFlowRoutes
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Recommendations completing must be covered by a test. In the
- * intro flow, step 5's completion lands on step 6 — the sign-in page, saved as
- * `Account` so a resume can reach it. Every other onboarding flow keeps its
- * sign-up path and persists nothing.
+ * Recommendations completing must be covered by a test: the setup flow lands on the sign-in page;
+ * every other onboarding flow keeps its sign-up path.
  */
 class RecommendationsCompletionInfoTest {
 
     @Test
-    fun `intro flow completes onto the sign-in step and route`() {
-        val (stepToSave, destination) = recommendationsCompletionInfo(OnboardingFlow.InitialOnboarding)
-        assertEquals(IntroStep.Account, stepToSave)
-        assertEquals(OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP, destination)
+    fun `setup flow completes onto the sign-in route`() {
+        assertEquals(
+            OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP,
+            recommendationsCompletionInfo(OnboardingFlow.InitialOnboarding),
+        )
     }
 
     @Test
-    fun `other flows keep the sign-up route and save nothing`() {
+    fun `other flows keep the sign-up route`() {
         for (flow in listOf(
             OnboardingFlow.Welcome,
             OnboardingFlow.LoggedOut,
             OnboardingFlow.AccountUpgrade,
         )) {
-            val (stepToSave, destination) = recommendationsCompletionInfo(flow)
-            assertNull("no step should be persisted for $flow", stepToSave)
-            assertEquals(OnboardingFlowRoutes.ROUTE_SIGN_UP, destination)
+            assertEquals(
+                "wrong destination for $flow",
+                OnboardingFlowRoutes.ROUTE_SIGN_UP,
+                recommendationsCompletionInfo(flow),
+            )
         }
     }
 }

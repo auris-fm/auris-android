@@ -2664,25 +2664,8 @@ Language: ca
     <string name="onboarding_voice_getting_ready_progress">Preparant la veu · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Cal %1$s d\'espai lliure</string>
     <string name="onboarding_voice_download_failed">Ha fallat la baixada del model de veu</string>
-    <string name="onboarding_what_is_title">Què és Auris</string>
-    <string name="onboarding_what_is_tab_ask">Pregunta</string>
-    <string name="onboarding_what_is_tab_jump">Vés a</string>
-    <string name="onboarding_what_is_tab_find">Troba</string>
-    <string name="onboarding_what_is_ask_request">Quant de temps triga a consolidar-se un hàbit?</string>
-    <string name="onboarding_what_is_ask_reply">Uns dos mesos, diu ella. No 21 dies.</string>
-    <string name="onboarding_what_is_jump_request">Torna a la part sobre els matins.</string>
-    <string name="onboarding_what_is_jump_reply">Aquí és on arriba als matins.</string>
-    <string name="onboarding_what_is_find_request">Reprodueix alguna cosa sobre la Roma antiga.</string>
-    <string name="onboarding_what_is_find_reply">Aquí tens un sobre les calçades romanes.</string>
-    <string name="onboarding_next">Endavant</string>
-    <string name="onboarding_mic_privacy_title">Micròfon i privadesa</string>
-    <string name="onboarding_mic_privacy_on_device">El reconeixement de veu es fa al teu telèfon.</string>
-    <string name="onboarding_mic_privacy_cloud">Una pregunta que necessita el númvol envia el seu text i què s\'està reproduint — mai l\'àudio.</string>
-    <string name="onboarding_mic_privacy_earbuds">La veu funciona amb auriculars o cascs connectats.</string>
-    <string name="onboarding_mic_privacy_continue">Continua</string>
     <string name="onboarding_sign_in_to_ask">Inicia la sessió per preguntar</string>
     <string name="onboarding_language_offer_line">La veu no està disponible en la llengua del teu telèfon. Vols usar la veu en una d\'aquestes llengües?</string>
-    <string name="onboarding_language_offer_title">Tria una llengua de veu</string>
 
     <string name="onboarding_guided_try_title">Prova la veu</string>
     <string name="onboarding_voice_channel">Veu</string>
@@ -2692,4 +2675,16 @@ Language: ca
     <string name="onboarding_guided_try_confirmed">Funciona. Digues “Auris” quan vulguis preguntar.</string>
     <string name="onboarding_setup_step_of">Pas %1$d de %2$d</string>
     <string name="onboarding_setup_slogan">Escolta mentre la vida passa</string>
+    <string name="onboarding_setup_headset_title">Connecta auriculars o una diadema</string>
+    <string name="onboarding_setup_headset_body">Connecta auriculars, una diadema o un altre micròfon extern.</string>
+    <string name="onboarding_setup_headset_connected">Micròfon extern connectat</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Connectat</string>
+    <string name="onboarding_setup_headset_waiting">Esperant un micròfon extern…</string>
+    <string name="onboarding_setup_listen_without_voice">Escolta sense veu</string>
+    <string name="onboarding_setup_continue">Continua</string>
+    <string name="onboarding_setup_microphone_title">Permet que Auris faci servir el micròfon</string>
+    <string name="onboarding_setup_microphone_external">Cal un micròfon extern. Auris fa servir el micròfon connectat. Mai no escolta pel micròfon integrat del telèfon.</string>
+    <string name="onboarding_setup_microphone_on_device">El telèfon converteix la veu en text. L\'àudio es processa al dispositiu.</string>
+    <string name="onboarding_setup_microphone_router">Quan fas una pregunta, un encaminador local comprova si el telèfon pot respondre-la. Si cal el núvol, Auris envia el text i el que s\'està reproduint.</string>
+    <string name="onboarding_setup_allow_microphone">Permet l\'accés al micròfon</string>
 </resources>

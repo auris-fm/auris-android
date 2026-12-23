@@ -2663,25 +2663,8 @@ Language: nl
     <string name="onboarding_voice_getting_ready_progress">Spraak wordt voorbereid · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Heeft %1$s vrije ruimte nodig</string>
     <string name="onboarding_voice_download_failed">Downloaden van het spraakmodel is mislukt</string>
-    <string name="onboarding_what_is_title">Wat Auris is</string>
-    <string name="onboarding_what_is_tab_ask">Vragen</string>
-    <string name="onboarding_what_is_tab_jump">Springen</string>
-    <string name="onboarding_what_is_tab_find">Zoeken</string>
-    <string name="onboarding_what_is_ask_request">Hoe lang duurt het voordat een gewoonte blijft?</string>
-    <string name="onboarding_what_is_ask_reply">Ongeveer twee maanden, zegt ze. Niet 21 dagen.</string>
-    <string name="onboarding_what_is_jump_request">Ga terug naar het stuk over de ochtenden.</string>
-    <string name="onboarding_what_is_jump_reply">Hier komt ze bij de ochtenden.</string>
-    <string name="onboarding_what_is_find_request">Speel iets over het oude Rome af.</string>
-    <string name="onboarding_what_is_find_reply">Hier is één over Romeinse wegen.</string>
-    <string name="onboarding_next">Volgende</string>
-    <string name="onboarding_mic_privacy_title">Microfoon en privacy</string>
-    <string name="onboarding_mic_privacy_on_device">Spraakherkenning gebeurt op je telefoon.</string>
-    <string name="onboarding_mic_privacy_cloud">Een vraag die de cloud nodig heeft, stuurt zijn tekst en wat er speelt — nooit audio.</string>
-    <string name="onboarding_mic_privacy_earbuds">Spraak werkt met oordopjes of een headset in.</string>
-    <string name="onboarding_mic_privacy_continue">Doorgaan</string>
     <string name="onboarding_sign_in_to_ask">Log in om te vragen</string>
     <string name="onboarding_language_offer_line">Spraak is niet beschikbaar in de taal van je telefoon. Stem in een van deze talen gebruiken?</string>
-    <string name="onboarding_language_offer_title">Kies een stemtaal</string>
 
     <string name="onboarding_guided_try_title">Probeer je stem</string>
     <string name="onboarding_voice_channel">Spraak</string>
@@ -2691,4 +2674,16 @@ Language: nl
     <string name="onboarding_guided_try_confirmed">Het werkt. Zeg “Auris” wanneer je iets wilt vragen.</string>
     <string name="onboarding_setup_step_of">Stap %1$d van %2$d</string>
     <string name="onboarding_setup_slogan">Luister terwijl het leven gebeurt</string>
+    <string name="onboarding_setup_headset_title">Verbind oordopjes of een headset</string>
+    <string name="onboarding_setup_headset_body">Verbind oordopjes, een headset of een andere externe microfoon.</string>
+    <string name="onboarding_setup_headset_connected">Externe microfoon verbonden</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Verbonden</string>
+    <string name="onboarding_setup_headset_waiting">Wachten op een externe microfoon…</string>
+    <string name="onboarding_setup_listen_without_voice">Luisteren zonder stem</string>
+    <string name="onboarding_setup_continue">Doorgaan</string>
+    <string name="onboarding_setup_microphone_title">Auris de microfoon laten gebruiken</string>
+    <string name="onboarding_setup_microphone_external">Externe microfoon vereist. Auris gebruikt je verbonden microfoon. Het luistert nooit via de ingebouwde microfoon van de telefoon.</string>
+    <string name="onboarding_setup_microphone_on_device">Je telefoon zet spraak om in tekst. Audio wordt op het apparaat verwerkt.</string>
+    <string name="onboarding_setup_microphone_router">Als je een vraag stelt, controleert een lokale router of de telefoon deze kan beantwoorden. Als de cloud nodig is, stuurt Auris de tekst en wat er wordt afgespeeld.</string>
+    <string name="onboarding_setup_allow_microphone">Microfoontoegang toestaan</string>
 </resources>

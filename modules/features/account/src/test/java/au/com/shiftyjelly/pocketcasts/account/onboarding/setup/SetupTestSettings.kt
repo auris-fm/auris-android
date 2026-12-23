@@ -4,11 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.RuntimeEnvironment
 
-/** The setup flow's three persisted facts over a real (Robolectric) SharedPreferences. */
+/** The settings setup's steps read and write, over a real (Robolectric) SharedPreferences. */
 internal fun setupTestPrefs(name: String = "setup_test"): SharedPreferences = RuntimeEnvironment.getApplication().getSharedPreferences(name, Context.MODE_PRIVATE)
 
 /**
@@ -19,4 +20,7 @@ internal fun setupTestSettings(prefs: SharedPreferences): Settings = mock {
     on { onboardingSetupStep } doReturn UserSetting.StringPref("onboardingSetupStep", "", prefs)
     on { onboardingSetupDone } doReturn UserSetting.BoolPref("onboardingSetupDone", false, prefs)
     on { onboardingSetupOpeningPlayed } doReturn UserSetting.BoolPref("onboardingSetupOpeningPlayed", false, prefs)
+    on { voiceControlUserDisabled } doReturn UserSetting.BoolPref("voiceControlUserDisabled", false, prefs)
+    on { hasCompletedOnboarding() } doAnswer { prefs.getBoolean("CompletedOnboardingKey", false) }
+    on { setHasDoneInitialOnboarding() } doAnswer { prefs.edit().putBoolean("CompletedOnboardingKey", true).apply() }
 }

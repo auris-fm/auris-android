@@ -2664,25 +2664,8 @@ Language: de
     <string name="onboarding_voice_getting_ready_progress">Sprache wird bereitgemacht · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">Braucht %1$s freien Speicher</string>
     <string name="onboarding_voice_download_failed">Download des Sprachmodells fehlgeschlagen</string>
-    <string name="onboarding_what_is_title">Was Auris ist</string>
-    <string name="onboarding_what_is_tab_ask">Fragen</string>
-    <string name="onboarding_what_is_tab_jump">Springen</string>
-    <string name="onboarding_what_is_tab_find">Finden</string>
-    <string name="onboarding_what_is_ask_request">Wie lange dauert es, bis eine Gewohnheit bleibt?</string>
-    <string name="onboarding_what_is_ask_reply">Etwa zwei Monate, sagt sie. Nicht 21 Tage.</string>
-    <string name="onboarding_what_is_jump_request">Zurück zu der Stelle mit den Morgenden.</string>
-    <string name="onboarding_what_is_jump_reply">Hier kommt sie auf die Morgenden.</string>
-    <string name="onboarding_what_is_find_request">Spiele etwas über das antike Rom.</string>
-    <string name="onboarding_what_is_find_reply">Hier ist eine Folge zu römischen Straßen.</string>
-    <string name="onboarding_next">Weiter</string>
-    <string name="onboarding_mic_privacy_title">Mikrofon und Datenschutz</string>
-    <string name="onboarding_mic_privacy_on_device">Die Spracherkennung erfolgt auf deinem Telefon.</string>
-    <string name="onboarding_mic_privacy_cloud">Eine Frage, die die Cloud braucht, sendet ihren Text und was gerade läuft — niemals Audio.</string>
-    <string name="onboarding_mic_privacy_earbuds">Sprachsteuerung funktioniert mit eingesteckten Kopfhörern oder Earbuds.</string>
-    <string name="onboarding_mic_privacy_continue">Weiter</string>
     <string name="onboarding_sign_in_to_ask">Anmelden zum Fragen</string>
     <string name="onboarding_language_offer_line">Sprache ist in der Sprache deines Telefons nicht verfügbar. Sprache in einer dieser Sprachen verwenden?</string>
-    <string name="onboarding_language_offer_title">Sprachsprache wählen</string>
 
     <string name="onboarding_guided_try_title">Teste deine Stimme</string>
     <string name="onboarding_voice_channel">Stimme</string>
@@ -2692,4 +2675,16 @@ Language: de
     <string name="onboarding_guided_try_confirmed">Es funktioniert. Sag jederzeit „Auris“, um zu fragen.</string>
     <string name="onboarding_setup_step_of">Schritt %1$d von %2$d</string>
     <string name="onboarding_setup_slogan">Hören, während das Leben läuft</string>
+    <string name="onboarding_setup_headset_title">Ohrhörer oder Headset verbinden</string>
+    <string name="onboarding_setup_headset_body">Verbinde Ohrhörer, ein Headset oder ein anderes externes Mikrofon.</string>
+    <string name="onboarding_setup_headset_connected">Externes Mikrofon verbunden</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Verbunden</string>
+    <string name="onboarding_setup_headset_waiting">Warten auf ein externes Mikrofon…</string>
+    <string name="onboarding_setup_listen_without_voice">Ohne Sprache hören</string>
+    <string name="onboarding_setup_continue">Weiter</string>
+    <string name="onboarding_setup_microphone_title">Auris das Mikrofon verwenden lassen</string>
+    <string name="onboarding_setup_microphone_external">Externes Mikrofon erforderlich. Auris verwendet dein verbundenes Mikrofon. Es hört nie über das integrierte Mikrofon des Telefons zu.</string>
+    <string name="onboarding_setup_microphone_on_device">Dein Telefon wandelt Sprache in Text um. Die Audiodaten werden auf dem Gerät verarbeitet.</string>
+    <string name="onboarding_setup_microphone_router">Wenn du eine Frage stellst, prüft ein lokaler Router, ob das Telefon sie beantworten kann. Wenn die Cloud nötig ist, sendet Auris den Text und das, was gerade läuft.</string>
+    <string name="onboarding_setup_allow_microphone">Mikrofonzugriff erlauben</string>
 </resources>

@@ -2622,25 +2622,8 @@ Language: ja_JP
     <string name="onboarding_voice_getting_ready_progress">音声を準備しています · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">空き容量 %1$s が必要です</string>
     <string name="onboarding_voice_download_failed">音声モデルのダウンロードに失敗しました</string>
-    <string name="onboarding_what_is_title">Auris とは</string>
-    <string name="onboarding_what_is_tab_ask">聞く</string>
-    <string name="onboarding_what_is_tab_jump">移動</string>
-    <string name="onboarding_what_is_tab_find">見つける</string>
-    <string name="onboarding_what_is_ask_request">習慣が身につくまでどのくらいかかりますか？</string>
-    <string name="onboarding_what_is_ask_reply">約2か月だそうです。21日ではありません。</string>
-    <string name="onboarding_what_is_jump_request">朝の話のところに戻って。</string>
-    <string name="onboarding_what_is_jump_reply">朝の話はここからです。</string>
-    <string name="onboarding_what_is_find_request">古代ローマについての何かを再生して。</string>
-    <string name="onboarding_what_is_find_reply">ローマ街道のエピソードがあります。</string>
-    <string name="onboarding_next">次へ</string>
-    <string name="onboarding_mic_privacy_title">マイクとプライバシー</string>
-    <string name="onboarding_mic_privacy_on_device">音声認識はスマホ上で行われます。</string>
-    <string name="onboarding_mic_privacy_cloud">クラウドが必要な質問は、そのテキストと再生中の情報のみを送信します。音声は送りません。</string>
-    <string name="onboarding_mic_privacy_earbuds">イヤホンやヘッドセットを装着していると音声機能が使えます。</string>
-    <string name="onboarding_mic_privacy_continue">続ける</string>
     <string name="onboarding_sign_in_to_ask">質問にはサインイン</string>
     <string name="onboarding_language_offer_line">お使いのスマホの言語では音声を利用できません。これらの言語のいずれかで音声を使用しますか？</string>
-    <string name="onboarding_language_offer_title">音声の言語を選択</string>
 
     <string name="onboarding_guided_try_title">音声を試してみましょう</string>
     <string name="onboarding_voice_channel">ボイス</string>
@@ -2650,4 +2633,16 @@ Language: ja_JP
     <string name="onboarding_guided_try_confirmed">うまくいきました。「Auris」と話すといつでも質問できます。</string>
     <string name="onboarding_setup_step_of">ステップ %1$d / %2$d</string>
     <string name="onboarding_setup_slogan">暮らしながら聴ける</string>
+    <string name="onboarding_setup_headset_title">イヤホンまたはヘッドセットを接続</string>
+    <string name="onboarding_setup_headset_body">イヤホン、ヘッドセット、または他の外付けマイクを接続してください。</string>
+    <string name="onboarding_setup_headset_connected">外付けマイクが接続されました</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 接続済み</string>
+    <string name="onboarding_setup_headset_waiting">外付けマイクを待っています…</string>
+    <string name="onboarding_setup_listen_without_voice">音声なしで聴く</string>
+    <string name="onboarding_setup_continue">続ける</string>
+    <string name="onboarding_setup_microphone_title">Auris にマイクの使用を許可</string>
+    <string name="onboarding_setup_microphone_external">外付けマイクが必要です。Auris は接続されたマイクを使用します。スマートフォン内蔵のマイクでは決して聴きません。</string>
+    <string name="onboarding_setup_microphone_on_device">スマートフォンが音声をテキストに変換します。音声は端末上で処理されます。</string>
+    <string name="onboarding_setup_microphone_router">質問すると、ローカルルーターがスマートフォンで答えられるかを確認します。クラウドが必要な場合、Auris はテキストと再生中の内容を送信します。</string>
+    <string name="onboarding_setup_allow_microphone">マイクへのアクセスを許可</string>
 </resources>

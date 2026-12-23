@@ -2620,25 +2620,8 @@ Language: zh_TW
     <string name="onboarding_voice_getting_ready_progress">正在準備語音 · %1$d%%</string>
     <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空間</string>
     <string name="onboarding_voice_download_failed">語音模型下載失敗</string>
-    <string name="onboarding_what_is_title">Auris 是什麼</string>
-    <string name="onboarding_what_is_tab_ask">問一下</string>
-    <string name="onboarding_what_is_tab_jump">跳轉</string>
-    <string name="onboarding_what_is_tab_find">尋找</string>
-    <string name="onboarding_what_is_ask_request">一個習慣要多久才能養成？</string>
-    <string name="onboarding_what_is_ask_reply">她說大約兩個月，不是21天。</string>
-    <string name="onboarding_what_is_jump_request">回到講早晨的那一段。</string>
-    <string name="onboarding_what_is_jump_reply">她講到早晨的部分就在這裡。</string>
-    <string name="onboarding_what_is_find_request">播放一個關於古羅馬的節目。</string>
-    <string name="onboarding_what_is_find_reply">這裡有一個關於羅馬道路的。</string>
-    <string name="onboarding_next">下一步</string>
-    <string name="onboarding_mic_privacy_title">麥克風與隱私</string>
-    <string name="onboarding_mic_privacy_on_device">語音辨識在你的手機上完成。</string>
-    <string name="onboarding_mic_privacy_cloud">需要雲端的問題只會傳送其文字和正在播放的內容——絕不傳送音訊。</string>
-    <string name="onboarding_mic_privacy_earbuds">插入耳機或耳麥後即可使用語音功能。</string>
-    <string name="onboarding_mic_privacy_continue">繼續</string>
     <string name="onboarding_sign_in_to_ask">登入即可提問</string>
     <string name="onboarding_language_offer_line">語音不支援你手機的語言。要用以下其中一種語言使用語音嗎？</string>
-    <string name="onboarding_language_offer_title">選擇語音語言</string>
 
     <string name="onboarding_guided_try_title">試試語音</string>
     <string name="onboarding_voice_channel">語音</string>
@@ -2648,4 +2631,16 @@ Language: zh_TW
     <string name="onboarding_guided_try_confirmed">成功了。隨時說“Auris”即可提問。</string>
     <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
     <string name="onboarding_setup_slogan">邊生活，邊聆聽</string>
+    <string name="onboarding_setup_headset_title">連接耳機或耳麥</string>
+    <string name="onboarding_setup_headset_body">連接耳機、耳麥或其他外接麥克風。</string>
+    <string name="onboarding_setup_headset_connected">外接麥克風已連接</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 已連接</string>
+    <string name="onboarding_setup_headset_waiting">正在等待外接麥克風…</string>
+    <string name="onboarding_setup_listen_without_voice">不使用語音收聽</string>
+    <string name="onboarding_setup_continue">繼續</string>
+    <string name="onboarding_setup_microphone_title">允許 Auris 使用麥克風</string>
+    <string name="onboarding_setup_microphone_external">需要外接麥克風。Auris 會使用您連接的麥克風，絕不會透過手機內建麥克風收聽。</string>
+    <string name="onboarding_setup_microphone_on_device">手機會將語音轉成文字。音訊在裝置上處理。</string>
+    <string name="onboarding_setup_microphone_router">當您提問時，本地路由器會檢查手機能否回答。如果需要雲端，Auris 會傳送文字和正在播放的內容。</string>
+    <string name="onboarding_setup_allow_microphone">允許存取麥克風</string>
 </resources>

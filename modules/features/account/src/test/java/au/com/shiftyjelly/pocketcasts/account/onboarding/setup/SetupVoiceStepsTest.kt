@@ -1,0 +1,114 @@
+package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
+
+import android.content.SharedPreferences
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Steps 1–3's decisions: the headset check and "Listen without voice", the microphone prompt
+ * (only on tap; denied turns voice off), and the wake word (a hit moves on, a miss keeps
+ * listening with a hint).
+ */
+@RunWith(RobolectricTestRunner::class)
+class SetupVoiceStepsTest {
+
+    private val prefs: SharedPreferences = setupTestPrefs("setup_voice_steps_test")
+
+    private fun settings(): Settings = setupTestSettings(prefs)
+
+    private fun flowAt(step: SetupStep): SetupFlowModel = SetupFlowModel(settings()).apply { jumpTo(step) }
+
+    @Test
+    fun `with an external microphone step 1 can continue and has no listen-without-voice hint`() {
+        val headset = SetupHeadsetModel(hasExternalMicrophone = true)
+
+        assertTrue(headset.canContinue)
+        assertFalse(headset.showsListenWithoutVoiceHint)
+    }
+
+    @Test
+    fun `without an external microphone step 1 cannot continue and says what setup still needs`() {
+        val headset = SetupHeadsetModel(hasExternalMicrophone = false)
+
+        assertFalse(headset.canContinue)
+        assertTrue(headset.showsListenWithoutVoiceHint)
+    }
+
+    @Test
+    fun `listen without voice turns voice off and lands on the account step`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Headset)
+
+        SetupHeadsetModel(hasExternalMicrophone = false).listenWithoutVoice(flow, settings)
+
+        assertTrue(settings.voiceControlUserDisabled.value)
+        assertEquals(SetupStep.Account, flow.step)
+        assertEquals(SetupStep.Account, SetupFlowModel(settings).step)
+    }
+
+    @Test
+    fun `the microphone prompt is asked only on tap and only once`() {
+        val microphone = SetupMicrophoneModel(MicrophonePermission.NotDetermined)
+
+        assertTrue(microphone.tappedAllow())
+        assertFalse(microphone.tappedAllow())
+    }
+
+    @Test
+    fun `a granted microphone was already asked about and does not ask again`() {
+        val microphone = SetupMicrophoneModel(MicrophonePermission.Granted)
+
+        assertFalse(microphone.tappedAllow())
+    }
+
+    @Test
+    fun `a granted microphone goes on to the wake word`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Microphone)
+
+        SetupMicrophoneModel(MicrophonePermission.NotDetermined).resolve(granted = true, flow = flow, settings = settings)
+
+        assertEquals(SetupStep.WakeWord, flow.step)
+        assertFalse(settings.voiceControlUserDisabled.value)
+    }
+
+    @Test
+    fun `a denied microphone turns voice off and lands on the account step`() {
+        val settings = settings()
+        val flow = flowAt(SetupStep.Microphone)
+        val microphone = SetupMicrophoneModel(MicrophonePermission.NotDetermined)
+
+        microphone.resolve(granted = false, flow = flow, settings = settings)
+
+        assertTrue(microphone.voiceTurnedOff)
+        assertTrue(settings.voiceControlUserDisabled.value)
+        assertEquals(SetupStep.Account, flow.step)
+    }
+
+    @Test
+    fun `hearing the wake word confirms it and moves on to the commands step`() {
+        val flow = flowAt(SetupStep.WakeWord)
+        val wakeWord = SetupWakeWordModel()
+
+        wakeWord.heardWakeWord(flow)
+
+        assertTrue(wakeWord.didHearYou)
+        assertEquals(SetupStep.Commands, flow.step)
+    }
+
+    @Test
+    fun `a missed wake word shows the hint and keeps listening`() {
+        val wakeWord = SetupWakeWordModel()
+
+        wakeWord.showRetryHint()
+
+        assertTrue(wakeWord.retryHintShown)
+        assertTrue(wakeWord.isListening)
+        assertFalse(wakeWord.didHearYou)
+    }
+}

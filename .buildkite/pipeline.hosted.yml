@@ -166,7 +166,15 @@ steps:
             # script. JAVA_TOOL_OPTIONS puts -XX:ErrorFile on EVERY JVM in the container (the Robolectric test forks die
             # more often than the daemon), onto the mounted gradle-home so the witness
             # step survives to read it (the checkout dir is wiped by its fresh checkout).
-            - "GRADLE_DAEMON_JVMARGS=-Xmx2560m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC"
+            # 824's per-process table: the BUILD JVM (heap capped 2560m) still grew to
+            # 4.1 GB — the Kotlin compiler runs inside it (in-process strategy below) and
+            # its caches sit outside the heap. So: smaller daemon heap, metaspace and
+            # code-cache ceilings, NativeMemoryTracking to see the non-heap split, and
+            # Kotlin OUT of the build JVM (out-of-process strategy; the Kotlin daemon
+            # then gets hosted-gradle.sh's default -Xmx1500m/-XX:MaxMetaspaceSize=512m,
+            # since this step does not set KOTLIN_DAEMON_JVMARGS). la-ci proves the
+            # Kotlin-out-of-daemon shape works; its exact 4g daemon does not fit 6 GB.
+            - "GRADLE_DAEMON_JVMARGS=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:ReservedCodeCacheSize=256m -XX:NativeMemoryTracking=summary -XX:+UseG1GC"
             - "JAVA_TOOL_OPTIONS=-XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
             # Canary-only test-JVM cap: the guest kernel OOM-killed test JVMs that grew
             # past what the 6 GB VM had left (804: 29m48s, 811: 23m52s, dmesg = 3 kills
@@ -174,7 +182,7 @@ steps:
             # --no-parallel so two modules' test tasks never share the VM at once
             # (the init script's cap is per task; workers=2 would allow two 2g JVMs
             # next to the 2.5g daemon).
-            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=in-process --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
+            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=out-of-process --no-parallel --init-script .buildkite/commands/canary-test-jvm-init.gradle"
           volumes:
             # This canary agent's host is macOS (bklinuxla); the la-ci paths
             # (/home/buildkite/...) do not exist here and a missing bind source

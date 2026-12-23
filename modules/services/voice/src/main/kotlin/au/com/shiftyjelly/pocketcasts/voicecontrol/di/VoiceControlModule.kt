@@ -335,7 +335,8 @@ abstract class VoiceControlModule {
             earconPlayer: EarconPlayer,
             ttsEngine: TtsEngine,
             gracePeriodSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal,
-        ): AudioFeedbackRenderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, gracePeriodSignal)
+        ): AudioFeedbackRenderer =
+            AudioFeedbackRenderer(earconPlayer, ttsEngine, gracePeriodSignal)
 
         /**
          * Supplies the monitor's spoken-pause seam to Dagger.

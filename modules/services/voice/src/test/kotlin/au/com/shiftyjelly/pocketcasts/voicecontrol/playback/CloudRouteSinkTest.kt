@@ -5817,8 +5817,9 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
+                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            renderer.scopeDispatcherForTest = kotlinx.coroutines.Dispatchers.Default
+            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(),
                 effectsSink = mock(),
@@ -6101,8 +6102,9 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
+                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            renderer.scopeDispatcherForTest = kotlinx.coroutines.Dispatchers.Default
+            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6218,8 +6220,9 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
+                scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            renderer.scopeDispatcherForTest = kotlinx.coroutines.Dispatchers.Default
+            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6373,12 +6376,13 @@ class CloudRouteSinkTest {
                 earconPlayer = earconPlayer,
                 ttsEngine = tts,
                 gracePeriodSignal = graceSignal,
+                scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
             )
             // The renderer's scope drives the supersession cancellation and the predecessor's
             // hold-releasing unwind. On the test dispatcher those runs happen when THIS wait
             // pumps, which makes the release observable as a condition instead of a race
             // against an 8 s wall deadline on a loaded host (BK 798).
-            renderer.scopeDispatcherForTest = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+            // dispatcher injected at construction: kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,

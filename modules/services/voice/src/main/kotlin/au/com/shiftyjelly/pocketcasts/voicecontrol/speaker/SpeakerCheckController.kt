@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * The same-speaker check during one grace period (recognition-pipeline spec,
@@ -35,11 +36,12 @@ class SpeakerCheckController(
     /** The model's one-time load; runs when the first window opens. */
     private val loadModel: () -> Unit,
     /**
-     * One count per checked follow-up, read at the engine's read site (the check's
-     * deadline); true only when the read decision was Different. The controller
-     * supplies the implementation; the engine decides WHEN the check is counted.
+     * The check's counts. A check STARTS when the consumer reaches its checked branch
+     * (long-enough speech against a frozen reference) — the controller counts it there,
+     * before any embedding, so a check abandoned at the deadline still counts. The DROP
+     * is the engine's read decision; the engine calls [analytics] for it.
      */
-    val onChecked: (dropped: Boolean) -> Unit,
+    val analytics: SpeakerCheckAnalytics,
 ) {
 
     sealed interface Event {
@@ -50,7 +52,7 @@ class SpeakerCheckController(
         data class FollowUp(
             val speechSeconds: Float,
             val audio: FloatArray,
-            val handle: CheckHandle,
+            val answer: CompletableDeferred<Outcome>,
         ) : Event
 
         /**
@@ -75,8 +77,27 @@ class SpeakerCheckController(
         if (started) return
         started = true
         scope.launch {
-            for (event in events) apply(event)
+            for (event in events) {
+                // APPLY IS TOTAL: no collaborator's throw may kill the consumer — a dead
+                // consumer would leave every later follow-up unanswered, hanging its
+                // transcription behind a dead queue. A throwing event's follow-up reads
+                // as an error (which proceeds) and the queue keeps running.
+                try {
+                    apply(event)
+                } catch (t: Throwable) {
+                    if (event is Event.FollowUp) {
+                        event.answer.complete(
+                            Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null),
+                        )
+                    }
+                    timberW(t)
+                }
+            }
         }
+    }
+
+    private fun timberW(t: Throwable) {
+        Timber.w(t, "[SpeakerCheck] apply failed; follow-up reads as error")
     }
 
     /** Submit in production order: call sites are synchronous, the consumer applies in FIFO order.
@@ -87,31 +108,15 @@ class SpeakerCheckController(
     }
 
     /**
-     * One submitted follow-up's handles. [started] completes as soon as the consumer
-     * reaches this utterance's event and decides whether a check STARTED for it (speech
-     * long enough against a frozen reference) — before any embedding runs, so the
-     * engine can settle its count at the deadline without waiting for the check's
-     * verdict. [answer] carries that verdict; the engine reads it only once completed.
+     * Submit one wake-negative grace utterance. Returns the deferred the engine reads
+     * at its gate (after ASR — the check's deadline), ONLY if the verdict is already in:
+     * an unanswered check reads as an error and proceeds, and routing never waits on
+     * the check queue.
      */
-    class CheckHandle(
-        val answer: CompletableDeferred<Outcome> = CompletableDeferred(),
-        val started: CompletableDeferred<Boolean> = CompletableDeferred(),
-    ) {
-        /** An unstarted path: the engine's count settles on false, and the verdict follows. */
-        internal fun settled(outcome: Outcome): Outcome {
-            started.complete(false)
-            return outcome
-        }
-    }
-
-    /**
-     * Submit one wake-negative grace utterance. Returns the handles the engine settles
-     * the check with (after ASR — the check's deadline).
-     */
-    fun submitFollowUp(speechSeconds: Float, audio: FloatArray): CheckHandle {
-        val handle = CheckHandle()
-        events.trySend(Event.FollowUp(speechSeconds, audio, handle))
-        return handle
+    fun submitFollowUp(speechSeconds: Float, audio: FloatArray): CompletableDeferred<Outcome> {
+        val answer = CompletableDeferred<Outcome>()
+        events.trySend(Event.FollowUp(speechSeconds, audio, answer))
+        return answer
     }
 
     fun submitGraceEnded(closeEpoch: Long) {
@@ -136,22 +141,24 @@ class SpeakerCheckController(
             }
 
             is Event.FollowUp -> {
-                val outcome = applyFollowUp(event.handle, event.speechSeconds, event.audio)
+                val outcome = applyFollowUp(event.speechSeconds, event.audio)
                 // The answer is published FIRST: the engine reads the deferred at ASR
                 // completion, and nothing must delay (or race) that read.
-                event.handle.answer.complete(outcome)
+                event.answer.complete(outcome)
             }
 
             is Event.GraceEnded ->
-                // A close AT OR AFTER the reference's epoch ends this reference: the drop
-                // the close itself requires. A STALE close — delivered after a newer
-                // reference was established — is ignored, so a late close can never wipe
-                // the new window's reference.
-                if (event.closeEpoch >= referenceCloseEpoch) reference.onGraceEnded()
+                // The drop must be STRICTLY AFTER this reference's own epoch. The close
+                // that ended the previous window bumps the counter and THEN fires its
+                // hook, so a wake processed in between is stamped with THAT close's
+                // epoch — its late hook event is stale for the new reference, not the
+                // drop it needs. The close that ends THIS reference's window is the
+                // next epoch; anything at or below this reference's stamp is ignored.
+                if (event.closeEpoch > referenceCloseEpoch) reference.onGraceEnded()
         }
     }
 
-    private fun applyFollowUp(handle: CheckHandle, speechSeconds: Float, audio: FloatArray): Outcome {
+    private fun applyFollowUp(speechSeconds: Float, audio: FloatArray): Outcome {
         if (reference.isPending) {
             // Accepted WITHOUT a check; its audio joins the pending ones. When the joined
             // speech holds 1.2 s, ONE embedding pass over ALL of it freezes the reference; the
@@ -163,20 +170,20 @@ class SpeakerCheckController(
                     ?: return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
                 reference.freezeFromJoinedAudio(embed(joined))
             }
-            return handle.settled(Outcome(Decision.Same, proceeds = true, resetsGraceTimer = true, score = null))
+            return Outcome(Decision.Same, proceeds = true, resetsGraceTimer = true, score = null)
         }
         if (speechSeconds < SpeakerCheckReference.MIN_SPEECH_SECONDS) {
-            return handle.settled(reference.check(score = null, speechSeconds = speechSeconds))
+            return reference.check(score = null, speechSeconds = speechSeconds)
         }
         if (!reference.hasReference) {
-            return handle.settled(Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null))
+            return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
         }
-        // A check STARTS here: the engine's count settles on this signal, before the
-        // embedding — the verdict itself may still be pending at the deadline.
-        handle.started.complete(true)
+        // A check STARTS here: counted now, before the embedding, so one abandoned at
+        // the deadline (or unread) still counts — the count is per started check.
+        analytics.checkStarted()
         val candidate = embed(audio) ?: return Outcome(Decision.Error, proceeds = true, resetsGraceTimer = true, score = null)
         val score = reference.scoreAgainst(candidate)
-        return reference.check(score = score, speechSeconds = speechSeconds).copy(counts = true)
+        return reference.check(score = score, speechSeconds = speechSeconds)
     }
 
     private val reference = SpeakerCheckReference(threshold = DEFAULT_THRESHOLD)

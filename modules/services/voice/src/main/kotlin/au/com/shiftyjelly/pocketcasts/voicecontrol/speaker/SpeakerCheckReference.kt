@@ -44,13 +44,6 @@ class SpeakerCheckReference(private val threshold: Float) {
         /** True only when this utterance's close may reset the grace timer (never a Different drop). */
         val resetsGraceTimer: Boolean,
         val score: Float?,
-        /**
-         * True only when a check STARTED for this utterance: speech long enough, against a
-         * frozen reference, run to a verdict (or abandoned at the deadline). The check's
-         * count is one per started check — a pending join, a too-short utterance or a
-         * no-reference error records nothing.
-         */
-        val counts: Boolean = false,
     )
 
     private sealed interface Contents {

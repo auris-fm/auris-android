@@ -416,7 +416,7 @@ abstract class VoiceControlModule {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
                     embed = { null },
                     loadModel = {},
-                    onChecked = speakerCheckAnalytics::recordSpeakerCheck,
+                    analytics = speakerCheckAnalytics,
                 )
             } else {
                 null

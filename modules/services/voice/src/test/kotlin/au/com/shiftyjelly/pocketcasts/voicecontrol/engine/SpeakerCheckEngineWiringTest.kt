@@ -78,7 +78,8 @@ class SpeakerCheckEngineWiringTest {
     ) {
         val submittedWakes = Collections.synchronizedList(mutableListOf<Float>())
         val submittedFollowUps = Collections.synchronizedList(mutableListOf<Float>())
-        val checks = Collections.synchronizedList(mutableListOf<Boolean>())
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        val drops = java.util.concurrent.atomic.AtomicInteger()
         val settled = CountDownLatch(1)
         val openerRecognized = kotlinx.coroutines.CompletableDeferred<Unit>()
         val followUpEmbedStarted = java.util.concurrent.CountDownLatch(1)
@@ -98,11 +99,11 @@ class SpeakerCheckEngineWiringTest {
                 }
             },
             loadModel = { },
-            onChecked = { dropped ->
-                // Recorded at the engine's read site: ASR has completed, the decision has
-                // been read, and routing (if any) is about to run.
-                checks.add(dropped)
-                settled.countDown()
+            analytics = object : au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics {
+                // The START is counted by the controller when the checked branch begins;
+                // the DROP only when the engine READ a Different.
+                override fun checkStarted() { starts.incrementAndGet(); settled.countDown() }
+                override fun checkDropped() { drops.incrementAndGet() }
             },
         )
 
@@ -298,8 +299,9 @@ class SpeakerCheckEngineWiringTest {
         closes.verify(signal).noteUtteranceSettled(resetTimer = true)
         closes.verify(signal).noteUtteranceSettled(resetTimer = false)
         verify(signal, org.mockito.kotlin.times(1)).noteUtteranceSettled(resetTimer = false)
-        // The count is read HERE, once, and the drop is counted as dropped.
-        assertEquals("one read, counted as dropped", listOf(true), rig.checks.toList())
+        // One STARTED check; the read decision dropped it.
+        assertEquals("one started check", 1, rig.starts.get())
+        assertEquals("the read Different drops it", 1, rig.drops.get())
         job.cancel()
     }
 
@@ -348,8 +350,10 @@ class SpeakerCheckEngineWiringTest {
         assertTrue("the check settled", rig.settled.await(10, TimeUnit.SECONDS))
         assertTrue("an unanswered check must not drop the wearer's utterance", routed.isNotEmpty())
         verify(signal, org.mockito.kotlin.times(2)).noteUtteranceSettled(resetTimer = true)
-        // The missed deadline read as an error: counted, not dropped.
-        assertEquals("one read, counted but not dropped", listOf(false), rig.checks.toList())
+        // The check counted when it STARTED (controller, before the embedding); the
+        // unread verdict drops nothing.
+        assertEquals("one started check", 1, rig.starts.get())
+        assertEquals("an unread verdict drops nothing", 0, rig.drops.get())
         job.cancel()
     }
 
@@ -360,7 +364,11 @@ class SpeakerCheckEngineWiringTest {
         val controller = mock<SpeakerCheckController>()
         val box = GenerationBox().apply { value = 1L }
         val signal = graceSignal(box)
-        whenever(controller.submitFollowUp(any(), any())).thenReturn(SpeakerCheckController.CheckHandle())
+        whenever(controller.submitFollowUp(any(), any()))
+            .thenReturn(kotlinx.coroutines.CompletableDeferred(au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Outcome(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Same,
+                proceeds = true, resetsGraceTimer = true, score = null,
+            )))
         val routed = mutableListOf<Boolean>()
         whenever(controller.submitWake(any(), any(), any())).thenAnswer { box.value = 2L }
         val (_, job) = startEngine(
@@ -439,6 +447,50 @@ class SpeakerCheckEngineWiringTest {
         assertTrue("the follow-up's check settled", rig.settled.count == 0L)
     }
 
+    @Test
+    fun `routing never waits on the check queue`() = runTest {
+        // The wake's embedding is SLOW: the consumer is stuck inside it when the
+        // follow-up's gate is read. Routing must not wait for the check queue — the
+        // gate reads only what is already in, and proceeds.
+        val rig = Rig(embedForFollowUp = floatArrayOf(1f))
+        rig.start()
+        val routed = mutableListOf<Boolean>()
+        var slowWakeEmbed = true
+        val controller = SpeakerCheckController(
+            embed = { samples ->
+                if (slowWakeEmbed && samples.size == WAKE_SAMPLES) {
+                    slowWakeEmbed = false
+                    java.util.concurrent.TimeUnit.SECONDS.sleep(2)
+                }
+                if (samples.size == FOLLOWUP_SAMPLES) rig.embedForFollowUp else floatArrayOf(1f)
+            },
+            loadModel = { },
+            analytics = object : au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics {
+                override fun checkStarted() { rig.settled.countDown() }
+                override fun checkDropped() {}
+            },
+        )
+        controller.start(object : kotlinx.coroutines.CoroutineScope {
+            override val coroutineContext = kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default
+        })
+        val (_, job) = startEngine(
+            this,
+            wakeThenFollowUpEvents(),
+            controller,
+            graceSignal(),
+            routed,
+            wakeFirstSegment = true,
+            openerRecognized = rig.openerRecognized,
+            rig = rig,
+        )
+        advanceUntilIdle()
+        // The consumer is still inside the wake's 2 s embed here; the FOLLOW-UP must
+        // already have routed (gate read Error-not-in, proceeds) — routed is the wake's
+        // own turn plus the follow-up's, never just one.
+        assertTrue("routing must not wait on the check queue", routed.size >= 2)
+        job.cancel()
+    }
+
     private fun wakeOnlyEvents() = listOf(
         VoiceSegmenterResult.SpeechStarted(0L),
         VoiceSegmenterResult.SpeechContinuing(utteranceGeneration = null),
@@ -450,8 +502,8 @@ class SpeakerCheckEngineWiringTest {
     private suspend fun awaitReferenceDropped(controller: SpeakerCheckController) {
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline) {
-            val outcome = controller.submitFollowUp(1.5f, FloatArray(24_000)).answer.await()
-            if (outcome.decision == au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error && !outcome.counts) return
+            val outcome = controller.submitFollowUp(1.5f, FloatArray(24_000)).await()
+            if (outcome.decision == au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Error) return
             kotlinx.coroutines.delay(50)
         }
         throw AssertionError("the reference was not dropped by the close")
@@ -484,7 +536,7 @@ class SpeakerCheckEngineWiringTest {
         )
         advanceUntilIdle()
         assertTrue("a too-short utterance still routes", routed.isNotEmpty())
-        assertEquals("a too-short follow-up is not a started check", 0, rig.checks.size)
+        assertEquals("a too-short follow-up is not a started check", 0, rig.starts.get())
         job.cancel()
     }
 
@@ -516,7 +568,7 @@ class SpeakerCheckEngineWiringTest {
         )
         advanceUntilIdle()
         assertTrue("a pending join still routes", routed.isNotEmpty())
-        assertEquals("a pending join is not a started check", 0, rig.checks.size)
+        assertEquals("a pending join is not a started check", 0, rig.starts.get())
         job.cancel()
     }
 }

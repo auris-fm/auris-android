@@ -26,8 +26,9 @@ class SpeakerCheckControllerTest {
 
     private class Rig(
         initialEmbedding: FloatArray? = floatArrayOf(1f),
-        onChecked: (dropped: Boolean) -> Unit = {},
     ) {
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        val drops = java.util.concurrent.atomic.AtomicInteger()
         val embeddedInputs = Collections.synchronizedList(mutableListOf<FloatArray>())
 
         // A DIFFERENT NAME from the constructor param: a lambda in a property initializer
@@ -42,7 +43,10 @@ class SpeakerCheckControllerTest {
                 embedding
             },
             loadModel = { loads++ },
-            onChecked = onChecked,
+            analytics = object : SpeakerCheckAnalytics {
+                override fun checkStarted() { starts.incrementAndGet() }
+                override fun checkDropped() { drops.incrementAndGet() }
+            },
         )
 
         fun start() {
@@ -51,11 +55,11 @@ class SpeakerCheckControllerTest {
             })
         }
 
-        fun followUp(speechSeconds: Float, audio: FloatArray = FloatArray((speechSeconds * 16_000).toInt())): SpeakerCheckController.CheckHandle =
+        fun followUp(speechSeconds: Float, audio: FloatArray = FloatArray((speechSeconds * 16_000).toInt())): CompletableDeferred<Outcome> =
             controller.submitFollowUp(speechSeconds, audio)
     }
 
-    private fun await(handle: SpeakerCheckController.CheckHandle): Outcome = runBlocking { handle.answer.await() }
+    private fun await(answer: CompletableDeferred<Outcome>): Outcome = runBlocking { answer.await() }
 
     @Test
     fun `the window opens from the wake and the follow up proceeds`() = runBlocking {
@@ -73,7 +77,7 @@ class SpeakerCheckControllerTest {
         val o = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals("pending accepts without a check", Decision.Same, o.decision)
         assertEquals("no score while unchecked", null, o.score)
-        assertFalse("a pending join is not a started check", o.counts)
+        assertEquals("a pending join is not a started check", 0, rig.starts.get())
     }
 
     @Test
@@ -122,11 +126,11 @@ class SpeakerCheckControllerTest {
         val rig = Rig(); rig.start()
         rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         assertEquals("the window settled before the stranger speaks", Decision.TooShort, await(rig.followUp(speechSeconds = 0.2f)).decision)
-        assertFalse("too short is not a started check", await(rig.followUp(speechSeconds = 0.2f)).counts)
+        assertEquals("too short is not a started check", 0, rig.starts.get())
         rig.embedding = floatArrayOf(-1f) // cosine with the opener's (1f) is -1: below any threshold
         val o = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals(Decision.Different, o.decision)
-        assertTrue("a checked utterance counts", o.counts)
+        assertEquals("a checked utterance counts", 1, rig.starts.get())
         assertFalse("a drop must not proceed", o.proceeds)
         assertFalse("a drop must not reset the timer", o.resetsGraceTimer)
     }
@@ -147,7 +151,8 @@ class SpeakerCheckControllerTest {
     fun `grace end drops the reference and checks then answer error`() = runBlocking {
         val rig = Rig(); rig.start()
         rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
-        rig.controller.submitGraceEnded(closeEpoch = 0)
+        // The close that ends THIS window is the next epoch (1).
+        rig.controller.submitGraceEnded(closeEpoch = 1)
         assertEquals(Decision.Error, await(rig.followUp(speechSeconds = 1.5f)).decision)
     }
 
@@ -157,6 +162,37 @@ class SpeakerCheckControllerTest {
         rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         await(rig.followUp(speechSeconds = 0.2f))
         assertEquals("one load per window open, none per check", 1, rig.loads)
+    }
+
+    @Test
+    fun `an embedder throw answers error and does not kill the consumer`() = runBlocking {
+        var throwNext = true
+        val controller = SpeakerCheckController(
+            embed = { samples ->
+                if (samples.size == 24_000 && throwNext) {
+                    throwNext = false
+                    throw IllegalStateException("model exploded")
+                }
+                floatArrayOf(1f)
+            },
+            loadModel = { },
+            analytics = object : SpeakerCheckAnalytics {
+                override fun checkStarted() {}
+                override fun checkDropped() {}
+            },
+        )
+        controller.start(object : CoroutineScope {
+            override val coroutineContext = Job() + Dispatchers.Default
+        })
+        controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
+        val thrown = controller.submitFollowUp(speechSeconds = 1.5f, audio = FloatArray(24_000))
+        val timeout = java.util.concurrent.TimeUnit.SECONDS
+        val outcome = kotlinx.coroutines.withTimeout(timeout.toMillis(5)) { thrown.await() }
+        assertEquals("the throw reads as an error at the gate", Decision.Error, outcome.decision)
+        assertTrue("an error proceeds", outcome.proceeds)
+        // The consumer is still alive: the next checked follow-up runs and answers.
+        val next = controller.submitFollowUp(speechSeconds = 1.5f, audio = FloatArray(24_000))
+        assertEquals(Decision.Same, kotlinx.coroutines.withTimeout(timeout.toMillis(5)) { next.await() }.decision)
     }
 
     @Test
@@ -175,13 +211,16 @@ class SpeakerCheckControllerTest {
     fun `a controller built the way DI builds it answers every wake and follow up without a crash`() = runBlocking {
         // DI's composition until the model slice lands: the embedder answers null, the
         // load is a no-op — every check reads Error and proceeds.
-        val controller = SpeakerCheckController(embed = { null }, loadModel = {}, onChecked = {})
+        val controller = SpeakerCheckController(embed = { null }, loadModel = {}, analytics = object : SpeakerCheckAnalytics {
+            override fun checkStarted() {}
+            override fun checkDropped() {}
+        })
         controller.start(object : CoroutineScope {
             override val coroutineContext = Job() + Dispatchers.Default
         })
         controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         val o = controller.submitFollowUp(speechSeconds = 1.5f, audio = FloatArray(24_000))
-        val outcome = o.answer.await()
+        val outcome = o.await()
         assertEquals(Decision.Error, outcome.decision)
         assertTrue("an error proceeds", outcome.proceeds)
     }
@@ -193,14 +232,19 @@ class SpeakerCheckControllerTest {
         rig.controller.submitWake(closeEpoch = 1, speechSeconds = 2f, audio = FloatArray(32_000))
         // A STALE close — an event for the older close, delivered late — must be ignored.
         rig.controller.submitGraceEnded(closeEpoch = 0)
+        // The BOUNDARY: the previous close bumped the counter to 1 BEFORE its hook fired,
+        // so a wake processed in between is stamped 1; the late GraceEnded(1) is that same
+        // close arriving late, not this window's own (this window's close is 2).
+        rig.controller.submitGraceEnded(closeEpoch = 1)
+        assertEquals("the equal-epoch close is stale for this reference", Decision.Same, await(rig.followUp(speechSeconds = 1.5f)).decision)
         val kept = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals("the reference survived the stale close", Decision.Same, kept.decision)
-        assertTrue(kept.counts)
-        // The close the reference WAS created under (or any later one) drops it.
-        rig.controller.submitGraceEnded(closeEpoch = 1)
+        assertEquals("both kept checked utterances count", 2, rig.starts.get())
+        // The close that ends THIS reference's window is the next one.
+        rig.controller.submitGraceEnded(closeEpoch = 2)
         val dropped = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals("the window's own close drops the reference", Decision.Error, dropped.decision)
-        assertFalse("no reference, no check started", dropped.counts)
+        assertEquals("no reference, no check started", 2, rig.starts.get())
     }
 
     @Test
@@ -213,6 +257,6 @@ class SpeakerCheckControllerTest {
         rig.controller.submitWake(closeEpoch = 0, speechSeconds = 2f, audio = FloatArray(32_000))
         val o = await(rig.followUp(speechSeconds = 1.5f))
         assertEquals("checked against the reference the successor did not wipe", Decision.Same, o.decision)
-        assertTrue(o.counts)
+        assertEquals(1, rig.starts.get())
     }
 }

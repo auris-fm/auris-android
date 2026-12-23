@@ -1071,7 +1071,7 @@ class VoiceAsrEngine @Inject constructor(
          * controller exists or the utterance is wake-positive. Carried on the request so
          * a newer capture's check can never be read for this one.
          */
-        val speakerCheck: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController.CheckHandle? = null,
+        val speakerCheckAnswer: CompletableDeferred<SpeakerCheckReference.Outcome>? = null,
         /**
          * MINTED AT CAPTURE ADMISSION: the shared utterance identity for this
          * logical turn. Created when the segment is admitted for transcription,
@@ -1401,7 +1401,7 @@ class VoiceAsrEngine @Inject constructor(
                 // deadline). The deferred rides THE REQUEST ITSELF, so each utterance reads
                 // its own decision at its own gate — a newer capture's submission can never
                 // overwrite it, and there is no slot or seq matching to defend.
-                val speakerCheckHandle = speakerCheck?.submitFollowUp(
+                val speakerCheckAnswer = speakerCheck?.submitFollowUp(
                     speechSeconds = segment.speechSeconds(),
                     audio = floatSamples,
                 )
@@ -1413,7 +1413,7 @@ class VoiceAsrEngine @Inject constructor(
                     samples = floatSamples,
                     wakePositive = false,
                     admittedId = inFlightUtteranceId ?: java.util.UUID.randomUUID().toString(),
-                    speakerCheck = speakerCheckHandle,
+                    speakerCheckAnswer = speakerCheckAnswer,
                 )
             }
 
@@ -1554,29 +1554,17 @@ class VoiceAsrEngine @Inject constructor(
         }
         // THE SAME-SPEAKER GATE, read once at ASR COMPLETION — the check's deadline. This
         // request carries its OWN check's deferred, so the read cannot see a newer
-        // capture's submission. A decision that is already in is honoured; one that missed
-        // the deadline reads as an error, which proceeds. A different speaker returns
-        // before ANY routing: the words never reach a provider, and the caller skips the
-        // timer reset. The count goes HERE, once per read check, dropped only on a read
-        // Different — never for the decisions the consumer made alone.
-        request.speakerCheck?.let { handle ->
-            // Whether a check STARTED for this utterance (speech long enough against a
-            // frozen reference) is settled by the check's own FIFO before any embedding:
-            // awaiting it here never waits for the verdict. A never-started check
-            // (pending join, too short, no reference) records nothing.
-            if (handle.started.await()) {
-                // The check's deadline is ASR completion: a verdict already in is
-                // honoured; one still running reads as an error, which proceeds. The
-                // count is one per started check, read at this site; a drop counts only
-                // for a READ Different.
-                val outcome = if (handle.answer.isCompleted) handle.answer.await()
-                else SpeakerCheckReference.Outcome(
-                    decision = SpeakerCheckReference.Decision.Error,
-                    proceeds = true,
-                    resetsGraceTimer = true,
-                    score = null,
-                )
-                speakerCheck?.onChecked(outcome.decision == SpeakerCheckReference.Decision.Different)
+        // capture's submission. THE DEADLINE RULE: a verdict already in is honoured; one
+        // that missed the deadline is skipped — routing NEVER waits on the check queue
+        // (the check still counted when it started, in the controller, before its
+        // embedding ran). A different speaker that was read returns before ANY routing:
+        // the words never reach a provider, and the caller skips the timer reset.
+        request.speakerCheckAnswer?.let { answer ->
+            if (answer.isCompleted) {
+                val outcome = answer.await()
+                if (outcome.decision == SpeakerCheckReference.Decision.Different) {
+                    speakerCheck?.analytics?.checkDropped()
+                }
                 if (!outcome.proceeds) {
                     Timber.i("[VoicePipeline] speaker check: different speaker, dropped before routing (score=%s)", outcome.score)
                     onSpeakerDrop()

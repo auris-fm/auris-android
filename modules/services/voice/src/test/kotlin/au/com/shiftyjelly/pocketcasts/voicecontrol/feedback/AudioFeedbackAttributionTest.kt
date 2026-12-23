@@ -48,8 +48,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `already rendering cue is attributed before the first heartbeat`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Playing)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             assertFalse(renderer.hasEmittedAudio.value)
@@ -63,8 +62,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `queued cue does not hide foreign output but measured start is recognized immediately`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Queued)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             val condition = condition(renderer)
@@ -81,8 +79,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `completed cue cannot refresh attribution forever`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Consumed)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             val condition = condition(renderer)
@@ -100,8 +97,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `session ending during progress read cannot attribute the stopped cue`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Queued)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             whenever(player.completionFor(any())).thenAnswer {
@@ -118,8 +114,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `successor admitted during progress read cannot inherit predecessor sound`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Queued)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             whenever(player.play(EarconId.SUCCESS)).thenReturn(EarconPlayer.AdmissionToken(2L))
@@ -139,8 +134,7 @@ class AudioFeedbackAttributionTest {
     @Test
     fun `observation expiry retires decision-time progress reads`() = runTest {
         val player = player(EarconPlayer.EarconCompletion.Queued)
-        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler)).apply {
-        }
+        val renderer = AudioFeedbackRenderer(player, FakeTtsEngine(), scopeDispatcher = StandardTestDispatcher(testScheduler))
         try {
             renderer.playEarcon(EarconId.WAKE_WORD)
             runCurrent()

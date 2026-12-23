@@ -250,13 +250,12 @@ class AudioFeedbackRendererTest {
         val signal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 60_000L)
         signal.onWakeWordDetected()
         val scheduler = kotlinx.coroutines.test.UnconfinedTestDispatcher()
-        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, signal, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(scheduler.scheduler))
         // A scheduler we never run: the first render's body is queued but NEVER starts, exactly the
         // window in which its catch/finally can never run (reviewer b25287c6).
+        val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, signal, scopeDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(scheduler.scheduler))
         val pausedScope = kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.Job() + kotlinx.coroutines.test.StandardTestDispatcher(scheduler.scheduler),
         )
-        // dispatcher injected at construction: kotlinx.coroutines.test.StandardTestDispatcher(scheduler.scheduler)
         val holdA = signal.holdCloudTurn(owner = 1L)!!
         signal.transferHoldToOutput("never-started-A", holdA)
         whenever(earconPlayer.play(org.mockito.kotlin.any())).thenReturn(null)
@@ -728,7 +727,7 @@ class AudioFeedbackRendererTest {
         whenever(earconPlayer.completionFor(org.mockito.kotlin.any())).thenReturn(EarconPlayer.EarconCompletion.Playing)
 
         // A dispatcher the test controls, so the heartbeat's ticks are deterministic rather than
-        // dependent on real-time scheduling. Must be set before the renderer's scope is first used.
+        // dependent on real-time scheduling.
         val renderer = AudioFeedbackRenderer(earconPlayer, ttsEngine, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
         renderer.playEarcon(EarconId.WAKE_WORD)
 
@@ -1842,7 +1841,6 @@ class AudioFeedbackRendererTest {
     fun `renderer records entry and submission observations joined to the turn request ID`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("You have reached your limit."), requestId = turnRequestId)
 
             val entry = awaitLine(capture, { it.contains("reason=TurnFeedbackSelected") && it.contains("request_id=$turnRequestId") }, "entry")
@@ -1859,7 +1857,6 @@ class AudioFeedbackRendererTest {
         whenever(earconPlayer.play(org.mockito.kotlin.any())).thenReturn(null)
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Earcon(EarconId.ERROR), requestId = turnRequestId)
 
             val refused = awaitLine(capture, { it.contains("reason=TurnFeedbackRendered") && it.contains("request_id=$turnRequestId") }, "refusal")
@@ -1874,7 +1871,6 @@ class AudioFeedbackRendererTest {
         whenever(earconPlayer.play(org.mockito.kotlin.any())).thenReturn(null)
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(
                 VoiceResponse.Combined(earcon = EarconId.WAKE_WORD, spokenText = "Here is your answer."),
                 requestId = turnRequestId,
@@ -1895,7 +1891,6 @@ class AudioFeedbackRendererTest {
     fun `superseded render records a drop against the dropped request`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("first answer"), requestId = turnRequestId)
             val secondId = "22222222-2222-4222-8222-222222222222"
             localRenderer.render(VoiceResponse.Spoken("second answer"), requestId = secondId)
@@ -1910,7 +1905,6 @@ class AudioFeedbackRendererTest {
     fun `settled render followed by a new render records no false supersession drop`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("first answer"), requestId = turnRequestId)
             // Let A SETTLE (submission observed) before B arrives.
             awaitLine(capture, { it.contains("spoken_submitted") && it.contains("request_id=$turnRequestId") }, "settle")
@@ -1933,7 +1927,6 @@ class AudioFeedbackRendererTest {
     fun `unbound local render cancels a cloud render and still records the cloud drop`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("cloud answer"), requestId = turnRequestId)
             // The replacement carries NO cloud request ID: the drop still belongs to A.
             localRenderer.render(VoiceResponse.Spoken("local answer"))
@@ -1957,7 +1950,6 @@ class AudioFeedbackRendererTest {
                 override fun release() {}
             }
             val localRenderer = AudioFeedbackRenderer(earconPlayer, blockingTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("long answer"), requestId = turnRequestId)
             // Let the render reach the suspended TTS, then release the session out from under it.
             kotlinx.coroutines.runBlocking {
@@ -1982,7 +1974,6 @@ class AudioFeedbackRendererTest {
         }
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val localRenderer = AudioFeedbackRenderer(earconPlayer, failing, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
-        // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             localRenderer.render(VoiceResponse.Spoken("partial answer"), requestId = turnRequestId)
 
             val failed = awaitLine(capture, { it.contains("reason=TurnFeedbackRendered") && it.contains("request_id=$turnRequestId") }, "failure")
@@ -1999,7 +1990,6 @@ class AudioFeedbackRendererTest {
             // render whose body NEVER started: its catch/finally will not run.
             val gated = GatedDispatcher()
             val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = gated)
-        // dispatcher injected at construction: gated
             localRenderer.render(VoiceResponse.Spoken("queued answer"), requestId = turnRequestId)
             localRenderer.endSession()
 

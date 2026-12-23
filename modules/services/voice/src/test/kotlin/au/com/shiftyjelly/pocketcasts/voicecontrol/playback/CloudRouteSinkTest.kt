@@ -5778,7 +5778,12 @@ class CloudRouteSinkTest {
     fun `pre-Connected refusal joins request ID across transport, persisted log, service and renderer`() = kotlinx.coroutines.runBlocking {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
-            val wireClient = CapturingWebSocketClient()
+            val listenerSet = CompletableDeferred<Unit>()
+            val firstSend = CompletableDeferred<Unit>()
+            val wireClient = CapturingWebSocketClient().also {
+                it.onListenerSet = { listenerSet.complete(Unit) }
+                it.onFirstSend = { firstSend.complete(Unit) }
+            }
             // A LIVE grace window: the refusal path acquires its hold here, and the assertions below
             // track it across sink return -> renderer output -> release.
             val graceSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 5_000L)
@@ -5819,7 +5824,6 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal,
                 scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(),
                 effectsSink = mock(),
@@ -5847,17 +5851,20 @@ class CloudRouteSinkTest {
             // driver THREAD fires the transport's own listener callbacks, so main never blocks
             // waiting for main-bound work.
             val dispatched = CompletableDeferred<Unit>()
+            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
+            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = Thread {
                 try {
-                    val deadline = System.currentTimeMillis() + 5_000
-                    while (wireClient.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    wireClient.listener!!.onOpen(wireClient.socket, upgrading)
-                    while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    wireClient.listener!!.onMessage(
-                        wireClient.socket,
-                        """{"type":"error","code":"limit_exceeded","message":""}""",
-                    )
+                    kotlinx.coroutines.runBlocking {
+                        kotlinx.coroutines.withTimeout(30_000) { listenerSet.await() }
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        wireClient.listener!!.onOpen(wireClient.socket, upgrading)
+                        kotlinx.coroutines.withTimeout(30_000) { firstSend.await() }
+                        wireClient.listener!!.onMessage(
+                            wireClient.socket,
+                            """{"type":"error","code":"limit_exceeded","message":""}""",
+                        )
+                    }
                 } catch (t: Throwable) {
                     t.printStackTrace()
                 }
@@ -5867,7 +5874,7 @@ class CloudRouteSinkTest {
             val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val turn = turnScope.launch {
                 try {
-                    kotlinx.coroutines.withTimeout(8_000) {
+                    kotlinx.coroutines.withTimeout(30_000) {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
@@ -6019,7 +6026,12 @@ class CloudRouteSinkTest {
      */
     @Test
     fun `a stream that ends with no terminal speaks the connection-lost line instead of silence`() = kotlinx.coroutines.runBlocking {
-        val wireClient = CapturingWebSocketClient()
+            val listenerSet = CompletableDeferred<Unit>()
+            val firstSend = CompletableDeferred<Unit>()
+            val wireClient = CapturingWebSocketClient().also {
+                it.onListenerSet = { listenerSet.complete(Unit) }
+                it.onFirstSend = { firstSend.complete(Unit) }
+            }
         val deps = TestDeps(
             // Real resources: the line must be the shipped one, not a map this test invented.
             templateResolver = SpokenTemplateResolver(org.robolectric.RuntimeEnvironment.getApplication()),
@@ -6075,7 +6087,12 @@ class CloudRouteSinkTest {
     fun `a TTS failure mid-render releases the transferred hold exactly once`() = kotlinx.coroutines.runBlocking {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
-            val wireClient = CapturingWebSocketClient()
+            val listenerSet = CompletableDeferred<Unit>()
+            val firstSend = CompletableDeferred<Unit>()
+            val wireClient = CapturingWebSocketClient().also {
+                it.onListenerSet = { listenerSet.complete(Unit) }
+                it.onFirstSend = { firstSend.complete(Unit) }
+            }
             val graceSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 5_000L)
             graceSignal.onWakeWordDetected()
             val graceWindow = graceSignal.capturedGeneration()
@@ -6104,7 +6121,6 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal,
                 scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6120,17 +6136,20 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
+            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
+            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = Thread {
                 try {
-                    val deadline = System.currentTimeMillis() + 5_000
-                    while (wireClient.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    wireClient.listener!!.onOpen(wireClient.socket, upgrading)
-                    while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    wireClient.listener!!.onMessage(
-                        wireClient.socket,
-                        """{"type":"error","code":"limit_exceeded","message":""}""",
-                    )
+                    kotlinx.coroutines.runBlocking {
+                        kotlinx.coroutines.withTimeout(30_000) { listenerSet.await() }
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        wireClient.listener!!.onOpen(wireClient.socket, upgrading)
+                        kotlinx.coroutines.withTimeout(30_000) { firstSend.await() }
+                        wireClient.listener!!.onMessage(
+                            wireClient.socket,
+                            """{"type":"error","code":"limit_exceeded","message":""}""",
+                        )
+                    }
                 } catch (t: Throwable) {
                     t.printStackTrace()
                 }
@@ -6138,7 +6157,7 @@ class CloudRouteSinkTest {
             val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val turn = turnScope.launch {
                 try {
-                    kotlinx.coroutines.withTimeout(8_000) {
+                    kotlinx.coroutines.withTimeout(30_000) {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
@@ -6193,7 +6212,12 @@ class CloudRouteSinkTest {
     fun `cancellation holds the grace window until output clear completes, then releases exactly once`() = kotlinx.coroutines.runBlocking {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
-            val wireClient = CapturingWebSocketClient()
+            val listenerSet = CompletableDeferred<Unit>()
+            val firstSend = CompletableDeferred<Unit>()
+            val wireClient = CapturingWebSocketClient().also {
+                it.onListenerSet = { listenerSet.complete(Unit) }
+                it.onFirstSend = { firstSend.complete(Unit) }
+            }
             val graceSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 30_000L)
             graceSignal.onWakeWordDetected()
             val graceWindow = graceSignal.capturedGeneration()
@@ -6222,7 +6246,6 @@ class CloudRouteSinkTest {
                 gracePeriodSignal = graceSignal,
                 scopeDispatcher = kotlinx.coroutines.Dispatchers.Default,
             )
-            // dispatcher injected at construction: kotlinx.coroutines.Dispatchers.Default
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6238,17 +6261,20 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
+            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
+            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = Thread {
                 try {
-                    val deadline = System.currentTimeMillis() + 5_000
-                    while (wireClient.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    wireClient.listener!!.onOpen(wireClient.socket, upgrading)
-                    while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    wireClient.listener!!.onMessage(
-                        wireClient.socket,
-                        """{"type":"error","code":"limit_exceeded","message":""}""",
-                    )
+                    kotlinx.coroutines.runBlocking {
+                        kotlinx.coroutines.withTimeout(30_000) { listenerSet.await() }
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        wireClient.listener!!.onOpen(wireClient.socket, upgrading)
+                        kotlinx.coroutines.withTimeout(30_000) { firstSend.await() }
+                        wireClient.listener!!.onMessage(
+                            wireClient.socket,
+                            """{"type":"error","code":"limit_exceeded","message":""}""",
+                        )
+                    }
                 } catch (t: Throwable) {
                     t.printStackTrace()
                 }
@@ -6256,7 +6282,7 @@ class CloudRouteSinkTest {
             val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val turn = turnScope.launch {
                 try {
-                    kotlinx.coroutines.withTimeout(8_000) {
+                    kotlinx.coroutines.withTimeout(30_000) {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
@@ -6338,12 +6364,13 @@ class CloudRouteSinkTest {
         what: String,
         predicate: () -> Boolean,
     ) {
-        val deadline = System.currentTimeMillis() + 60_000
+        // Below runTest's own default timeout, so a stall reports THIS message, not runTest's.
+        val deadline = System.currentTimeMillis() + 30_000
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("timed out waiting for $what")
             scheduler.runCurrent()
             scheduler.advanceTimeBy(25)
-            runCatching { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).runOneTask() }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
     }
@@ -6352,7 +6379,12 @@ class CloudRouteSinkTest {
     fun `supersession releases the predecessor hold only after its output terminal is recorded`() = kotlinx.coroutines.test.runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
         try {
-            val wireClient = CapturingWebSocketClient()
+            val listenerSet = CompletableDeferred<Unit>()
+            val firstSend = CompletableDeferred<Unit>()
+            val wireClient = CapturingWebSocketClient().also {
+                it.onListenerSet = { listenerSet.complete(Unit) }
+                it.onFirstSend = { firstSend.complete(Unit) }
+            }
             val graceSignal = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal(timeoutMs = 30_000L)
             graceSignal.onWakeWordDetected()
             val graceWindow = graceSignal.capturedGeneration()
@@ -6382,7 +6414,6 @@ class CloudRouteSinkTest {
             // hold-releasing unwind. On the test dispatcher those runs happen when THIS wait
             // pumps, which makes the release observable as a condition instead of a race
             // against an 8 s wall deadline on a loaded host (BK 798).
-            // dispatcher injected at construction: kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
             val executor = VoicePlaybackIntentExecutor(
                 playbackSink = mock(), effectsSink = mock(), volumeSink = mock(), sleepSink = mock(),
                 chapterSink = mock(), bookmarkSink = mock(), cloudRouteSink = sink,
@@ -6398,17 +6429,20 @@ class CloudRouteSinkTest {
                 voicePlaybackIntentExecutor = executor
             }
             val dispatched = CompletableDeferred<Unit>()
+            // CONDITION-DRIVEN DRIVER: the driver waits on deferreds the wire client completes,
+            // not on wall deadlines — the same no-wall-race rule as the release wait below.
             val driver = Thread {
                 try {
-                    val deadline = System.currentTimeMillis() + 5_000
-                    while (wireClient.listener == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    wireClient.listener!!.onOpen(wireClient.socket, upgrading)
-                    while (wireClient.sendCalls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-                    wireClient.listener!!.onMessage(
-                        wireClient.socket,
-                        """{"type":"error","code":"limit_exceeded","message":""}""",
-                    )
+                    kotlinx.coroutines.runBlocking {
+                        kotlinx.coroutines.withTimeout(30_000) { listenerSet.await() }
+                        val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                        wireClient.listener!!.onOpen(wireClient.socket, upgrading)
+                        kotlinx.coroutines.withTimeout(30_000) { firstSend.await() }
+                        wireClient.listener!!.onMessage(
+                            wireClient.socket,
+                            """{"type":"error","code":"limit_exceeded","message":""}""",
+                        )
+                    }
                 } catch (t: Throwable) {
                     t.printStackTrace()
                 }
@@ -6416,7 +6450,7 @@ class CloudRouteSinkTest {
             val turnScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
             val turn = turnScope.launch {
                 try {
-                    kotlinx.coroutines.withTimeout(8_000) {
+                    kotlinx.coroutines.withTimeout(30_000) {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
@@ -6465,11 +6499,6 @@ class CloudRouteSinkTest {
             assertTrue("supersession drop must be recorded before the hold release", supersededIdx in 0 until holdReleaseIdx)
             // The successor must not be blocked: the gate completes and the window can expire.
             tts.speakGate?.complete(Unit)
-            // Let the successor's render unwind on the virtual dispatcher before releasing
-            // the renderer scope, so nothing is left mid-flight.
-            pumpUntil(testScheduler, "the successor's render settles") {
-                tts.speakGate!!.isCompleted
-            }
             // A bounded pump so the successor's unwound cleanup (NonCancellable tail) and any
             // queued renderer runs complete before the scope is released.
             for (i in 0 until 200) {
@@ -7407,9 +7436,13 @@ class CloudRouteSinkTest {
     private class CapturingWebSocketClient : okhttp3.OkHttpClient() {
         var listener: okhttp3.WebSocketListener? = null
             private set
+        // Condition hooks for the driver thread: completed when the listener is set / first send lands.
+        var onListenerSet: (() -> Unit)? = null
+        var onFirstSend: (() -> Unit)? = null
         val socket: okhttp3.WebSocket = mock<okhttp3.WebSocket>().also { s ->
             whenever(s.send(org.mockito.kotlin.any<String>())).thenAnswer { inv ->
                 sendCalls += inv.getArgument<String>(0)
+                onFirstSend?.invoke()
                 true
             }
         }
@@ -7417,6 +7450,7 @@ class CloudRouteSinkTest {
 
         override fun newWebSocket(request: okhttp3.Request, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
             this.listener = listener
+            onListenerSet?.invoke()
             return socket
         }
     }

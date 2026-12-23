@@ -14,7 +14,4 @@ abstract class ReleaseTrackerModule {
     @Binds
     @IntoSet
     abstract fun bindFirebaseTracker(tracker: FirebaseAnalyticsTracker): AnalyticsTracker
-
-    @Binds
-    @IntoSet
 }

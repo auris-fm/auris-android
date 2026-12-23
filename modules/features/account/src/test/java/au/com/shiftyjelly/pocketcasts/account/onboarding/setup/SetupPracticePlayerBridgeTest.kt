@@ -15,7 +15,8 @@ class SetupPracticePlayerBridgeTest {
     private class PracticePlayerSpy(
         override var isCurrentlyPlaying: Boolean = true,
         override var currentPositionSeconds: Double = 0.0,
-        override val durationSeconds: Double = 60.0,
+        /** The clip's length; the player clamps a seek at its end, like MediaPlayer.seekTo. */
+        private val clipEndSeconds: Double = 60.0,
     ) : SetupPracticePlayer {
         var secondsActuallySkipped: Int? = null
         var ended = 0
@@ -29,8 +30,7 @@ class SetupPracticePlayerBridgeTest {
         }
         override fun skip(bySeconds: Int) {
             val moved = secondsActuallySkipped ?: bySeconds
-            // The player clamps a seek at the clip's end, like MediaPlayer.seekTo.
-            currentPositionSeconds = (currentPositionSeconds + moved).coerceAtMost(durationSeconds)
+            currentPositionSeconds = (currentPositionSeconds + moved).coerceAtMost(clipEndSeconds)
         }
         override fun end() {
             ended++
@@ -179,10 +179,11 @@ class SetupPracticePlayerBridgeTest {
     }
 
     @Test
-    fun `a skip is confirmed against the clip's real duration when the clip ends before the jump does`() {
-        // A clip shorter than the jump: the seek is clamped at the end of the clip, so the move
-        // that lands is less than the thirty seconds asked for.
-        val player = PracticePlayerSpy(isCurrentlyPlaying = true, currentPositionSeconds = 14.0, durationSeconds = 29.3)
+    fun `a clip that ends before the jump does is not confirmed as the thirty-second skip`() {
+        // The skip rule is iOS's on both platforms: moved by thirty seconds, exact, never clamped
+        // to the clip's remaining length. A clip too short for the jump lands short of it, and
+        // that short move must not confirm the command — the fix is a long-enough clip.
+        val player = PracticePlayerSpy(isCurrentlyPlaying = true, currentPositionSeconds = 14.0, clipEndSeconds = 29.3)
         val bridge = reachesSkipCommand(player)
         val model = SetupPracticeModel(downloadReady = true)
         model.record(SetupPracticeCommand.Pause)
@@ -191,9 +192,10 @@ class SetupPracticePlayerBridgeTest {
         model.playerDidPlay()
 
         bridge.voiceCommand(SetupPracticeCommand.SkipAhead, model)
+        assertEquals(29.3, player.currentPositionSeconds, 0.01)
         bridge.playerStateChanged(model)
 
-        assertEquals(SetupPracticeCommand.Done, model.currentCommand)
+        assertEquals(SetupPracticeCommand.SkipAhead, model.currentCommand)
     }
 
     @Test

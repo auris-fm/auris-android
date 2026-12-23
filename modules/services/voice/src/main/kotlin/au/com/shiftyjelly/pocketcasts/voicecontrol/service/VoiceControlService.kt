@@ -26,7 +26,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.EnabledByUserCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
-import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.CaptureResumption
@@ -127,8 +126,6 @@ class VoiceControlService : Service() {
     @Inject lateinit var playbackBufferRecorder: PlaybackBufferRecorder
 
     @Inject lateinit var modelManager: au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
-
-    @Inject lateinit var modelsReadyCondition: ModelsReadyCondition
 
     @Inject lateinit var setupAllowsListeningCondition: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition
 
@@ -996,7 +993,6 @@ class VoiceControlService : Service() {
             }
         }
 
-        modelsReadyCondition.update(isReady = true)
         Timber.i("Voice control models ready")
     }
 

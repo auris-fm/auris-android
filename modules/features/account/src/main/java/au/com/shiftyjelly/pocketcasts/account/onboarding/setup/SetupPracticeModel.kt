@@ -63,13 +63,13 @@ class SetupPracticeModel(
     }
 
     /**
-     * The seek landed [bySeconds] from where the skip was asked for. [expectedSeconds] is the move
-     * the clip allowed — the seconds asked for, or less where the clip ended before the jump did.
+     * The seek landed [bySeconds] from where the skip was asked for: the jump confirms only when
+     * the position really moved the thirty seconds asked for (within the seek tolerance), never a
+     * shorter move a clamp at the clip's end produced.
      */
-    fun playerDidSkip(bySeconds: Int, expectedSeconds: Int = SetupPracticeCommand.SKIP_SECONDS) {
+    fun playerDidSkip(bySeconds: Int) {
         if (currentCommand != SetupPracticeCommand.SkipAhead) return
-        if (expectedSeconds <= 0) return
-        if (kotlin.math.abs(bySeconds - expectedSeconds) > skipToleranceSeconds) return
+        if (kotlin.math.abs(bySeconds - SetupPracticeCommand.SKIP_SECONDS) > skipToleranceSeconds) return
         currentCommand = SetupPracticeCommand.Done
     }
 

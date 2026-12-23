@@ -99,7 +99,6 @@ class SetupViewModelTest {
     private class FakePracticePlayer : SetupPracticePlayer {
         override var isCurrentlyPlaying: Boolean = false
         override var currentPositionSeconds: Double = 0.0
-        override val durationSeconds: Double = 60.0
         override val isSeeking: Boolean = false
         var ended = 0
         override fun play() {

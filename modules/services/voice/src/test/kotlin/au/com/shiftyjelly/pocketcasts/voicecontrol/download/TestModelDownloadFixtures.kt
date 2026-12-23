@@ -18,4 +18,14 @@ object TestModelDownloadFixtures {
         on { state }.thenReturn(MutableStateFlow(ModelDownloadState.NotStarted))
         on { awaitDiskState() }.thenReturn(ModelDownloadState.NotStarted)
     }
+
+    /**
+     * A controller whose [ModelDownloadController.state] is [state], and whose disk check answers
+     * its current value: the test moves the download (`Downloading` -> `Ready`, ...) and the gate
+     * and the service see exactly what production's controller would report.
+     */
+    fun controllerFollowing(state: MutableStateFlow<ModelDownloadState>): ModelDownloadController = mock {
+        on { this.state }.thenReturn(state)
+        on { awaitDiskState() }.thenAnswer { state.value }
+    }
 }

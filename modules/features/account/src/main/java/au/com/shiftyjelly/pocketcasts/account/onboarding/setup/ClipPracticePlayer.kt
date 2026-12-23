@@ -21,9 +21,6 @@ class ClipPracticePlayer(context: Context) : SetupPracticePlayer {
     override val currentPositionSeconds: Double
         get() = (clip?.currentPosition ?: 0) / 1000.0
 
-    override val durationSeconds: Double
-        get() = (clip?.duration ?: 0) / 1000.0
-
     override val isSeeking: Boolean
         get() = seek.isSeeking
 

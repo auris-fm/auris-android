@@ -33,6 +33,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -506,7 +507,7 @@ class VoiceControlCaptureRestartTest {
      * observer, a real acquisition and engine, every injected field supplied by hand.
      */
     private class CycleHarness {
-        lateinit var modelsReady: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
+        lateinit var gate: VoiceControlGate
         lateinit var otherAppRule: FakeRule
         lateinit var hardware: FakeHardware
         lateinit var scoPlatform: FakeScoPlatform
@@ -535,17 +536,17 @@ class VoiceControlCaptureRestartTest {
             TestModelDownloadFixtures.readyController(),
         setupListening: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition =
             finishedSetupCondition(),
-        modelsReadyInitially: Boolean = false,
     ): CycleHarness {
         val h = CycleHarness()
         // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
 
-        // The REAL condition: ensureModelsReady() flips it, and the gate must see models_loading ->
-        // Allowed for the observer's composite to recompute. A mock's no-op update left the gate in
-        // Unknown forever, which is what stalled the harness -- not production. Production's
-        // condition is Allowed from construction (only the service's own ensureModelsReady()
-        // refuses a start without the models), which `modelsReadyInitially` covers.
-        val modelsReady = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition(isReady = modelsReadyInitially)
+        // The REAL condition, fed the way production feeds it: from the download controller's
+        // state (Ready -> Allowed, anything else -> not allowed). The gate is what holds a start
+        // back while the download runs, and what starts voice when it lands.
+        val modelsReady = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition.following(
+            downloadController.state,
+            CoroutineScope(Dispatchers.Main.immediate),
+        )
         val userRule = FakeRule(EnabledByUserCondition.ID, VoiceControlRuleGroup.Setup)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
@@ -563,6 +564,7 @@ class VoiceControlCaptureRestartTest {
             ),
             CoroutineScope(Dispatchers.Main.immediate),
         )
+        h.gate = gate
 
         // Late-wired: FakeHardware refuses an input capture while the SCO link is down (device
         // contract: the HFP microphone is not selectable on a closed link).
@@ -653,7 +655,6 @@ class VoiceControlCaptureRestartTest {
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
         setField(h.service, "modelDownloadController", downloadController)
         setField(h.service, "modelManager", modelManager)
-        setField(h.service, "modelsReadyCondition", modelsReady)
         setField(h.service, "setupAllowsListeningCondition", setupListening)
         setField(h.service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(h.service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
@@ -669,7 +670,6 @@ class VoiceControlCaptureRestartTest {
         // when Main is not a TestDispatcher -- and that executor does not run while the Robolectric
         // main thread sits inside runBlocking. With the shared scheduler, acquisition's poll-delay
         // resumes on this thread during idle().
-        h.modelsReady = modelsReady
         h.otherAppRule = otherAppRule
         h.hardware = hardware
         h.scoPlatform = scoPlatform
@@ -800,7 +800,7 @@ class VoiceControlCaptureRestartTest {
             onboardingCompleted = false,
             scope = CoroutineScope(Dispatchers.Main.immediate),
         )
-        val h = buildCycleHarness(setupListening = setupListening, modelsReadyInitially = true)
+        val h = buildCycleHarness(setupListening = setupListening)
         val service = h.service
         val engine: Any = (getField(service, "voiceAsrEngine") as Lazy<*>).get()!!
         try {
@@ -813,7 +813,12 @@ class VoiceControlCaptureRestartTest {
 
             awaitState(
                 "the wake-word stage session on step 3",
-                probe = { "attach=${h.hardware.attachCount} mode=${h.policy.mode.value} gate=${getField(service, "gate")}" },
+                probe = {
+                    "attach=${h.hardware.attachCount} mode=${h.policy.mode.value} " +
+                        "allowed=${h.gate.state.value.allowed} rules=${h.gate.state.value.rules} " +
+                        "route=${h.monitor.route.value} avail=${h.monitor.availability.value} " +
+                        "scoStarts=${h.scoPlatform.scoStarts} scoOn=${h.scoPlatform.scoLinkUp}"
+                },
             ) { h.hardware.attachCount >= 1 }
             assertEquals("step 3 runs the wake-word stage only", true, getField(engine, "wakeWordStageOnly") as Boolean)
             assertNull("step 3 needs no downloaded models", getField(service, "wiredBackend"))
@@ -833,12 +838,92 @@ class VoiceControlCaptureRestartTest {
     }
 
     /**
-     * ONBOARDING STEP 4 WITHOUT THE MODELS. The gate's `models_ready` rule is `Allowed` from
-     * construction (it is only ever flipped to ready), so the real block on a listening start is
-     * the service's own `ensureModelsReady()`: on anything but step 3 it asks
+     * ONBOARDING STEP 4, THE DOWNLOAD LANDING. The gate's `models_ready` rule follows the download
+     * (`ModelDownloadController.state`), so on step 4 with the download still running the gate is
+     * NOT allowed — the gate itself holds voice back. When the download reaches `Ready` the rule
+     * allows, and the production `VoiceControlServiceController` (the Application's gate monitor)
+     * asks Android to start the service, which then runs on the full pipeline: the real ASR
+     * backend selected and wired, no wake-word stage.
+     */
+    @Test
+    fun `on step 4 the download reaching Ready starts the service on the full pipeline`() = runBlocking {
+        val step = MutableStateFlow(au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep.Commands.name)
+        val setupListening = setupAllowsListeningCondition(
+            step = step,
+            onboardingCompleted = false,
+            scope = CoroutineScope(Dispatchers.Main.immediate),
+        )
+        val downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Downloading(40))
+        val downloadController = TestModelDownloadFixtures.controllerFollowing(downloadState)
+        val h = buildCycleHarness(downloadController = downloadController, setupListening = setupListening)
+        val service = h.service
+        val engine: Any = (getField(service, "voiceAsrEngine") as Lazy<*>).get()!!
+        val app = context as android.app.Application
+        val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
+            override val isInForeground: StateFlow<Boolean> = MutableStateFlow(true)
+        }
+        val controller = VoiceControlServiceController(app, lifecycle)
+        setField(service, "voiceControlServiceController", controller)
+        try {
+            controller.startMonitoring(h.gate)
+            assertFalse("the gate must hold voice back while the download runs", h.gate.state.value.allowed)
+            val modelsRule = h.gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition.ID]
+            assertTrue("models_ready is the blocker on step 4", modelsRule is VoiceControlRuleState.Unknown)
+            assertNull("no start is requested while the models are downloading", shadowOf(app).peekNextStartedService())
+
+            downloadState.value = ModelDownloadState.Ready
+
+            awaitState(
+                "the download landing to allow the gate and ask for a service start",
+                probe = { "allowed=${h.gate.state.value.allowed} start=${shadowOf(app).peekNextStartedService()}" },
+            ) {
+                h.gate.state.value.allowed && shadowOf(app).peekNextStartedService() != null
+            }
+            val startIntent = shadowOf(app).peekNextStartedService()!!
+            assertEquals(
+                "the gate's allowed transition starts the voice service",
+                VoiceControlService::class.java.name,
+                startIntent.component?.className,
+            )
+
+            // Android delivers the controller's start request: the service comes up on the full
+            // pipeline with the downloaded models.
+            VoiceControlService::class.java.getDeclaredMethod(
+                "onStartCommand",
+                Intent::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(service, null, 0, 1)
+
+            awaitState(
+                "capture on the full pipeline once the download is ready",
+                probe = { "attach=${h.hardware.attachCount} stageOnly=${getField(engine, "wakeWordStageOnly")} wired=${getField(service, "wiredBackend")}" },
+            ) { h.hardware.attachCount >= 1 }
+            assertEquals("step 4 runs the real pipeline", false, getField(engine, "wakeWordStageOnly") as Boolean)
+            assertNotNull("the start selected and wired the real ASR backend", getField(service, "wiredBackend"))
+        } finally {
+            // The controller's monitor launches on its own Main scope (production: the process's);
+            // cancel it or it keeps collecting the gate on the next test's Main.
+            runCatching {
+                (getField(controller, "scope") as? CoroutineScope)?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancel()
+            }
+            runCatching { (getField(service, "modeJob") as? kotlinx.coroutines.Job)?.cancel() }
+            runCatching {
+                (getField(service, "serviceScope") as? CoroutineScope)?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancelChildren()
+            }
+            runCatching { h.microphoneCapture.stopCapture() }
+            testScheduler.runCurrent()
+        }
+    }
+
+    /**
+     * ONBOARDING STEP 4 WITHOUT THE MODELS. The gate's `models_ready` rule follows the download,
+     * so it is not allowed while the models are missing — and the service's own
+     * `ensureModelsReady()` is the second line: on anything but step 3 it asks
      * `ModelReadinessGate.decideFor(modelDownloadController)`, and a `Block` stops the service.
-     * Here the download controller is not verified-ready, and the start stops itself instead of
-     * opening a capture with no models to run it.
+     * Here the download controller is not verified-ready, and a start (driven directly, the way
+     * the controller's intent drives it) stops itself instead of opening a capture with no
+     * models to run it.
      */
     @Test
     fun `a start without the verified models refuses to listen and stops the service`() = runBlocking {
@@ -908,7 +993,6 @@ class VoiceControlCaptureRestartTest {
         setField(service, "gate", gate)
         setField(service, "audioRouteMonitor", monitor)
         setField(service, "routeAcquisition", acquisition)
-        setField(service, "modelsReadyCondition", modelsReady)
         setField(service, "setupAllowsListeningCondition", finishedSetupCondition())
         setField(service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(service, "gracePeriodSignal", GracePeriodSignal())

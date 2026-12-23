@@ -9,8 +9,9 @@ import kotlin.math.roundToInt
  * A command is only confirmed once the player reports the state that command was supposed to
  * produce, and only for the command on screen: a pause the person did not ask for (headset out,
  * an interruption) confirms nothing. The skip is confirmed when the seek completes and the
- * position has moved by the amount asked for, so ordinary playback drifting past a stale
- * baseline can never pass for a jump.
+ * position has moved by the amount asked for — thirty seconds, never clamped to the clip's
+ * remaining length — so ordinary playback drifting past a stale baseline can never pass for a
+ * jump, and a clip too short for the jump cannot pass for one either.
  */
 class SetupPracticePlayerBridge(
     private val player: SetupPracticePlayer,
@@ -22,17 +23,6 @@ class SetupPracticePlayerBridge(
      * look at the player after its seek has finished, and the baseline is dropped either way.
      */
     private var skipBaseline: Double? = null
-
-    /**
-     * How far the skip could actually move: the seconds asked for, or the clip's remaining length
-     * where the jump would pass its end (the player clamps the seek there). The practice confirms
-     * against the clip's real duration, so a clip shorter than the jump still ends in "Done".
-     */
-    private fun expectedSkipSeconds(asked: Int, baseline: Double): Double {
-        val duration = player.durationSeconds
-        if (duration <= 0.0) return asked.toDouble()
-        return minOf(asked.toDouble(), (duration - baseline).coerceAtLeast(0.0))
-    }
 
     /** The clip starting: practice needs it playing for "Auris, pause" to have something to stop. */
     fun started() {
@@ -86,8 +76,7 @@ class SetupPracticePlayerBridge(
                 if (player.isSeeking) return
                 skipBaseline = null
                 val moved = player.currentPositionSeconds - baseline
-                val expected = expectedSkipSeconds(commanded.skipSeconds ?: SetupPracticeCommand.SKIP_SECONDS, baseline)
-                model.playerDidSkip(bySeconds = moved.roundToInt(), expectedSeconds = expected.roundToInt())
+                model.playerDidSkip(bySeconds = moved.roundToInt())
             }
 
             else -> Unit

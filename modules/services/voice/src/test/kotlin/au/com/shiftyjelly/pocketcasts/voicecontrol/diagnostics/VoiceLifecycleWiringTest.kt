@@ -187,7 +187,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -273,7 +273,6 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
             service.setupAllowsListeningCondition = setupAllowsListening
             service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
@@ -329,7 +328,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -374,13 +373,17 @@ class VoiceLifecycleWiringTest {
             whenever(monitor.route).thenReturn(route)
             whenever(monitor.availability).thenReturn(route)
             val engine = mock<VoiceAsrEngine>()
-            // Readiness is held: the caller suspends here while the gate is still allowed.
+            // Two readiness waits: the model readiness the start job suspends in before the gate's
+            // observer is installed, and the engine-start readiness (runStartReadiness) the
+            // observer later suspends in while the gate is still allowed.
             val readiness = CompletableDeferred<Unit>()
+            val startReadiness = CompletableDeferred<Unit>()
+            val readyCalls = java.util.concurrent.atomic.AtomicInteger(0)
             val backend = object : AsrBackend {
                 override val requiredModel = ModelSpec(files = emptyList(), targetDir = "test")
                 override suspend fun ensureReady(): Result<Unit> {
                     readinessPending.incrementAndGet()
-                    readiness.await()
+                    if (readyCalls.getAndIncrement() == 0) readiness.await() else startReadiness.await()
                     return Result.success(Unit)
                 }
 
@@ -422,7 +425,6 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
             service.setupAllowsListeningCondition = setupAllowsListening
             service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
@@ -440,6 +442,11 @@ class VoiceLifecycleWiringTest {
                 error("bounded service observer did not reach expected state")
             }
             pumpUntil { readinessPending.get() > 0 }
+            // The model readiness completes; the gate's observer installs, admits the start on the
+            // still-allowed gate and suspends in the engine-start readiness.
+            readiness.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            pumpUntil { readinessPending.get() >= 2 }
             // The caller is suspended in readiness. Now close the gate — and wait until the
             // gate's own recombination has actually observed it.
             otherApp.update(true)
@@ -450,7 +457,7 @@ class VoiceLifecycleWiringTest {
                 Thread.sleep(10)
             }
             org.junit.Assert.assertFalse("the gate must be blocked before readiness completes", gate.state.value.allowed)
-            readiness.complete(Unit)
+            startReadiness.complete(Unit)
             shadowOf(Looper.getMainLooper()).idle()
             runCurrent()
             // The owner refused the start (gate re-checked on Main) and released the unowned
@@ -496,7 +503,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -586,7 +593,6 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
             service.setupAllowsListeningCondition = setupAllowsListening
             service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
@@ -674,7 +680,7 @@ class VoiceLifecycleWiringTest {
                     .apply { isAccessible = true }.invoke(service, context)
                 shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE)
                 val signal = GracePeriodSignal()
-                val ready = ModelsReadyCondition(isReady = false)
+                val ready = ModelsReadyCondition(isReady = true)
                 val visibility = MutableStateFlow(true)
                 val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                     override val isInForeground = visibility
@@ -799,7 +805,6 @@ class VoiceLifecycleWiringTest {
                     on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                     on { ensureLfmModel() }.thenReturn(Result.success(Unit))
                 }
-                service.modelsReadyCondition = ready
                 service.setupAllowsListeningCondition = setupAllowsListening
                 service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()
@@ -1000,7 +1005,6 @@ class VoiceLifecycleWiringTest {
                     on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                     on { ensureLfmModel() }.thenReturn(Result.success(Unit))
                 }
-                service.modelsReadyCondition = ready
                 service.setupAllowsListeningCondition = setupAllowsListening
                 service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()

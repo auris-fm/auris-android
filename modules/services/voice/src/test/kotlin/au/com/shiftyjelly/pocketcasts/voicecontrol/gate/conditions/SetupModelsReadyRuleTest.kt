@@ -108,4 +108,21 @@ class SetupModelsReadyRuleTest {
 
         assertTrue(rule.state.value is VoiceControlRuleState.Unknown)
     }
+
+    @Test
+    fun `step 4 allows once the download the condition follows reaches ready`() = runTest {
+        val fake = FakeSetup()
+        fake.step.value = SetupStep.Commands.name
+        val download = MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState>(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Downloading(40),
+        )
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler))
+        val models = ModelsReadyCondition.following(download, scope)
+        val rule = SetupModelsReadyRule(models, SetupAllowsListeningCondition(fake.settings(), scope = scope), scope)
+        assertTrue("step 4 blocks while the download runs", rule.state.value is VoiceControlRuleState.Unknown)
+
+        download.value = au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready
+
+        assertEquals("the gate allows once the download lands", VoiceControlRuleState.Allowed, rule.state.value)
+    }
 }

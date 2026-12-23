@@ -49,6 +49,17 @@ while :; do
   if [ $((SAMPLER_TICK % 3)) -eq 0 ]; then
     ps -eo pid,rss,args | grep '[j]ava' | cut -c1-160 || true
   fi
+  # Every 5 min: NMT summary of the build JVM — the NativeMemoryTracking flag on
+  # the daemon records data nobody reads unless something prints it. The build
+  # pid is the Gradle daemon (single daemon, --no-daemon is not used here).
+  if [ $((SAMPLER_TICK % 30)) -eq 0 ]; then
+    JCMD="$(command -v jcmd || true)"
+    [ -z "$JCMD" ] && [ -n "${JAVA_HOME:-}" ] && JCMD="$JAVA_HOME/bin/jcmd"
+    if [ -n "$JCMD" ]; then
+      BUILD_PID="$(pgrep -f GradleDaemon | head -1)"
+      [ -n "$BUILD_PID" ] && { echo "--- NMT summary (pid $BUILD_PID)"; "$JCMD" "$BUILD_PID" VM.native_memory summary 2>&1 | sed -n '1,25p' || true; }
+    fi
+  fi
   SAMPLER_TICK=$((SAMPLER_TICK + 1))
   sleep 10
 done > /gradle-home/vm-mem.log &

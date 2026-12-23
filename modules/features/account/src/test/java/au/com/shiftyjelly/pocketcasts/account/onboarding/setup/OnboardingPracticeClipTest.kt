@@ -20,7 +20,6 @@ import au.com.shiftyjelly.pocketcasts.account.R
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,10 +35,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class OnboardingPracticeClipTest {
 
-    // EXPECTED TO FAIL until the ~60 s practice clip lands: the bundled file is 29.3 s, so the
-    // thirty-second jump from 14 s is clamped at 29.2 s and confirms nothing. The clip is the
-    // thing that is wrong, not the rule — remove this mark in the asset-swap commit.
-    @Ignore("EXPECTED TO FAIL until the ~60 s practice clip lands — remove in the asset-swap commit")
     @Test
     fun `the bundled clip is long enough for the practice skip to land and confirm`() {
         val context = ApplicationProvider.getApplicationContext<Context>()

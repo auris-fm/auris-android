@@ -34,7 +34,9 @@ class ModelsReadyConditionFollowingTest {
     fun `a download that has not started is not allowed`() {
         val condition = following(MutableStateFlow(ModelDownloadState.NotStarted))
 
-        assertTrue(condition.state.value is VoiceControlRuleState.Unknown)
+        val state = condition.state.value
+        assertTrue(state is VoiceControlRuleState.Unknown)
+        assertEquals("models_not_downloaded", (state as VoiceControlRuleState.Unknown).reason)
     }
 
     @Test
@@ -50,7 +52,9 @@ class ModelsReadyConditionFollowingTest {
     fun `free space needed is not allowed`() {
         val condition = following(MutableStateFlow(ModelDownloadState.NeedsFreeSpace(1_000)))
 
-        assertTrue(condition.state.value !is VoiceControlRuleState.Allowed)
+        val state = condition.state.value
+        assertTrue(state is VoiceControlRuleState.Unknown)
+        assertEquals("models_not_downloaded", (state as VoiceControlRuleState.Unknown).reason)
     }
 
     @Test

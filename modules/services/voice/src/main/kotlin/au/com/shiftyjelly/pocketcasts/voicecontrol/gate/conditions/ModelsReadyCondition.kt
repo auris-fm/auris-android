@@ -24,13 +24,19 @@ class ModelsReadyCondition(
         mutableState.value = evaluate(isReady, failed)
     }
 
-    /** Follow a download state: `Ready` allows listening, `Failed` blocks it, anything else
-     *  (not started, downloading, waiting for free space) is not allowed. */
+    /** Follow a download state: `Ready` allows listening, `Failed` blocks it, a download in
+     *  progress is loading, and a download that is not running (not started, or waiting for free
+     *  space) is not downloaded — the settings status line tells each of them apart. */
     fun update(state: ModelDownloadState) {
-        when (state) {
-            is ModelDownloadState.Ready -> update(isReady = true)
-            is ModelDownloadState.Failed -> update(isReady = false, failed = true)
-            else -> update(isReady = false, failed = false)
+        mutableState.value = when (state) {
+            is ModelDownloadState.Ready -> VoiceControlRuleState.Allowed
+
+            is ModelDownloadState.Failed -> VoiceControlRuleState.Blocked(REASON_DOWNLOAD_FAILED)
+
+            is ModelDownloadState.Downloading -> VoiceControlRuleState.Unknown(REASON_LOADING)
+
+            is ModelDownloadState.NotStarted, is ModelDownloadState.NeedsFreeSpace ->
+                VoiceControlRuleState.Unknown(REASON_NOT_DOWNLOADED)
         }
     }
 
@@ -39,13 +45,18 @@ class ModelsReadyCondition(
     internal fun evaluate(isReady: Boolean, failed: Boolean): VoiceControlRuleState {
         return when {
             isReady -> VoiceControlRuleState.Allowed
-            failed -> VoiceControlRuleState.Blocked("model_download_failed")
-            else -> VoiceControlRuleState.Unknown("models_loading")
+            failed -> VoiceControlRuleState.Blocked(REASON_DOWNLOAD_FAILED)
+            else -> VoiceControlRuleState.Unknown(REASON_LOADING)
         }
     }
 
     companion object {
         const val ID = "models_ready"
+
+        /** Why `models_ready` is not allowed, so the status line can say which. */
+        const val REASON_LOADING = "models_loading"
+        const val REASON_DOWNLOAD_FAILED = "model_download_failed"
+        const val REASON_NOT_DOWNLOADED = "models_not_downloaded"
 
         /**
          * A condition fed by the download controller's state (voice-control-core.md: the gate

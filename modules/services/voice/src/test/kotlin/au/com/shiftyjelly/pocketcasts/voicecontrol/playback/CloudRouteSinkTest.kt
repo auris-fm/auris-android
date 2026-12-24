@@ -6247,15 +6247,20 @@ class CloudRouteSinkTest {
             // both the cancel request AND the blocked cleanup, releasing only after the gate
             // completes.
             renderer.release()
-            // The turn reports the cancellation as it propagates into the render — a positive
-            // condition, so the step cannot pass with the cancellation never arriving.
-            pumpUntil(testScheduler, "the cancellation must propagate into the render") {
-                dispatched.isCompleted
-            }
             // THE HOLD MUST STILL SURVIVE AFTER CANCELLATION (while cleanup remains blocked).
             assertTrue("the hold must survive cancellation while clear is still blocked", graceSignal.hasOutputHold(testWireId))
             // Let the blocked cleanup complete — the real output terminal.
             tts.clearCompletedGate?.complete(Unit)
+            // The cancellation must actually reach the render: a cancelled-mid-cleanup render
+            // persists reason=HoldCancelled at its output terminal, which a never-cancelled
+            // render never produces — a positive condition on the cancel path, not on dispatch
+            // (which completed long before the release).
+            val loweredId = testWireId.lowercase() // the diagnostics logger lowercases UUIDs
+            pumpUntil(testScheduler, "the render must be recorded as cancelled at its output terminal") {
+                capture.lines().any {
+                    it.contains("reason=HoldCancelled") && it.contains("request_id=$loweredId")
+                }
+            }
             // Wait for the render job to fully unwind through its NonCancellable cleanup.
             pumpUntil(testScheduler, "the render job must unwind and release the hold") {
                 !graceSignal.hasOutputHold(testWireId)
@@ -6264,8 +6269,7 @@ class CloudRouteSinkTest {
             turnScope.cancel()
             joinWireDriver(driver, wireClient)
             // Exactly-once release: count request/owner-matched persisted
-            // release events from the diagnostic log. The diagnostics logger lowercases UUIDs.
-            val loweredId = testWireId.lowercase()
+            // release events from the diagnostic log ($loweredId defined above).
             val releaseEvents = capture.lines().count { line ->
                 line.contains("event=Hold") &&
                     (line.contains("reason=HoldReleased") || line.contains("reason=HoldCancelled")) &&

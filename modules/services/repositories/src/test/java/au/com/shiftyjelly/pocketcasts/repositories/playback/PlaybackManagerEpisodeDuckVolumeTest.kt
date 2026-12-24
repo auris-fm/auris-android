@@ -163,6 +163,22 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             null,
             routedPublication.published.lastOrNull(),
         )
+
+        // Mid-play reroute: the platform announces a playback configuration change while
+        // the episode is still playing (the task-65 restoring event). Playing again:
+        kotlinx.coroutines.runBlocking { manager.onPlayerPlaying() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "a playback config change while playing must re-publish",
+            routedPublication.published.size >= 3,
+        )
+        assertEquals(
+            "the re-publish is not a clear",
+            null,
+            routedPublication.published.lastOrNull(),
+        )
     }
 
     private class RecordingRoutedOutputPublication : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication {

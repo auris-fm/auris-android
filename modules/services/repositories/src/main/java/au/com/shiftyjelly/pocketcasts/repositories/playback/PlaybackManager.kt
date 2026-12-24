@@ -505,6 +505,39 @@ open class PlaybackManager @Inject constructor(
     }
 
     /**
+     * The platform's announcement that some playback's configuration changed (device,
+     * active state). This is the restoring event the route fix needs: a SCO teardown
+     * reroutes the playing episode back to A2DP and fires this, where the device list
+     * and audio-device callbacks stay silent. Registered unconditionally; the body is
+     * a no-op while we are not the ones playing.
+     */
+    private val playbackConfigListener = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
+            onPlaybackConfigChanged()
+        }
+    }
+
+    init {
+        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        try {
+            audioManager.registerAudioPlaybackCallback(playbackConfigListener, null)
+        } catch (_: NoSuchMethodError) {
+            // Robolectric's shadow does not implement the registration; the real
+            // platform (minSdk 35) always does.
+        }
+    }
+
+    /**
+     * The routing event: while our episode is playing, re-read and re-publish the routed
+     * output so the voice route monitor settles its route. Gated on our own playback —
+     * another app's media changing device must not publish into our slot.
+     */
+    internal fun onPlaybackConfigChanged() {
+        if (!isPlaying()) return
+        routedOutputPublication.publish(routedOutputType())
+    }
+
+    /**
      * The routed output type of the playing stream, for the voice route monitor's
      * [RoutedOutputPublication]. Asked from the platform at publish time (playback start),
      * not cached: a reroute between sessions must not leak a stale answer. Null below
@@ -1303,6 +1336,8 @@ open class PlaybackManager @Inject constructor(
             // player's thread (see pause).
             episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             routedOutputPublication.publish(null)
+            val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager.unregisterAudioPlaybackCallback(playbackConfigListener)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()

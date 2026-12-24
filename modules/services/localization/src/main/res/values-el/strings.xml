@@ -2664,7 +2664,7 @@ Language: el_GR
     <string name="onboarding_setup_wake_body">Μόνο το όνομα. Προσέξτε το κύμα όταν το Auris σας ακούσει.</string>
     <string name="onboarding_setup_listening">Ακούει…</string>
     <string name="onboarding_setup_heard_you">Σας άκουσα.</string>
-    <string name="onboarding_setup_heard_confirmation">Η φωνή λειτουργεί. Συνέχεια για να ολοκληρώσεις τη ρύθμιση.</string>
+    <string name="onboarding_setup_heard_confirmation">Το μικρόφωνο και η λέξη αφύπνισης λειτουργούν.</string>
     <string name="onboarding_setup_wake_hint">Τίποτα ακόμη; Φέρτε το μικρόφωνο πιο κοντά και δοκιμάστε ξανά.</string>
     <string name="onboarding_setup_say_pause">Πείτε «Auris, παύση»</string>
     <string name="onboarding_setup_say_play">Πείτε «Auris, αναπαραγωγή»</string>

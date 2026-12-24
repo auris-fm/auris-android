@@ -2690,7 +2690,7 @@ Language: fr
     <string name="onboarding_setup_wake_body">Juste le nom. Guettez l\'onde quand Auris vous entend.</string>
     <string name="onboarding_setup_listening">À l\'écoute…</string>
     <string name="onboarding_setup_heard_you">Je vous ai entendu.</string>
-    <string name="onboarding_setup_heard_confirmation">La voix fonctionne. Continuez pour terminer la configuration.</string>
+    <string name="onboarding_setup_heard_confirmation">Le micro et le mot de réveil fonctionnent.</string>
     <string name="onboarding_setup_wake_hint">Rien encore ? Rapprochez le micro et réessayez.</string>
     <string name="onboarding_setup_say_pause">Dites « Auris, pause »</string>
     <string name="onboarding_setup_say_play">Dites « Auris, lecture »</string>

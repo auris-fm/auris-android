@@ -2691,7 +2691,7 @@ Language: nl
     <string name="onboarding_setup_wake_body">Alleen de naam. Let op de golf wanneer Auris je hoort.</string>
     <string name="onboarding_setup_listening">Luistert…</string>
     <string name="onboarding_setup_heard_you">Ik heb je gehoord.</string>
-    <string name="onboarding_setup_heard_confirmation">Spraak werkt. Ga verder om de installatie af te ronden.</string>
+    <string name="onboarding_setup_heard_confirmation">Je microfoon en wakeword werken.</string>
     <string name="onboarding_setup_wake_hint">Nog niets? Houd de microfoon dichterbij en probeer het opnieuw.</string>
     <string name="onboarding_setup_say_pause">Zeg “Auris, pauzeer”</string>
     <string name="onboarding_setup_say_play">Zeg “Auris, afspelen”</string>

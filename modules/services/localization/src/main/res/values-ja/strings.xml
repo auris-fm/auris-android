@@ -2650,7 +2650,7 @@ Language: ja_JP
     <string name="onboarding_setup_wake_body">名前だけで大丈夫。Auris が聞き取ると波が表示されます。</string>
     <string name="onboarding_setup_listening">聞き取り中…</string>
     <string name="onboarding_setup_heard_you">聞こえました。</string>
-    <string name="onboarding_setup_heard_confirmation">音声が動作しています。続行して設定を完了しましょう。</string>
+    <string name="onboarding_setup_heard_confirmation">マイクとウェイクワードが機能しました。</string>
     <string name="onboarding_setup_wake_hint">まだ反応がありませんか？マイクに近づいてもう一度試してください。</string>
     <string name="onboarding_setup_say_pause">「Auris、一時停止」と言う</string>
     <string name="onboarding_setup_say_play">「Auris、再生」と言う</string>

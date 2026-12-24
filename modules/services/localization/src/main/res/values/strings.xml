@@ -3135,7 +3135,7 @@
     <string name="onboarding_setup_wake_body">Just the name. Watch for the wave when Auris hears you.</string>
     <string name="onboarding_setup_listening">Listening…</string>
     <string name="onboarding_setup_heard_you">I heard you.</string>
-    <string name="onboarding_setup_heard_confirmation">Voice is working. Continue to finish setup.</string>
+    <string name="onboarding_setup_heard_confirmation">Your microphone and wake word work.</string>
     <string name="onboarding_setup_wake_hint">Nothing yet? Move the microphone closer and try again.</string>
     <string name="onboarding_setup_say_pause">Say “Auris, pause”</string>
     <string name="onboarding_setup_say_play">Say “Auris, play”</string>

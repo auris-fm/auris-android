@@ -2692,7 +2692,7 @@ Language: sv_SE
     <string name="onboarding_setup_wake_body">Bara namnet. Håll utkik efter vågen när Auris hör dig.</string>
     <string name="onboarding_setup_listening">Lyssnar…</string>
     <string name="onboarding_setup_heard_you">Jag hörde dig.</string>
-    <string name="onboarding_setup_heard_confirmation">Rösten fungerar. Fortsätt för att slutföre konfigurationen.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofonen och aktiveringsordet fungerar.</string>
     <string name="onboarding_setup_wake_hint">Inget än? Flytta mikrofonen närmare och försök igen.</string>
     <string name="onboarding_setup_say_pause">Säg ”Auris, pausa”</string>
     <string name="onboarding_setup_say_play">Säg ”Auris, spela upp”</string>

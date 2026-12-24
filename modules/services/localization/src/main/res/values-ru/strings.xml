@@ -2734,7 +2734,7 @@ Language: ru
     <string name="onboarding_setup_wake_body">Только имя. Следите за волной, когда Auris вас услышит.</string>
     <string name="onboarding_setup_listening">Слушаю…</string>
     <string name="onboarding_setup_heard_you">Я вас услышал.</string>
-    <string name="onboarding_setup_heard_confirmation">Голос работает. Продолжите, чтобы завершить настройку.</string>
+    <string name="onboarding_setup_heard_confirmation">Микрофон и ключевое слово работают.</string>
     <string name="onboarding_setup_wake_hint">Пока ничего? Поднесите микрофон ближе и попробуйте снова.</string>
     <string name="onboarding_setup_say_pause">Скажите «Auris, пауза»</string>
     <string name="onboarding_setup_say_play">Скажите «Auris, играть»</string>

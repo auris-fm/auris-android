@@ -2692,7 +2692,7 @@ Language: de
     <string name="onboarding_setup_wake_body">Nur der Name. Achte auf die Welle, wenn Auris dich hört.</string>
     <string name="onboarding_setup_listening">Hört zu…</string>
     <string name="onboarding_setup_heard_you">Ich habe dich gehört.</string>
-    <string name="onboarding_setup_heard_confirmation">Sprachsteuerung funktioniert. Fahre fort, um die Einrichtung abzuschließen.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofon und Schlüsselwort funktionieren.</string>
     <string name="onboarding_setup_wake_hint">Noch nichts? Bring das Mikrofon näher und versuche es noch einmal.</string>
     <string name="onboarding_setup_say_pause">Sag „Auris, Pause“</string>
     <string name="onboarding_setup_say_play">Sag „Auris, abspielen“</string>

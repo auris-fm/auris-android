@@ -2648,7 +2648,7 @@ Language: zh_TW
     <string name="onboarding_setup_wake_body">只要說名字就好。Auris 聽到時會顯示聲波。</string>
     <string name="onboarding_setup_listening">正在聆聽…</string>
     <string name="onboarding_setup_heard_you">我聽到了。</string>
-    <string name="onboarding_setup_heard_confirmation">語音功能正常。繼續以完成設定。</string>
+    <string name="onboarding_setup_heard_confirmation">麥克風和喚醒詞都能用了。</string>
     <string name="onboarding_setup_wake_hint">還沒有反應？把麥克風靠近一點再試一次。</string>
     <string name="onboarding_setup_say_pause">說「Auris，暫停」</string>
     <string name="onboarding_setup_say_play">說「Auris，播放」</string>

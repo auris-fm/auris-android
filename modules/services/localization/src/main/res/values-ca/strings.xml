@@ -2692,7 +2692,7 @@ Language: ca
     <string name="onboarding_setup_wake_body">Només el nom. Fixa\'t en l\'ona quan l\'Auris et senti.</string>
     <string name="onboarding_setup_listening">Escoltant…</string>
     <string name="onboarding_setup_heard_you">T\'he sentit.</string>
-    <string name="onboarding_setup_heard_confirmation">La veu funciona. Continua per acabar la configuració.</string>
+    <string name="onboarding_setup_heard_confirmation">El micròfon i la paraula d\'activació funcionen.</string>
     <string name="onboarding_setup_wake_hint">Encara res? Acosta el micròfon i torna-ho a provar.</string>
     <string name="onboarding_setup_say_pause">Digues «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Digues «Auris, reprodueix»</string>

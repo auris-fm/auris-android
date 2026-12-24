@@ -2692,7 +2692,7 @@ Language: es
     <string name="onboarding_setup_wake_body">Solo el nombre. Fíjate en la onda cuando Auris te oiga.</string>
     <string name="onboarding_setup_listening">Escuchando…</string>
     <string name="onboarding_setup_heard_you">Te he oído.</string>
-    <string name="onboarding_setup_heard_confirmation">La voz funciona. Continúa para terminar la configuración.</string>
+    <string name="onboarding_setup_heard_confirmation">El micrófono y la palabra de activación funcionan.</string>
     <string name="onboarding_setup_wake_hint">¿Nada todavía? Acerca el micrófono e inténtalo de nuevo.</string>
     <string name="onboarding_setup_say_pause">Di «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Di «Auris, reproducir»</string>

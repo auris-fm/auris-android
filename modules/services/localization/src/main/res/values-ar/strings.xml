@@ -2828,7 +2828,7 @@ Language: ar
     <string name="onboarding_setup_wake_body">الاسم فقط. انتبه للموجة عندما يسمعك Auris.</string>
     <string name="onboarding_setup_listening">جارٍ الاستماع…</string>
     <string name="onboarding_setup_heard_you">سمعتك.</string>
-    <string name="onboarding_setup_heard_confirmation">الصوت يعمل. تابع لإكمال الإعداد.</string>
+    <string name="onboarding_setup_heard_confirmation">يعمل الميكروفون وكلمة التنشيط.</string>
     <string name="onboarding_setup_wake_hint">لم يحدث شيء بعد؟ قرّب الميكروفون وحاول مرة أخرى.</string>
     <string name="onboarding_setup_say_pause">قل «Auris، إيقاف مؤقت»</string>
     <string name="onboarding_setup_say_play">قل «Auris، تشغيل»</string>

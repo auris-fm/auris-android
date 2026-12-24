@@ -1401,7 +1401,7 @@ Language: nb_NO
     <string name="onboarding_setup_wake_body">Bare navnet. Se etter bølgen når Auris hører deg.</string>
     <string name="onboarding_setup_listening">Lytter…</string>
     <string name="onboarding_setup_heard_you">Jeg hørte deg.</string>
-    <string name="onboarding_setup_heard_confirmation">Talen fungerer. Fortsett for å fullføre oppsettet.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofonen og vekkeordet fungerer.</string>
     <string name="onboarding_setup_wake_hint">Ingenting ennå? Flytt mikrofonen nærmere og prøv igjen.</string>
     <string name="onboarding_setup_say_pause">Si «Auris, pause»</string>
     <string name="onboarding_setup_say_play">Si «Auris, spill av»</string>

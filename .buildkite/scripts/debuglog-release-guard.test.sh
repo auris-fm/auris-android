@@ -16,8 +16,9 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 # A fake AAB whose dex carries the route string — what compiling the sink into
 # main would produce. The dex lives at the nested path the bundle actually
-# uses (`base/dex/`); the flat layout the old fixture used is exactly what let
-# a top-level unzip pattern "pass" without reading any dex bytes.
+# uses (`base/dex/`). A top-level unzip pattern is what let the old flat-only
+# fixture "pass" without reading any dex bytes; test 6 keeps the flat layout
+# covered so neither layout can regress the pattern again.
 make_aab() { # <path> <with-route: yes|no> [no-dex]
   local dir="$1/aab-root"
   mkdir -p "$dir/base/dex"
@@ -61,5 +62,18 @@ case "$OUT" in
   *"no dex file extracted"*) : ;;
   *) fail "the dex-less failure did not name its cause (got: $OUT)" ;;
 esac
+
+# 6. A contaminated FLAT dex (classes.dex at the bundle's top level, the
+# pre-nesting layout) must also FAIL — the guard proves both layouts.
+make_flat_aab() { # <path>
+  local dir="$1/aab-root"
+  mkdir -p "$dir"
+  printf 'Lpackage/au/com/shiftyjelly/pocketcasts/debuglog/HttpDebugLogTransport;\0/api/v1/debug/logs\0' > "$dir/classes.dex"
+  (cd "$dir" && zip -q -r "$1/fake.aab" classes.dex)
+}
+make_flat_aab "$WORK/contaminated-flat"
+if bash "$GUARD" "$WORK/contaminated-flat/fake.aab" >/dev/null 2>&1; then
+  fail "the guard passed an artifact whose flat top-level classes.dex carries the route path"
+fi
 
 echo "debuglog-release-guard controls passed"

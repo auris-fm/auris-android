@@ -2650,7 +2650,7 @@ Language: ko_KR
     <string name="onboarding_setup_wake_body">이름만 말하면 됩니다. Auris가 듣고 있으면 파동이 나타납니다.</string>
     <string name="onboarding_setup_listening">듣는 중…</string>
     <string name="onboarding_setup_heard_you">당신의 말을 들었습니다.</string>
-    <string name="onboarding_setup_heard_confirmation">마이크와 웨이크 워드가 작동합니다.</string>
+    <string name="onboarding_setup_heard_confirmation">마이크와 호출어가 작동합니다.</string>
     <string name="onboarding_setup_wake_hint">아직 반응이 없나요? 마이크에 가까이 대고 다시 시도해 보세요.</string>
     <string name="onboarding_setup_say_pause">“Auris, 일시 정지”라고 말하세요</string>
     <string name="onboarding_setup_say_play">“Auris, 재생”이라고 말하세요</string>

@@ -189,7 +189,13 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // (connected AirPods stay BluetoothA2dpOnly -> Exposed after acquisition selects them, and the
         // listening mode can never leave Off).
         mutableAvailability.value = readAvailability()
-        gracePeriodSignal.onAudioRouteChanged(source)
+        // A playback observation (playback start, pause, a config change) is not an audio
+        // route change: the device did not change. Closing grace here would let a spoken
+        // "pause" executing inside its own 30-second window end that window and mark it
+        // privacy-closed, refusing follow-up commands until a fresh wake word.
+        if (source != Source.PlaybackObservation) {
+            gracePeriodSignal.onAudioRouteChanged(source)
+        }
     }
 
     /**

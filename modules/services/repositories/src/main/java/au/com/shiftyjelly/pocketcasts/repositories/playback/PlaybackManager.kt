@@ -1313,7 +1313,6 @@ open class PlaybackManager @Inject constructor(
             // player's thread (see pause).
             episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
             routedOutputPublication.ifPresent { it.publish(null) }
-            playbackConfigRegistrar.unregister(playbackConfigListener)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()

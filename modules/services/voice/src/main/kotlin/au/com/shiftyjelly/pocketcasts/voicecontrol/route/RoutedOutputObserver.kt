@@ -100,6 +100,7 @@ class RoutedOutputObserver @Inject constructor() {
 
     /** Withdraws the claim only if it is still the current one and still live. */
     private fun releaseClaim(claim: ObservedRoute) {
+        var notify = false
         publishLock.lock()
         try {
             if (claim.token != holders.get()) return
@@ -107,12 +108,12 @@ class RoutedOutputObserver @Inject constructor() {
             // release() cannot decrement twice, while a later session re-takes the same claim.
             if (!claim.active.compareAndSet(true, false)) return
             claimHolders.decrementAndGet()
-            val hadValue = type != null
+            notify = type != null
             type = null
-            if (hadValue) notifyChanged()
         } finally {
             publishLock.unlock()
         }
+        if (notify) notifyChanged()
     }
 
     inner class ObservedRoute internal constructor(private val mine: Int) {
@@ -139,17 +140,23 @@ class RoutedOutputObserver @Inject constructor() {
             // cannot land between the check and the write. Checking then writing separately leaves a
             // window in which a release clears `type` and the write then resurrects it -- a route
             // outliving its claim, reached by a race rather than by a missing call.
+            var changed = false
             publishLock.lock()
             try {
                 if (!active.get()) return
                 if (token != holders.get()) return
-                val changed = type != routedType
+                changed = type != routedType
                 type = routedType
-                if (changed) notifyChanged()
             } finally {
                 publishLock.unlock()
             }
+            // Outside the lock: the monitor's synchronous route read (AudioManager IPC, the
+            // grace close) must not run while the lock blocks every claim, publish and clear.
+            if (changed) notifyChanged()
         }
+
+        /** Whether this claim still owns the slot (no later [observe] has superseded it). */
+        internal fun isStillCurrent(): Boolean = active.get() && token == holders.get()
 
         /** Stops publishing. Only effective while this stream is still the current one. */
         fun clear() = releaseClaim(this)

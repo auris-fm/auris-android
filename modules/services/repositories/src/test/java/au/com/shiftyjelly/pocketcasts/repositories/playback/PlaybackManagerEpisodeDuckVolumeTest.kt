@@ -137,6 +137,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     private val routedPublication = RecordingRoutedOutputPublication()
+    private val registrar = RecordingRegistrar()
 
     @Test
     fun `playing publishes the routed output and pausing clears it`() {
@@ -295,7 +296,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
             routedOutputPublication = java.util.Optional.of(routedPublication),
-            playbackConfigRegistrar = RecordingRegistrar(),
+            playbackConfigRegistrar = registrar,
             routedOutputQuery = object : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputQuery {
                 override fun routedOutputType(): Int? = 0
             },

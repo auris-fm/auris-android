@@ -263,6 +263,38 @@ class AndroidAudioRouteMonitorTest {
     // restate main's classification rules; main's own tests above are the authority for those.
 
     @Test
+    fun `a playback observation refresh does not close the conversation grace window`() {
+        // A spoken "pause" clears the publication inside its own 30-second grace window;
+        // the re-read must update the route without marking the window privacy-closed.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        signal.onWakeWordDetected()
+        assertTrue("the wake must open the window", signal.isActive.value)
+        val closuresBefore = signal.privacyClosureCount()
+
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+
+        assertEquals(
+            "playback route reports must not close the grace window",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open across a playback observation", signal.isActive.value)
+        assertEquals(
+            "but the route itself must still re-read",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
+        )
+    }
+
+    @Test
     fun `a live stream's routed output outranks enumeration`() {
         val signal = GracePeriodSignal()
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()

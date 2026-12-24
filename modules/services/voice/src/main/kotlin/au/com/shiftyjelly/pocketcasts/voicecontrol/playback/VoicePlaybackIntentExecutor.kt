@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
@@ -442,12 +443,14 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
             // pause") ACTUALLY RUNS (spec onboarding.md): report after the sink
             // returns, not on recognition — a pause that fails or throws must
             // not confirm the try.
-            guidedTryObserver.arm(GuidedTryStateMachine.Command.Pause)
-            // Arm BEFORE the call: the player posts its paused state
-            // synchronously inside it, and only state inside the window
-            // confirms the line (the iOS review's ordering lesson).
+            // Snapshot BEFORE the call; after it returns, wait bounded for the
+            // player's CURRENT state to be paused. A state the player applied
+            // inside the call counts, and so does a later emission — Android
+            // posts playback state asynchronously, so a caught event would be
+            // a thread race (the iOS review's ordering lesson, Android form).
+            val snapshot = playbackManager.playbackStateFlow.first()
             val response = playbackSink.pause()
-            guidedTryObserver.disarm()
+            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.Pause, snapshot, playbackManager.playbackStateFlow)
             response.also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
         }
 
@@ -455,9 +458,9 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // the sink returning proves the manager was asked, the same standard
         // the pause line uses.
         VoiceIntent.Playback.Resume -> {
-            guidedTryObserver.arm(GuidedTryStateMachine.Command.Play)
+            val snapshot = playbackManager.playbackStateFlow.first()
             val response = playbackSink.resume().asLocalResponse()
-            guidedTryObserver.disarm()
+            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.Play, snapshot, playbackManager.playbackStateFlow)
             onOutcome?.invoke(VoiceActionOutcome.Dispatched)
             response
         }
@@ -477,9 +480,9 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                             // interval — the sheet's 30-second line when that
                             // interval is 30 seconds, which the position check
                             // decides by the actual movement.
-                            guidedTryObserver.arm(GuidedTryStateMachine.Command.SkipAhead)
+                            val snapshot = playbackManager.playbackStateFlow.first()
                             val response = playbackSink.skipForward(null).asLocalResponse()
-                            guidedTryObserver.disarm()
+                            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.SkipAhead, snapshot, playbackManager.playbackStateFlow)
                             response
                         }
                     }
@@ -491,13 +494,16 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                 in Int.MIN_VALUE..-1 -> playbackSink.skipBackward(abs(delta)).asLocalResponse()
 
                 else -> {
-                    // The sheet's third line: only the 30-second jump (stated
-                    // or as the sink's configured interval) matches it; other
-                    // amounts are the listener's own business.
-                    if (delta == 30) guidedTryObserver.arm(GuidedTryStateMachine.Command.SkipAhead)
-                    val response = playbackSink.skipForward(delta).asLocalResponse()
-                    guidedTryObserver.disarm()
-                    response
+                    // The sheet's third line: only a stated 30-second jump
+                    // matches it; other amounts are the listener's own business.
+                    if (delta == 30) {
+                        val snapshot = playbackManager.playbackStateFlow.first()
+                        val response = playbackSink.skipForward(delta).asLocalResponse()
+                        guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.SkipAhead, snapshot, playbackManager.playbackStateFlow)
+                        response
+                    } else {
+                        playbackSink.skipForward(delta).asLocalResponse()
+                    }
                 }
             }
         }

@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.take
@@ -37,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.timeout
@@ -825,7 +827,14 @@ internal class CloudRouteSinkBargeInTest {
             playbackQuerySink = mock(),
             statsQuerySink = mock(),
             gracePeriodSignal = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal>(),
-            playbackManager = mock(),
+            playbackManager = mock {
+                on { playbackStateFlow } doReturn MutableStateFlow(
+                    au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                        state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+                        positionMs = 10_000,
+                    ),
+                )
+            },
             playbackContextMonitor = mock(),
         )
         assertEquals(VoiceResponse.Silent, executor.execute(VoiceIntent.Playback.Pause))

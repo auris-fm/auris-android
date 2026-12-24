@@ -33,7 +33,6 @@ class GuidedTryStartup @Inject constructor(
     private val foregroundStateMonitor: ForegroundStateMonitor,
     private val voiceLanguageSupport: VoiceLanguageSupport,
     private val guidedTryObserver: GuidedTryObserver,
-    private val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager,
     private val settings: Settings,
     @ApplicationContext private val context: Context,
 ) {
@@ -41,13 +40,6 @@ class GuidedTryStartup @Inject constructor(
 
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {
-        // Player-state facts for the sheet's arm windows: only state arriving
-        // while a command's sink call is in flight can confirm a line.
-        scope.launch {
-            playbackManager.playbackStateFlow.collect { state ->
-                guidedTryObserver.onPlaybackState(isPlaying = state.isPlaying, positionMs = state.positionMs)
-            }
-        }
         scope.launch {
             // The CONTROLLER's state: verified Ready, which includes the
             // translation model the service warms after the per-file manager

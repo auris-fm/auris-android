@@ -1,15 +1,16 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
-import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStateMachine
+import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -21,7 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.mockito.Mockito
+import org.mockito.kotlin.doReturn
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class VoicePlaybackIntentExecutorTest {
 
     @get:Rule
@@ -38,17 +41,28 @@ class VoicePlaybackIntentExecutorTest {
         assertEquals(listOf("pause"), sinks.fakePlayback.calls)
     }
 
+    private val pausedState = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED, positionMs = 10_000)
+    private val playingState = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING, positionMs = 10_000)
+    private fun pausedAt(pos: Int) = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED, positionMs = pos)
+    private fun playingAt(pos: Int) = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING, positionMs = pos)
+
     @Test
-    fun `an executed pause whose player state arrives inside the call confirms the pause line`() = runTest {
+    fun `a pause whose player state lands AFTER the sink returns still confirms the pause line`() = runTest {
         val sinks = FakeSinks()
-        val guidedTry = GuidedTryObserver()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)
         val commands = mutableListOf<GuidedTryStateMachine.Command>()
         backgroundScope.launch { guidedTry.events.collect { commands += it } }
         testScheduler.runCurrent() // let the subscription land before the emission
 
-        // The player posts isPlaying=false synchronously inside pause().
-        sinks.fakePlayback.onCall = { if (it == "pause") guidedTry.onPlaybackState(isPlaying = false, positionMs = 1_000) }
+        // Production order: the player applies the paused state asynchronously
+        // after the sink call returned — the arm-window form raced on this.
+        sinks.fakePlayback.onCall = {
+            if (it == "pause") {
+                // Queued, so it applies only after the sink call returned.
+                backgroundScope.launch { sinks.playbackState.value = pausedState }
+            }
+        }
 
         executor.execute(VoiceIntent.Playback.Pause)
         testScheduler.runCurrent()
@@ -57,31 +71,50 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `state arriving after the sink returned confirms nothing`() = runTest {
+    fun `a state the player already applied inside the call confirms the pause line`() = runTest {
         val sinks = FakeSinks()
-        val guidedTry = GuidedTryObserver()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)
         val commands = mutableListOf<GuidedTryStateMachine.Command>()
         backgroundScope.launch { guidedTry.events.collect { commands += it } }
         testScheduler.runCurrent()
 
-        // The window is already closed when this state arrives (a tap, an
-        // audio-focus pause): it ticks nothing.
-        guidedTry.onPlaybackState(isPlaying = false, positionMs = 1_000)
-        testScheduler.runCurrent()
-        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+        // The player applies the state synchronously inside the sink call.
+        sinks.fakePlayback.onCall = {
+            if (it == "pause") {
+                sinks.playbackState.value = pausedState
+            }
+        }
 
-        // And a voice pause whose player state never arrives inside the call
-        // confirms nothing either.
         executor.execute(VoiceIntent.Playback.Pause)
         testScheduler.runCurrent()
+
+        assertEquals(listOf(GuidedTryStateMachine.Command.Pause), commands)
+    }
+
+    @Test
+    fun `a pause on an already-paused player confirms nothing and leaves nothing armed`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // No transition exists: the player was already paused and stays there.
+        sinks.playbackState.value = pausedState
+
+        executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.advanceTimeBy(GuidedTryObserver.CONFIRM_TIMEOUT_MS)
+        testScheduler.runCurrent()
+
         assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
     }
 
     @Test
     fun `a failed pause does not confirm the pause line`() = runTest {
         val sinks = FakeSinks()
-        val guidedTry = GuidedTryObserver()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)
         val commands = mutableListOf<GuidedTryStateMachine.Command>()
         backgroundScope.launch { guidedTry.events.collect { commands += it } }
@@ -99,34 +132,59 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `a resume and a 30-second skip confirm their lines when the state arrives inside the calls`() = runTest {
+    fun `a tap or a seek with no voice command ticks nothing`() = runTest {
         val sinks = FakeSinks()
-        val guidedTry = GuidedTryObserver()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)
         val commands = mutableListOf<GuidedTryStateMachine.Command>()
         backgroundScope.launch { guidedTry.events.collect { commands += it } }
         testScheduler.runCurrent()
 
-        // The player posts the resumed state inside resume(), and the moved
-        // position inside skipForward() — synchronously, before the window closes.
+        // Player state changes with no command running: nothing waits for it,
+        // so nothing confirms. Only the executor's own command path confirms.
+        sinks.playbackState.value = pausedAt(40_000)
+        testScheduler.runCurrent()
+
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+    }
+
+    @Test
+    fun `a resume confirms the play line and a stated 30-second skip confirms the skip line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // The player starts paused (a resume needs the paused->playing
+        // transition), then applies each effect asynchronously after the call.
+        sinks.playbackState.value = pausedState
         var position = 10_000
         sinks.fakePlayback.onCall = { call ->
-            when (call) {
-                "resume" -> guidedTry.onPlaybackState(isPlaying = true, positionMs = position)
-                "skipForward" -> {
-                    position += 30_000
-                    guidedTry.onPlaybackState(isPlaying = true, positionMs = position)
+            // Queued, so each state applies only after its sink call returned.
+            backgroundScope.launch {
+                when (call) {
+                    "resume" -> sinks.playbackState.value = playingAt(position)
+
+                    "skipForward" -> {
+                        position += 30_000
+                        sinks.playbackState.value = playingAt(position)
+                    }
                 }
             }
         }
 
         executor.execute(VoiceIntent.Playback.Resume)
+        testScheduler.runCurrent()
         executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 30, direction = "forward"))
+        testScheduler.runCurrent()
         executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 15, direction = "forward"))
+        testScheduler.advanceTimeBy(GuidedTryObserver.CONFIRM_TIMEOUT_MS)
         testScheduler.runCurrent()
 
-        // The 15-second jump moves too little to be the sheet's line, and the
-        // executor never arms for it anyway.
+        // The 15-second jump is not armed (only a stated 30-second jump is the
+        // sheet's line).
         assertEquals(
             listOf(GuidedTryStateMachine.Command.Play, GuidedTryStateMachine.Command.SkipAhead),
             commands,
@@ -1520,7 +1578,15 @@ class VoicePlaybackIntentExecutorTest {
         val playbackQuery = FakePlaybackQuerySink()
         val statsQuery = FakeStatsQuerySink()
 
-        val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager = org.mockito.kotlin.mock()
+        val playbackState = MutableStateFlow(
+            au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+                positionMs = 10_000,
+            ),
+        )
+        val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager = org.mockito.kotlin.mock {
+            on { playbackStateFlow } doReturn playbackState
+        }
 
         val playbackContextMonitor: PlaybackContextMonitor = org.mockito.kotlin.mock()
 

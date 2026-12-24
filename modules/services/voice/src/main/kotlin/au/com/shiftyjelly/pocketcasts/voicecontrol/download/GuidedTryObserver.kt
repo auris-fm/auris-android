@@ -1,74 +1,109 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The guided first try's sheet listens for its three commands through the
  * normal voice pipeline (spec onboarding.md, guided first try): a line is
- * ticked only when a recognized voice command for it runs AND the player's
+ * ticked only when a recognized voice command for it ran AND the player's
  * real state confirms it.
  *
- * The confirmation window is the command's sink call itself: the intent
- * executor [arms][arm] just before it applies the command and [disarms][disarm]
- * after the call returns. Only player state that arrives INSIDE that window
- * can confirm a line — learned from the iOS review: the player posts its
- * pause/seek state synchronously inside the call, so a post-call arm would
- * never see it, and a tap, a disconnect or an audio-focus pause (state
- * arriving outside the window) ticks nothing.
+ * The confirmation is a state READ, not a caught event: the intent executor
+ * snapshots the player state before the command's sink call, and after the
+ * call returns waits a bounded time until the player's CURRENT state matches
+ * the command — so a state the player already applied inside the call counts,
+ * and so do later emissions. Android posts playback state asynchronously, so
+ * an event caught in a window would be a thread race; a read of what the
+ * player actually shows is not. Only the executor's own command path waits,
+ * so a tap, a disconnect or an audio-focus pause (no command ran) ticks
+ * nothing.
  */
 @Singleton
 class GuidedTryObserver @Inject constructor() {
+
+    // The confirmation waits bounded for the player's state; that wait runs
+    // off the executor's path so a command's response is never held for it.
+    // Tests point this at a scope on their own scheduler. (Dagger cannot take
+    // a defaulted constructor parameter here, so the scope is settable.)
+    internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val flow = MutableSharedFlow<GuidedTryStateMachine.Command>(extraBufferCapacity = 8)
 
     /** Hot stream of confirmed commands, in the order they confirmed. */
     val events: SharedFlow<GuidedTryStateMachine.Command> = flow
 
-    @Volatile
-    private var armed: GuidedTryStateMachine.Command? = null
+    /** Confirms [command] only when the player's state satisfies it: reads the
+     *  pre-call snapshot [first] and then, bounded by [timeoutMs], the stream
+     *  [emissions]. Returns without emitting when no confirming state arrives
+     *  in time — e.g. a pause on an already-paused player, where no transition
+     *  exists. The sheet's reducer enforces the line order. */
+    suspend fun confirm(
+        command: GuidedTryStateMachine.Command,
+        first: PlaybackState,
+        emissions: Flow<PlaybackState>,
+        timeoutMs: Long = CONFIRM_TIMEOUT_MS,
+    ): Boolean {
+        // A pause (play) line confirms only a playing->paused (paused->playing)
+        // TRANSITION: a pause on an already-paused player (e.g. the voice
+        // turn's own hold) never transitioned, so nothing the listener said
+        // happened and the line stays unticked. The skip line only measures
+        // the movement itself.
+        val precondition = when (command) {
+            GuidedTryStateMachine.Command.Pause -> first.isPlaying
+            GuidedTryStateMachine.Command.Play -> !first.isPlaying
+            GuidedTryStateMachine.Command.SkipAhead -> true
+        }
+        if (!precondition) return false
+        val isMet = when (command) {
+            GuidedTryStateMachine.Command.Pause -> { state: PlaybackState -> !state.isPlaying }
 
-    /** The player position last seen, updated by every forwarded state. */
-    @Volatile
-    private var lastPositionMs: Int = 0
-
-    /** The position when the arm happened: the skip line measures its
-     *  30-second jump from here. */
-    @Volatile
-    private var lastPositionMsBeforeArm: Int = 0
-
-    /** The intent executor calls this just before the command's sink call. */
-    fun arm(command: GuidedTryStateMachine.Command) {
-        lastPositionMsBeforeArm = lastPositionMs
-        armed = command
-    }
-
-    /** The intent executor calls this after the command's sink call returned;
-     *  from here on, player state confirms nothing. */
-    fun disarm() {
-        armed = null
-    }
-
-    /** Player-state facts, forwarded live from the playback state stream. */
-    fun onPlaybackState(isPlaying: Boolean, positionMs: Int) {
-        lastPositionMs = positionMs
-        val command = armed ?: return
-        val confirmed = when (command) {
-            GuidedTryStateMachine.Command.Pause -> !isPlaying
-
-            GuidedTryStateMachine.Command.Play -> isPlaying
+            GuidedTryStateMachine.Command.Play -> { state: PlaybackState -> state.isPlaying }
 
             // The line says "skip ahead 30 seconds": the position must actually
-            // have moved by about that much, not merely by any amount. The
-            // player's own rounding across the jump is tolerated.
-            GuidedTryStateMachine.Command.SkipAhead -> positionMs - lastPositionMsBeforeArm >= 25_000
+            // have moved by about that much from the pre-call snapshot, not
+            // merely by any amount. The player's own rounding across the jump
+            // is tolerated.
+            GuidedTryStateMachine.Command.SkipAhead -> { state: PlaybackState ->
+                state.positionMs - first.positionMs >= 25_000
+            }
         }
-        if (confirmed) {
-            // One confirmation per window; the executor's disarm closes it too.
-            armed = null
-            flow.tryEmit(command)
-        }
+        val confirmed = withTimeoutOrNull(timeoutMs) {
+            if (isMet(first)) {
+                true
+            } else {
+                emissions.first { isMet(it) }
+                true
+            }
+        } ?: false
+        if (confirmed) flow.emit(command)
+        return confirmed
+    }
+
+    /** Fire-and-forget form: the intent executor confirms after a command's
+     *  sink call without holding the response for the wait. */
+    fun confirmAsync(
+        command: GuidedTryStateMachine.Command,
+        first: PlaybackState,
+        emissions: Flow<PlaybackState>,
+    ) {
+        scope.launch { confirm(command, first, emissions) }
+    }
+
+    companion object {
+        /** Android applies playback state asynchronously; two seconds bounds
+         *  the wait without making the listener wait on a hung sink. */
+        const val CONFIRM_TIMEOUT_MS = 2_000L
     }
 }

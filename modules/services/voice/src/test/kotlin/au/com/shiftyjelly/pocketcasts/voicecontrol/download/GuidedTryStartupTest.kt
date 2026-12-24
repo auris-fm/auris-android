@@ -69,20 +69,11 @@ class GuidedTryStartupTest {
         notifications.cancelAll()
     }
 
-    private val playbackState = MutableStateFlow(
-        au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(),
-    )
-    private val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager =
-        org.mockito.kotlin.mock {
-            on { playbackStateFlow }.doReturn(playbackState as kotlinx.coroutines.flow.Flow<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState>)
-        }
-
     private fun startup() = GuidedTryStartup(
         modelDownloadController = controller,
         foregroundStateMonitor = foregroundMonitor,
         voiceLanguageSupport = languageSupport,
         guidedTryObserver = GuidedTryObserver(),
-        playbackManager = playbackManager,
         settings = settings,
         context = context,
     )
@@ -195,14 +186,17 @@ class GuidedTryStartupTest {
         assertEquals(expected, notifications.activeNotifications.size)
     }
 
-    private class FakeBoolSetting(private val initial: Boolean) : UserSetting<Boolean>(
-        sharedPrefKey = "guided",
-        sharedPrefs = mock(),
-    ) {
+    private class FakeBoolSetting(private val initial: Boolean) :
+        UserSetting<Boolean>(
+            sharedPrefKey = "guided",
+            sharedPrefs = mock(),
+        ) {
         val written = mutableListOf<Boolean>()
         private val initial0 = initial
         override fun get(): Boolean = written.lastOrNull() ?: initial0
-        override fun persist(value: Boolean, commit: Boolean) { written += value }
+        override fun persist(value: Boolean, commit: Boolean) {
+            written += value
+        }
         override fun set(value: Boolean, updateModifiedAt: Boolean, commit: Boolean, clock: Clock) {
             written += value
             // Mirror the base set: callers read the cached flow via value.
@@ -210,10 +204,11 @@ class GuidedTryStartupTest {
         }
     }
 
-    private class FakeStringSetting(private val initial: String) : UserSetting<String>(
-        sharedPrefKey = "intro",
-        sharedPrefs = mock(),
-    ) {
+    private class FakeStringSetting(private val initial: String) :
+        UserSetting<String>(
+            sharedPrefKey = "intro",
+            sharedPrefs = mock(),
+        ) {
         override fun get(): String = initial
         override fun persist(value: String, commit: Boolean) = Unit
         override fun set(value: String, updateModifiedAt: Boolean, commit: Boolean, clock: Clock) = Unit

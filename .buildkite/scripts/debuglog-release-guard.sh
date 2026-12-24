@@ -5,7 +5,7 @@
 #
 #   debuglog-release-guard.sh <app-release.aab>
 #
-# Exit 0 = clean. Exit 1 = the string was found, or the artifact is missing.
+# Exit 0 = clean. Exit 1 = the string was found, the artifact is missing, or no dex file was extracted.
 # The control that proves the check can fail lives in debuglog-release-guard.test.sh.
 set -euo pipefail
 

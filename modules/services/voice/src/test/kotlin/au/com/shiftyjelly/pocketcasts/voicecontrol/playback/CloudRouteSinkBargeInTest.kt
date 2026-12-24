@@ -5,10 +5,10 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 // report) and its own failure modes. The fixtures mirror CloudRouteSinkTest's TestDeps shape
 // (same fake transports, same event flows) so the two suites stay readable as one body of work.
 
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteEvent
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteErrorCodes
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteEvent
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
@@ -18,32 +18,32 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenTemplateResolv
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
+import java.util.Collections
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.times
 import org.mockito.kotlin.timeout
+import org.mockito.kotlin.times
 import org.mockito.kotlin.whenever
-import java.util.Collections
 
 private val playbackContext = PlaybackContext(
     episodeId = "episode-id",
@@ -93,7 +93,7 @@ private class RecordingTransport(
 
 internal class CloudRouteSinkBargeInTest {
 
-    /**
+    /*
      * PATH 1: the turn socket is live — the onset stops the answer AND the frame goes out, and
      * frames still in flight afterwards cannot restart (or re-duck around) the silenced answer.
      */
@@ -201,7 +201,10 @@ internal class CloudRouteSinkBargeInTest {
         withTimeout(10_000) { yield() }
         stream.tryEmit(CloudRouteEvent.Error(code = CloudRouteErrorCodes.INTERNAL_ERROR, message = ""))
 
-        withTimeout(10_000) { turnA.join(); turnB.join() }
+        withTimeout(10_000) {
+            turnA.join()
+            turnB.join()
+        }
         assertEquals("the terminal's own line stays silent", VoiceResponse.Silent, feedbackA.await())
         assertEquals("the gate's earcon is the one failure", VoiceResponse.Earcon(EarconId.ERROR), feedbackB.await())
         assertEquals("the follow-up was never dispatched", 1, authFrames.size)
@@ -250,7 +253,10 @@ internal class CloudRouteSinkBargeInTest {
         withTimeout(10_000) { yield() }
         stream.tryEmit(CloudRouteEvent.Error(code = "budget_exceeded", message = ""))
 
-        withTimeout(10_000) { turnA.join(); turnB.join() }
+        withTimeout(10_000) {
+            turnA.join()
+            turnB.join()
+        }
         assertEquals("the terminal's own error is the report", VoiceResponse.Earcon(EarconId.ERROR), feedbackA.await())
         assertEquals("the discard is silent — the failure was reported once", VoiceResponse.Silent, feedbackB.await())
         assertEquals(1, authFrames.size)
@@ -915,7 +921,9 @@ internal class CloudRouteSinkBargeInTest {
                     authFrames.add(auth)
                     streamsByRequest.getValue(auth.requestId).collect { emit(it) }
                 }
-                override fun terminate() { order.add("terminate") }
+                override fun terminate() {
+                    order.add("terminate")
+                }
                 override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
                     order.add("interrupt:$requestId")
                     interrupts.add(requestId to playbackPositionMs)
@@ -1077,7 +1085,9 @@ internal class CloudRouteSinkBargeInTest {
                     authFrames.add(auth)
                     (if (auth.requestId == FIRST_WIRE_ID) streamA else streamB).collect { emit(it) }
                 }
-                override fun terminate() { order.add("terminate") }
+                override fun terminate() {
+                    order.add("terminate")
+                }
                 override fun sendInterrupt(requestId: String, playbackPositionMs: Long?): Boolean {
                     order.add("interrupt:$requestId")
                     interrupts.add(requestId to playbackPositionMs)
@@ -1232,10 +1242,13 @@ internal class CloudRouteSinkBargeInTest {
         }
         val releaseMs = (System.nanoTime() - releaseStart) / 1_000_000
         assertTrue(
-            "the terminal must release the successor well inside the 3000 ms bound (took ${releaseMs} ms)",
+            "the terminal must release the successor well inside the 3000 ms bound (took $releaseMs ms)",
             releaseMs < 1_500,
         )
-        withTimeout(5_000) { predecessor.join(); successor.join() }
+        withTimeout(5_000) {
+            predecessor.join()
+            successor.join()
+        }
         assertEquals(
             "ordering: the predecessor's exchange, the interrupt, the terminal, then the successor's dispatch",
             listOf("auth:$FIRST_WIRE_ID", "interrupt:$FIRST_WIRE_ID", "auth:$SECOND_WIRE_ID"),
@@ -1328,7 +1341,10 @@ internal class CloudRouteSinkBargeInTest {
         delay(300)
         assertEquals("no dispatch while settlement is outstanding", 1, authFrames.size)
         stream.tryEmit(CloudRouteEvent.Error("internal_error", "exchange could not be recorded"))
-        withTimeout(5_000) { predecessor.join(); followUp.join() }
+        withTimeout(5_000) {
+            predecessor.join()
+            followUp.join()
+        }
         assertEquals(
             "an unrecorded exchange is not a settlement: the follow-up reports local generic failure",
             false,
@@ -1383,10 +1399,14 @@ internal class CloudRouteSinkBargeInTest {
             .let { deps ->
                 CloudRouteSink(
                     resolveBaseUrl = { "https://cloud.example.com" },
-                    tokenProvider = object : CloudTokenProviding { override suspend fun currentToken(): String? = "user_test" },
+                    tokenProvider = object : CloudTokenProviding {
+                        override suspend fun currentToken(): String? = "user_test"
+                    },
                     playbackSink = mock<VoicePlaybackSink>(),
                     fingerprintTimingManager = mock<FingerprintTimingManager>(),
-                    playbackContextProvider = object : PlaybackContextProvider { override fun current(): PlaybackContext = playbackContext },
+                    playbackContextProvider = object : PlaybackContextProvider {
+                        override fun current(): PlaybackContext = playbackContext
+                    },
                     conversationAdmission = deps.conversationAdmission,
                     cloudPlaybackContextState = CloudPlaybackContextState(),
                     analytics = mock<CloudRouteAnalytics>(),
@@ -1640,7 +1660,8 @@ internal class CloudRouteSinkBargeInTest {
     private fun completingStream(): Pair<MutableSharedFlow<CloudRouteEvent>, kotlinx.coroutines.flow.Flow<CloudRouteEvent>> {
         val buffer = MutableSharedFlow<CloudRouteEvent>(replay = 8, extraBufferCapacity = 8)
         val stream = buffer.transformWhile {
-            emit(it); it !is CloudRouteEvent.Done
+            emit(it)
+            it !is CloudRouteEvent.Done
         }
         return buffer to stream
     }
@@ -1659,10 +1680,12 @@ internal class CloudRouteSinkBargeInTest {
         val resumes = java.util.concurrent.atomic.AtomicInteger()
         val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+            hostPaused.set(true)
+            VoiceResponse.Earcon(EarconId.SUCCESS)
         }
         whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+            resumes.incrementAndGet()
+            EpisodeOperationResult.Accepted("episode-id", null)
         }
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
         val interrupts = mutableListOf<Pair<String, Long?>>()
@@ -1676,8 +1699,11 @@ internal class CloudRouteSinkBargeInTest {
         var dials = 0
         val sink = deps.sinkWithFactory { _, _, _ ->
             val n = dials++
-            if (n == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted)
-            else RecordingTransport(kotlinx.coroutines.flow.flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)), authFrames, interrupts, order, interruptAccepted)
+            if (n == 0) {
+                RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted)
+            } else {
+                RecordingTransport(kotlinx.coroutines.flow.flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)), authFrames, interrupts, order, interruptAccepted)
+            }
         }
         return Triple(sink, playbackSink, resumes)
     }
@@ -1791,10 +1817,12 @@ internal class CloudRouteSinkBargeInTest {
         val resumes = java.util.concurrent.atomic.AtomicInteger()
         val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+            hostPaused.set(true)
+            VoiceResponse.Earcon(EarconId.SUCCESS)
         }
         whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+            resumes.incrementAndGet()
+            EpisodeOperationResult.Accepted("episode-id", null)
         }
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
         val interrupts = mutableListOf<Pair<String, Long?>>()
@@ -1808,16 +1836,22 @@ internal class CloudRouteSinkBargeInTest {
         )
         var dials = 0
         val sink = deps.sinkWithFactory { _, _, _ ->
-            if (dials++ == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
-            else RecordingTransport(
-                kotlinx.coroutines.flow.flow {
-                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
-                    emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
-                    bCanFinish.await()
-                    emit(CloudRouteEvent.Done(1, 1))
-                },
-                authFrames, interrupts, order, interruptAccepted = true,
-            )
+            if (dials++ == 0) {
+                RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
+            } else {
+                RecordingTransport(
+                    kotlinx.coroutines.flow.flow {
+                        emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                        emit(CloudRouteEvent.AudioFrame("pcm_s16le@24k", byteArrayOf(1, 2)))
+                        bCanFinish.await()
+                        emit(CloudRouteEvent.Done(1, 1))
+                    },
+                    authFrames,
+                    interrupts,
+                    order,
+                    interruptAccepted = true,
+                )
+            }
         }
         withTimeout(10_000) {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
@@ -1880,10 +1914,12 @@ internal class CloudRouteSinkBargeInTest {
         val resumes = java.util.concurrent.atomic.AtomicInteger()
         val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+            hostPaused.set(true)
+            VoiceResponse.Earcon(EarconId.SUCCESS)
         }
         whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            resumes.incrementAndGet(); EpisodeOperationResult.Accepted("episode-id", null)
+            resumes.incrementAndGet()
+            EpisodeOperationResult.Accepted("episode-id", null)
         }
         val authFrames = mutableListOf<CloudTurnFrame.Authenticate>()
         val interrupts = mutableListOf<Pair<String, Long?>>()
@@ -1896,14 +1932,20 @@ internal class CloudRouteSinkBargeInTest {
         )
         var dials = 0
         val sink = deps.sinkWithFactory { _, _, _ ->
-            if (dials++ == 0) RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
-            else RecordingTransport(
-                kotlinx.coroutines.flow.flow {
-                    emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
-                    throw java.io.IOException("prepare failed before commitment")
-                },
-                authFrames, interrupts, order, interruptAccepted = true,
-            )
+            if (dials++ == 0) {
+                RecordingTransport(streamA, authFrames, interrupts, order, interruptAccepted = true)
+            } else {
+                RecordingTransport(
+                    kotlinx.coroutines.flow.flow {
+                        emit(CloudRouteEvent.Connected("pcm_s16le@24k"))
+                        throw java.io.IOException("prepare failed before commitment")
+                    },
+                    authFrames,
+                    interrupts,
+                    order,
+                    interruptAccepted = true,
+                )
+            }
         }
         withTimeout(10_000) {
             val a = launch(Dispatchers.Default) { sink.routeToCloud("question", playbackContext, admitted = FIRST_WIRE_ID) }
@@ -2076,7 +2118,8 @@ internal class CloudRouteSinkBargeInTest {
         // the sink reads, so the hold is taken while playing and released while paused.
         val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+            hostPaused.set(true)
+            VoiceResponse.Earcon(EarconId.SUCCESS)
         }
         val deps = CloudRouteSinkBargeInDeps(
             audioPlayer = player,
@@ -2103,6 +2146,7 @@ internal class CloudRouteSinkBargeInTest {
         org.mockito.kotlin.verify(playbackSink, times(1)).resume("episode-id")
         org.mockito.kotlin.verify(playbackSink, times(1)).pauseAsHold()
     }
+
     /**
      * THE HANDOFF CONTRACT: while A's drain is HELD (entry signalled from inside the fake), B
      * takes ownership of the paused player. When A's drain is released across that handoff, A must
@@ -2133,9 +2177,14 @@ internal class CloudRouteSinkBargeInTest {
         // release guard reads.
         val hostPaused = java.util.concurrent.atomic.AtomicBoolean(false)
         whenever(playbackSink.pauseAsHold(org.mockito.kotlin.anyOrNull())).thenAnswer {
-            pauses.incrementAndGet(); hostPaused.set(true); VoiceResponse.Earcon(EarconId.SUCCESS)
+            pauses.incrementAndGet()
+            hostPaused.set(true)
+            VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer { resumes.incrementAndGet(); EpisodeOperationResult.Accepted(null, null) }
+        whenever(playbackSink.resume(org.mockito.kotlin.anyOrNull())).thenAnswer {
+            resumes.incrementAndGet()
+            EpisodeOperationResult.Accepted(null, null)
+        }
 
         val eventsA = flowOf(
             CloudRouteEvent.Connected("pcm_s16le@24k"),
@@ -2160,8 +2209,11 @@ internal class CloudRouteSinkBargeInTest {
             hostPlaying = { !hostPaused.get() },
         )
         val sink = deps.sinkWithFactory { _, _, _ ->
-            if (dials++ == 0) RecordingTransport(eventsA, authFrames, interrupts, order, interruptAccepted = false)
-            else RecordingTransport(eventsB, authFrames, interrupts, order, interruptAccepted = false)
+            if (dials++ == 0) {
+                RecordingTransport(eventsA, authFrames, interrupts, order, interruptAccepted = false)
+            } else {
+                RecordingTransport(eventsB, authFrames, interrupts, order, interruptAccepted = false)
+            }
         }
 
         var first: kotlinx.coroutines.Job? = null
@@ -2312,11 +2364,10 @@ internal class CloudRouteSinkBargeInTest {
 }
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
-private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> =
-    transformWhile { value ->
-        emit(value)
-        value !is CloudRouteEvent.Done && value !is CloudRouteEvent.Error
-    }
+private fun MutableSharedFlow<CloudRouteEvent>.completingAtTerminal(): Flow<CloudRouteEvent> = transformWhile { value ->
+    emit(value)
+    value !is CloudRouteEvent.Done && value !is CloudRouteEvent.Error
+}
 
 /** Fixture deps mirroring CloudRouteSinkTest's TestDeps, narrowed to what barge-in needs. */
 private class CloudRouteSinkBargeInDeps(
@@ -2386,7 +2437,7 @@ private class CloudRouteSinkBargeInDeps(
         currentLocale = { java.util.Locale.ENGLISH },
         isHostPlaying = hostPlaying,
         elapsedNowMs = { sinkElapsedNowMs() },
-                    onsetClockNowMs = { sinkElapsedNowMs() },
+        onsetClockNowMs = { sinkElapsedNowMs() },
         currentPlaybackPositionMs = { 50_000 },
         audioPlayer = audioPlayer,
         transportFactory = factory,

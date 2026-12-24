@@ -26,9 +26,10 @@ import org.robolectric.shadows.ShadowApplication
 
 /**
  * The background-finish notification watches the download CONTROLLER's state —
- * the verified-Ready state that includes the translation model (review round:
- * notified and spent the offer while voice was still blocked). The notification
- * also opens the guided try itself, not the app's launch screen.
+ * the verified-Ready state that includes the translation model (watching the
+ * manager state instead notified and spent the offer while voice was still
+ * blocked). The notification also opens the guided try itself, not the app's
+ * launch screen.
  */
 @RunWith(RobolectricTestRunner::class)
 class GuidedTryStartupTest {
@@ -40,7 +41,6 @@ class GuidedTryStartupTest {
         on { state }.doReturn(controllerState as StateFlow<ModelDownloadState>)
     }
 
-    // NOT — the exact bug shape from the review (manager Ready before the
     private val foreground = MutableStateFlow(false)
     private val foregroundMonitor: ForegroundStateMonitor = mock {
         on { isInForeground }.doReturn(foreground as StateFlow<Boolean>)

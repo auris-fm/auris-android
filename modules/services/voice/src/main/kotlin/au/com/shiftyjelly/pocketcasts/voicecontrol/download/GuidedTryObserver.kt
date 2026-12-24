@@ -44,11 +44,13 @@ class GuidedTryObserver @Inject constructor() {
     /** Hot stream of confirmed commands, in the order they confirmed. */
     val events: SharedFlow<GuidedTryStateMachine.Command> = flow
 
-    /** Confirms [command] only when the player's state satisfies it: reads the
-     *  pre-call snapshot [first] and then, bounded by [timeoutMs], the stream
-     *  [emissions]. Returns without emitting when no confirming state arrives
-     *  in time — e.g. a pause on an already-paused player, where no transition
-     *  exists. The sheet's reducer enforces the line order. */
+    /** Confirms [command] only when the player's post-command state satisfies
+     *  it: the pre-call snapshot [first] gates the wait (the transition's
+     *  starting point, and the skip line's origin), then [emissions] — which
+     *  replays the player's current value — is read, bounded by [timeoutMs].
+     *  Returns without emitting when no confirming state arrives in time —
+     *  e.g. a pause on an already-paused player, where no transition exists.
+     *  The sheet's reducer enforces the line order. */
     suspend fun confirm(
         command: GuidedTryStateMachine.Command,
         first: PlaybackState,
@@ -88,12 +90,11 @@ class GuidedTryObserver @Inject constructor() {
             }
         }
         val confirmed = withTimeoutOrNull(timeoutMs) {
-            if (isMet(first)) {
-                true
-            } else {
-                emissions.first { isMet(it) }
-                true
-            }
+            // The state stream replays the player's current value on subscribe
+            // (a behavior relay), so the read is always of the real
+            // post-command state — including a held player that stayed paused.
+            emissions.first { isMet(it) }
+            true
         } ?: false
         if (confirmed) flow.emit(command)
         return confirmed

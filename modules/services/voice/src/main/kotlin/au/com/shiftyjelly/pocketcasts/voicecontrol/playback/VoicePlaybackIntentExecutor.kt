@@ -445,9 +445,9 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
             // not confirm the try.
             // Snapshot BEFORE the call; after it returns, wait bounded for the
             // player's CURRENT state to be paused. A state the player applied
-            // inside the call counts, and so does a later emission — Android
+            // inside the call counts, and so does a later emission: Android
             // posts playback state asynchronously, so a caught event would be
-            // a thread race (the iOS review's ordering lesson, Android form).
+            // a thread race.
             val snapshot = playbackManager.playbackStateFlow.first()
             val response = playbackSink.pause()
             guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.Pause, snapshot, playbackManager.playbackStateFlow)

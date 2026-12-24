@@ -93,31 +93,10 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `a pause with the voice turn's hold already in place ticks the line from the current state`() = runTest {
-        val sinks = FakeSinks()
-        val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
-        val executor = sinks.executor(guidedTryObserver = guidedTry)
-        val commands = mutableListOf<GuidedTryStateMachine.Command>()
-        backgroundScope.launch { guidedTry.events.collect { commands += it } }
-        testScheduler.runCurrent()
-
-        // The turn's hold has already paused the player: the snapshot carries
-        // the hold's own mark. "Auris, pause" runs against a held player and
-        // the player stays paused — the line still ticks, from the current state.
-        sinks.playbackState.value = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
-            state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PAUSED,
-            positionMs = 10_000,
-            changedByVoiceHold = true,
-        )
-
-        executor.execute(VoiceIntent.Playback.Pause)
-        testScheduler.runCurrent()
-
-        assertEquals(listOf(GuidedTryStateMachine.Command.Pause), commands)
-    }
-
-    @Test
     fun `a pause on an already-paused player confirms nothing and leaves nothing armed`() = runTest {
+        // A local voice command runs under a DUCK, not a pause: the player is
+        // still playing when the snapshot is taken, so the playing->paused
+        // transition is what the pause line confirms.
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)

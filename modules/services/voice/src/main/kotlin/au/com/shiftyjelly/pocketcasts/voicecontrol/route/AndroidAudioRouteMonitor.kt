@@ -75,6 +75,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mutableRoute = MutableStateFlow(readRoute())
     private val mutableAvailability = MutableStateFlow(readAvailability())
+
     // PROCESS LIFETIME, DELIBERATELY WITHOUT A TEARDOWN OWNER. This monitor is a process-lifetime
     // singleton: it never unregisters registerAudioDeviceCallback, addOnCommunicationDeviceChangedListener
     // or its receiver, because it observes the route for the app's whole life, across sessions. The
@@ -83,6 +84,12 @@ class AndroidAudioRouteMonitor @Inject constructor(
     // route the next session reads. A test's different lifetime is handled where it belongs: the test
     // supplies its own scope and cancels it in teardown.
     private var debounceJob: Job? = null
+
+    // The route read and write are serialized: publications arrive on the publisher's thread
+    // (PlaybackManager's event dispatcher, CloudAudioPlayer's heartbeat) alongside main-thread
+    // device callbacks and the debounced job. Without a lock a slower stale read can overwrite a
+    // fresher one and leave a phantom route until the next event.
+    private val routeLock = Any()
 
     // Bluetooth devices are enumerated incrementally — output first, then input.
     // A 500ms debounce prevents transient Headset(hasMicrophone=false) → NoMic
@@ -172,15 +179,24 @@ class AndroidAudioRouteMonitor @Inject constructor(
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(500L)
-            mutableRoute.value = readRoute()
-            mutableAvailability.value = readAvailability()
+            synchronized(routeLock) {
+                mutableRoute.value = readRoute()
+                mutableAvailability.value = readAvailability()
+            }
         }
     }
 
     // Selection changes are discrete and leave the device list untouched, so they need no
     // debounce: the route is re-read from the selected state immediately.
     private fun refreshRouteNow(source: Source) {
+        synchronized(routeLock) {
+            refreshRouteLocked(source)
+        }
+    }
+
+    private fun refreshRouteLocked(source: Source) {
         debounceJob?.cancel()
+        val previousRoute = mutableRoute.value
         mutableRoute.value = readRoute()
         // SELECTION AND SCO STATE CHANGE AVAILABILITY TOO: readAvailability() reads the selected
         // communication device and the live SCO link, and neither touches the enumerated device list
@@ -188,7 +204,23 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // (connected AirPods stay BluetoothA2dpOnly -> Exposed after acquisition selects them, and the
         // listening mode can never leave Off).
         mutableAvailability.value = readAvailability()
-        gracePeriodSignal.onAudioRouteChanged(source)
+        // Close grace only when the read route actually changed. A playback observation (playback
+        // start, pause, a config change) that leaves the route where it was is not an audio route
+        // change: a spoken "pause" executing inside its own 30-second window must not end that
+        // window. Nor is losing or regaining the playback evidence: a pause publishes null and the
+        // read falls back to Unknown (known -> Unknown), and a resume goes Unknown -> known; both
+        // are inside the window and neither is a route change. A playback observation closes the
+        // window only when BOTH the previous and the new route are known and differ (our playback
+        // moved to the speaker mid-play) — a privacy close exactly like any other route change.
+        val closes = if (source == Source.PlaybackObservation) {
+            previousRoute != AudioRoute.Unknown && mutableRoute.value != AudioRoute.Unknown &&
+                previousRoute != mutableRoute.value
+        } else {
+            true
+        }
+        if (closes) {
+            gracePeriodSignal.onAudioRouteChanged(source)
+        }
     }
 
     /**
@@ -218,6 +250,14 @@ class AndroidAudioRouteMonitor @Inject constructor(
             scoStateFilter(),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        // THE OBSERVATION'S RETURN IS THE EVENT. A route read can legitimately answer
+        // Unknown (no routed stream, no selected communication device, no SCO link), and
+        // the platform fires no callback when that evidence comes back: the device list has
+        // not changed, so AudioDeviceCallback stays silent. When a stream publishes its
+        // routing (or releases it), the slot's change re-reads the route immediately -- the
+        // Pixel incident was an Unknown that stuck for 36 minutes because nothing re-read
+        // it after a SCO teardown's transient answer.
+        routedOutputObserver?.onChange = { refreshRouteNow(Source.PlaybackObservation) }
     }
 
     @Suppress("DEPRECATION") // SCO state has no replacement broadcast; the actions are deprecated, not unused

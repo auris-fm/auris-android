@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /** Payload-free lifecycle evidence. Enqueue at the decision; never write a file under an owner lock. */
 object VoiceLifecycleDiagnostics {
-    enum class Source { Grace, Route, Devices, CommunicationDevice, ScoState, Acquisition, Foreground, Cloud, Gate, ServiceObserver, ServiceStop, CapturePipeline }
+    enum class Source { Grace, Route, Devices, CommunicationDevice, ScoState, Acquisition, PlaybackObservation, Foreground, Cloud, Gate, ServiceObserver, ServiceStop, CapturePipeline }
     internal enum class Kind { Window, Hold, Turn, Eligibility, Capture, Gate }
     internal enum class Reason {
         Wake,

@@ -79,6 +79,15 @@ class PlaybackManagerPausedAnswerFocusPathTest {
         override fun setEpisode(episode: au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode, preferStream: Boolean) {}
     }
 
+    private val recordingPublication = RecordingRoutedOutputPublication()
+
+    private class RecordingRoutedOutputPublication : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication {
+        val published = mutableListOf<Int?>()
+        override fun publish(routedType: Int?) {
+            published.add(routedType)
+        }
+    }
+
     private fun buildManager(): PlaybackManager {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val playOverNotificationSetting: au.com.shiftyjelly.pocketcasts.preferences.UserSetting<au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting> = mock {
@@ -116,6 +125,9 @@ class PlaybackManagerPausedAnswerFocusPathTest {
             alternateEnclosureManager = mock(),
             generatedChapterSeeker = mock<dagger.Lazy<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
+            routedOutputPublication = java.util.Optional.of<au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication>(recordingPublication),
+            routedOutputQuery = org.mockito.kotlin.mock(),
+            playbackConfigRegistrar = org.mockito.kotlin.mock(),
         ).also { it.player = player }
     }
 

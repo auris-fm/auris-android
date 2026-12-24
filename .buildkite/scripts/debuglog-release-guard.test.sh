@@ -34,11 +34,15 @@ make_aab() { # <path> <with-route: yes|no> [no-dex]
   (cd "$dir" && zip -q -r "$1/fake.aab" base)
 }
 
-# 1. The control: a contaminated artifact must FAIL.
-make_aab "$WORK/contaminated" yes
-if bash "$GUARD" "$WORK/contaminated/fake.aab" >/dev/null 2>&1; then
-  fail "the guard passed an artifact carrying the route path"
-fi
+# 1. A contaminated NESTED dex (the layout the bundle ships) must FAIL, and
+# must fail naming the route, not the vacuous no-dex branch.
+make_aab "$WORK/contaminated-nested" yes
+OUT="$(bash "$GUARD" "$WORK/contaminated-nested/fake.aab" 2>&1 >/dev/null)" &&
+  fail "the guard passed an artifact whose nested base/dex carries the route path"
+case "$OUT" in
+  *"debug-log route path found"*) : ;;
+  *) fail "the nested failure did not name the route (got: $OUT)" ;;
+esac
 
 # 2. A clean artifact must PASS.
 make_aab "$WORK/clean" no
@@ -49,13 +53,7 @@ if bash "$GUARD" "$WORK/never-built.aab" >/dev/null 2>&1; then
   fail "the guard passed a missing artifact"
 fi
 
-# 4. A contaminated NESTED dex must FAIL (the layout the bundle ships).
-make_aab "$WORK/contaminated-nested" yes
-if bash "$GUARD" "$WORK/contaminated-nested/fake.aab" >/dev/null 2>&1; then
-  fail "the guard passed an artifact whose nested base/dex carries the route path"
-fi
-
-# 5. An artifact with NO dex at all must FAIL with a cause, never read as clean.
+# 4. An artifact with NO dex at all must FAIL with a cause, never read as clean.
 make_aab "$WORK/nodex" no nodex
 OUT="$(bash "$GUARD" "$WORK/nodex/fake.aab" 2>&1 >/dev/null)" && fail "the guard passed a dex-less artifact"
 case "$OUT" in
@@ -63,8 +61,8 @@ case "$OUT" in
   *) fail "the dex-less failure did not name its cause (got: $OUT)" ;;
 esac
 
-# 6. A contaminated FLAT dex (classes.dex at the bundle's top level, the
-# pre-nesting layout) must also FAIL — the guard proves both layouts.
+# 5. A contaminated FLAT dex (classes.dex at the bundle's top level, the
+# pre-nesting layout) must FAIL naming the route — proving both layouts.
 make_flat_aab() { # <path>
   local dir="$1/aab-root"
   mkdir -p "$dir"
@@ -72,8 +70,11 @@ make_flat_aab() { # <path>
   (cd "$dir" && zip -q -r "$1/fake.aab" classes.dex)
 }
 make_flat_aab "$WORK/contaminated-flat"
-if bash "$GUARD" "$WORK/contaminated-flat/fake.aab" >/dev/null 2>&1; then
+OUT="$(bash "$GUARD" "$WORK/contaminated-flat/fake.aab" 2>&1 >/dev/null)" &&
   fail "the guard passed an artifact whose flat top-level classes.dex carries the route path"
-fi
+case "$OUT" in
+  *"debug-log route path found"*) : ;;
+  *) fail "the flat failure did not name the route (got: $OUT)" ;;
+esac
 
 echo "debuglog-release-guard controls passed"

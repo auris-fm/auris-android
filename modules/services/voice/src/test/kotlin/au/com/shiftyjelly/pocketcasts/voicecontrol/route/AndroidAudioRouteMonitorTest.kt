@@ -352,40 +352,37 @@ class AndroidAudioRouteMonitorTest {
     fun `two concurrent refreshes end on the later observation, not a stale read`() {
         // A slow, stale read must not overwrite a fresher one: the route read and write are
         // serialized, so the read that runs second is also the one that wins. The injected
-        // enumeration makes the first read (which sees BluetoothA2DP) arrive slowly and the
-        // second (which sees the speaker) arrive immediately; without the lock the slow stale
-        // read would land last and leave the A2DP route as a phantom.
+        // enumeration blocks thread 1's read AFTER readRoute() has captured current()==A2DP,
+        // while thread 2 publishes Speaker. Without the lock the stale A2DP read lands last;
+        // with the lock thread 2 waits, re-reads, and Speaker wins.
         val signal = GracePeriodSignal(timeoutMs = 60_000L)
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val observer = RoutedOutputObserver()
         val readEntered = java.util.concurrent.CountDownLatch(1)
         val releaseFirstRead = java.util.concurrent.CountDownLatch(1)
-        val reads = java.util.concurrent.atomic.AtomicInteger(0)
-        val devices = AndroidAudioRouteMonitor.EnumeratedDevices(
-            outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
-            inputs = emptyList(),
-        )
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val blockedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
         val monitor = AndroidAudioRouteMonitor(
             context = ctx,
             gracePeriodSignal = signal,
             routedOutputObserver = observer,
             enumeratedDeviceTypes = {
-                if (reads.incrementAndGet() == 1) {
+                if (armed.get() && blockedOnce.compareAndSet(false, true)) {
                     readEntered.countDown()
                     releaseFirstRead.await(5, java.util.concurrent.TimeUnit.SECONDS)
-                    // The stale first read answers A2DP.
-                    devices.copy(outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP))
-                } else {
-                    // The later, fresher read answers the speaker.
-                    devices.copy(outputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))
                 }
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = emptyList(),
+                )
             },
         )
         val claim = observer.observe()
-        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) // initial read: A2DP
-        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+        // Start from a different value so thread 1's A2DP is a real change.
+        claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(AudioRoute.Speaker, monitor.route.value)
 
-        // Two publications: the first (slow read) and the second (fast read) race.
+        armed.set(true)
         val first = Thread { claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) }
         first.start()
         assertTrue(readEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))

@@ -17,7 +17,6 @@ import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingForgotPasswor
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingGetStartedPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginOrSignUpPage
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingLoginPage
-import au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations.OnboardingRecommendationsFlow
 import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupRoot
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingAccountBenefitsViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingCreateAccountViewModel
@@ -47,7 +46,7 @@ object OnboardingFlowRoutes {
     const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
     const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
 
-    /** First-run setup: the opening, then the five setup steps. */
+    /** First-run setup: the opening, then the four setup steps. */
     const val ROUTE_SETUP = "setup"
     const val ROUTE_LOG_IN = "new_log_in"
     const val ROUTE_SIGN_UP = "new_sign_up"
@@ -177,13 +176,11 @@ object OnboardingFlowRoutes {
         }
 
         composable(ROUTE_SETUP) {
-            // Setup hands off to the interim tail at the wake word until steps 3–5 are built.
+            // The last setup step hands off to the player: the player opens
+            // after setup ends (the account step itself lands with the
+            // Auris sign-in work).
             SetupRoot(
-                onTail = {
-                    navController.navigate(OnboardingRecommendationsFlow.ROUTE) {
-                        popUpTo(ROUTE_SETUP) { inclusive = true }
-                    }
-                },
+                onTail = { exitOnboarding(OnboardingExitInfo.IntoApp) },
             )
         }
 
@@ -195,11 +192,7 @@ object OnboardingFlowRoutes {
                 flow = flow,
                 onGetStartedClick = {
                     viewModel.onGetStartedClicked(flow)
-                    if (flow is OnboardingFlow.Upsell || flow is OnboardingFlow.LoggedOut) {
-                        navController.navigate(ROUTE_SIGN_UP)
-                    } else {
-                        navController.navigate(OnboardingRecommendationsFlow.ROUTE)
-                    }
+                    navController.navigate(ROUTE_SIGN_UP)
                 },
                 onLoginClick = {
                     viewModel.onLoginClicked(flow)

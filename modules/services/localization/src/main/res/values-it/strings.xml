@@ -2670,9 +2670,6 @@ Language: it
     <string name="onboarding_guided_try_title">Prova la voce</string>
     <string name="onboarding_voice_channel">Voce</string>
     <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
-    <string name="onboarding_guided_try_waiting">In attesa degli auricolari o del cuffietto…</string>
-    <string name="onboarding_guided_try_listening">In ascolto…</string>
-    <string name="onboarding_guided_try_confirmed">Funziona. Di\' “Auris” quando vuoi chiedere.</string>
     <string name="onboarding_setup_step_of">Passo %1$d di %2$d</string>
     <string name="onboarding_setup_slogan">Ascolta mentre la vita accade</string>
     <string name="onboarding_setup_headset_title">Collega auricolari o una cuffia</string>
@@ -2696,9 +2693,4 @@ Language: it
     <string name="onboarding_setup_say_pause">Dì «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Dì «Auris, riproduci»</string>
     <string name="onboarding_setup_say_skip">Dì «Auris, avanza di 30 secondi»</string>
-    <string name="onboarding_setup_pause_hint">Ascolta finché il suono non si ferma.</string>
-    <string name="onboarding_setup_play_hint">Ascolta finché l\'episodio non riparte.</string>
-    <string name="onboarding_setup_skip_hint">Guarda il tempo che cambia.</string>
-    <string name="onboarding_setup_playing">In riproduzione</string>
-    <string name="onboarding_setup_paused">In pausa</string>
 </resources>

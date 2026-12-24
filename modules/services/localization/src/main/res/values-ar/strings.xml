@@ -2807,9 +2807,6 @@ Language: ar
     <string name="onboarding_guided_try_title">جرّب صوتك</string>
     <string name="onboarding_voice_channel">صوتي</string>
     <string name="onboarding_guided_try_instruction">ضع سماعاتك وقل: “Auris، إيقاف مؤقت.”</string>
-    <string name="onboarding_guided_try_waiting">في انتظار سماعاتك…</string>
-    <string name="onboarding_guided_try_listening">أستمع…</string>
-    <string name="onboarding_guided_try_confirmed">إنها تعمل. قل “Auris” في أي وقت لتسأل.</string>
     <string name="onboarding_setup_step_of">الخطوة %1$d من %2$d</string>
     <string name="onboarding_setup_slogan">استمع بينما تمضي الحياة</string>
     <string name="onboarding_setup_headset_title">وصّل سماعات الأذن أو سماعة رأس</string>
@@ -2833,9 +2830,4 @@ Language: ar
     <string name="onboarding_setup_say_pause">قل «Auris، إيقاف مؤقت»</string>
     <string name="onboarding_setup_say_play">قل «Auris، تشغيل»</string>
     <string name="onboarding_setup_say_skip">قل «Auris، تقدّم 30 ثانية»</string>
-    <string name="onboarding_setup_pause_hint">استمع حتى يتوقف الصوت.</string>
-    <string name="onboarding_setup_play_hint">استمع حتى تبدأ الحلقة من جديد.</string>
-    <string name="onboarding_setup_skip_hint">راقب تغيّر الوقت.</string>
-    <string name="onboarding_setup_playing">قيد التشغيل</string>
-    <string name="onboarding_setup_paused">متوقف مؤقتًا</string>
 </resources>

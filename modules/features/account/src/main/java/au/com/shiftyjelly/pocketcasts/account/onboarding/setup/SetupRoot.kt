@@ -84,7 +84,8 @@ fun SetupRoot(
             }
         }
 
-        // The account step hands the flow on to the interim tail.
+        // Setup ends at the account step for now: reaching it hands off to
+        // the player (the account screen itself lands with the sign-in work).
         SetupStep.Account -> {
             LaunchedEffect(step) { currentOnTail() }
         }

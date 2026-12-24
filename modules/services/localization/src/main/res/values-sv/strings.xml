@@ -2671,9 +2671,6 @@ Language: sv_SE
     <string name="onboarding_guided_try_title">Prova din röst</string>
     <string name="onboarding_voice_channel">Röst</string>
     <string name="onboarding_guided_try_instruction">Sätt på dig hörlurarna och säg: ”Auris, pausa.”</string>
-    <string name="onboarding_guided_try_waiting">Väntar på dina hörlurar eller headset…</string>
-    <string name="onboarding_guided_try_listening">Lyssnar…</string>
-    <string name="onboarding_guided_try_confirmed">Det fungerar. Säg ”Auris” när du vill fråga något.</string>
     <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
     <string name="onboarding_setup_slogan">Lyssna medan livet händer</string>
     <string name="onboarding_setup_headset_title">Anslut hörlurar eller headset</string>
@@ -2697,9 +2694,4 @@ Language: sv_SE
     <string name="onboarding_setup_say_pause">Säg ”Auris, pausa”</string>
     <string name="onboarding_setup_say_play">Säg ”Auris, spela upp”</string>
     <string name="onboarding_setup_say_skip">Säg ”Auris, hoppa fram 30 sekunder”</string>
-    <string name="onboarding_setup_pause_hint">Lyssna efter att ljudet stannar.</string>
-    <string name="onboarding_setup_play_hint">Lyssna efter att avsnittet startar igen.</string>
-    <string name="onboarding_setup_skip_hint">Se hur tiden ändras.</string>
-    <string name="onboarding_setup_playing">Spelar</string>
-    <string name="onboarding_setup_paused">Pausad</string>
 </resources>

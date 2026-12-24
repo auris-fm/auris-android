@@ -2671,9 +2671,6 @@ Language: ca
     <string name="onboarding_guided_try_title">Prova la veu</string>
     <string name="onboarding_voice_channel">Veu</string>
     <string name="onboarding_guided_try_instruction">Posa\'t els auriculars i digues: “Auris, pausa.”</string>
-    <string name="onboarding_guided_try_waiting">Esperant els teus auriculars o el headset…</string>
-    <string name="onboarding_guided_try_listening">Escoltant…</string>
-    <string name="onboarding_guided_try_confirmed">Funciona. Digues “Auris” quan vulguis preguntar.</string>
     <string name="onboarding_setup_step_of">Pas %1$d de %2$d</string>
     <string name="onboarding_setup_slogan">Escolta mentre la vida passa</string>
     <string name="onboarding_setup_headset_title">Connecta auriculars o una diadema</string>
@@ -2697,9 +2694,4 @@ Language: ca
     <string name="onboarding_setup_say_pause">Digues «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Digues «Auris, reprodueix»</string>
     <string name="onboarding_setup_say_skip">Digues «Auris, avança 30 segons»</string>
-    <string name="onboarding_setup_pause_hint">Escolta fins que el so s\'aturi.</string>
-    <string name="onboarding_setup_play_hint">Escolta fins que l\'episodi torni a començar.</string>
-    <string name="onboarding_setup_skip_hint">Mira com canvia el temps.</string>
-    <string name="onboarding_setup_playing">Reproduint</string>
-    <string name="onboarding_setup_paused">En pausa</string>
 </resources>

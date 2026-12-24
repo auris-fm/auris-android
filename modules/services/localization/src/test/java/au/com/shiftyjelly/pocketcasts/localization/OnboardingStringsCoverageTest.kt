@@ -24,9 +24,6 @@ class OnboardingStringsCoverageTest {
         "onboarding_language_offer_line",
         "onboarding_guided_try_title",
         "onboarding_guided_try_instruction",
-        "onboarding_guided_try_waiting",
-        "onboarding_guided_try_listening",
-        "onboarding_guided_try_confirmed",
         "onboarding_voice_channel",
         "onboarding_setup_step_of",
         "onboarding_setup_slogan",
@@ -51,11 +48,6 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_say_pause",
         "onboarding_setup_say_play",
         "onboarding_setup_say_skip",
-        "onboarding_setup_pause_hint",
-        "onboarding_setup_play_hint",
-        "onboarding_setup_skip_hint",
-        "onboarding_setup_playing",
-        "onboarding_setup_paused",
     )
 
     /** Locale folders that carry real translations (English falls back to

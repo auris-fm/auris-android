@@ -64,33 +64,20 @@ class OpmlImportTask @AssistedInject constructor(
     private val eventHorizon: EventHorizon,
     private val onboardingNotificationManager: OnboardingNotificationManager,
     private val settings: Settings,
-    private val pickRecorder: StepFivePickRecorder,
 ) : CoroutineWorker(context, parameters) {
 
     companion object {
         private const val INPUT_URI = "INPUT_URI"
         private const val INPUT_URL = "INPUT_URL"
-        private const val INPUT_ONBOARDING_PICKS = "INPUT_ONBOARDING_PICKS"
-
         private const val WORKER_TAG = "OpmlImportTask.Tag"
 
-        /** True when an import landing via deep link should count as step-5
-         *  picks: the intro flow is still in progress. Some exits (closing or
-         *  backing out of step 6) leave the saved intro step behind, so the
-         *  completed-onboarding flag is what rules out a finished flow. */
-        fun shouldRecordOnboardingPicks(storedIntroStep: String, onboardingDone: Boolean): Boolean =
-            storedIntroStep.isNotBlank() && !onboardingDone
-
-        /** [recordOnboardingPicks] marks an import started from the intro flow's
-         *  step 5: every podcast it subscribes counts as a step-5 pick, so the
-         *  step-7 chosen episode comes from the import (spec's item-6 ruling). */
-        fun run(uri: Uri, context: Context, recordOnboardingPicks: Boolean = false) {
-            val data = workDataOf(INPUT_URI to uri.toString(), INPUT_ONBOARDING_PICKS to recordOnboardingPicks)
+        fun run(uri: Uri, context: Context) {
+            val data = workDataOf(INPUT_URI to uri.toString())
             run(data, context)
         }
 
-        fun run(url: HttpUrl, context: Context, recordOnboardingPicks: Boolean = false) {
-            val data = workDataOf(INPUT_URL to url.toString(), INPUT_ONBOARDING_PICKS to recordOnboardingPicks)
+        fun run(url: HttpUrl, context: Context) {
+            val data = workDataOf(INPUT_URL to url.toString())
             run(data, context)
         }
 
@@ -138,13 +125,6 @@ class OpmlImportTask @AssistedInject constructor(
             val urls = OpmlUrlReader().readUrls(source)
             processUrls(urls)
             trackProcessed(urls.size)
-            if (inputData.getBoolean(INPUT_ONBOARDING_PICKS, false)) {
-                // Fresh-install onboarding: everything now subscribed came from
-                // this import, so it is all step-5 picks (merged with any made
-                // earlier in the flow).
-                pickRecorder.record()
-            }
-
             CoroutineScope(Dispatchers.Main).launch {
                 Toast.makeText(applicationContext, applicationContext.getString(LR.string.settings_import_opml_succeeded_message), Toast.LENGTH_LONG).show()
             }

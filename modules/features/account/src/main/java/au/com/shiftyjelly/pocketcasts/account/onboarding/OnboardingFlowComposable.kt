@@ -5,7 +5,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import au.com.shiftyjelly.pocketcasts.account.onboarding.import.OnboardingImportFlow.importFlowGraph
-import au.com.shiftyjelly.pocketcasts.account.onboarding.recommendations.OnboardingRecommendationsFlow.onboardingRecommendationsFlowGraph
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingFlowRoutes
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingFlowRoutes.flowGraph
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.OnboardingUpgradeFeaturesState
@@ -114,19 +113,6 @@ private fun Content(
     NavHost(navController, rootDestination) {
         importFlowGraph(theme, navController, flow, onUpdateSystemBars)
 
-        onboardingRecommendationsFlowGraph(
-            theme,
-            flow = flow,
-            onBackPress = {
-                navController.popBackStack()
-            },
-            onComplete = {
-                navController.navigate(recommendationsCompletionInfo(flow))
-            },
-            navController = navController,
-            onUpdateSystemBars = onUpdateSystemBars,
-        )
-
         flowGraph(
             theme = theme,
             flow = flow,
@@ -141,14 +127,6 @@ private fun Content(
             onLoginToExistingAccount = { flow, subscription, exitInfo -> onLoginToExistingAccount(flow, subscription, exitInfo, navController) },
         )
     }
-}
-
-/** Where recommendations' completion goes: the setup flow lands on the sign-in page; every
- *  other flow keeps its sign-up path. */
-internal fun recommendationsCompletionInfo(flow: OnboardingFlow): String = if (flow is OnboardingFlow.InitialOnboarding) {
-    OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP
-} else {
-    OnboardingFlowRoutes.ROUTE_SIGN_UP
 }
 
 private fun onLoginToExistingAccount(

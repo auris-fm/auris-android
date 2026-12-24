@@ -58,6 +58,7 @@ interface Settings : RemoteConfigFetchSettings {
         const val GOOGLE_SIGN_IN_SERVER_CLIENT_ID = BuildConfig.GOOGLE_SIGN_IN_SERVER_CLIENT_ID
 
         const val INFO_LEARN_MORE_URL = "https://www.pocketcasts.com/plus/"
+
         // Auris's own legal pages, not the inherited Pocket Casts support articles: those describe
         // another product and another data policy. Every screen that opens these pages reads these
         // two constants; until auris.fm's /terms and /privacy deploy, the links open the homepage.
@@ -494,11 +495,6 @@ interface Settings : RemoteConfigFetchSettings {
     /** Whether the guided first try was already offered (Onboarding: it is
      *  offered once, and can be dismissed). */
     val onboardingGuidedTryOffered: UserSetting<Boolean>
-
-    /** The podcast UUIDs picked (or imported) at onboarding step 5, comma-separated.
-     *  Step 7 chooses the newest episode among ONLY these podcasts. Cleared after
-     *  step 7 has loaded the chosen episode or onboarding finished another way. */
-    val onboardingStepFivePodcastUuids: UserSetting<String>
 
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long

@@ -2713,9 +2713,6 @@ Language: ru
     <string name="onboarding_guided_try_title">Попробуйте голос</string>
     <string name="onboarding_voice_channel">Голос</string>
     <string name="onboarding_guided_try_instruction">Наденьте наушники и скажите: «Auris, пауза.»</string>
-    <string name="onboarding_guided_try_waiting">Ожидаем ваши наушники…</string>
-    <string name="onboarding_guided_try_listening">Слушаем…</string>
-    <string name="onboarding_guided_try_confirmed">Работает. Скажите «Auris», чтобы задать вопрос.</string>
     <string name="onboarding_setup_step_of">Шаг %1$d из %2$d</string>
     <string name="onboarding_setup_slogan">Слушайте, пока идёт жизнь</string>
     <string name="onboarding_setup_headset_title">Подключите наушники или гарнитуру</string>
@@ -2739,9 +2736,4 @@ Language: ru
     <string name="onboarding_setup_say_pause">Скажите «Auris, пауза»</string>
     <string name="onboarding_setup_say_play">Скажите «Auris, играть»</string>
     <string name="onboarding_setup_say_skip">Скажите «Auris, вперёд на 30 секунд»</string>
-    <string name="onboarding_setup_pause_hint">Дождитесь, пока звук остановится.</string>
-    <string name="onboarding_setup_play_hint">Дождитесь, пока выпуск снова заиграет.</string>
-    <string name="onboarding_setup_skip_hint">Смотрите, как меняется время.</string>
-    <string name="onboarding_setup_playing">Воспроизведение</string>
-    <string name="onboarding_setup_paused">Пауза</string>
 </resources>

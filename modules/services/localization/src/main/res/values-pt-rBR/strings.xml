@@ -2671,9 +2671,6 @@ Language: pt_BR
     <string name="onboarding_guided_try_title">Experimente sua voz</string>
     <string name="onboarding_voice_channel">Voz</string>
     <string name="onboarding_guided_try_instruction">Coloque seus fones e diga: “Auris, pausa.”</string>
-    <string name="onboarding_guided_try_waiting">Aguardando seus fones ou headset…</string>
-    <string name="onboarding_guided_try_listening">Ouvindo…</string>
-    <string name="onboarding_guided_try_confirmed">Funcionou. Diga “Auris” quando quiser perguntar.</string>
     <string name="onboarding_setup_step_of">Etapa %1$d de %2$d</string>
     <string name="onboarding_setup_slogan">Ouça enquanto a vida acontece</string>
     <string name="onboarding_setup_headset_title">Conecte fones de ouvido ou um headset</string>
@@ -2697,9 +2694,4 @@ Language: pt_BR
     <string name="onboarding_setup_say_pause">Diga “Auris, pausar”</string>
     <string name="onboarding_setup_say_play">Diga “Auris, reproduzir”</string>
     <string name="onboarding_setup_say_skip">Diga “Auris, avançar 30 segundos”</string>
-    <string name="onboarding_setup_pause_hint">Escute até o som parar.</string>
-    <string name="onboarding_setup_play_hint">Escute até o episódio começar de novo.</string>
-    <string name="onboarding_setup_skip_hint">Veja o tempo mudar.</string>
-    <string name="onboarding_setup_playing">Reproduzindo</string>
-    <string name="onboarding_setup_paused">Pausado</string>
 </resources>

@@ -2629,9 +2629,6 @@ Language: ja_JP
     <string name="onboarding_guided_try_title">音声を試してみましょう</string>
     <string name="onboarding_voice_channel">ボイス</string>
     <string name="onboarding_guided_try_instruction">イヤホンをつけて「Auris、一時停止」と話してみてください。</string>
-    <string name="onboarding_guided_try_waiting">イヤホンやヘッドセットの接続を待っています…</string>
-    <string name="onboarding_guided_try_listening">聞いています…</string>
-    <string name="onboarding_guided_try_confirmed">うまくいきました。「Auris」と話すといつでも質問できます。</string>
     <string name="onboarding_setup_step_of">ステップ %1$d / %2$d</string>
     <string name="onboarding_setup_slogan">暮らしながら聴ける</string>
     <string name="onboarding_setup_headset_title">イヤホンまたはヘッドセットを接続</string>
@@ -2655,9 +2652,4 @@ Language: ja_JP
     <string name="onboarding_setup_say_pause">「Auris、一時停止」と言う</string>
     <string name="onboarding_setup_say_play">「Auris、再生」と言う</string>
     <string name="onboarding_setup_say_skip">「Auris、30秒進む」と言う</string>
-    <string name="onboarding_setup_pause_hint">音が止まるのを確認しましょう。</string>
-    <string name="onboarding_setup_play_hint">エピソードが再び始まるのを確認しましょう。</string>
-    <string name="onboarding_setup_skip_hint">時間が変わるのを見てみましょう。</string>
-    <string name="onboarding_setup_playing">再生中</string>
-    <string name="onboarding_setup_paused">一時停止中</string>
 </resources>

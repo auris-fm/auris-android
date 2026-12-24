@@ -183,7 +183,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.VideoSurfaceState
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.Playlist
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.StepFiveEpisodeQuery
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -408,16 +407,7 @@ class MainActivity :
 
     private val onboardingLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(OnboardingActivityContract()) { result ->
         when (result) {
-            is OnboardingFinish.DoneIntoApp -> {
-                // Step 7: into the app with the chosen episode ready to play.
-                lifecycleScope.launch {
-                    openLandingTabAfterOnboarding()
-                    finishInitialOnboarding()
-                    playChosenEpisodeFromStepFive()
-                }
-            }
-
-            is OnboardingFinish.Done -> {
+            is OnboardingFinish.Done, is OnboardingFinish.DoneIntoApp -> {
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
@@ -1644,29 +1634,6 @@ class MainActivity :
      *  (spec ruling) — loaded into the player, PAUSED: pressing play is the user's
      *  choice. Nothing is loaded when step 5 picked nothing or the picks have no
      *  episodes in the database yet. */
-    private suspend fun playChosenEpisodeFromStepFive() {
-        val picks = settings.onboardingStepFivePodcastUuids.value.split(',').filter { it.isNotBlank() }
-        if (picks.isEmpty()) {
-            Timber.i("Step 7: no podcasts picked at step 5, loading nothing")
-            settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
-            return
-        }
-        val episode = withContext(Dispatchers.IO) {
-            episodeManager.findEpisodesWhereBlocking(
-                queryAfterWhere = StepFiveEpisodeQuery.chosenEpisodeQueryAfterWhere(picks)!!,
-                forSubscribedPodcastsOnly = true,
-            ).firstOrNull()
-        }
-        if (episode == null) {
-            Timber.i("Step 7: picked podcasts (%d) have no episodes in the database yet, loading nothing", picks.size)
-        } else {
-            // The chosen episode becomes the current one, paused, at the top of the
-            // queue — whatever a synced queue from another device holds.
-            playbackManager.loadEpisodePausedAtTop(episode, source = SourceView.ONBOARDING_RECOMMENDATIONS)
-        }
-        settings.onboardingStepFivePodcastUuids.set("", updateModifiedAt = false, commit = false)
-    }
-
     private suspend fun openLandingTabAfterOnboarding() {
         val podcastCount = podcastManager.countSubscribed()
         val landingTab = if (podcastCount == 0) VR.id.navigation_discover else VR.id.navigation_podcasts
@@ -2074,17 +2041,7 @@ class MainActivity :
 
                 is OpmlImportDeepLink -> {
                     closePlayer()
-                    // Step 5's "open the exported file in Auris" path comes back
-                    // through this deep link; while the intro flow is in progress
-                    // the imported podcasts are step-5 picks.
-                    OpmlImportTask.run(
-                        deepLink.uri,
-                        this,
-                        recordOnboardingPicks = OpmlImportTask.shouldRecordOnboardingPicks(
-                            storedIntroStep = settings.onboardingIntroStep.value,
-                            onboardingDone = settings.hasCompletedOnboarding(),
-                        ),
-                    )
+                    OpmlImportTask.run(deepLink.uri, this)
                 }
 
                 is ImportDeepLink -> {

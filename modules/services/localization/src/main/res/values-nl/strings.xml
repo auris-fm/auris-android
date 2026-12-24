@@ -2670,9 +2670,6 @@ Language: nl
     <string name="onboarding_guided_try_title">Probeer je stem</string>
     <string name="onboarding_voice_channel">Spraak</string>
     <string name="onboarding_guided_try_instruction">Doe je oortjes in en zeg: “Auris, pauze.”</string>
-    <string name="onboarding_guided_try_waiting">Wachten op je oortjes of headset…</string>
-    <string name="onboarding_guided_try_listening">Aan het luisteren…</string>
-    <string name="onboarding_guided_try_confirmed">Het werkt. Zeg “Auris” wanneer je iets wilt vragen.</string>
     <string name="onboarding_setup_step_of">Stap %1$d van %2$d</string>
     <string name="onboarding_setup_slogan">Luister terwijl het leven gebeurt</string>
     <string name="onboarding_setup_headset_title">Verbind oordopjes of een headset</string>
@@ -2696,9 +2693,4 @@ Language: nl
     <string name="onboarding_setup_say_pause">Zeg “Auris, pauzeer”</string>
     <string name="onboarding_setup_say_play">Zeg “Auris, afspelen”</string>
     <string name="onboarding_setup_say_skip">Zeg “Auris, 30 seconden vooruit”</string>
-    <string name="onboarding_setup_pause_hint">Let op of het geluid stopt.</string>
-    <string name="onboarding_setup_play_hint">Let op of de aflevering weer begint.</string>
-    <string name="onboarding_setup_skip_hint">Kijk hoe de tijd verandert.</string>
-    <string name="onboarding_setup_playing">Speelt af</string>
-    <string name="onboarding_setup_paused">Gepauzeerd</string>
 </resources>

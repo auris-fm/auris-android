@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -612,7 +613,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // the route read is driven by simulated time — pumped deterministically, not left to
         // Dispatchers.Default threads a loaded host can starve (the #60 wedge: the SCO broadcast
         // landed but the debounced route run never published, so attach never started).
-        val monitorScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + StandardTestDispatcher(monitorScheduler))
+        val monitorScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(monitorScheduler))
         val monitor = if (deviceSet != null) {
             AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() }, scope = monitorScope)
         } else {
@@ -677,6 +678,7 @@ class VoiceControlModeObserverAvailabilityTest {
         return Harness(
             service = service,
             monitor = monitor,
+            monitorScope = monitorScope,
             hardware = hardware,
             deviceSet = deviceSet,
             scoPlatform = scoPlatform,
@@ -691,6 +693,8 @@ class VoiceControlModeObserverAvailabilityTest {
     private data class Harness(
         val service: VoiceControlService,
         val monitor: AndroidAudioRouteMonitor,
+        /** The monitor's own scope — cancelled in [stop], per the monitor's scope contract. */
+        val monitorScope: kotlinx.coroutines.CoroutineScope? = null,
         val hardware: FakeHardware,
         val deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
 
@@ -2194,6 +2198,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     private suspend fun Harness.stop() {
+        monitorScope?.cancel()
         runCatching {
             VoiceControlService::class.java.getDeclaredMethod("onDestroy")
                 .apply { isAccessible = true }.invoke(service)

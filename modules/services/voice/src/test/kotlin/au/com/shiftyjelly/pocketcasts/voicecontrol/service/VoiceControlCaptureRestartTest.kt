@@ -50,6 +50,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -794,11 +795,12 @@ private suspend fun buildCycleHarness(): CycleHarness {
         val microphoneCapture = MicrophoneCapture(context, hardware, mock(EpisodeReferenceEligibility::class.java))
         // The monitor's debounce runs on ITS scope; give it the shared test scheduler so the
         // route read is driven by simulated time like everything else, not real wall clock.
+        val monitorScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
         val monitor = AndroidAudioRouteMonitor(
             context,
             GracePeriodSignal(),
             enumeratedDeviceTypes = { deviceSet.get() },
-            scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)),
+            scope = monitorScope,
         )
         val scoPlatform = FakeScoPlatform(microphoneCapture).also { scoLinkUp = { it.scoLinkUp } }
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = 1_200L, pollIntervalMs = 10L)
@@ -881,6 +883,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
             }
             runCatching { microphoneCapture.stopCapture() }
             runCatching { attempt?.join() }
+            monitorScope.cancel()
             testScheduler.runCurrent()
         }
     }

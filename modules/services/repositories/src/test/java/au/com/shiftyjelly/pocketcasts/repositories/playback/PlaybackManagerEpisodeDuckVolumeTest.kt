@@ -236,10 +236,16 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         )
         assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
 
-        // The event path is the listener registered once in init; nothing ever unregisters it.
-        manager.onPlaybackConfigChanged()
+        // Drive the event through the callback the registrar actually holds: it must still
+        // be wired to publication after shutdown and the replay.
+        val publishedBefore = routedPublication.published.size
+        registrar.registered.single().onPlaybackConfigChanged(mutableListOf())
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals("the listener must be the same object the registrar holds", 1, registrar.registered.size)
+        assertTrue(
+            "the registered callback must still republish after shutdown and replay",
+            routedPublication.published.size == publishedBefore + 1,
+        )
+        assertEquals("the listener must still be the one we registered", 1, registrar.registered.size)
         assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
     }
 

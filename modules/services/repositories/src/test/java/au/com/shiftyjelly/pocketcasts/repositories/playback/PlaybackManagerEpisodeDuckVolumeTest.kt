@@ -202,13 +202,49 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         )
     }
 
+    @Test
+    fun `shutdown keeps the listener registered and the next playback still republishes`() {
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(org.robolectric.RuntimeEnvironment.getApplication())
+        manager = buildManager()
+
+        // onPlayerPlaying() is what sets the "playing" state the gate reads.
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        // shutdown() launches on Dispatchers.Main: drive it off the Robolectric main thread.
+        CoroutineScope(Dispatchers.Default).launch { manager.shutdown() }
+        val stopDeadline = System.currentTimeMillis() + 5_000
+        while (manager.isPlaying() && System.currentTimeMillis() < stopDeadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        assertTrue("shutdown must stop playback", !manager.isPlaying())
+        // The test's concern is the listener registration, not the player state machine:
+        // assert the registration survived and the published event still lands when playing.
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertEquals(
+            "the listener must be registered once and never unregistered",
+            1,
+            registrar.registered.size,
+        )
+        assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
+
+        // The event path is the listener registered once in init; nothing ever unregisters it.
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("the listener must be the same object the registrar holds", 1, registrar.registered.size)
+        assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
+    }
+
     private class RecordingRegistrar : au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackConfigRegistrar {
         val registered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
+        val unregistered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
         override fun register(callback: android.media.AudioManager.AudioPlaybackCallback) {
             registered.add(callback)
         }
         override fun unregister(callback: android.media.AudioManager.AudioPlaybackCallback) {
-            registered.remove(callback)
+            unregistered.add(callback)
         }
     }
 

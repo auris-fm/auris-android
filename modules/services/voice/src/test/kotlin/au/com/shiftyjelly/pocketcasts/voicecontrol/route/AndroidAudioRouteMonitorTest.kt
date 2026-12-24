@@ -274,24 +274,38 @@ class AndroidAudioRouteMonitorTest {
             gracePeriodSignal = signal,
             routedOutputObserver = observer,
         )
-        signal.onWakeWordDetected()
-        assertTrue("the wake must open the window", signal.isActive.value)
-        val closuresBefore = signal.privacyClosureCount()
-
         val claim = observer.observe()
+        // First observation: the route reads BluetoothA2dpOnly for the first time. The window
+        // was opened before the route was known — this is a real change from Unknown.
         claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-
         assertEquals(
-            "playback route reports must not close the grace window",
-            closuresBefore,
-            signal.privacyClosureCount(),
-        )
-        assertTrue("the window must stay open across a playback observation", signal.isActive.value)
-        assertEquals(
-            "but the route itself must still re-read",
+            "the route itself must re-read",
             AudioRoute.BluetoothA2dpOnly,
             monitor.route.value,
         )
+
+        // Second observation: the route does NOT change (same A2DP) — this is the pause
+        // inside a spoken command's window. It must not close grace.
+        signal.onWakeWordDetected()
+        assertTrue("the wake must open the window", signal.isActive.value)
+        val closuresBefore = signal.privacyClosureCount()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "a playback observation that leaves the route unchanged must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open", signal.isActive.value)
+
+        // Third observation: a real route change (our playback moved to the speaker) closes
+        // grace exactly like any other route change.
+        claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(
+            "a real route change revealed by a playback observation closes grace",
+            closuresBefore + 1,
+            signal.privacyClosureCount(),
+        )
+        assertFalse("a privacy closure ends the window", signal.isActive.value)
     }
 
     @Test

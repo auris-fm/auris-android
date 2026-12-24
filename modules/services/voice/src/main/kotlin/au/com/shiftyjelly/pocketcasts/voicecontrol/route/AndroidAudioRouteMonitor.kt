@@ -182,6 +182,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
     // debounce: the route is re-read from the selected state immediately.
     private fun refreshRouteNow(source: Source) {
         debounceJob?.cancel()
+        val previousRoute = mutableRoute.value
         mutableRoute.value = readRoute()
         // SELECTION AND SCO STATE CHANGE AVAILABILITY TOO: readAvailability() reads the selected
         // communication device and the live SCO link, and neither touches the enumerated device list
@@ -189,11 +190,12 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // (connected AirPods stay BluetoothA2dpOnly -> Exposed after acquisition selects them, and the
         // listening mode can never leave Off).
         mutableAvailability.value = readAvailability()
-        // A playback observation (playback start, pause, a config change) is not an audio
-        // route change: the device did not change. Closing grace here would let a spoken
-        // "pause" executing inside its own 30-second window end that window and mark it
-        // privacy-closed, refusing follow-up commands until a fresh wake word.
-        if (source != Source.PlaybackObservation) {
+        // Close grace only when the read route actually changed. A playback observation (playback
+        // start, pause, a config change) that leaves the route where it was is not an audio route
+        // change: a spoken "pause" executing inside its own 30-second window must not end that
+        // window. One that reveals a real change — our playback moved to the speaker mid-play — is
+        // a privacy close exactly like any other route change.
+        if (source != Source.PlaybackObservation || mutableRoute.value != previousRoute) {
             gracePeriodSignal.onAudioRouteChanged(source)
         }
     }

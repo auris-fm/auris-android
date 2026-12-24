@@ -5901,13 +5901,11 @@ class CloudRouteSinkTest {
                 "the hold must still be pending while output is in flight (survived sink return)",
                 graceSignal.hasOutputHold(testWireId),
             )
-            // The utterance that triggered the turn has settled by now (its timing was recorded at
-            // recognition), so the window's timer is armed and would fire on any other order.
-            // A live hold is then the ONLY thing that can keep the window open past its own
-            // timeout while the refusal is sounding. The window's timer is a delay on the signal's
-            // MAIN-looper scope, so its clock — not the test scheduler's — is what must pass the
-            // timeout; the hold must keep the window open through it.
-            graceSignal.noteUtteranceSettled()
+            // Nothing in this test puts an utterance in recognition, and taking the hold
+            // cancelled the window's timer, so the live hold is the only thing keeping the
+            // window open. Releasing it arms the timer, and the window would close within this
+            // dwell. The window's timer is a delay on the signal's MAIN-looper scope, so its
+            // clock — not the test scheduler's — is what must pass the timeout.
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
                 .idleFor(java.time.Duration.ofMillis(30_100))
             assertTrue("in-flight refusal output must hold the grace window open", graceSignal.isActive.value)

@@ -3,7 +3,10 @@
 # carries the route path (what a sink copy in `main` would produce) — at the
 # dex layout the bundle actually ships (`base/dex/classes*.dex`, nested) — and
 # PASSES on a clean one. An artifact with NO dex at all must also fail with a
-# named cause, never read as clean. Runs on fake dex files; no AAB build needed.
+# named cause, never read as clean, and a contaminated FLAT top-level
+# `classes.dex` (the pre-nesting layout) must fail naming the route, so
+# neither layout can regress the unzip pattern again. Runs on fake dex files;
+# no AAB build needed.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -17,7 +20,7 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 # A fake AAB whose dex carries the route string — what compiling the sink into
 # main would produce. The dex lives at the nested path the bundle actually
 # uses (`base/dex/`). A top-level unzip pattern is what let the old flat-only
-# fixture "pass" without reading any dex bytes; test 6 keeps the flat layout
+# fixture "pass" without reading any dex bytes; case 5 keeps the flat layout
 # covered so neither layout can regress the pattern again.
 make_aab() { # <path> <with-route: yes|no> [no-dex]
   local dir="$1/aab-root"

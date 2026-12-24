@@ -23,7 +23,8 @@ trap 'rm -rf "$WORK"' EXIT
 # The bundle's dex files live at `base/dex/classes*.dex` (newer AGP nests them
 # under the module dir), so the pattern must match at ANY depth: a top-level
 # pattern matched nothing, unzip exited 11, and the guard died instead of
-# checking — the release build's only broken gate (builds 180 and 183).
+# checking — the release build's only broken gate (build 180 and every build
+# from 183 on).
 unzip -o -q "$AAB" '*classes*.dex' -d "$WORK" || [ $? -eq 11 ]
 # A layout change that matches nothing must fail LOUDLY, not read as clean:
 # zero dex files extracted means the proof examined no bytes at all.

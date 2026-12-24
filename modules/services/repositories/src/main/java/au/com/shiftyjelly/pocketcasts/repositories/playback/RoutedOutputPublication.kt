@@ -9,7 +9,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.playback
  * stays silent. The main player is the one component that KNOWS where its audio is going, so it
  * publishes the routed output type here when playback starts and clears it when it stops; the
  * voice-side implementation feeds the route monitor, which re-reads the route the moment the
- * fact arrives (the task-65 incident: an Unknown route stuck for 36 minutes because nothing
+ * fact arrives (the Pixel incident: an Unknown route stuck for 36 minutes because nothing
  * re-read it after a SCO teardown's transient answer).
  *
  * Defined in `repositories` because the publisher is the player; the implementation lives in

@@ -168,7 +168,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         )
 
         // Mid-play reroute: the platform announces a playback configuration change while
-        // the episode is still playing (the task-65 restoring event). Playing again:
+        // the episode is still playing (the event that restores the route after a call). Playing again:
         kotlinx.coroutines.runBlocking { manager.onPlayerPlaying() }
         shadowOf(android.os.Looper.getMainLooper()).idle()
         manager.onPlaybackConfigChanged()

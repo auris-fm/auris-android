@@ -39,7 +39,7 @@ class RoutedOutputObserver @Inject constructor() {
      * Invoked after the observed type changes (a publication or a release), outside the
      * publication lock. The route monitor registers one: the slot's value returning — or
      * leaving — is the event that re-reads the route, because no platform callback fires
-     * when a stream merely starts or stops reporting its routing (the task-65 incident:
+     * when a stream merely starts or stops reporting its routing (the Pixel incident:
      * an Unknown route stuck until an unrelated audio event arrived).
      */
     internal var onChange: (() -> Unit)? = null

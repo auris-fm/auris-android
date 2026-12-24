@@ -309,6 +309,100 @@ class AndroidAudioRouteMonitorTest {
     }
 
     @Test
+    fun `a pause and a resume inside the grace window keep it open`() {
+        // A pause withdraws the observation (known -> Unknown) and a resume restores it
+        // (Unknown -> known). Losing or regaining the evidence is not a route change.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+
+        signal.onWakeWordDetected()
+        val closuresBefore = signal.privacyClosureCount()
+
+        // Pause: publish null -> route reads Unknown.
+        claim.publishType(null)
+        assertEquals(AudioRoute.Unknown, monitor.route.value)
+        assertEquals(
+            "a pause's known -> Unknown must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open after a pause", signal.isActive.value)
+
+        // Resume: publish A2DP again -> Unknown -> known.
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+        assertEquals(
+            "a resume's Unknown -> known must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open after a resume", signal.isActive.value)
+    }
+
+    @Test
+    fun `two concurrent refreshes end on the later observation, not a stale read`() {
+        // A slow, stale read must not overwrite a fresher one: the route read and write are
+        // serialized, so the read that runs second is also the one that wins. The injected
+        // enumeration makes the first read (which sees BluetoothA2DP) arrive slowly and the
+        // second (which sees the speaker) arrive immediately; without the lock the slow stale
+        // read would land last and leave the A2DP route as a phantom.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val readEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirstRead = java.util.concurrent.CountDownLatch(1)
+        val reads = java.util.concurrent.atomic.AtomicInteger(0)
+        val devices = AndroidAudioRouteMonitor.EnumeratedDevices(
+            outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            inputs = emptyList(),
+        )
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+            enumeratedDeviceTypes = {
+                if (reads.incrementAndGet() == 1) {
+                    readEntered.countDown()
+                    releaseFirstRead.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    // The stale first read answers A2DP.
+                    devices.copy(outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP))
+                } else {
+                    // The later, fresher read answers the speaker.
+                    devices.copy(outputs = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))
+                }
+            },
+        )
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) // initial read: A2DP
+        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+
+        // Two publications: the first (slow read) and the second (fast read) race.
+        val first = Thread { claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) }
+        first.start()
+        assertTrue(readEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val second = Thread { claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) }
+        second.start()
+        releaseFirstRead.countDown()
+        first.join(5_000)
+        second.join(5_000)
+
+        assertEquals(
+            "the later observation's read must win over the slow stale one",
+            AudioRoute.Speaker,
+            monitor.route.value,
+        )
+    }
+
+    @Test
     fun `a live stream's routed output outranks enumeration`() {
         val signal = GracePeriodSignal()
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -368,7 +462,7 @@ class AndroidAudioRouteMonitorTest {
 
     @Test
     fun `a playback routing published after the read re-publishes the route`() = runBlocking {
-        // The task-65 incident: a SCO teardown read the route as Unknown, and the
+        // The Pixel incident: a SCO teardown read the route as Unknown, and the
         // settled fact — the playing stream's routing — came back later with no
         // platform event to announce it. The monitor must re-read the route the
         // moment the observation returns, not wait for a device callback.

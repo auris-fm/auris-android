@@ -181,6 +181,26 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         )
     }
 
+    @Test
+    fun `a playback config change while paused publishes nothing`() {
+        manager = buildManager()
+
+        CoroutineScope(Dispatchers.Default).launch { manager.onPlayerPaused() }
+        val pauseDeadline = System.currentTimeMillis() + 5_000
+        while (routedPublication.published.size < 1 && System.currentTimeMillis() < pauseDeadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        val before = routedPublication.published.size
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "a paused episode must not republish on a playback config change",
+            before,
+            routedPublication.published.size,
+        )
+    }
+
     private class RecordingRegistrar : au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackConfigRegistrar {
         val registered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
         override fun register(callback: android.media.AudioManager.AudioPlaybackCallback) {

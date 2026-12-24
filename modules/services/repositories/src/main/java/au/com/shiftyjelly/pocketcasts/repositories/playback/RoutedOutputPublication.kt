@@ -19,8 +19,3 @@ interface RoutedOutputPublication {
     /** Publishes the routed output type of the playing stream; null clears the publication. */
     fun publish(routedType: Int?)
 }
-
-/** The test/no-op implementation: publishes nowhere. */
-class NoRoutedOutputPublication : RoutedOutputPublication {
-    override fun publish(routedType: Int?) = Unit
-}

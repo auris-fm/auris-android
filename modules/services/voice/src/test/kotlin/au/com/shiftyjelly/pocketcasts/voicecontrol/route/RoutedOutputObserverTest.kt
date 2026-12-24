@@ -2,20 +2,15 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.route
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.shadows.ShadowLog
 
 /**
  * The observer's contract, which is what keeps an unknown route unknown: a stream publishes where its
  * output goes, and a retiring stream clears only its own observation so a replacement is not erased by
  * its predecessor.
  */
-@RunWith(RobolectricTestRunner::class)
 class RoutedOutputObserverTest {
 
     @Test
@@ -234,16 +229,28 @@ class RoutedOutputObserverTest {
 
     @Test
     fun `a listener failure is logged, not swallowed`() {
-        ShadowLog.clear()
-        val observer = RoutedOutputObserver()
-        observer.onChange = { throw IllegalStateException("listener boom") }
+        val logged = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logged.add(message)
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val observer = RoutedOutputObserver()
+            observer.onChange = { throw IllegalStateException("listener boom") }
 
-        // The publication itself must still land (a listener failure must not break it)…
-        observer.observe().publishType(2)
-        assertEquals("the publication must still reach the slot", 2, observer.current())
+            // The publication itself must still land (a listener failure must not break it)…
+            observer.observe().publishType(2)
+            assertEquals("the publication must still reach the slot", 2, observer.current())
 
-        // …but the failure must be visible rather than silent.
-        val failure = ShadowLog.getLogs().firstOrNull { it.msg.contains("route change listener failed") }
-        assertNotNull("the listener failure must be logged", failure)
+            // …but the failure must be visible rather than silent.
+            assertTrue(
+                "the listener failure must be logged",
+                logged.any { it.contains("route change listener failed") },
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
     }
 }

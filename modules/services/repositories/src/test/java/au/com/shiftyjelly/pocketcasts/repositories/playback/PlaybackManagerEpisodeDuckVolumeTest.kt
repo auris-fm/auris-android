@@ -185,29 +185,38 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     @Test
-    fun `a cast player publishes nothing`() {
+    fun `a cast player withdraws the local route instead of leaving it published`() {
         manager = buildManager()
-        // A Cast player: the audio is leaving the phone, so the phone's local route is
-        // not what the listener hears and must not be published.
+
+        // Local playback publishes the phone's route.
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("local playback must publish", 1, routedPublication.published.size)
+
+        // The player becomes a Cast player: the audio is leaving the phone, so the local route
+        // must be withdrawn, not left in the slot.
         manager.player = CastPlayer(
             playbackStatsCollector = mock(),
             userEpisodeManager = mock(),
             onPlayerEvent = { _, _ -> },
         )
-
         manager.onPlayerPlaying()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(
-            "a Cast player's playback must not publish the phone's local route",
-            routedPublication.published.isEmpty(),
+        assertEquals(
+            "switching to Cast must withdraw the stale local route",
+            null,
+            routedPublication.published.last(),
         )
 
+        val countAfterCast = routedPublication.published.size
         manager.onPlaybackConfigChanged()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue(
-            "a config change while casting must not publish the phone's local route",
-            routedPublication.published.isEmpty(),
+        assertEquals(
+            "a config change while casting must publish null, not the phone's route",
+            null,
+            routedPublication.published.last(),
         )
+        assertTrue("the config change must still report", routedPublication.published.size == countAfterCast + 1)
     }
 
     @Test

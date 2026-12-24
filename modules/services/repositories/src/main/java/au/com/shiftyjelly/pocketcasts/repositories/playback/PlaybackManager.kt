@@ -545,13 +545,14 @@ open class PlaybackManager @Inject constructor(
     internal fun routedOutputType(): Int? = routedOutputQuery.routedOutputType()
 
     /**
-     * Publishes the playing stream's routed output for the voice route monitor, unless the
-     * player is a Cast player: Cast audio leaves the phone, so the phone's local route is not
-     * what is being listened to and must not be published as if it were.
+     * Publishes the playing stream's routed output for the voice route monitor. A Cast player
+     * withdraws the slot instead: Cast audio leaves the phone, so the phone's local route is
+     * not what is being listened to. Returning without publishing would leave the last local
+     * route in place while the audio is on the Cast device.
      */
     private fun publishRoutedOutput() {
-        if (player is CastPlayer) return
-        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
+        val routedType = if (player is CastPlayer) null else routedOutputType()
+        routedOutputPublication.ifPresent { it.publish(routedType) }
     }
 
     private suspend fun applyStreamOverride(episode: BaseEpisode) {

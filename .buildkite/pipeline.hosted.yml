@@ -64,8 +64,18 @@ agents:
   queue: linux-la-canary
 
 steps:
+  - label: "build the sdk image (canary)"
+    key: build-sdk-image
+    # BRANCH-ONLY MEASUREMENT: the image tag is never pushed and must exist in THIS host's
+    # daemon before any containerised step runs (859: every job exit 125 on a missing tag).
+    # Runs on the host, so it is the one step without the docker plugin -- the routing
+    # control exempts exactly this key on this branch. Every other step depends on it.
+    timeout_in_minutes: 60
+    command: ".buildkite/commands/canary-build-sdk-image.sh"
+
   - label: "voice:testDebugUnitTest"
     key: voice-tests
+    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # Sized against the cold-cache time, not the warm one: BK 475's warm run was 2m, and a cold
@@ -116,6 +126,7 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
+    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
@@ -125,6 +136,7 @@ steps:
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
+    depends_on: build-sdk-image
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
     # file in any module sat on main with the pipeline green as long as no dedicated step
@@ -145,6 +157,7 @@ steps:
 
   - label: "lint errors (app + dependencies)"
     key: lint
+    depends_on: build-sdk-image
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
     # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
@@ -156,6 +169,7 @@ steps:
 
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
+    depends_on: build-sdk-image
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.

@@ -54,7 +54,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -133,6 +135,9 @@ class VoiceControlModeObserverAvailabilityTest {
     private lateinit var context: Context
     private lateinit var audioManager: AudioManager
     private lateinit var testScheduler: TestCoroutineScheduler
+    /** The route monitor's OWN clock: its debounce runs on it, advanced freely by the
+     * pumps without moving the shared virtual clock the wedge's timed guards live on. */
+    private lateinit var monitorScheduler: TestCoroutineScheduler
 
     @Before
     fun plantCaptureStopTree() {
@@ -153,6 +158,7 @@ class VoiceControlModeObserverAvailabilityTest {
         context = ApplicationProvider.getApplicationContext()
         audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         testScheduler = TestCoroutineScheduler()
+        monitorScheduler = TestCoroutineScheduler()
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
     }
 
@@ -507,6 +513,10 @@ class VoiceControlModeObserverAvailabilityTest {
                     runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
                     kotlinx.coroutines.yield()
                     testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+                    // The monitor runs on its OWN scheduler (see startService): its debounce must
+                    // advance too, or route-dependent predicates never publish.
+                    monitorScheduler.runCurrent()
+                    monitorScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
                     last = probe()
                 }
                 outcome.complete(Result.success(Unit))
@@ -598,10 +608,15 @@ class VoiceControlModeObserverAvailabilityTest {
         whenever(backendSelector.select()).thenReturn(customBackend ?: FakeBackend())
 
         val playbackBufferRecorder = PlaybackBufferRecorder(FingerprintPcmTap())
+        // The monitor's debounce runs on ITS scope; give it the monitor's own test scheduler so
+        // the route read is driven by simulated time — pumped deterministically, not left to
+        // Dispatchers.Default threads a loaded host can starve (the #60 wedge: the SCO broadcast
+        // landed but the debounced route run never published, so attach never started).
+        val monitorScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + StandardTestDispatcher(monitorScheduler))
         val monitor = if (deviceSet != null) {
-            AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() })
+            AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() }, scope = monitorScope)
         } else {
-            AndroidAudioRouteMonitor(context, GracePeriodSignal())
+            AndroidAudioRouteMonitor(context, GracePeriodSignal(), scope = monitorScope)
         }
         val scoPlatform = FakeScoPlatform(
             microphoneCapture,
@@ -1335,12 +1350,16 @@ class VoiceControlModeObserverAvailabilityTest {
             "scoStarts=${scoPlatform.scoStarts} scoLinkUp=${scoPlatform.scoLinkUp}"
     }
 
-    /** Runs what is due WITHOUT moving the virtual clock, so time-bound state can be inspected. */
+    /** Runs what is due WITHOUT moving the SHARED virtual clock, so time-bound state can be
+     *  inspected. The monitor's own clock advances: its debounce is not time-bound state under
+     *  test, and it must publish deterministically. */
     private fun settle() {
         repeat(10) {
             testScheduler.runCurrent()
+            monitorScheduler.runCurrent()
+            monitorScheduler.advanceTimeBy(50.milliseconds)
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(10)
+            Thread.sleep(5)
         }
     }
 
@@ -1350,12 +1369,18 @@ class VoiceControlModeObserverAvailabilityTest {
         // the suite on the same host, so a 10 s deadline expired on a starved machine with the
         // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
         // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
+        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard: every simulated-time
+        // dependency of the subject (the route monitor's debounce, the Main dispatcher's
+        // delays) is advanced by the pump below, so a loaded host cannot leave the subject
+        // "strictly behind" — what is left on real threads completes in milliseconds when run.
         val deadline = System.currentTimeMillis() + 60_000
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
+            monitorScheduler.runCurrent()
+            monitorScheduler.advanceTimeBy(50.milliseconds)
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(10)
+            Thread.sleep(5)
         }
     }
 

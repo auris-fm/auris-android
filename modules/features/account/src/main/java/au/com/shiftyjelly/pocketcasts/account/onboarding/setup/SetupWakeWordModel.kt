@@ -24,11 +24,14 @@ class SetupWakeWordModel {
     /** Active listening accrued so far; the caller only ticks it while capture is running. */
     private var activeListeningSeconds: Double = 0.0
 
-    /** The bundled model heard the name: confirm it and move on. */
+    /**
+     * The bundled model heard the name: confirm it and stay on the step. The way forward is the
+     * screen's own "Continue" (onboarding.md step 3: after "I heard you", "Continue" goes to
+     * step 4), so listening stops but the step does not move on its own.
+     */
     fun heardWakeWord(flow: SetupFlowModel) {
         didHearYou = true
         isListening = false
-        flow.advance()
     }
 
     /**

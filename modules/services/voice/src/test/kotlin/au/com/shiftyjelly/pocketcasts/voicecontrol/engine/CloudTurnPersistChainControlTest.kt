@@ -84,7 +84,7 @@ class CloudTurnPersistChainControlTest {
             playbackContextMonitor = mock(),
         )
         val token = engine.openInvocationForTest(UUID.randomUUID(), id = 11L)
-        val dispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
+        val dispatcher = VoiceIntentDispatcher()
         runBlocking {
             executor.execute(VoiceIntent.CloudRoute(request = "play something", tier = VoiceIntent.CloudTier.Premium), onOutcome = { fact ->
                 dispatcher.executionOutcomeOf(fact)?.let {

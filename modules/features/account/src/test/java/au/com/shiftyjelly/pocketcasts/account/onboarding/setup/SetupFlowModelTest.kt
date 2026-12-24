@@ -28,13 +28,13 @@ class SetupFlowModelTest {
 
         assertEquals(SetupStep.Headset, model.step)
         assertEquals(1, model.stepNumber)
-        assertEquals(5, model.stepCount)
+        assertEquals(4, model.stepCount)
     }
 
     @Test
     fun `every step reports its one-based number`() {
-        assertEquals(listOf(1, 2, 3, 4, 5), SetupStep.entries.map { it.number })
-        assertEquals(listOf(SetupStep.Headset, SetupStep.Microphone, SetupStep.WakeWord, SetupStep.Commands, SetupStep.Account), SetupStep.entries)
+        assertEquals(listOf(1, 2, 3, 4), SetupStep.entries.map { it.number })
+        assertEquals(listOf(SetupStep.Headset, SetupStep.Microphone, SetupStep.WakeWord, SetupStep.Account), SetupStep.entries)
     }
 
     @Test
@@ -44,8 +44,6 @@ class SetupFlowModelTest {
         assertEquals(SetupStep.Microphone, model.step)
         model.advance()
         assertEquals(SetupStep.WakeWord, model.step)
-        model.advance()
-        assertEquals(SetupStep.Commands, model.step)
         model.advance()
         assertEquals(SetupStep.Account, model.step)
     }

@@ -1,12 +1,10 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
-import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoiceActionOutcome
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.VoicePlaybackIntentExecutor
-import au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ExecutionOutcome
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -28,14 +26,7 @@ import timber.log.Timber
  * WHAT IT DOES NOT OWN: outcome semantics (the engine's aggregation rules) or presentation.
  */
 @Singleton
-class VoiceIntentDispatcher @Inject constructor(
-    /**
-     * The practice step's voice handoff. When step 4 is on screen the practice clip takes its
-     * three commands instead of the person's player; the rest of this dispatch's lifecycle is
-     * unchanged, so the utterance still settles once.
-     */
-    private val setupPracticeHandoff: SetupPracticeHandoff,
-) {
+class VoiceIntentDispatcher @Inject constructor() {
 
     internal var debounceMs: Long = COMMAND_DEBOUNCE_MS
 
@@ -103,42 +94,21 @@ class VoiceIntentDispatcher @Inject constructor(
         }
         return try {
             val executorOwnsRecord = AtomicBoolean(false)
-            // The practice step took the command: nothing was executed, so the executor's
-            // capability check (which reads what it executed) does not apply.
-            val practiceTook = AtomicBoolean(false)
             scope.launch(Dispatchers.IO) {
                 try {
                     val turnOutcome = VoicePlaybackIntentExecutor.TurnOutcome()
                     val response = try {
-                        // The handoff, marked IMMEDIATELY before the call whose finally finishes the
-                        // record. Marking at the top of the body instead leaves a gap: a cancellation
-                        // between there and this call has an owner in name only, and the record stays
-                        // live. From this point the executor's finally runs on every exit.
-                        val practiceCommand = SetupPracticeHandoffRelay.commandFor(intent)
-                        // The step's handler drives its MediaPlayer and its Compose state on
-                        // Main, so the offer is taken there, not on this IO worker.
-                        practiceTook.set(
-                            practiceCommand != null &&
-                                withContext(Dispatchers.Main.immediate) { setupPracticeHandoff.take(practiceCommand) },
+                        executorOwnsRecord.set(true)
+                        executor.execute(
+                            intent,
+                            outcome = turnOutcome,
+                            onOutcome = onOutcome,
+                            timingRequestId = timingRequestId,
+                            // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
+                            // which capture this dispatch answers for, so a claimed hold binds to
+                            // ITS OWN turn at registration.
+                            captureId = token?.captureId,
                         )
-                        if (practiceTook.get()) {
-                            // The practice clip took the command: nothing reaches the person's
-                            // episode and nothing is spoken for it. The record stays unowned, so
-                            // the completion handler below finishes it.
-                            au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse.Silent
-                        } else {
-                            executorOwnsRecord.set(true)
-                            executor.execute(
-                                intent,
-                                outcome = turnOutcome,
-                                onOutcome = onOutcome,
-                                timingRequestId = timingRequestId,
-                                // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
-                                // which capture this dispatch answers for, so a claimed hold binds to
-                                // ITS OWN turn at registration.
-                                captureId = token?.captureId,
-                            )
-                        }
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not
                         // happen": work may already have run. No fact is invented; the settle
@@ -150,7 +120,7 @@ class VoiceIntentDispatcher @Inject constructor(
                     // so speech during the response is not dropped (NO QUEUE, recognition-pipeline).
                     engine.noteExecutionSettled(timingRequestId)
                     render(intent, response)
-                    if (!practiceTook.get() && executor.capabilityOf(intent, turnOutcome).allowsRecognition) {
+                    if (executor.capabilityOf(intent, turnOutcome).allowsRecognition) {
                         onCommandRecognized(intent)
                     }
                 } catch (t: Throwable) {
@@ -178,9 +148,9 @@ class VoiceIntentDispatcher @Inject constructor(
                     if (timingRequestId != null && !executorOwnsRecord.get()) {
                         TurnTimingRecord.finishFor(
                             timingRequestId,
-                            // The practice step took the command: the turn ran, and nothing more
-                            // was asked of the episode. Otherwise nothing ran at all.
-                            cancelled = !practiceTook.get(),
+                            // Reached without the executor owning the record: nothing ran at all,
+                            // so the record closes as cancelled, not as an executed turn.
+                            cancelled = true,
                             failed = false,
                         )
                     }

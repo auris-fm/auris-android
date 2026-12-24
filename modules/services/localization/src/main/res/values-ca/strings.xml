@@ -2662,6 +2662,7 @@ Language: ca
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Preparant la veu</string>
     <string name="onboarding_voice_getting_ready_progress">Preparant la veu · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Cal %1$s d\'espai lliure</string>
     <string name="onboarding_voice_download_failed">Ha fallat la baixada del model de veu</string>
     <string name="onboarding_sign_in_to_ask">Inicia la sessió per preguntar</string>

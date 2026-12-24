@@ -3106,6 +3106,7 @@
          the Settings free-space refusal. The size is preformatted by the caller. -->
     <string name="onboarding_voice_getting_ready">Getting voice ready</string>
     <string name="onboarding_voice_getting_ready_progress">Getting voice ready · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Needs %1$s free space</string>
     <string name="onboarding_voice_download_failed">Voice model download failed</string>
     <string name="onboarding_sign_in_to_ask">Sign in to ask</string>

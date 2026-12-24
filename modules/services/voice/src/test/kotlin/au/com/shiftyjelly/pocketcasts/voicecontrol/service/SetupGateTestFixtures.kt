@@ -25,14 +25,15 @@ fun setupAllowsListeningCondition(
     step: MutableStateFlow<String>,
     onboardingCompleted: Boolean = true,
     scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    done: MutableStateFlow<Boolean> = MutableStateFlow(false),
 ): SetupAllowsListeningCondition {
     val stepSetting = mock<UserSetting<String>>()
     whenever(stepSetting.flow).thenReturn(step)
-    val done = mock<UserSetting<Boolean>>()
-    whenever(done.flow).thenReturn(MutableStateFlow(false))
+    val doneSetting = mock<UserSetting<Boolean>>()
+    whenever(doneSetting.flow).thenReturn(done)
     val settings = mock<Settings>()
     whenever(settings.onboardingSetupStep).thenReturn(stepSetting)
-    whenever(settings.onboardingSetupDone).thenReturn(done)
+    whenever(settings.onboardingSetupDone).thenReturn(doneSetting)
     whenever(settings.hasCompletedOnboarding()).thenReturn(onboardingCompleted)
     return SetupAllowsListeningCondition(settings, scope = scope)
 }

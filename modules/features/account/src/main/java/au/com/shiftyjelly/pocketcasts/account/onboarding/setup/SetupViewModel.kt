@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -14,8 +13,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
-import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
-import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguageChooser
@@ -42,8 +39,6 @@ class SetupViewModel @Inject constructor(
     private val wakeWordSignal: SetupWakeWordSignal,
     private val setupDownloadStatus: SetupDownloadStatus,
     private val setupCaptureStatus: SetupCaptureStatus,
-    private val practiceHandoff: SetupPracticeHandoff,
-    private val practicePlayerFactory: SetupPracticePlayerFactory,
 ) : ViewModel() {
 
     private val flow = SetupFlowModel(settings)
@@ -84,24 +79,15 @@ class SetupViewModel @Inject constructor(
     var showsListeningWave: Boolean by mutableStateOf(true)
         private set
 
-    // ---- step 4 (practice): the commands, the clip's player and the download it needs ----
+    // ---- step 3's download line: the models it needs for what comes after setup ----
 
-    var practiceCommand: SetupPracticeCommand? by mutableStateOf(null)
+    /** Whether the downloaded voice models are verified and ready. */
+    var wakeWordDownloadReady: Boolean by mutableStateOf(false)
         private set
 
-    var practiceDownloadPercent: Int? by mutableStateOf(null)
+    /** The download's percent while it runs; null once ready. */
+    var wakeWordDownloadPercent: Int? by mutableStateOf(null)
         private set
-
-    var practiceDownloadReady: Boolean by mutableStateOf(false)
-        private set
-
-    var practicePlaying: Boolean by mutableStateOf(false)
-        private set
-
-    var practicePositionSeconds: Double by mutableDoubleStateOf(0.0)
-        private set
-
-    private var practiceSession: SetupPracticeSession? = null
 
     /** Whether the microphone is capturing right now: step 3's miss clock only runs then. */
     private var captureRunning: Boolean = false
@@ -123,8 +109,8 @@ class SetupViewModel @Inject constructor(
             }
         }
 
-        // The wake-word stage reports a detection only while step 3 is up: the signal moves the
-        // flow on to the practice step.
+        // The wake-word stage reports a detection only while step 3 is up: the signal confirms
+        // "I heard you" and the step stays for its own "Continue".
         viewModelScope.launch {
             wakeWordSignal.heard.collect {
                 if (flow.step != SetupStep.WakeWord) return@collect
@@ -151,63 +137,18 @@ class SetupViewModel @Inject constructor(
             }
         }
 
-        // The practice needs the models: while the step is up the download's percent and its
-        // finish move the step; before the step it is remembered for when the step arrives.
+        // The download's progress feeds step 3's line while the step is up.
         viewModelScope.launch {
             setupDownloadStatus.progress.collect { progress ->
-                val session = practiceSession
-                if (session != null) {
-                    if (progress.ready) session.downloadBecameReady() else session.updateDownload(progress.percent)
-                    refreshPracticeState()
-                } else {
-                    practiceDownloadReady = progress.ready
-                    practiceDownloadPercent = progress.percent.takeUnless { progress.ready }
-                }
+                wakeWordDownloadReady = progress.ready
+                wakeWordDownloadPercent = progress.percent.takeUnless { progress.ready }
             }
         }
-
-        // A resume straight onto step 4 needs its session from the start.
-        syncPractice()
     }
 
-    /** The flow moved: the practice session follows the step it belongs to. */
+    /** The flow moved. */
     private fun onStepChanged() {
         step = flow.step
-        syncPractice()
-    }
-
-    private fun syncPractice() {
-        if (flow.step == SetupStep.Commands) {
-            if (practiceSession == null) {
-                val model = SetupPracticeModel(downloadReady = practiceDownloadReady)
-                if (!practiceDownloadReady) {
-                    practiceDownloadPercent?.let { model.updateDownload(it) }
-                }
-                val session = SetupPracticeSession(
-                    player = practicePlayerFactory.create(),
-                    handoff = practiceHandoff,
-                    model = model,
-                    onChanged = { refreshPracticeState() },
-                )
-                practiceSession = session
-                session.start(viewModelScope)
-                refreshPracticeState()
-            }
-        } else {
-            practiceSession?.let {
-                it.stop()
-                practiceSession = null
-            }
-        }
-    }
-
-    private fun refreshPracticeState() {
-        val session = practiceSession ?: return
-        practiceCommand = session.model.currentCommand
-        practiceDownloadReady = session.model.downloadReady
-        practiceDownloadPercent = session.model.downloadPercent
-        practicePlaying = session.isPlaying
-        practicePositionSeconds = session.positionSeconds
     }
 
     val offerLanguages: List<String> get() = offer.languages
@@ -248,30 +189,15 @@ class SetupViewModel @Inject constructor(
         onStepChanged()
     }
 
-    /** "Practice later" on step 4: the account step, practice left to the guided first try. */
-    fun practiceLater() {
-        val session = practiceSession ?: return
-        session.model.practiceLater(flow)
-        onStepChanged()
-    }
-
-    /** All three commands confirmed: practice is done, so the guided first try need not repeat it. */
-    fun finishPractice() {
-        val session = practiceSession ?: return
-        session.model.finish(flow, settings)
+    /** Step 3's "Continue" after "I heard you": the account step. */
+    fun continueFromWakeWord() {
+        if (!didHearYou) return
+        flow.advance()
         onStepChanged()
     }
 
     companion object {
         /** How often step 3's miss clock is ticked while its screen is up. */
         const val WAKE_WORD_TICK_MS: Long = 250
-    }
-
-    override fun onCleared() {
-        // Leaving setup from step 4 (back, or the flow ending) stops the clip and releases the
-        // voice handoff: a MediaPlayer left playing outlives the screen, and the relay would keep
-        // offering the dead step's handler the person's real commands.
-        practiceSession?.stop()
-        practiceSession = null
     }
 }

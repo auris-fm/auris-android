@@ -2661,6 +2661,7 @@ Language: nl
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Spraak wordt voorbereid</string>
     <string name="onboarding_voice_getting_ready_progress">Spraak wordt voorbereid · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Heeft %1$s vrije ruimte nodig</string>
     <string name="onboarding_voice_download_failed">Downloaden van het spraakmodel is mislukt</string>
     <string name="onboarding_sign_in_to_ask">Log in om te vragen</string>

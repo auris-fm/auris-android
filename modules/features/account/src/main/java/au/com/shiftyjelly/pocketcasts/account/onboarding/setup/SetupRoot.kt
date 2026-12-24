@@ -14,8 +14,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
 /**
- * First-run setup: the opening (once per install), then steps 1–5 under the shared chrome.
- * Step 5 is not built yet; from the account step on, the flow hands off to the interim tail
+ * First-run setup: the opening (once per install), then steps 1–4 under the shared chrome.
+ * From the account step on, the flow hands off to the interim tail
  * (recommendations → sign in → into the app).
  */
 @Composable
@@ -76,26 +76,15 @@ fun SetupRoot(
                     didHearYou = viewModel.didHearYou,
                     retryHintShown = viewModel.retryHintShown,
                     showsListeningWave = viewModel.showsListeningWave,
+                    downloadReady = viewModel.wakeWordDownloadReady,
+                    downloadPercent = viewModel.wakeWordDownloadPercent,
+                    onContinue = viewModel::continueFromWakeWord,
                     reduceMotion = reduceMotion,
                 )
             }
         }
 
-        SetupStep.Commands -> {
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
-                SetupPracticeStep(
-                    command = viewModel.practiceCommand,
-                    downloadReady = viewModel.practiceDownloadReady,
-                    downloadPercent = viewModel.practiceDownloadPercent,
-                    playing = viewModel.practicePlaying,
-                    positionSeconds = viewModel.practicePositionSeconds,
-                    onPracticeLater = viewModel::practiceLater,
-                    onFinish = viewModel::finishPractice,
-                )
-            }
-        }
-
-        // Step 5 is not built yet; until then the flow continues on the interim tail.
+        // The account step hands the flow on to the interim tail.
         SetupStep.Account -> {
             LaunchedEffect(step) { currentOnTail() }
         }

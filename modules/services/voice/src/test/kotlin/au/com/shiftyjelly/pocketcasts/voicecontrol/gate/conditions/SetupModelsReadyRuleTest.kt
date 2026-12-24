@@ -51,9 +51,9 @@ class SetupModelsReadyRuleTest {
     }
 
     @Test
-    fun `step 4 still waits for the models`() {
+    fun `a listening setup step other than step 3 still waits for the models`() {
         val fake = FakeSetup()
-        fake.step.value = SetupStep.Commands.name
+        fake.step.value = SetupStep.Account.name
         val models = ModelsReadyCondition(isReady = false, failed = false)
         val rule = SetupModelsReadyRule(models, SetupAllowsListeningCondition(fake.settings()))
 
@@ -63,9 +63,9 @@ class SetupModelsReadyRuleTest {
     }
 
     @Test
-    fun `a failed download still blocks on step 4`() {
+    fun `a failed download still blocks outside step 3`() {
         val fake = FakeSetup()
-        fake.step.value = SetupStep.Commands.name
+        fake.step.value = SetupStep.Account.name
         val models = ModelsReadyCondition(isReady = false, failed = true)
         val rule = SetupModelsReadyRule(models, SetupAllowsListeningCondition(fake.settings()))
 
@@ -104,15 +104,15 @@ class SetupModelsReadyRuleTest {
         val rule = SetupModelsReadyRule(models, setup, scope)
         assertEquals(VoiceControlRuleState.Allowed, rule.state.value)
 
-        fake.step.value = SetupStep.Commands.name
+        fake.step.value = SetupStep.Account.name
 
         assertTrue(rule.state.value is VoiceControlRuleState.Unknown)
     }
 
     @Test
-    fun `step 4 allows once the download the condition follows reaches ready`() = runTest {
+    fun `a non-wake-word setup step allows once the download the condition follows reaches ready`() = runTest {
         val fake = FakeSetup()
-        fake.step.value = SetupStep.Commands.name
+        fake.step.value = SetupStep.Account.name
         val download = MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState>(
             au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Downloading(40),
         )

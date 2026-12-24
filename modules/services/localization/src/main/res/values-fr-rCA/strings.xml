@@ -2660,6 +2660,7 @@ Language: fr
     </plurals>
     <string name="onboarding_voice_getting_ready">Préparation de la voix</string>
     <string name="onboarding_voice_getting_ready_progress">Préparation de la voix · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Nécessite %1$s d\'espace libre</string>
     <string name="onboarding_voice_download_failed">Échec du téléchargement du modèle vocal</string>
     <string name="onboarding_sign_in_to_ask">Connectez-vous pour demander</string>

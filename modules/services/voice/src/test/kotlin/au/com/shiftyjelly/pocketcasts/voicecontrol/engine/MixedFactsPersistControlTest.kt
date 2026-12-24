@@ -205,7 +205,7 @@ class MixedFactsPersistControlTest {
         fun reportThroughProductionChannel(vararg facts: VoiceActionOutcome) {
             val captureId = retainedCaptureId()!!
             val token = submitInvocationForTest()
-            val dispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
+            val dispatcher = VoiceIntentDispatcher()
             val channel: (VoiceActionOutcome) -> Unit = { fact ->
                 dispatcher.executionOutcomeOf(fact)?.let { engine.reportExecutionResult(token, it) }
             }

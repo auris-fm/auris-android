@@ -2620,6 +2620,7 @@ Language: ja_JP
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">音声を準備しています</string>
     <string name="onboarding_voice_getting_ready_progress">音声を準備しています · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">空き容量 %1$s が必要です</string>
     <string name="onboarding_voice_download_failed">音声モデルのダウンロードに失敗しました</string>
     <string name="onboarding_sign_in_to_ask">質問にはサインイン</string>

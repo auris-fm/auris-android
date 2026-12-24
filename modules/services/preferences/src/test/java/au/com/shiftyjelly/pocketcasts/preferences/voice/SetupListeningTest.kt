@@ -71,13 +71,4 @@ class SetupListeningTest {
         assertTrue(atWakeWord.runsWakeWordStageOnly)
     }
 
-    @Test
-    fun `step four allows listening but still needs the models`() {
-        val atCommands = listening(SetupStep.Commands)
-
-        assertEquals(SetupListening.Commands, atCommands)
-        assertTrue(atCommands.allowsListening)
-        assertFalse(atCommands.allowsListeningBeforeModels)
-        assertFalse(atCommands.runsWakeWordStageOnly)
-    }
 }

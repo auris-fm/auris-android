@@ -118,7 +118,6 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindSetupWakeWordSignal(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 
-    @Binds abstract fun bindSetupPracticeHandoff(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
 
     @Binds abstract fun bindSetupDownloadStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupDownloadStatusRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 

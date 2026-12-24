@@ -2620,6 +2620,7 @@ Language: zh_CN
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">正在准备语音</string>
     <string name="onboarding_voice_getting_ready_progress">正在准备语音 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空间</string>
     <string name="onboarding_voice_download_failed">语音模型下载失败</string>
     <string name="onboarding_sign_in_to_ask">登录即可提问</string>

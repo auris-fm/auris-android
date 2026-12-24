@@ -104,7 +104,7 @@ class SetupVoiceStepsTest {
 
     @Test
     fun `a missing external microphone does not move the later steps`() {
-        for (step in listOf(SetupStep.Headset, SetupStep.WakeWord, SetupStep.Commands, SetupStep.Account)) {
+        for (step in listOf(SetupStep.Headset, SetupStep.WakeWord, SetupStep.Account)) {
             val flow = flowAt(step)
 
             flow.ensureExternalMicrophone(hasExternalMicrophone = false)
@@ -138,14 +138,14 @@ class SetupVoiceStepsTest {
     }
 
     @Test
-    fun `hearing the wake word confirms it and moves on to the commands step`() {
+    fun `hearing the wake word confirms it and stays on step 3 for its Continue`() {
         val flow = flowAt(SetupStep.WakeWord)
         val wakeWord = SetupWakeWordModel()
 
         wakeWord.heardWakeWord(flow)
 
         assertTrue(wakeWord.didHearYou)
-        assertEquals(SetupStep.Commands, flow.step)
+        assertEquals(SetupStep.WakeWord, flow.step)
     }
 
     @Test

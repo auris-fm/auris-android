@@ -2662,6 +2662,7 @@ Language: es
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Preparando la voz</string>
     <string name="onboarding_voice_getting_ready_progress">Preparando la voz · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Necesita %1$s de espacio libre</string>
     <string name="onboarding_voice_download_failed">Error al descargar el modelo de voz</string>
     <string name="onboarding_sign_in_to_ask">Inicia sesión para preguntar</string>

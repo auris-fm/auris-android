@@ -9,8 +9,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadProgress
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
-import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeCommand
-import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupPracticeHandoff
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguageChooser
@@ -56,8 +54,6 @@ class SetupViewModelTest {
         wakeWordSignal: SetupWakeWordSignal = FakeWakeWordSignal(),
         downloadStatus: SetupDownloadStatus = FakeDownloadStatus(),
         captureStatus: SetupCaptureStatus = FakeCaptureStatus(),
-        handoff: SetupPracticeHandoff = FakePracticeHandoff(),
-        playerFactory: SetupPracticePlayerFactory = SetupPracticePlayerFactory { FakePracticePlayer() },
     ): SetupViewModel {
         val microphoneStatus = object : ExternalMicrophoneStatus {
             override val name = name
@@ -70,8 +66,6 @@ class SetupViewModelTest {
             wakeWordSignal,
             downloadStatus,
             captureStatus,
-            handoff,
-            playerFactory,
         )
     }
 
@@ -83,37 +77,6 @@ class SetupViewModelTest {
     private class FakeCaptureStatus(initial: Boolean = false) : SetupCaptureStatus {
         val emissions = MutableStateFlow(initial)
         override val capturing = emissions
-    }
-
-    private class FakePracticeHandoff : SetupPracticeHandoff {
-        private var handler: ((SetupPracticeCommand) -> Boolean)? = null
-        override fun take(command: SetupPracticeCommand): Boolean = handler?.invoke(command) ?: false
-        override fun install(handler: (SetupPracticeCommand) -> Boolean) {
-            this.handler = handler
-        }
-        override fun clear() {
-            handler = null
-        }
-    }
-
-    private class FakePracticePlayer : SetupPracticePlayer {
-        override var isCurrentlyPlaying: Boolean = false
-        override var currentPositionSeconds: Double = 0.0
-        override val isSeeking: Boolean = false
-        var ended = 0
-        override fun play() {
-            isCurrentlyPlaying = true
-        }
-        override fun pause() {
-            isCurrentlyPlaying = false
-        }
-        override fun skip(bySeconds: Int) {
-            currentPositionSeconds += bySeconds
-        }
-        override fun end() {
-            ended++
-            isCurrentlyPlaying = false
-        }
     }
 
     private class FakeWakeWordSignal : SetupWakeWordSignal {
@@ -170,7 +133,7 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `hearing the wake word on step 3 moves on to the practice step`() {
+    fun `hearing the wake word on step 3 stays on the step for its own Continue`() {
         val signal = FakeWakeWordSignal()
         val viewModel = viewModel(settings = settingsAt(SetupStep.WakeWord), wakeWordSignal = signal)
         assertEquals(SetupStep.WakeWord, viewModel.step)
@@ -178,29 +141,35 @@ class SetupViewModelTest {
         signal.emissions.tryEmit(Unit)
         coroutineRule.testDispatcher.scheduler.runCurrent()
 
-        assertEquals(SetupStep.Commands, viewModel.step)
+        assertEquals("the step stays until Continue", SetupStep.WakeWord, viewModel.step)
         assertEquals(true, viewModel.didHearYou)
+
+        viewModel.continueFromWakeWord()
+
+        assertEquals(SetupStep.Account, viewModel.step)
     }
 
     @Test
-    fun `leaving step 4 stops the practice clip and releases the voice handoff`() {
-        val player = FakePracticePlayer()
-        val handoff = FakePracticeHandoff()
-        val download = FakeDownloadStatus().also { it.emissions.value = SetupDownloadProgress(percent = 100, ready = true) }
-        val viewModel = viewModel(
-            settings = settingsAt(SetupStep.Commands),
-            downloadStatus = download,
-            handoff = handoff,
-            playerFactory = SetupPracticePlayerFactory { player },
-        )
-        assertEquals(true, handoff.take(SetupPracticeCommand.Pause))
+    fun `Continue before the wake word is heard does not move the flow`() {
+        val viewModel = viewModel(settings = settingsAt(SetupStep.WakeWord))
 
-        val store = androidx.lifecycle.ViewModelStore()
-        store.put("setup", viewModel)
-        store.clear()
+        viewModel.continueFromWakeWord()
 
-        assertEquals("the clip is ended when setup is left", 1, player.ended)
-        assertEquals("the voice handoff no longer takes the person's commands", false, handoff.take(SetupPracticeCommand.Pause))
+        assertEquals(SetupStep.WakeWord, viewModel.step)
+    }
+
+    @Test
+    fun `step 3 shows the download progress and its readiness from the download status`() {
+        val download = FakeDownloadStatus().also { it.emissions.value = SetupDownloadProgress(percent = 40, ready = false) }
+        val viewModel = viewModel(settings = settingsAt(SetupStep.WakeWord), downloadStatus = download)
+
+        assertEquals(40, viewModel.wakeWordDownloadPercent)
+        assertEquals(false, viewModel.wakeWordDownloadReady)
+
+        download.emissions.value = SetupDownloadProgress(percent = 100, ready = true)
+
+        assertEquals(null, viewModel.wakeWordDownloadPercent)
+        assertEquals(true, viewModel.wakeWordDownloadReady)
     }
 
     @Test

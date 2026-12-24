@@ -2618,6 +2618,7 @@ Language: zh_TW
     </plurals>
     <string name="onboarding_voice_getting_ready">正在準備語音</string>
     <string name="onboarding_voice_getting_ready_progress">正在準備語音 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空間</string>
     <string name="onboarding_voice_download_failed">語音模型下載失敗</string>
     <string name="onboarding_sign_in_to_ask">登入即可提問</string>

@@ -2661,6 +2661,7 @@ Language: it
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
     <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
     <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
     <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>

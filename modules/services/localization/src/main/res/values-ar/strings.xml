@@ -2798,6 +2798,7 @@ Language: ar
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">جارٍ تجهيز الصوت</string>
     <string name="onboarding_voice_getting_ready_progress">جارٍ تجهيز الصوت · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">يحتاج إلى %1$s من المساحة الحرة</string>
     <string name="onboarding_voice_download_failed">فشل تنزيل نموذج الصوت</string>
     <string name="onboarding_sign_in_to_ask">سجّل الدخول للسؤال</string>

@@ -2620,6 +2620,7 @@ Language: ko_KR
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">음성 준비 중</string>
     <string name="onboarding_voice_getting_ready_progress">음성 준비 중 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
     <string name="onboarding_voice_needs_free_space">여유 공간 %1$s이(가) 필요합니다</string>
     <string name="onboarding_voice_download_failed">음성 모델 다운로드 실패</string>
     <string name="onboarding_sign_in_to_ask">묻으려면 로그인</string>

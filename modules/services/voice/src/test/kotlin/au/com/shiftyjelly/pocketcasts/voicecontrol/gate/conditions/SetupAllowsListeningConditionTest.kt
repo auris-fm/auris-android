@@ -43,7 +43,7 @@ class SetupAllowsListeningConditionTest {
 
     @Test
     fun `step 3 and step 4 allow listening`() {
-        for (step in listOf(SetupStep.WakeWord, SetupStep.Commands)) {
+        for (step in listOf(SetupStep.WakeWord)) {
             val fake = FakeSetup()
             fake.step.value = step.name
             fake.onboardingCompleted = false

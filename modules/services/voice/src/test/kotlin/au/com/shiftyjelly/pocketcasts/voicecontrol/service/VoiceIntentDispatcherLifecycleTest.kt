@@ -57,7 +57,7 @@ class VoiceIntentDispatcherLifecycleTest {
         kotlinx.coroutines.Dispatchers.resetMain()
     }
 
-    private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher(au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupPracticeHandoffRelay())
+    private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher()
 
     /**
      * A handler-throwing dispatch fails its Job; without supervision that failure escapes the

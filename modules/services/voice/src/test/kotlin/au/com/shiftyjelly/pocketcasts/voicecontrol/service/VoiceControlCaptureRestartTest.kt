@@ -790,19 +790,21 @@ class VoiceControlCaptureRestartTest {
     }
 
     /**
-     * ONBOARDING STEP 3 -> 4. Step 3 runs only the bundled wake-word stage (the models may still
-     * be downloading): the session starts on the stage-only backend. Step 4 needs the real
-     * pipeline, and the gate allows listening on BOTH steps, so nothing else would restart the
-     * engine — a session left on the stage-only backend fails every utterance on step 4. Leaving
-     * step 3 stops the engine and nudges the observer; the next start picks the real backend.
+     * ONBOARDING STEP 3 -> SETUP FINISHED. Step 3 runs only the bundled wake-word stage (the
+     * models may still be downloading): the session starts on the stage-only backend. The full
+     * pipeline needs setup finished, and only that transition stops the stage — a session left on
+     * the stage-only backend would fail every utterance after setup. Setup finishing stops the
+     * engine and nudges the observer; the next start picks the real backend.
      */
     @Test
-    fun `leaving step 3 restarts capture on the full pipeline`() = runBlocking {
+    fun `setup finishing after step 3 restarts capture on the full pipeline`() = runBlocking {
         val step = MutableStateFlow(au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep.WakeWord.name)
+        val done = MutableStateFlow(false)
         val setupListening = setupAllowsListeningCondition(
             step = step,
             onboardingCompleted = false,
             scope = CoroutineScope(Dispatchers.Main.immediate),
+            done = done,
         )
         val h = buildCycleHarness(setupListening = setupListening)
         val service = h.service
@@ -827,7 +829,10 @@ class VoiceControlCaptureRestartTest {
             assertEquals("step 3 runs the wake-word stage only", true, getField(engine, "wakeWordStageOnly") as Boolean)
             assertNull("step 3 needs no downloaded models", getField(service, "wiredBackend"))
 
-            step.value = au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep.Commands.name
+            // Setup ends: no stored step, onboarding complete — listening is the gate's own
+            // business again and the full pipeline restarts.
+            step.value = ""
+            done.value = true
 
             awaitState(
                 "the restart on the full pipeline",
@@ -842,21 +847,16 @@ class VoiceControlCaptureRestartTest {
     }
 
     /**
-     * ONBOARDING STEP 4, THE DOWNLOAD LANDING. The gate's `models_ready` rule follows the download
-     * (`ModelDownloadController.state`), so on step 4 with the download still running the gate is
-     * NOT allowed — the gate itself holds voice back. When the download reaches `Ready` the rule
-     * allows, and the production `VoiceControlServiceController` (the Application's gate monitor)
-     * asks Android to start the service, which then runs on the full pipeline: the real ASR
-     * backend selected and wired, no wake-word stage.
+     * SETUP FINISHED, THE DOWNLOAD LANDING. The gate's `models_ready` rule follows the download
+     * (`ModelDownloadController.state`), so with setup done but the download still running the
+     * gate is NOT allowed — the gate itself holds voice back. When the download reaches `Ready`
+     * the rule allows, and the production `VoiceControlServiceController` (the Application's gate
+     * monitor) asks Android to start the service, which then runs on the full pipeline: the real
+     * ASR backend selected and wired, no wake-word stage.
      */
     @Test
-    fun `on step 4 the download reaching Ready starts the service on the full pipeline`() = runBlocking {
-        val step = MutableStateFlow(au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep.Commands.name)
-        val setupListening = setupAllowsListeningCondition(
-            step = step,
-            onboardingCompleted = false,
-            scope = CoroutineScope(Dispatchers.Main.immediate),
-        )
+    fun `after setup the download reaching Ready starts the service on the full pipeline`() = runBlocking {
+        val setupListening = finishedSetupCondition()
         val downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Downloading(40))
         val downloadController = TestModelDownloadFixtures.controllerFollowing(downloadState)
         val h = buildCycleHarness(downloadController = downloadController, setupListening = setupListening)
@@ -872,7 +872,7 @@ class VoiceControlCaptureRestartTest {
             controller.startMonitoring(h.gate)
             assertFalse("the gate must hold voice back while the download runs", h.gate.state.value.allowed)
             val modelsRule = h.gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition.ID]
-            assertTrue("models_ready is the blocker on step 4", modelsRule is VoiceControlRuleState.Unknown)
+            assertTrue("models_ready is the blocker until the download lands", modelsRule is VoiceControlRuleState.Unknown)
             assertNull("no start is requested while the models are downloading", shadowOf(app).peekNextStartedService())
 
             downloadState.value = ModelDownloadState.Ready

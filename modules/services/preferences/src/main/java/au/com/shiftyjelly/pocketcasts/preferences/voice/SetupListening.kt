@@ -3,7 +3,7 @@ package au.com.shiftyjelly.pocketcasts.preferences.voice
 /**
  * What first-run setup lets the microphone do right now — the `SetupAllowsListening` condition
  * and the step-3 `ModelsReady` exception of voice-control-core.md, read from the stored setup
- * flow (onboarding.md "Listening during setup").
+ * flow (onboarding.md "Listening during setup"). Only step 3 listens.
  */
 enum class SetupListening {
     /** Setup is finished, or this install never ran one (an upgrade): the gate's own conditions decide. */
@@ -16,17 +16,11 @@ enum class SetupListening {
      */
     WakeWord,
 
-    /**
-     * Step 4 (commands, the practice): listening is allowed; the practice runs the downloaded
-     * models, so readiness is required as usual.
-     */
-    Commands,
-
-    /** The opening, steps 1, 2 and 5: no listening at all. */
+    /** The opening, steps 1, 2 and 4: no listening at all. */
     NotAllowed,
     ;
 
-    /** `SetupAllowsListening`: setup is finished, or the user is on a practice step (3 or 4). */
+    /** `SetupAllowsListening`: setup is finished, or the user is on step 3 (wake word). */
     val allowsListening: Boolean get() = this != NotAllowed
 
     /** The `ModelsReady` exception on step 3: the bundled wake-word stage runs before the download. */
@@ -52,8 +46,6 @@ enum class SetupListening {
             val step = SetupStep.entries.firstOrNull { it.name == stepName }
             return when {
                 step == SetupStep.WakeWord -> WakeWord
-
-                step == SetupStep.Commands -> Commands
 
                 step != null -> NotAllowed
 

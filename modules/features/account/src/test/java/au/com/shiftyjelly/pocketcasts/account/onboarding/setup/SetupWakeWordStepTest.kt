@@ -28,6 +28,9 @@ class SetupWakeWordStepTest {
                     didHearYou = false,
                     retryHintShown = false,
                     showsListeningWave = true,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
                 )
             }
         }
@@ -44,11 +47,56 @@ class SetupWakeWordStepTest {
                     didHearYou = true,
                     retryHintShown = false,
                     showsListeningWave = false,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
                 )
             }
         }
 
         composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertDoesNotExist()
         composeTestRule.onNodeWithText("I heard you.").assertExists()
+    }
+
+    @Test
+    fun `after the name is heard with the models still downloading the progress and the go-on note show under it`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = true,
+                    retryHintShown = false,
+                    showsListeningWave = false,
+                    downloadReady = false,
+                    downloadPercent = 62,
+                    onContinue = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Getting voice ready · 62%").assertExists()
+        composeTestRule.onNodeWithText("You can go on; voice finishes getting ready in the background.").assertExists()
+        composeTestRule.onNodeWithText("Continue").assertExists()
+    }
+
+    @Test
+    fun `the download line is gone once the models are ready`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = true,
+                    retryHintShown = false,
+                    showsListeningWave = false,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Getting voice ready · 0%").assertDoesNotExist()
+        composeTestRule.onNodeWithText("You can go on; voice finishes getting ready in the background.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Continue").assertExists()
     }
 }

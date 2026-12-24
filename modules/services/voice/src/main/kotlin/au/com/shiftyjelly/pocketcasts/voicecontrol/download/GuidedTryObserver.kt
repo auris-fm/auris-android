@@ -58,21 +58,12 @@ class GuidedTryObserver @Inject constructor() {
         timeoutMs: Long = CONFIRM_TIMEOUT_MS,
     ): Boolean {
         // A pause (play) line confirms only a playing->paused (paused->playing)
-        // TRANSITION: a pause on an already-paused player (e.g. the voice
-        // turn's own hold) never transitioned, so nothing the listener said
-        // happened and the line stays unticked. The skip line only measures
-        // the movement itself.
+        // TRANSITION: a pause on an already-paused player never transitioned,
+        // so nothing the listener said happened and the line stays unticked.
+        // The skip line only measures the movement itself.
         val precondition = when (command) {
-            // The voice turn's own HOLD may already have paused the player when
-            // the wearer says "Auris, pause": the snapshot then reads paused
-            // with the hold's own mark, and the line confirms from the current
-            // state (paused after the command) without needing a transition.
-            // A plain already-paused player has no hold mark and no transition:
-            // nothing the wearer said happened, and the line stays unticked.
-            GuidedTryStateMachine.Command.Pause -> first.isPlaying || first.changedByVoiceHold
-
+            GuidedTryStateMachine.Command.Pause -> first.isPlaying
             GuidedTryStateMachine.Command.Play -> !first.isPlaying
-
             GuidedTryStateMachine.Command.SkipAhead -> true
         }
         if (!precondition) return false
@@ -92,7 +83,7 @@ class GuidedTryObserver @Inject constructor() {
         val confirmed = withTimeoutOrNull(timeoutMs) {
             // The state stream replays the player's current value on subscribe
             // (a behavior relay), so the read is always of the real
-            // post-command state — including a held player that stayed paused.
+            // post-command state.
             emissions.first { isMet(it) }
             true
         } ?: false

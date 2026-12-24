@@ -94,9 +94,9 @@ class VoicePlaybackIntentExecutorTest {
 
     @Test
     fun `a pause on an already-paused player confirms nothing and leaves nothing armed`() = runTest {
-        // A local voice command runs under a DUCK, not a pause: the player is
-        // still playing when the snapshot is taken, so the playing->paused
-        // transition is what the pause line confirms.
+        // A local voice command runs under a DUCK, not a pause, so an
+        // already-paused player here means the listener paused it before
+        // speaking: nothing the command did, so the line stays unticked.
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver().also { it.scope = backgroundScope }
         val executor = sinks.executor(guidedTryObserver = guidedTry)

@@ -4,11 +4,11 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
+import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import java.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,14 +20,12 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowApplication
 
 /**
- * The in-app offer (the "later in the app" cases had no offer at
- * all). Whenever the app is open (including on the next open after a
- * background finish without notification permission), and
- * [GuidedTryOffer.decide] says offer, the app shows the guided try in place.
- * Answering the offer spends it, so a re-emitted Ready cannot re-offer.
+ * The in-app offer of the guided first try, evaluated AT PLAYBACK START (spec
+ * onboarding.md, guided first try): the sheet is offered over the player only,
+ * with a minute remaining, when voice can work. A start that cannot show the
+ * sheet spends nothing; the offer is spent where the try is actually launched.
  */
 @RunWith(RobolectricTestRunner::class)
 class GuidedTryInAppOfferTest {
@@ -37,6 +35,11 @@ class GuidedTryInAppOfferTest {
     private val controllerState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     private val controller: ModelDownloadController = mock {
         on { state }.doReturn(controllerState as StateFlow<ModelDownloadState>)
+    }
+
+    private val externalMicName = MutableStateFlow<String?>(null)
+    private val externalMic: ExternalMicrophoneStatus = mock {
+        on { name }.doReturn(externalMicName as StateFlow<String?>)
     }
 
     private val offered = FakeBoolSetting(false)
@@ -57,89 +60,85 @@ class GuidedTryInAppOfferTest {
     private fun offer() = GuidedTryInAppOffer(
         modelDownloadController = controller,
         voiceLanguageSupport = languageSupport,
+        externalMicrophoneStatus = externalMic,
         settings = settings,
         context = context,
     )
 
-    @Test
-    fun `ready, intro finished, microphone granted offers in place and spends`() {
+    private fun ready() {
         controllerState.value = ModelDownloadState.Ready
+        externalMicName.value = "Earbuds"
+    }
+
+    @Test
+    fun `ready and the player on screen with a minute left offers and spends once`() {
+        ready()
         val inApp = offer()
-        assertTrue(inApp.decide())
         // Deciding is side-effect free; the offer is spent at launch.
+        assertTrue(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
         assertEquals(0, offered.written.size)
         assertTrue(inApp.spend())
+        // A later start sees the offer already spent.
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
+        assertFalse(inApp.spend())
+    }
+
+    @Test
+    fun `a start with the player off screen waits and spends nothing`() {
+        ready()
+        val inApp = offer()
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = false, minuteRemaining = true))
+        assertEquals(0, offered.written.size)
+        // The offer is not spent: the next qualifying start can still offer.
+        assertTrue(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
+    }
+
+    @Test
+    fun `a start with less than a minute remaining waits and spends nothing`() {
+        ready()
+        val inApp = offer()
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = false))
+        assertEquals(0, offered.written.size)
+        assertTrue(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
+    }
+
+    @Test
+    fun `without an external microphone it is not offered`() {
+        controllerState.value = ModelDownloadState.Ready
+        externalMicName.value = null
+        val inApp = offer()
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
+        assertEquals(0, offered.written.size)
+    }
+
+    @Test
+    fun `without the microphone permission it is not offered`() {
+        ready()
+        shadowOf(context as android.app.Application).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val inApp = offer()
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
+        assertEquals(0, offered.written.size)
     }
 
     @Test
     fun `a download still running does not offer and does not spend`() {
         controllerState.value = ModelDownloadState.Downloading(progressPercent = 10)
+        externalMicName.value = "Earbuds"
         val inApp = offer()
-        assertFalse(inApp.decide())
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
         assertEquals(0, offered.written.size)
     }
 
     @Test
-    fun `a spent offer does not offer again`() {
-        controllerState.value = ModelDownloadState.Ready
-        whenever(settings.onboardingGuidedTryOffered).thenReturn(FakeBoolSetting(true))
+    fun `a still-running intro is not offered until onboarding completes`() {
+        ready()
+        whenever(settings.hasCompletedOnboarding()).doReturn(false)
         val inApp = offer()
-        assertFalse(inApp.decide())
-    }
-
-    @Test
-    fun `a re-emitted Ready cannot re-offer`() {
-        controllerState.value = ModelDownloadState.Ready
-        val inApp = offer()
-        assertTrue(inApp.decide())
-        assertTrue(inApp.spend())
-        // A second evaluation (the flow re-emits Ready on re-verification) sees
-        // the offer already spent.
-        assertFalse(inApp.decide())
-        assertFalse(inApp.spend())
-    }
-
-    @Test
-    fun `a still-running intro is not offered in place`() {
-        controllerState.value = ModelDownloadState.Ready
-        whenever(settings.hasCompletedOnboarding()).thenReturn(false)
-        val inApp = offer()
-        assertFalse(inApp.decide())
-        assertEquals(0, offered.written.size)
-    }
-
-    @Test
-    fun `without the microphone it is not offered`() {
-        controllerState.value = ModelDownloadState.Ready
-        shadowOf(context as android.app.Application).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
-        val inApp = offer()
-        assertFalse(inApp.decide())
-        assertEquals(0, offered.written.size)
-    }
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test
-    fun `deciding does not spend until the caller says it showed the try`() = kotlinx.coroutines.test.runTest {
-        controllerState.value = ModelDownloadState.Ready
-        val inApp = offer()
-        val events = mutableListOf<Boolean>()
-        backgroundScope.launch { inApp.offerReadyFlow().collect { events += it } }
-        testScheduler.runCurrent()
-        // The flow only REPORTS readiness; the offer is still unspent.
-        assertEquals(listOf(true), events)
+        assertFalse(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
         assertEquals(0, offered.written.size)
 
-        // Spending happens where the try is actually shown.
-        assertTrue(inApp.spend())
-        assertEquals(listOf(true), offered.written)
-
-        // And a spent offer is never reported ready again.
-        val again = mutableListOf<Boolean>()
-        val job = launch { inApp.offerReadyFlow().collect { again += it } }
-        testScheduler.runCurrent()
-        assertEquals(listOf(false), again)
-        assertEquals(listOf(true), offered.written)
-        job.cancel()
+        inApp.markOnboardingCompleted()
+        assertTrue(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
     }
 
     private class FakeBoolSetting(private val initial: Boolean) : UserSetting<Boolean>(
@@ -147,81 +146,14 @@ class GuidedTryInAppOfferTest {
         sharedPrefs = mock(),
     ) {
         val written = mutableListOf<Boolean>()
+        private val myFlow = MutableStateFlow(initial)
         override fun get(): Boolean = written.lastOrNull() ?: initial
         override fun persist(value: Boolean, commit: Boolean) { written += value }
         override fun set(value: Boolean, updateModifiedAt: Boolean, commit: Boolean, clock: Clock) {
             written += value
-            // Mirror the base set: callers read the cached flow via value.
-            _flow.value = get()
+            // The base set refreshes the cached flow from get(); call it so
+            // readers of `value` see the write.
+            super.set(value, updateModifiedAt, commit, clock)
         }
-    }
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test
-    fun `ready with onboarding not yet completed does not offer until the flag flips`() = kotlinx.coroutines.test.runTest {
-        val incompleteSettings: Settings = mock {
-            on { hasCompletedOnboarding() }.doReturn(false)
-            on { onboardingGuidedTryOffered }.doReturn(offered)
-        }
-        controllerState.value = ModelDownloadState.Ready
-        val inApp = GuidedTryInAppOffer(
-            modelDownloadController = controller,
-            voiceLanguageSupport = languageSupport,
-            settings = incompleteSettings,
-            context = context,
-        )
-        val events = mutableListOf<Boolean>()
-        backgroundScope.launch { inApp.offerReadyFlow().collect { events += it } }
-        testScheduler.runCurrent()
-        // The step-7 landing case: the collector starts with Ready and the flag
-        // still false — no offer yet, the download state never re-emits.
-        assertEquals(listOf(false), events)
-        assertEquals(0, offered.written.size)
-
-        inApp.markOnboardingCompleted()
-        testScheduler.runCurrent()
-        // Flipping the completed flag re-evaluates: reported ready once, still unspent.
-        assertEquals(listOf(false, true), events)
-        assertEquals(0, offered.written.size)
-
-        inApp.markOnboardingCompleted()
-        testScheduler.runCurrent()
-        assertEquals(listOf(false, true), events)
-    }
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    @Test
-    fun `a flag completed elsewhere is picked up when collection restarts`() = kotlinx.coroutines.test.runTest {
-        // The StoriesActivity ending: settings gets the flag, nothing calls mark.
-        val flagSettings: Settings = mock {
-            on { hasCompletedOnboarding() }.doReturn(false)
-            on { onboardingGuidedTryOffered }.doReturn(offered)
-        }
-        controllerState.value = ModelDownloadState.Ready
-        val inApp = GuidedTryInAppOffer(
-            modelDownloadController = controller,
-            voiceLanguageSupport = languageSupport,
-            settings = flagSettings,
-            context = context,
-        )
-        val first = mutableListOf<Boolean>()
-        backgroundScope.launch { inApp.offerReadyFlow().collect { first += it } }
-        testScheduler.runCurrent()
-        // Collection started while the singleton's seed still said false: not ready yet.
-        assertEquals(listOf(false), first)
-
-        // The flag is set elsewhere (StoriesActivity calls setHasDoneInitialOnboarding).
-        whenever(flagSettings.hasCompletedOnboarding()).doReturn(true)
-
-        // A NEW collection (the app opening again) re-seeds from settings and reports ready.
-        val second = mutableListOf<Boolean>()
-        val job = launch { inApp.offerReadyFlow().collect { second += it } }
-        testScheduler.runCurrent()
-        assertEquals(listOf(true), second)
-        job.cancel()
-
-        // Spending at launch takes the one offer; nothing ready afterwards.
-        assertTrue(inApp.spend())
-        assertEquals(listOf(true), offered.written)
-        assertEquals(listOf(true), second)
     }
 }

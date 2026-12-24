@@ -3,8 +3,8 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.Intent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
@@ -32,6 +32,8 @@ class GuidedTryStartup @Inject constructor(
     private val modelDownloadController: ModelDownloadController,
     private val foregroundStateMonitor: ForegroundStateMonitor,
     private val voiceLanguageSupport: VoiceLanguageSupport,
+    private val guidedTryObserver: GuidedTryObserver,
+    private val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager,
     private val settings: Settings,
     @ApplicationContext private val context: Context,
 ) {
@@ -39,6 +41,13 @@ class GuidedTryStartup @Inject constructor(
 
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {
+        // Player-state facts for the sheet's arm windows: only state arriving
+        // while a command's sink call is in flight can confirm a line.
+        scope.launch {
+            playbackManager.playbackStateFlow.collect { state ->
+                guidedTryObserver.onPlaybackState(isPlaying = state.isPlaying, positionMs = state.positionMs)
+            }
+        }
         scope.launch {
             // The CONTROLLER's state: verified Ready, which includes the
             // translation model the service warms after the per-file manager
@@ -76,9 +85,8 @@ class GuidedTryStartup @Inject constructor(
         }
     }
 
-    private fun micGranted(): Boolean =
-        context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+    private fun micGranted(): Boolean = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun postNotification() {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -130,6 +138,5 @@ class GuidedTryStartup @Inject constructor(
 /** Whether a notification may be posted right now: the runtime permission.
  *  The app's minSdk is 35, so POST_NOTIFICATIONS always exists — there is no
  *  below-33 case where the check would wrongly report denied. */
-internal fun canPostNotifications(context: Context): Boolean =
-    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED
+internal fun canPostNotifications(context: Context): Boolean = context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+    android.content.pm.PackageManager.PERMISSION_GRANTED

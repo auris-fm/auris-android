@@ -2,31 +2,25 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
-import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
-import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import java.time.Clock
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.mock
 
 /**
- * Drives the guided first try's screen (spec onboarding.md): it shows the
- * phrase, waits until earbuds or a headset are connected, listens, and
- * confirms when the phrase's pause actually runs. It can be dismissed and is
- * offered once — the offer is spent on dismiss and on confirmation alike.
+ * Drives the guided first try's sheet over the player (spec onboarding.md,
+ * guided first try): the three lines show at once and are done in order, each
+ * ticked only when its recognized command ran and the player confirmed it. It
+ * can be dismissed and is offered once — the offer is spent on dismiss and on
+ * finishing alike.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GuidedTryViewModelTest {
-
-    private class FakeRouteMonitor(initial: AudioRoute) : AudioRouteMonitor {
-        override val route = MutableStateFlow(initial)
-        override val availability = MutableStateFlow(AudioRoute.Unknown)
-    }
 
     private class FakeBoolSetting(initial: Boolean) : UserSetting<Boolean>(
         sharedPrefKey = "guided",
@@ -39,12 +33,10 @@ class GuidedTryViewModelTest {
     }
 
     private fun TestScope.viewModel(
-        route: AudioRoute = AudioRoute.Speaker,
         observer: GuidedTryObserver = GuidedTryObserver(),
     ): Pair<GuidedTryViewModel, FakeBoolSetting> {
         val setting = FakeBoolSetting(false)
         val vm = GuidedTryViewModel(
-            routeMonitor = FakeRouteMonitor(route),
             guidedTryObserver = observer,
             settings = mock<Settings>().also { },
             settingsFlag = setting,
@@ -55,30 +47,52 @@ class GuidedTryViewModelTest {
     }
 
     @Test
-    fun `starts waiting for a headset`() = runTest {
+    fun `all three lines start unticked`() = runTest {
         val (vm, _) = viewModel()
-        assertEquals(GuidedTryStateMachine.Phase.WaitingForHeadset, vm.state.value.phase)
+        assertTrue(vm.state.value.ticked.isEmpty())
+        assertEquals(GuidedTryStateMachine.Phase.Showing, vm.state.value.phase)
     }
 
     @Test
-    fun `a microphone headset starts listening`() = runTest {
-        val (vm, _) = viewModel(route = AudioRoute.Headset(hasMicrophone = true))
-        assertEquals(GuidedTryStateMachine.Phase.Listening, vm.state.value.phase)
-    }
-
-    @Test
-    fun `a headset without a microphone keeps waiting`() = runTest {
-        val (vm, _) = viewModel(route = AudioRoute.Headset(hasMicrophone = false))
-        assertEquals(GuidedTryStateMachine.Phase.WaitingForHeadset, vm.state.value.phase)
-    }
-
-    @Test
-    fun `a matched pause confirms and spends the offer`() = runTest {
+    fun `a confirmed pause ticks its line without spending the offer`() = runTest {
         val observer = GuidedTryObserver()
-        val (vm, flag) = viewModel(route = AudioRoute.Headset(hasMicrophone = true), observer = observer)
-        observer.onCommandMatched()
+        val (vm, flag) = viewModel(observer = observer)
+        observer.arm(GuidedTryStateMachine.Command.Pause)
+        observer.onPlaybackState(isPlaying = false, positionMs = 1_000)
+        observer.disarm()
         runCurrent()
-        assertEquals(GuidedTryStateMachine.Phase.Confirmed, vm.state.value.phase)
+        assertEquals(setOf(GuidedTryStateMachine.Command.Pause), vm.state.value.ticked)
+        assertEquals(GuidedTryStateMachine.Phase.Showing, vm.state.value.phase)
+        assertEquals(false, flag.written)
+    }
+
+    @Test
+    fun `out-of-order commands tick nothing`() = runTest {
+        val observer = GuidedTryObserver()
+        val (vm, _) = viewModel(observer = observer)
+        observer.arm(GuidedTryStateMachine.Command.SkipAhead)
+        observer.onPlaybackState(isPlaying = true, positionMs = 31_000)
+        observer.disarm()
+        runCurrent()
+        assertTrue(vm.state.value.ticked.isEmpty())
+    }
+
+    @Test
+    fun `all three in order finish and spend the offer`() = runTest {
+        val observer = GuidedTryObserver()
+        val (vm, flag) = viewModel(observer = observer)
+        val positions = mapOf(
+            GuidedTryStateMachine.Command.Pause to (false to 1_000),
+            GuidedTryStateMachine.Command.Play to (true to 1_000),
+            GuidedTryStateMachine.Command.SkipAhead to (true to 31_000),
+        )
+        for (c in GuidedTryStateMachine.ORDER) {
+            observer.arm(c)
+            observer.onPlaybackState(isPlaying = positions.getValue(c).first, positionMs = positions.getValue(c).second)
+            observer.disarm()
+            runCurrent()
+        }
+        assertEquals(GuidedTryStateMachine.Phase.Finished, vm.state.value.phase)
         assertEquals(true, flag.written)
     }
 
@@ -88,22 +102,5 @@ class GuidedTryViewModelTest {
         vm.dismiss()
         assertEquals(GuidedTryStateMachine.Phase.Dismissed, vm.state.value.phase)
         assertEquals(true, flag.written)
-    }
-
-    @Test
-    fun `a headset appearing after the start is picked up`() = runTest {
-        val monitor = FakeRouteMonitor(AudioRoute.Speaker)
-        val setting = FakeBoolSetting(false)
-        val vm = GuidedTryViewModel(
-            routeMonitor = monitor,
-            guidedTryObserver = GuidedTryObserver(),
-            settings = mock(),
-            settingsFlag = setting,
-            scope = backgroundScope,
-        )
-        runCurrent()
-        monitor.route.value = AudioRoute.Headset(hasMicrophone = true)
-        runCurrent()
-        assertEquals(GuidedTryStateMachine.Phase.Listening, vm.state.value.phase)
     }
 }

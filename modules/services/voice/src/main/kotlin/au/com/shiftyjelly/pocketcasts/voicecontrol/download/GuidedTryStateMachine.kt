@@ -1,46 +1,69 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 /**
- * The guided first try's screen state (spec onboarding.md, guided first try):
- * it shows the phrase, waits until earbuds or a headset are connected,
- * listens, and confirms when it works. It can be dismissed and is offered
- * once.
+ * The guided first try's sheet state (spec onboarding.md, guided first try):
+ * the three commands show at once and are done in order; a line is ticked
+ * only when its recognized voice command runs and the player's real state
+ * confirms it. It can be dismissed at any point, and is never offered again
+ * once finished or dismissed.
  */
 object GuidedTryStateMachine {
 
+    /** The three commands, in the order the sheet does them. */
+    enum class Command { Pause, Play, SkipAhead }
+
     enum class Phase {
-        /** The phrase is shown; waiting for earbuds or a headset. */
-        WaitingForHeadset,
+        /** The sheet is over the player; lines await their commands in order. */
+        Showing,
 
-        /** A headset is connected; one listening session is running. */
-        Listening,
+        /** All three commands confirmed; the offer is spent. */
+        Finished,
 
-        /** The command was heard; the try worked. */
-        Confirmed,
-
-        /** The user dismissed the try; the offer is spent. */
+        /** The user dismissed the sheet; the offer is spent. */
         Dismissed,
     }
 
     sealed interface Event {
-        data object HeadsetConnected : Event
-        data object CommandMatched : Event
-        data object CommandMissed : Event
+        /** A recognized command ran and the player's real state confirmed it. */
+        data class Confirmed(val command: Command) : Event
+
+        /** The user dismissed the sheet. */
         data object Dismissed : Event
     }
 
-    data class State(val phase: Phase = Phase.WaitingForHeadset)
+    /** The sheet's order, fixed by the spec. */
+    val ORDER = listOf(Command.Pause, Command.Play, Command.SkipAhead)
+
+    data class State(
+        val ticked: Set<Command> = emptySet(),
+        val phase: Phase = Phase.Showing,
+    ) {
+        /** The line the sheet is waiting for: the first not-yet-ticked one. */
+        val current: Command? get() = ORDER.firstOrNull { it !in ticked }
+    }
 
     fun initial(): State = State()
 
-    fun reduce(state: State, event: Event): State = when (event) {
-        Event.HeadsetConnected ->
-            if (state.phase == Phase.WaitingForHeadset) state.copy(phase = Phase.Listening) else state
-        Event.CommandMatched ->
-            if (state.phase == Phase.Listening) state.copy(phase = Phase.Confirmed) else state
-        Event.CommandMissed ->
-            if (state.phase == Phase.Listening) state else state
-        Event.Dismissed ->
-            if (state.phase != Phase.Confirmed) state.copy(phase = Phase.Dismissed) else state
+    fun reduce(state: State, event: Event): State {
+        if (state.phase != Phase.Showing) return state
+        return when (event) {
+            is Event.Confirmed -> {
+                // In order only: a command for a later line ticks nothing — a
+                // tap, a seek or any other non-voice path never reaches here,
+                // and out-of-order voice commands wait for their turn.
+                if (event.command != state.current) {
+                    state
+                } else {
+                    val ticked = state.ticked + event.command
+                    if (ticked.size == ORDER.size) {
+                        state.copy(ticked = ticked, phase = Phase.Finished)
+                    } else {
+                        state.copy(ticked = ticked)
+                    }
+                }
+            }
+
+            Event.Dismissed -> state.copy(phase = Phase.Dismissed)
+        }
     }
 }

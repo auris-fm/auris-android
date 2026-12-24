@@ -69,10 +69,20 @@ class GuidedTryStartupTest {
         notifications.cancelAll()
     }
 
+    private val playbackState = MutableStateFlow(
+        au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(),
+    )
+    private val playbackManager: au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager =
+        org.mockito.kotlin.mock {
+            on { playbackStateFlow }.doReturn(playbackState as kotlinx.coroutines.flow.Flow<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState>)
+        }
+
     private fun startup() = GuidedTryStartup(
         modelDownloadController = controller,
         foregroundStateMonitor = foregroundMonitor,
         voiceLanguageSupport = languageSupport,
+        guidedTryObserver = GuidedTryObserver(),
+        playbackManager = playbackManager,
         settings = settings,
         context = context,
     )

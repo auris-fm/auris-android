@@ -554,22 +554,27 @@ class MainActivity :
         setContentView(binding.root)
 
         // The guided first try's in-app surface (spec onboarding.md, guided
-        // first try): whenever the app is open — landing at step 7, the models
-        // finishing while the app is open, or the next open after a background
-        // finish without notification permission — and GuidedTryOffer.decide
-        // says offer, the try is shown over the app. The flow only reports
-        // readiness; the offer is spent where the try is launched.
+        // first try): offered at the NEXT PLAYBACK START — a new episode or a
+        // resumed one — as a sheet over the player, only while the player is
+        // on screen and at least a minute of the episode remains. A start
+        // that cannot show the sheet spends nothing: the offer waits for the
+        // next qualifying start. The offer is spent here, at the launch, so
+        // nothing is spent unless the sheet is shown.
+        var lastGuidedTryPlaybackPlaying = false
         lifecycleScope.launch {
-            // RESUMED, not STARTED: while the app is animating away (HOME)
-            // the collector would still run, and a launch from a stopping
-            // activity is blocked — spending the offer with nothing shown.
-            // The flow only reports readiness; the offer is spent here, at
-            // the launch, so nothing is spent unless the try is shown.
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                guidedTryInAppOffer.offerReadyFlow().collect { ready ->
-                    if (ready && guidedTryInAppOffer.spend()) {
-                        startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                playbackManager.playbackStateFlow.collect { state ->
+                    val playing = state.isPlaying
+                    if (playing && !lastGuidedTryPlaybackPlaying) {
+                        val playerOnScreen = supportFragmentManager.fragments.any { it is PlayerContainerFragment }
+                        val minuteRemaining = state.durationMs - state.positionMs >= 60_000
+                        if (guidedTryInAppOffer.decideAtPlaybackStart(playerOnScreen, minuteRemaining) &&
+                            guidedTryInAppOffer.spend()
+                        ) {
+                            startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                        }
                     }
+                    lastGuidedTryPlaybackPlaying = playing
                 }
             }
         }

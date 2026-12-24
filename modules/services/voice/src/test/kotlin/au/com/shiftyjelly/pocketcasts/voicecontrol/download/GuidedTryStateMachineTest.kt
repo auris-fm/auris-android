@@ -1,12 +1,16 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The guided first try's screen state (spec onboarding.md, guided first try):
- * it shows the phrase, waits until earbuds or a headset are connected,
- * listens, and confirms when it works. It can be dismissed.
+ * The guided first try's sheet state (spec onboarding.md, guided first try):
+ * the three commands show at once, are done in order, and a line is ticked
+ * only when its recognized voice command runs and the player confirms it. It
+ * can be dismissed at any point and is never offered again once finished or
+ * dismissed.
  */
 class GuidedTryStateMachineTest {
 
@@ -14,47 +18,61 @@ class GuidedTryStateMachineTest {
         events.fold(GuidedTryStateMachine.initial()) { s, e -> GuidedTryStateMachine.reduce(s, e) }
 
     @Test
-    fun `starts waiting for a headset`() {
-        assertEquals(GuidedTryStateMachine.Phase.WaitingForHeadset, state().phase)
-    }
-
-    @Test
-    fun `headset connected starts listening`() {
-        val s = state(GuidedTryStateMachine.Event.HeadsetConnected)
-        assertEquals(GuidedTryStateMachine.Phase.Listening, s.phase)
-    }
-
-    @Test
-    fun `a matched command confirms the try`() {
-        val s = state(
-            GuidedTryStateMachine.Event.HeadsetConnected,
-            GuidedTryStateMachine.Event.CommandMatched,
+    fun `all three lines show at once, in order`() {
+        assertEquals(
+            listOf(
+                GuidedTryStateMachine.Command.Pause,
+                GuidedTryStateMachine.Command.Play,
+                GuidedTryStateMachine.Command.SkipAhead,
+            ),
+            GuidedTryStateMachine.ORDER,
         )
-        assertEquals(GuidedTryStateMachine.Phase.Confirmed, s.phase)
+        assertTrue(state().ticked.isEmpty())
+        assertEquals(GuidedTryStateMachine.Phase.Showing, state().phase)
     }
 
     @Test
-    fun `an unmatched command listens again`() {
+    fun `a confirmed command ticks its line`() {
+        val s = state(GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Pause))
+        assertEquals(setOf(GuidedTryStateMachine.Command.Pause), s.ticked)
+        assertEquals(GuidedTryStateMachine.Phase.Showing, s.phase)
+    }
+
+    @Test
+    fun `lines are done in order - a later command before its turn ticks nothing`() {
+        val s = state(GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.SkipAhead))
+        assertTrue("skip is not the first line, so it ticks nothing", s.ticked.isEmpty())
+    }
+
+    @Test
+    fun `the three commands finish in order`() {
         val s = state(
-            GuidedTryStateMachine.Event.HeadsetConnected,
-            GuidedTryStateMachine.Event.CommandMissed,
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Pause),
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Play),
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.SkipAhead),
         )
-        assertEquals(GuidedTryStateMachine.Phase.Listening, s.phase)
+        assertEquals(GuidedTryStateMachine.Phase.Finished, s.phase)
     }
 
     @Test
-    fun `nothing follows a confirmation`() {
+    fun `dismissing before all three are done spends the offer`() {
         val s = state(
-            GuidedTryStateMachine.Event.HeadsetConnected,
-            GuidedTryStateMachine.Event.CommandMatched,
-            GuidedTryStateMachine.Event.CommandMatched,
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Pause),
+            GuidedTryStateMachine.Event.Dismissed,
         )
-        assertEquals(GuidedTryStateMachine.Phase.Confirmed, s.phase)
-    }
-
-    @Test
-    fun `dismiss is tracked so the offer is spent`() {
-        val s = state(GuidedTryStateMachine.Event.Dismissed)
         assertEquals(GuidedTryStateMachine.Phase.Dismissed, s.phase)
+        assertFalse(s.ticked.contains(GuidedTryStateMachine.Command.Play))
+    }
+
+    @Test
+    fun `events after a terminal phase change nothing`() {
+        val finished = state(
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Pause),
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Play),
+            GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.SkipAhead),
+        )
+        assertEquals(finished, GuidedTryStateMachine.reduce(finished, GuidedTryStateMachine.Event.Dismissed))
+        val dismissed = state(GuidedTryStateMachine.Event.Dismissed)
+        assertEquals(dismissed, GuidedTryStateMachine.reduce(dismissed, GuidedTryStateMachine.Event.Confirmed(GuidedTryStateMachine.Command.Pause)))
     }
 }

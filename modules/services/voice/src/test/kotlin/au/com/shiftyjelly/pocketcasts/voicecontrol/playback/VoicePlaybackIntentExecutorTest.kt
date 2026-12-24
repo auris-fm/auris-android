@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStateMachine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -38,27 +39,52 @@ class VoicePlaybackIntentExecutorTest {
     }
 
     @Test
-    fun `an executed pause tells the guided try it matched`() = runTest {
+    fun `an executed pause whose player state arrives inside the call confirms the pause line`() = runTest {
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver()
         val executor = sinks.executor(guidedTryObserver = guidedTry)
-        val events = mutableListOf<GuidedTryObserver.Event>()
-        backgroundScope.launch { guidedTry.events.collect { events += it } }
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
         testScheduler.runCurrent() // let the subscription land before the emission
+
+        // The player posts isPlaying=false synchronously inside pause().
+        sinks.fakePlayback.onCall = { if (it == "pause") guidedTry.onPlaybackState(isPlaying = false, positionMs = 1_000) }
 
         executor.execute(VoiceIntent.Playback.Pause)
         testScheduler.runCurrent()
 
-        assertEquals(listOf(GuidedTryObserver.Event.CommandMatched), events)
+        assertEquals(listOf(GuidedTryStateMachine.Command.Pause), commands)
     }
 
     @Test
-    fun `a failed pause does not tell the guided try it matched`() = runTest {
+    fun `state arriving after the sink returned confirms nothing`() = runTest {
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver()
         val executor = sinks.executor(guidedTryObserver = guidedTry)
-        val events = mutableListOf<GuidedTryObserver.Event>()
-        backgroundScope.launch { guidedTry.events.collect { events += it } }
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // The window is already closed when this state arrives (a tap, an
+        // audio-focus pause): it ticks nothing.
+        guidedTry.onPlaybackState(isPlaying = false, positionMs = 1_000)
+        testScheduler.runCurrent()
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+
+        // And a voice pause whose player state never arrives inside the call
+        // confirms nothing either.
+        executor.execute(VoiceIntent.Playback.Pause)
+        testScheduler.runCurrent()
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
+    }
+
+    @Test
+    fun `a failed pause does not confirm the pause line`() = runTest {
+        val sinks = FakeSinks()
+        val guidedTry = GuidedTryObserver()
+        val executor = sinks.executor(guidedTryObserver = guidedTry)
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
         testScheduler.runCurrent() // let the subscription land before the emission
         // The pause itself fails: the recognition matched, but nothing was
         // paused, so the try must not confirm.
@@ -69,21 +95,42 @@ class VoicePlaybackIntentExecutorTest {
         Thread.sleep(100)
         threw?.let { throw it }
 
-        assertEquals(emptyList<GuidedTryObserver.Event>(), events)
+        assertEquals(emptyList<GuidedTryStateMachine.Command>(), commands)
     }
 
     @Test
-    fun `a resume does not tell the guided try anything`() = runTest {
+    fun `a resume and a 30-second skip confirm their lines when the state arrives inside the calls`() = runTest {
         val sinks = FakeSinks()
         val guidedTry = GuidedTryObserver()
         val executor = sinks.executor(guidedTryObserver = guidedTry)
-        val events = mutableListOf<GuidedTryObserver.Event>()
-        backgroundScope.launch { guidedTry.events.collect { events += it } }
-        testScheduler.runCurrent() // let the subscription land before the emission
+        val commands = mutableListOf<GuidedTryStateMachine.Command>()
+        backgroundScope.launch { guidedTry.events.collect { commands += it } }
+        testScheduler.runCurrent()
+
+        // The player posts the resumed state inside resume(), and the moved
+        // position inside skipForward() — synchronously, before the window closes.
+        var position = 10_000
+        sinks.fakePlayback.onCall = { call ->
+            when (call) {
+                "resume" -> guidedTry.onPlaybackState(isPlaying = true, positionMs = position)
+                "skipForward" -> {
+                    position += 30_000
+                    guidedTry.onPlaybackState(isPlaying = true, positionMs = position)
+                }
+            }
+        }
 
         executor.execute(VoiceIntent.Playback.Resume)
+        executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 30, direction = "forward"))
+        executor.execute(VoiceIntent.Playback.SeekRelative(deltaSeconds = 15, direction = "forward"))
+        testScheduler.runCurrent()
 
-        assertEquals(emptyList<GuidedTryObserver.Event>(), events)
+        // The 15-second jump moves too little to be the sheet's line, and the
+        // executor never arms for it anyway.
+        assertEquals(
+            listOf(GuidedTryStateMachine.Command.Play, GuidedTryStateMachine.Command.SkipAhead),
+            commands,
+        )
     }
 
     @Test
@@ -1524,10 +1571,12 @@ class VoicePlaybackIntentExecutorTest {
         }
         override suspend fun resume(expectedEpisodeId: String?): EpisodeOperationResult {
             calls += "resume"
+            onCall?.invoke("resume")
             return EpisodeOperationResult.Accepted(episodeId = expectedEpisodeId, preActionPositionMs = null)
         }
         override suspend fun skipForward(seconds: Int?, expectedEpisodeId: String?): EpisodeOperationResult {
             calls += "skipForward:$seconds"
+            onCall?.invoke("skipForward")
             return EpisodeOperationResult.Accepted(episodeId = expectedEpisodeId, preActionPositionMs = null)
         }
         override suspend fun skipBackward(seconds: Int?, expectedEpisodeId: String?): EpisodeOperationResult {

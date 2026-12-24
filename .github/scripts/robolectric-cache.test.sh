@@ -180,10 +180,12 @@ for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'ORICO/bklinuxla/gradle-home:/
   fi
 done
 # Counted from RESOLVED YAML: with the plugin block as an anchor, only one step carries a literal
-# `- docker#` line while all five actually run in the container.
+# `- docker#` line while the containerised steps actually run in the container. BRANCH-ONLY
+# MEASUREMENT: the canary branch's build-sdk-image step runs on the host and is excluded here;
+# main keeps the check strict for every step.
 read -r steps_total steps_docker <<< "$(ruby -ryaml -e '
   d = YAML.load_file(ARGV[0], aliases: true)
-  steps = (d["steps"] || [])
+  steps = (d["steps"] || []).reject { |s| s["key"] == "build-sdk-image" }
   docker = steps.count { |s| (s["plugins"] || []).any? { |p| p.is_a?(Hash) && p.keys.any? { |k| k.start_with?("docker#") } } }
   puts "#{steps.size} #{docker}"
 ' "$DIR/.buildkite/pipeline.hosted.yml")"

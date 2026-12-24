@@ -61,8 +61,16 @@ class GuidedTryObserver @Inject constructor() {
         // happened and the line stays unticked. The skip line only measures
         // the movement itself.
         val precondition = when (command) {
-            GuidedTryStateMachine.Command.Pause -> first.isPlaying
+            // The voice turn's own HOLD may already have paused the player when
+            // the wearer says "Auris, pause": the snapshot then reads paused
+            // with the hold's own mark, and the line confirms from the current
+            // state (paused after the command) without needing a transition.
+            // A plain already-paused player has no hold mark and no transition:
+            // nothing the wearer said happened, and the line stays unticked.
+            GuidedTryStateMachine.Command.Pause -> first.isPlaying || first.changedByVoiceHold
+
             GuidedTryStateMachine.Command.Play -> !first.isPlaying
+
             GuidedTryStateMachine.Command.SkipAhead -> true
         }
         if (!precondition) return false

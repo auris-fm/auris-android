@@ -170,7 +170,9 @@ for need in "$DERIVED_TAG" 'never pushed'; do
     FAIL=$((FAIL+1)); echo "FAIL: the pipeline header does not name $need"
   fi
 done
-for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'gradle-cache:/gradle-home' 'm2-cache:/m2'; do
+# BRANCH-ONLY MEASUREMENT: the canary branch mounts the mini's host paths; main's
+# la-ci paths are asserted again once the measurement diagnostics leave.
+for need in 'ANDROID_HOME=/opt/android-sdk-linux' 'ORICO/bklinuxla/gradle-home:/gradle-home' 'ORICO/bklinuxla/m2-seed:/m2'; do
   if grep -qF "$need" "$DIR/.buildkite/pipeline.hosted.yml"; then
     PASS=$((PASS+1)); echo "ok: the pipeline header names $need"
   else

@@ -41,7 +41,9 @@ abort "steps override the agent: #{own.join(', ')}" unless own.empty?
 
 # 2. One queue for the whole pipeline, and it is la-ci's.
 q = (d["agents"] || {})["queue"].to_s
-abort "top-level queue is #{q.inspect}, expected linux-la" unless q == "linux-la"
+# BRANCH-ONLY MEASUREMENT: this canary branch points the whole pipeline at the mini
+# (linux-la-canary); main goes back to linux-la when the measurement diagnostics leave.
+abort "top-level queue is #{q.inspect}, expected linux-la-canary" unless q == "linux-la-canary"
 
 # 3. Every step reaches it in the same container. Compared by value, so an anchor that drifted on
 #    one step, or a step with no plugin at all, both show up.

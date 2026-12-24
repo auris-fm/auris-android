@@ -57,8 +57,11 @@
 # Memory: the sizing in hosted-gradle.sh (Gradle 4g + 1g metaspace, Kotlin 1.5g + 512m,
 # 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and la-ci is 8 GB
 # running one job at a time.
+# BRANCH-ONLY MEASUREMENT: this run measures the mini (linux-la-canary, whose agent
+# hook and mounts exist there). The merge-queue control asserts the queue value it
+# expects; main returns to linux-la once the measurement diagnostics leave.
 agents:
-  queue: linux-la
+  queue: linux-la-canary
 
 steps:
   - label: "voice:testDebugUnitTest"
@@ -89,16 +92,23 @@ steps:
             - "GRADLE_USER_HOME=/gradle-home"
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
-            # Per-host settings: pass-through names (no values), filled from the host's agent
-            # environment hook. Unset on la-ci, whose defaults live in hosted-gradle.sh.
-            - "GRADLE_DAEMON_JVMARGS"
-            - "KOTLIN_DAEMON_JVMARGS"
-            - "EXTRA_GRADLE_PROPS"
-            - "HOSTED_COMPILE_TEST_SPLIT"
-            - "GRADLE_TEST_MAX_WORKERS"
+            # Per-host settings. BRANCH-ONLY MEASUREMENT (canary queue): the mini's values
+            # are inlined here so the run reproduces 842's sizing plus this branch's
+            # compile/test split; for main these belong in the mini's agent environment
+            # hook, and la-ci keeps the pass-through names and the scripts' defaults.
+            - "GRADLE_DAEMON_JVMARGS=-Xmx2g -XX:MaxMetaspaceSize=512m -XX:ReservedCodeCacheSize=256m -XX:NativeMemoryTracking=summary -XX:+UseG1GC"
+            - "KOTLIN_DAEMON_JVMARGS=-Xmx1g -XX:MaxMetaspaceSize=384m -XX:ReservedCodeCacheSize=128m"
+            - "JAVA_TOOL_OPTIONS=-XX:ErrorFile=/gradle-home/hs_err_pid%p.log"
+            - "EXTRA_GRADLE_PROPS=-Pkotlin.compiler.execution.strategy=daemon -Pkotlin.daemon.useFallbackStrategy=false --no-parallel --init-script .buildkite/commands/hosted-test-jvm-init.gradle"
+            - "HOSTED_COMPILE_TEST_SPLIT=1"
+            - "GRADLE_TEST_MAX_WORKERS=1"
           volumes:
-            - "/home/buildkite/.gradle-cache:/gradle-home"
-            - "/home/buildkite/.m2-cache:/m2"
+            # BRANCH-ONLY MEASUREMENT: the mini's host paths (inside its colima mount),
+            # the same mounts 842 ran with. la-ci's /home/buildkite paths do not exist
+            # there and a missing bind source is a hard docker run error. For main the
+            # mini's colima VM gets these as bind mounts or symlinks so one anchor works.
+            - "/Volumes/ORICO/bklinuxla/gradle-home:/gradle-home"
+            - "/Volumes/ORICO/bklinuxla/m2-seed:/m2"
     artifact_paths:
       - "modules/services/voice/build/reports/tests/testDebugUnitTest/**"
       - "modules/services/voice/build/test-results/testDebugUnitTest/**"

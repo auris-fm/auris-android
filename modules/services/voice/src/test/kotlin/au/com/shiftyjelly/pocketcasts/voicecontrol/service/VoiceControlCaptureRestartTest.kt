@@ -152,10 +152,13 @@ class VoiceControlCaptureRestartTest {
      * device exists while the profile is idle), and `bluetoothCandidates` names that SCO input;
      * - `startBluetoothSco` returns immediately and the link establishes asynchronously (~150ms
      * of HFP negotiation on device). Robolectric's ShadowAudioManager implements neither the
-     * call nor the establishment, so the harness models both: a background timer flips the link
-     * flag after the establishment delay and posts the platform's SCO_AUDIO_STATE_UPDATED
-     * broadcast to the main looper, where the production route monitor receives it -- exactly
-     * as on device. The polling loop inside RouteAcquisition then observes `isBluetoothScoOn`.
+     * call nor the establishment, so the harness models both: the establishment is a MAIN-LOOPER
+     * task — deferred past the caller's dispatch, so the acquisition poll observes
+     * `isBluetoothScoOn` false first, and the awaitState pump drains it deterministically, with
+     * no real-time sleep a loaded host could starve — that flips the link flag and posts the
+     * platform's SCO_AUDIO_STATE_UPDATED broadcast to the main looper, where the production
+     * route monitor receives it -- exactly as on device. The polling loop inside
+     * RouteAcquisition then observes `isBluetoothScoOn`.
      * - opening/starting/closing the input stream goes through the REAL MicrophoneCapture, so
      * capture generations advance exactly as in production.
      */
@@ -168,10 +171,12 @@ class VoiceControlCaptureRestartTest {
         @Volatile var scoLinkUp = false
             private set
 
-        // The establishment thread is interrupted before each new one spawns: production can call
-        // startBluetoothSco on every acquisition poll, and an unbounded thread per call leaks the
-        // executor (observed: ~1200 live sleeping threads after a triggerless self-end restart).
-        private var pendingEstablish: Thread? = null
+        // Establishment supersession: production can call startBluetoothSco on every acquisition
+        // poll; a generation check makes each posted establishment ignoreable, so a newer start
+        // (or a stop) invalidates the posted one — the old Thread.interrupt semantics, without a
+        // real-time sleeping thread per call (an unbounded one per poll leaked the executor:
+        // observed ~1200 live sleeping threads after a triggerless self-end restart).
+        private val establishGeneration = java.util.concurrent.atomic.AtomicLong(0)
 
         override fun bluetoothCandidates(): List<au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate> = listOf(
             au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate(
@@ -182,40 +187,33 @@ class VoiceControlCaptureRestartTest {
 
         override fun startBluetoothSco() {
             scoStarts++
-            pendingEstablish?.interrupt()
-            // Asynchronous establishment: see the class doc. The flag flips on the timer thread;
-            // the state-changed broadcast is posted to the MAIN looper (platform broadcasts are
-            // delivered on the main thread) and drained when the test pumps `idle()`.
-            pendingEstablish = Thread {
-                try {
-                    Thread.sleep(150)
-                    if (Thread.interrupted()) return@Thread
-                    scoLinkUp = true
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        // Update the shadow audio manager so the monitor observes an active SCO
-                        // headset and transitions availability from BluetoothA2dpOnly to Headset.
-                        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-                        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        setShadowBluetoothScoOn(am, true)
-                        shadowOf(am).setInputDevices(
-                            listOf(
-                                AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
-                            ),
-                        )
-                        @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
-                        deliver(
-                            Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
-                                .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
-                        )
-                    }
-                } catch (_: InterruptedException) {
-                    // Interrupted establishment: the link never comes up, like a failed HFP session.
-                }
-            }.apply { isDaemon = true }.also { it.start() }
+            val generation = establishGeneration.incrementAndGet()
+            // Asynchronous establishment: see the class doc. The whole establishment — flag flip
+            // and broadcast — is one posted MAIN-looper task (platform broadcasts are delivered
+            // on the main thread), superseded by any newer start or a stop via the generation.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (establishGeneration.get() != generation) return@post
+                scoLinkUp = true
+                // Update the shadow audio manager so the monitor observes an active SCO headset
+                // and transitions availability from BluetoothA2dpOnly to Headset.
+                val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+                val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                setShadowBluetoothScoOn(am, true)
+                shadowOf(am).setInputDevices(
+                    listOf(
+                        AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
+                    ),
+                )
+                @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
+                deliver(
+                    Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                        .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
+                )
+            }
         }
 
         override fun stopBluetoothSco() {
-            pendingEstablish?.interrupt()
+            establishGeneration.incrementAndGet() // supersede any posted establishment
             scoStops++
             scoLinkUp = false
             // Reset the shadow audio manager so the monitor transitions back.

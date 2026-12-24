@@ -185,6 +185,32 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     @Test
+    fun `a cast player publishes nothing`() {
+        manager = buildManager()
+        // A Cast player: the audio is leaving the phone, so the phone's local route is
+        // not what the listener hears and must not be published.
+        manager.player = CastPlayer(
+            playbackStatsCollector = mock(),
+            userEpisodeManager = mock(),
+            onPlayerEvent = { _, _ -> },
+        )
+
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "a Cast player's playback must not publish the phone's local route",
+            routedPublication.published.isEmpty(),
+        )
+
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "a config change while casting must not publish the phone's local route",
+            routedPublication.published.isEmpty(),
+        )
+    }
+
+    @Test
     fun `a playback config change while paused publishes nothing`() {
         manager = buildManager()
 

@@ -531,7 +531,7 @@ open class PlaybackManager @Inject constructor(
      */
     internal fun onPlaybackConfigChanged() {
         if (!isPlaying()) return
-        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
+        publishRoutedOutput()
     }
 
     /**
@@ -543,6 +543,16 @@ open class PlaybackManager @Inject constructor(
      * keeps its callback-driven answer.
      */
     internal fun routedOutputType(): Int? = routedOutputQuery.routedOutputType()
+
+    /**
+     * Publishes the playing stream's routed output for the voice route monitor, unless the
+     * player is a Cast player: Cast audio leaves the phone, so the phone's local route is not
+     * what is being listened to and must not be published as if it were.
+     */
+    private fun publishRoutedOutput() {
+        if (player is CastPlayer) return
+        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
+    }
 
     private suspend fun applyStreamOverride(episode: BaseEpisode) {
         episode.overrideStreamUrl = null
@@ -2333,7 +2343,7 @@ open class PlaybackManager @Inject constructor(
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)
-        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
+        publishRoutedOutput()
 
         setupUpdateTimer()
         setupBufferUpdateTimer(episode)

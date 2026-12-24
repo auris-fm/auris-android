@@ -47,8 +47,10 @@ class RoutedOutputObserver @Inject constructor() {
     private fun notifyChanged() {
         try {
             onChange?.invoke()
-        } catch (_: Exception) {
-            // A listener failure must not break the publication path.
+        } catch (e: Exception) {
+            // A listener failure must not break the publication path, but it must not
+            // vanish either: log it so it is visible in the field.
+            android.util.Log.w("RoutedOutputObserver", "route change listener failed", e)
         }
     }
 

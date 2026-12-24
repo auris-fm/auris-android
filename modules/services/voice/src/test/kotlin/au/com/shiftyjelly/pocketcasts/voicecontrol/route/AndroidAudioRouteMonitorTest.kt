@@ -485,7 +485,7 @@ class AndroidAudioRouteMonitorTest {
             monitor.route.value is AudioRoute.Unknown,
         )
 
-        // Merlin's exact sequence: podcast playing over A2DP; the wake word acquisition
+        // The incident sequence: podcast playing over A2DP; the wake word acquisition
         // opens SCO (Headset(true)); a call takes the SCO link; its teardown reads the
         // route Unknown; the device list has not changed, so no platform callback fires.
         val claim = observer.observe()

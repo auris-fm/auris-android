@@ -537,9 +537,10 @@ open class PlaybackManager @Inject constructor(
     /**
      * The routed output type of the playing stream, for the voice route monitor's
      * [RoutedOutputPublication]. Asked from the platform at publish time (playback start),
-     * not cached: a reroute between sessions must not leak a stale answer. Null below
-     * API 30, where `getDevicesForAttributes` does not exist — the monitor then keeps its
-     * callback-driven answer.
+     * not cached: a reroute between sessions must not leak a stale answer. Delegates to
+     * [RoutedOutputQuery] — the public `getAudioDevicesForAttributes`, available at this
+     * repo's minSdk — and is null when the platform reports no device; the monitor then
+     * keeps its callback-driven answer.
      */
     internal fun routedOutputType(): Int? = routedOutputQuery.routedOutputType()
 

@@ -150,6 +150,11 @@ class MainActivityViewModelTest {
 
     @Test
     fun `a playback start with nobody collecting launches nothing and spends nothing`() = runTest {
+        // Deciding would return true with the player open; only the missing
+        // collector (the activity not RESUMED) may stop the spend.
+        org.mockito.Mockito.lenient()
+            .whenever(guidedTryInAppOffer.decideAtPlaybackStart(any(), any()))
+            .thenAnswer { it.getArgument<Boolean>(0) }
         val flow = MutableStateFlow(PlaybackState())
         buildViewModelWithPlaybackFlow(flow)
         viewModel.isPlayerOpen = true

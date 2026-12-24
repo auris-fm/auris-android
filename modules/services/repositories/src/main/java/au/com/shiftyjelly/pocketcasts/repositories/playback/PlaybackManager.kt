@@ -112,6 +112,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.util.Date
+import java.util.Optional
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -164,7 +165,9 @@ open class PlaybackManager @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val userEpisodeManager: UserEpisodeManager,
     private val eventHorizon: EventHorizon,
-    private val routedOutputPublication: RoutedOutputPublication,
+    private val routedOutputPublication: Optional<RoutedOutputPublication>,
+    private val playbackConfigRegistrar: PlaybackConfigRegistrar,
+    private val routedOutputQuery: RoutedOutputQuery,
     private val syncManager: SyncManager,
     private val bookmarkManager: BookmarkManager,
     private val showNotesManager: ShowNotesManager,
@@ -518,13 +521,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     init {
-        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        try {
-            audioManager.registerAudioPlaybackCallback(playbackConfigListener, null)
-        } catch (_: NoSuchMethodError) {
-            // Robolectric's shadow does not implement the registration; the real
-            // platform (minSdk 35) always does.
-        }
+        playbackConfigRegistrar.register(playbackConfigListener)
     }
 
     /**
@@ -534,7 +531,7 @@ open class PlaybackManager @Inject constructor(
      */
     internal fun onPlaybackConfigChanged() {
         if (!isPlaying()) return
-        routedOutputPublication.publish(routedOutputType())
+        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
     }
 
     /**
@@ -544,28 +541,7 @@ open class PlaybackManager @Inject constructor(
      * API 30, where `getDevicesForAttributes` does not exist — the monitor then keeps its
      * callback-driven answer.
      */
-    internal fun routedOutputType(): Int? {
-        val sdk = android.os.Build.VERSION.SDK_INT
-        if (sdk < 30) return null
-        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val attributes = android.media.AudioAttributes.Builder()
-            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .build()
-        // SDK 36 renamed the query to `getAudioDevicesForAttributes`; the stubs dropped the
-        // old name, so 30-35 goes through reflection rather than failing to compile.
-        if (sdk >= 36) {
-            return audioManager.getAudioDevicesForAttributes(attributes).firstOrNull()?.type
-        }
-        return try {
-            val method = AudioManager::class.java.getMethod("getDevicesForAttributes", android.media.AudioAttributes::class.java)
-
-            @Suppress("UNCHECKED_CAST")
-            val devices = method.invoke(audioManager, attributes) as List<android.media.AudioDeviceInfo>
-            devices.firstOrNull()?.type
-        } catch (_: Exception) {
-            null
-        }
-    }
+    internal fun routedOutputType(): Int? = routedOutputQuery.routedOutputType()
 
     private suspend fun applyStreamOverride(episode: BaseEpisode) {
         episode.overrideStreamUrl = null
@@ -1335,9 +1311,8 @@ open class PlaybackManager @Inject constructor(
             // Shutdown abandons focus permanently; release the third-party DUCK cause on the
             // player's thread (see pause).
             episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
-            routedOutputPublication.publish(null)
-            val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.unregisterAudioPlaybackCallback(playbackConfigListener)
+            routedOutputPublication.ifPresent { it.publish(null) }
+            playbackConfigRegistrar.unregister(playbackConfigListener)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -2173,7 +2148,7 @@ open class PlaybackManager @Inject constructor(
     @OptIn(UnstableApi::class)
     suspend fun onPlayerError(event: PlayerEvent.PlayerError) {
         mediaSessionManager.isSwitchingPlayer = false
-        routedOutputPublication.publish(null)
+        routedOutputPublication.ifPresent { it.publish(null) }
         settings.recordErrorSession()
         val episode = getCurrentEpisode()
 
@@ -2358,7 +2333,7 @@ open class PlaybackManager @Inject constructor(
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)
-        routedOutputPublication.publish(routedOutputType())
+        routedOutputPublication.ifPresent { it.publish(routedOutputType()) }
 
         setupUpdateTimer()
         setupBufferUpdateTimer(episode)
@@ -2367,7 +2342,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     suspend fun onPlayerPaused() {
-        routedOutputPublication.publish(null)
+        routedOutputPublication.ifPresent { it.publish(null) }
         mediaSessionManager.isSwitchingPlayer = false
         withContext(Dispatchers.Main) {
             playbackStateRelay.blockingFirst().let { playbackState ->

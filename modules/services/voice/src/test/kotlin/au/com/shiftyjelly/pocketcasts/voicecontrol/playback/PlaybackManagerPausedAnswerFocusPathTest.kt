@@ -116,7 +116,9 @@ class PlaybackManagerPausedAnswerFocusPathTest {
             alternateEnclosureManager = mock(),
             generatedChapterSeeker = mock<dagger.Lazy<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
-            routedOutputPublication = au.com.shiftyjelly.pocketcasts.repositories.playback.NoRoutedOutputPublication(),
+            routedOutputPublication = java.util.Optional.of(au.com.shiftyjelly.pocketcasts.repositories.playback.NoRoutedOutputPublication() as au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication),
+            routedOutputQuery = org.mockito.kotlin.mock(),
+            playbackConfigRegistrar = org.mockito.kotlin.mock(),
         ).also { it.player = player }
     }
 

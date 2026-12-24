@@ -175,10 +175,20 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             routedPublication.published.size >= 3,
         )
         assertEquals(
-            "the re-publish is not a clear",
-            null,
+            "the re-publish carries the query's answer, not a clear",
+            0,
             routedPublication.published.lastOrNull(),
         )
+    }
+
+    private class RecordingRegistrar : au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackConfigRegistrar {
+        val registered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
+        override fun register(callback: android.media.AudioManager.AudioPlaybackCallback) {
+            registered.add(callback)
+        }
+        override fun unregister(callback: android.media.AudioManager.AudioPlaybackCallback) {
+            registered.remove(callback)
+        }
     }
 
     private class RecordingRoutedOutputPublication : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication {
@@ -264,7 +274,11 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             alternateEnclosureManager = alternateEnclosureManager,
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
-            routedOutputPublication = routedPublication,
+            routedOutputPublication = java.util.Optional.of(routedPublication),
+            playbackConfigRegistrar = RecordingRegistrar(),
+            routedOutputQuery = object : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputQuery {
+                override fun routedOutputType(): Int? = 0
+            },
         ).also { it.player = player }
     }
 

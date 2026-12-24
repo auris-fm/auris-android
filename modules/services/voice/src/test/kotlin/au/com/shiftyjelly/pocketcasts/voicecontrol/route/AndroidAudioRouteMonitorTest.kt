@@ -320,6 +320,60 @@ class AndroidAudioRouteMonitorTest {
         )
     }
 
+    @Test
+    fun `a playback routing published after the read re-publishes the route`() = runBlocking {
+        // The task-65 incident: a SCO teardown read the route as Unknown, and the
+        // settled fact — the playing stream's routing — came back later with no
+        // platform event to announce it. The monitor must re-read the route the
+        // moment the observation returns, not wait for a device callback.
+        val signal = GracePeriodSignal()
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        assertTrue(
+            "no observation reads as Unknown (got=${monitor.route.value})",
+            monitor.route.value is AudioRoute.Unknown,
+        )
+
+        // Merlin's exact sequence: podcast playing over A2DP; the wake word acquisition
+        // opens SCO (Headset(true)); a call takes the SCO link; its teardown reads the
+        // route Unknown; the device list has not changed, so no platform callback fires.
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "playing over A2DP reads BluetoothA2dpOnly",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
+        )
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        assertEquals(
+            "the SCO acquisition reads Headset(true)",
+            AudioRoute.Headset(hasMicrophone = true),
+            monitor.route.value,
+        )
+        // SCO teardown: the publication clears (the stream stops reporting; the claim
+        // stays held, as a pause does) so the stale SCO fact must not survive.
+        claim.publishType(null)
+        assertEquals(
+            "the SCO teardown must not leave a phantom Headset",
+            AudioRoute.Unknown,
+            monitor.route.value,
+        )
+
+        // The settled fact arrives with no platform event: the track's routed output
+        // (still the A2DP headset) is published, and the monitor re-reads the route.
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "the observation's return must re-read the route off Unknown",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
+        )
+    }
+
     /**
      * An observer with one live stream already publishing [type].
      *

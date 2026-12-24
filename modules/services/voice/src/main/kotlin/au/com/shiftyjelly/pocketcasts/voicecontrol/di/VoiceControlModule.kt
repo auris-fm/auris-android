@@ -62,6 +62,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidRouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisitionPlatform
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RoutedOutputPublicationAdapter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.AndroidPlatformTtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
@@ -111,6 +112,8 @@ abstract class VoiceControlModule {
     @Binds abstract fun bindVoiceStatsQuerySink(impl: StatsQuerySink): VoiceStatsQuerySink
 
     @Binds abstract fun bindAudioRouteMonitor(impl: AndroidAudioRouteMonitor): AudioRouteMonitor
+
+    @Binds abstract fun bindRoutedOutputPublication(impl: RoutedOutputPublicationAdapter): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector
 
@@ -169,10 +172,6 @@ abstract class VoiceControlModule {
         }
 
         /**
-         * The production reader for the utterance the native VAD is still accumulating, over the
-         * capture bridge the rest of the pipeline uses.
-         */
-        /**
          * The current route's reported output latency, for the barge-in onset gate's delay
          * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
          * repo — re-read on every window so a route change re-anchors without state.
@@ -180,8 +179,7 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideRouteOutputLatencyMs(
             audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs {
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.RouteOutputLatencyMs {
             when (audioRouteMonitor.route.value) {
                 is au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.Headset -> 20L
                 au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute.BluetoothA2dpOnly -> 150L
@@ -193,19 +191,17 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideCaptureInputDeviceId(
             audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
-                audioRouteMonitor.captureInputDeviceId()
-            }
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
+            audioRouteMonitor.captureInputDeviceId()
+        }
 
         /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
         @Provides @Singleton
         fun provideOnsetReferenceProvider(
             playbackBufferRecorder: au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
-                playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
-            }
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+            playbackBufferRecorder.renderedReference() ?: playbackBufferRecorder.window()
+        }
 
         /**
          * Places an in-progress utterance's sample on the monotonic clock the played reference's
@@ -216,9 +212,12 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideUtteranceCaptureInstantMs(
             captureHardware: au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
 
+        /**
+         * The production reader for the utterance the native VAD is still accumulating, over the
+         * capture bridge the rest of the pipeline uses.
+         */
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),
@@ -411,16 +410,15 @@ abstract class VoiceControlModule {
         @Provides
         fun provideSpeakerCheck(
             speakerCheckAnalytics: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
-            if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
-                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
-                    embed = { null },
-                    loadModel = {},
-                    analytics = speakerCheckAnalytics,
-                )
-            } else {
-                null
-            }
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? = if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
+                embed = { null },
+                loadModel = {},
+                analytics = speakerCheckAnalytics,
+            )
+        } else {
+            null
+        }
 
         /**
          * The live capture route, read from the capture stream's own device id. Provided rather than

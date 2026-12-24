@@ -136,6 +136,42 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         }
     }
 
+    private val routedPublication = RecordingRoutedOutputPublication()
+
+    @Test
+    fun `playing publishes the routed output and pausing clears it`() {
+        manager = buildManager()
+
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "playback start must publish once (the platform's routed type, or null when Robolectric's shadow answers none)",
+            1,
+            routedPublication.published.size,
+        )
+
+        // onPlayerPaused hops to Dispatchers.Main: drive it from a side thread the way
+        // awaitPlayerPaused does — blocking on this (Robolectric main) thread deadlocks.
+        CoroutineScope(Dispatchers.Default).launch { manager.onPlayerPaused() }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (routedPublication.published.size < 2 && System.currentTimeMillis() < deadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        assertEquals(
+            "pausing must clear the publication",
+            null,
+            routedPublication.published.lastOrNull(),
+        )
+    }
+
+    private class RecordingRoutedOutputPublication : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication {
+        val published = mutableListOf<Int?>()
+        override fun publish(routedType: Int?) {
+            published.add(routedType)
+        }
+    }
+
     private fun buildManager(
         setting: au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting =
             au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER,
@@ -212,6 +248,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             alternateEnclosureManager = alternateEnclosureManager,
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
+            routedOutputPublication = routedPublication,
         ).also { it.player = player }
     }
 

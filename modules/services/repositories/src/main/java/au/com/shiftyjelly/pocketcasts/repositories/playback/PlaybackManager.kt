@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.widget.Toast
@@ -163,6 +164,7 @@ open class PlaybackManager @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val userEpisodeManager: UserEpisodeManager,
     private val eventHorizon: EventHorizon,
+    private val routedOutputPublication: RoutedOutputPublication,
     private val syncManager: SyncManager,
     private val bookmarkManager: BookmarkManager,
     private val showNotesManager: ShowNotesManager,
@@ -500,6 +502,36 @@ open class PlaybackManager @Inject constructor(
 
     fun isPlaying(): Boolean {
         return playbackStateRelay.blockingFirst().isPlaying
+    }
+
+    /**
+     * The routed output type of the playing stream, for the voice route monitor's
+     * [RoutedOutputPublication]. Asked from the platform at publish time (playback start),
+     * not cached: a reroute between sessions must not leak a stale answer. Null below
+     * API 30, where `getDevicesForAttributes` does not exist — the monitor then keeps its
+     * callback-driven answer.
+     */
+    internal fun routedOutputType(): Int? {
+        val sdk = android.os.Build.VERSION.SDK_INT
+        if (sdk < 30) return null
+        val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val attributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .build()
+        // SDK 36 renamed the query to `getAudioDevicesForAttributes`; the stubs dropped the
+        // old name, so 30-35 goes through reflection rather than failing to compile.
+        if (sdk >= 36) {
+            return audioManager.getAudioDevicesForAttributes(attributes).firstOrNull()?.type
+        }
+        return try {
+            val method = AudioManager::class.java.getMethod("getDevicesForAttributes", android.media.AudioAttributes::class.java)
+
+            @Suppress("UNCHECKED_CAST")
+            val devices = method.invoke(audioManager, attributes) as List<android.media.AudioDeviceInfo>
+            devices.firstOrNull()?.type
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private suspend fun applyStreamOverride(episode: BaseEpisode) {
@@ -1270,6 +1302,7 @@ open class PlaybackManager @Inject constructor(
             // Shutdown abandons focus permanently; release the third-party DUCK cause on the
             // player's thread (see pause).
             episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
+            routedOutputPublication.publish(null)
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -2105,6 +2138,7 @@ open class PlaybackManager @Inject constructor(
     @OptIn(UnstableApi::class)
     suspend fun onPlayerError(event: PlayerEvent.PlayerError) {
         mediaSessionManager.isSwitchingPlayer = false
+        routedOutputPublication.publish(null)
         settings.recordErrorSession()
         val episode = getCurrentEpisode()
 
@@ -2289,6 +2323,7 @@ open class PlaybackManager @Inject constructor(
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)
+        routedOutputPublication.publish(routedOutputType())
 
         setupUpdateTimer()
         setupBufferUpdateTimer(episode)
@@ -2297,6 +2332,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     suspend fun onPlayerPaused() {
+        routedOutputPublication.publish(null)
         mediaSessionManager.isSwitchingPlayer = false
         withContext(Dispatchers.Main) {
             playbackStateRelay.blockingFirst().let { playbackState ->

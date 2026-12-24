@@ -75,6 +75,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mutableRoute = MutableStateFlow(readRoute())
     private val mutableAvailability = MutableStateFlow(readAvailability())
+
     // PROCESS LIFETIME, DELIBERATELY WITHOUT A TEARDOWN OWNER. This monitor is a process-lifetime
     // singleton: it never unregisters registerAudioDeviceCallback, addOnCommunicationDeviceChangedListener
     // or its receiver, because it observes the route for the app's whole life, across sessions. The
@@ -218,6 +219,14 @@ class AndroidAudioRouteMonitor @Inject constructor(
             scoStateFilter(),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        // THE OBSERVATION'S RETURN IS THE EVENT. A route read can legitimately answer
+        // Unknown (no routed stream, no selected communication device, no SCO link), and
+        // the platform fires no callback when that evidence comes back: the device list has
+        // not changed, so AudioDeviceCallback stays silent. When a stream publishes its
+        // routing (or releases it), the slot's change re-reads the route immediately -- the
+        // task-65 incident was an Unknown that stuck for 36 minutes because nothing re-read
+        // it after a SCO teardown's transient answer.
+        routedOutputObserver?.onChange = { refreshRouteNow(Source.PlaybackObservation) }
     }
 
     @Suppress("DEPRECATION") // SCO state has no replacement broadcast; the actions are deprecated, not unused

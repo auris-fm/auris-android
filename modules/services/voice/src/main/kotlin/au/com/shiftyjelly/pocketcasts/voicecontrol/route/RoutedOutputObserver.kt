@@ -35,6 +35,23 @@ class RoutedOutputObserver @Inject constructor() {
     @Volatile
     private var type: Int? = null
 
+    /**
+     * Invoked after the observed type changes (a publication or a release), outside the
+     * publication lock. The route monitor registers one: the slot's value returning — or
+     * leaving — is the event that re-reads the route, because no platform callback fires
+     * when a stream merely starts or stops reporting its routing (the task-65 incident:
+     * an Unknown route stuck until an unrelated audio event arrived).
+     */
+    internal var onChange: (() -> Unit)? = null
+
+    private fun notifyChanged() {
+        try {
+            onChange?.invoke()
+        } catch (_: Exception) {
+            // A listener failure must not break the publication path.
+        }
+    }
+
     /** The routed output type, or null when no live stream is reporting one. */
     fun current(): Int? = type
 
@@ -90,7 +107,9 @@ class RoutedOutputObserver @Inject constructor() {
             // release() cannot decrement twice, while a later session re-takes the same claim.
             if (!claim.active.compareAndSet(true, false)) return
             claimHolders.decrementAndGet()
+            val hadValue = type != null
             type = null
+            if (hadValue) notifyChanged()
         } finally {
             publishLock.unlock()
         }
@@ -124,7 +143,9 @@ class RoutedOutputObserver @Inject constructor() {
             try {
                 if (!active.get()) return
                 if (token != holders.get()) return
+                val changed = type != routedType
                 type = routedType
+                if (changed) notifyChanged()
             } finally {
                 publishLock.unlock()
             }

@@ -116,6 +116,7 @@ class PlaybackManagerPausedAnswerFocusPathTest {
             alternateEnclosureManager = mock(),
             generatedChapterSeeker = mock<dagger.Lazy<au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
+            routedOutputPublication = au.com.shiftyjelly.pocketcasts.repositories.playback.NoRoutedOutputPublication(),
         ).also { it.player = player }
     }
 

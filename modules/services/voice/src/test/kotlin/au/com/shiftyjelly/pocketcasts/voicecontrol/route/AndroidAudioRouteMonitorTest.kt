@@ -388,6 +388,15 @@ class AndroidAudioRouteMonitorTest {
         assertTrue(readEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
         val second = Thread { claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) }
         second.start()
+        // Wait until thread 2 has reached the contested point before releasing thread 1:
+        // with the lock it is BLOCKED on routeLock; without it it has already written Speaker.
+        // Releasing earlier would let thread 1 write first and thread 2 last, going green on
+        // scheduling luck alone.
+        val waitDeadline = System.nanoTime() + 5_000_000_000L
+        while (second.state != Thread.State.BLOCKED && monitor.route.value != AudioRoute.Speaker) {
+            assertTrue("thread 2 never reached the contested point", System.nanoTime() < waitDeadline)
+            Thread.onSpinWait()
+        }
         releaseFirstRead.countDown()
         first.join(5_000)
         second.join(5_000)

@@ -39,11 +39,6 @@ class GuidedTryStartup @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** The notification posts once per process (spec: it only says voice is
-     *  ready; it spends nothing, so the offer flag cannot dedupe it). */
-    @Volatile
-    private var notified = false
-
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {
         scope.launch {
@@ -55,14 +50,14 @@ class GuidedTryStartup @Inject constructor(
                 state to foreground
             }.collect { (state, foreground) ->
                 if (state !is ModelDownloadState.Ready) return@collect
-                val notify = !notified && GuidedTryFinishNotification.shouldNotify(
+                val notify = GuidedTryFinishNotification.shouldNotify(
                     inForeground = foreground,
                     // Setup isn't finished until onboarding has completed; a
                     // fresh install has not, whatever else is ready.
                     introFinished = settings.hasCompletedOnboarding(),
                     micGranted = micGranted(),
                     notificationPermission = NotificationManagerCompat.from(context).areNotificationsEnabled(),
-                    notifiedBefore = notified,
+                    notifiedBefore = settings.onboardingGuidedTryVoiceReadyNotified.value,
                     languageSupported = voiceLanguageSupport.isSupported(),
                 )
                 if (notify) {
@@ -74,10 +69,12 @@ class GuidedTryStartup @Inject constructor(
                         return@collect
                     }
                     // Mark posted BEFORE posting, so a re-emitted Ready (a
-                    // re-verification, a second collector) cannot post twice.
+                    // re-verification, a second collector) — or a later process
+                    // — cannot post twice. Persisted, because onboarding.md
+                    // says the notification posts ONCE, not once per process.
                     // The OFFER is not touched: spending it is the playback
                     // start's job, when the sheet is actually shown.
-                    notified = true
+                    settings.onboardingGuidedTryVoiceReadyNotified.set(true, updateModifiedAt = false)
                     postNotification()
                 }
             }

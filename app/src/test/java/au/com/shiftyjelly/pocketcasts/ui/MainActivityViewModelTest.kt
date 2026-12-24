@@ -95,6 +95,15 @@ class MainActivityViewModelTest {
         whenever(playbackNoticeManager.playbackNotice).thenReturn(emptyFlow())
     }
 
+    @Test
+    fun `the guided-try gate is the player sheet's real open state`() = runTest {
+        initViewModel()
+        viewModel.isPlayerOpen = false
+        assertFalse("a closed player sheet cannot host the guided-try sheet", viewModel.guidedTryPlayerOnScreen())
+        viewModel.isPlayerOpen = true
+        assertTrue(viewModel.guidedTryPlayerOnScreen())
+    }
+
     /* What's new tests */
 
     @Test

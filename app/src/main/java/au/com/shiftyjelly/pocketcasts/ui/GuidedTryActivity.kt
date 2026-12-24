@@ -12,9 +12,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * "Into the app" (onboarding.md): when the models are already ready as the
- * user lands in the app after the intro, the guided first try is offered
- * here — full screen, dismissible, once.
+ * "Into the app" (onboarding.md): the guided first try is offered here when
+ * a playback start qualifies — the player is open, at least a minute
+ * remains, and the models are ready — full screen, dismissible, once. This
+ * activity is that sheet's only surface: playback start is the only way in.
  */
 @AndroidEntryPoint
 class GuidedTryActivity : AppCompatActivity() {

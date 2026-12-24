@@ -559,8 +559,8 @@ class MainActivity :
                         // The sheet shows over the OPEN player only. The
                         // fragment list can't tell (PlayerContainerFragment is
                         // declared statically, so it is "in" every screen);
-                        // the view model tracks the sheet's real open state.
-                        val playerOnScreen = viewModel.isPlayerOpen
+                        // the view model owns the sheet's real open state.
+                        val playerOnScreen = viewModel.guidedTryPlayerOnScreen()
                         val minuteRemaining = state.durationMs - state.positionMs >= 60_000
                         if (guidedTryInAppOffer.decideAtPlaybackStart(playerOnScreen, minuteRemaining) &&
                             guidedTryInAppOffer.spend()

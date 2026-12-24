@@ -491,6 +491,12 @@ interface Settings : RemoteConfigFetchSettings {
      *  offered once, and can be dismissed). */
     val onboardingGuidedTryOffered: UserSetting<Boolean>
 
+    /** Whether the "voice is ready" notification already posted. Separate from
+     *  [onboardingGuidedTryOffered]: the notification says only that voice is
+     *  ready — it spends nothing, and the offer is spent only when the sheet
+     *  actually shows at a playback start. */
+    val onboardingGuidedTryVoiceReadyNotified: UserSetting<Boolean>
+
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long
     fun getPlayerReleaseTimeOutMs(): Long

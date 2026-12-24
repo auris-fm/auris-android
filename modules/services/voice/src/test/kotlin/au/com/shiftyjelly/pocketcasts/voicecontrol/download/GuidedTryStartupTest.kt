@@ -48,9 +48,11 @@ class GuidedTryStartupTest {
     }
 
     private val offered = FakeBoolSetting(false)
+    private val notified = FakeBoolSetting(false)
     private val settings: Settings = mock {
         on { hasCompletedOnboarding() }.doReturn(true)
         on { onboardingGuidedTryOffered }.doReturn(offered)
+        on { onboardingGuidedTryVoiceReadyNotified }.doReturn(notified)
     }
 
     private val languageSupport: VoiceLanguageSupport = mock {
@@ -128,6 +130,27 @@ class GuidedTryStartupTest {
         startup.start()
         awaitNotification(1)
         assertEquals("posting the notification must not spend the offer", 0, offered.written.size)
+    }
+
+    @Test
+    fun `a process restart does not post the notification again`() {
+        controllerState.value = ModelDownloadState.Ready
+        startup().start()
+        awaitNotification(1)
+        // A fresh process: new instances, same persisted settings.
+        notifications.cancelAll()
+        val fresh = GuidedTryStartup(
+            modelDownloadController = controller,
+            foregroundStateMonitor = foregroundMonitor,
+            voiceLanguageSupport = languageSupport,
+            guidedTryObserver = GuidedTryObserver(),
+            settings = settings,
+            context = context,
+        )
+        fresh.start()
+        // Give a wrongly-posting instance time to post, then assert still none.
+        Thread.sleep(1_000)
+        assertEquals(0, notifications.activeNotifications.size)
     }
 
     @Test

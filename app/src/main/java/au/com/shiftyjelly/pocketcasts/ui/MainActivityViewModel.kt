@@ -74,6 +74,10 @@ class MainActivityViewModel
         set(value) {
             _isPlayerOpen.value = value
         }
+
+    /** Whether the guided-try sheet may show over the player right now (spec
+     *  onboarding.md l96): the sheet shows over the OPEN player only. */
+    fun guidedTryPlayerOnScreen(): Boolean = isPlayerOpen
     var lastPlaybackState: PlaybackState? = null
 
     val playbackNoticeFlow: StateFlow<PlaybackNoticeInfo?> = playbackNoticeManager.playbackNotice

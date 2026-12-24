@@ -1282,6 +1282,12 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
+    override val onboardingGuidedTryVoiceReadyNotified = UserSetting.BoolPref(
+        sharedPrefKey = "onboardingGuidedTryVoiceReadyNotified",
+        defaultValue = false,
+        sharedPrefs = sharedPreferences,
+    )
+
     override val showArchivedDefault = UserSetting.BoolPref(
         sharedPrefKey = "default_show_archived",
         defaultValue = false,

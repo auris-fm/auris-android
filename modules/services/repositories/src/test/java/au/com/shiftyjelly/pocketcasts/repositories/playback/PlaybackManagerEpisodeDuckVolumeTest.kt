@@ -26,6 +26,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -202,26 +204,30 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         )
     }
 
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun `shutdown keeps the listener registered and the next playback still republishes`() {
+        // shutdown() -> stop() -> cancelPrefetchNextEpisode() touches WorkManager, which
+        // Robolectric never initializes; the test initializer provides it.
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(org.robolectric.RuntimeEnvironment.getApplication())
-        manager = buildManager()
+        // Order-driven: run shutdown() on a dispatcher we control, no polling.
+        val main = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+        Dispatchers.setMain(main)
+        try {
+            manager = buildManager()
 
-        // onPlayerPlaying() is what sets the "playing" state the gate reads.
-        manager.onPlayerPlaying()
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        // shutdown() launches on Dispatchers.Main: drive it off the Robolectric main thread.
-        CoroutineScope(Dispatchers.Default).launch { manager.shutdown() }
-        val stopDeadline = System.currentTimeMillis() + 5_000
-        while (manager.isPlaying() && System.currentTimeMillis() < stopDeadline) {
+            // onPlayerPlaying() is what sets the "playing" state the gate reads.
+            manager.onPlayerPlaying()
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(25)
+            kotlinx.coroutines.runBlocking { manager.shutdown() }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertTrue("shutdown must stop playback", !manager.isPlaying())
+
+            manager.onPlayerPlaying()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        } finally {
+            Dispatchers.resetMain()
         }
-        assertTrue("shutdown must stop playback", !manager.isPlaying())
-        // The test's concern is the listener registration, not the player state machine:
-        // assert the registration survived and the published event still lands when playing.
-        manager.onPlayerPlaying()
-        shadowOf(android.os.Looper.getMainLooper()).idle()
 
         assertEquals(
             "the listener must be registered once and never unregistered",

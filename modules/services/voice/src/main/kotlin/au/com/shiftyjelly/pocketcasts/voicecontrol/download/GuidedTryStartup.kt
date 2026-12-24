@@ -51,9 +51,8 @@ class GuidedTryStartup @Inject constructor(
                 if (state !is ModelDownloadState.Ready) return@collect
                 val notify = GuidedTryFinishNotification.shouldNotify(
                     inForeground = foreground,
-                    // hasCompletedOnboarding() alone: the intro step is also
-                    // blank on a fresh install before the intro saves its first
-                    // step, which would count a fresh install as finished.
+                    // Setup isn't finished until onboarding has completed; a
+                    // fresh install has not, whatever else is ready.
                     introFinished = settings.hasCompletedOnboarding(),
                     micGranted = micGranted(),
                     notificationPermission = NotificationManagerCompat.from(context).areNotificationsEnabled(),

@@ -96,7 +96,7 @@ class GuidedTryStartupTest {
     }
 
     @Test
-    fun `a blank intro step on a fresh install is not intro finished`() {
+    fun `a fresh install before onboarding completes is not offered`() {
         whenever(settings.hasCompletedOnboarding()).thenReturn(false)
         controllerState.value = ModelDownloadState.Ready
         val startup = startup()

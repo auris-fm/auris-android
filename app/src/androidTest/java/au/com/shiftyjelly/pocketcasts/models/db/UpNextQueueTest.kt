@@ -48,14 +48,6 @@ class UpNextQueueTest {
         upNextQueue.setupBlocking()
     }
 
-    /**
-     * The step-7 "chosen episode paused at the top" contract,
-     * tested against the real queue on the real database. With a current
-     * episode already loaded and one episode queued behind it, a PlayNow on a
-     * new episode makes it the current one and keeps the old current and the
-     * queued episode behind it, in order. The PlayNext path would have
-     * inserted behind the loaded current instead.
-     */
     @Test
     fun testPlayNext() {
         val uuids = mutableListOf<String>()

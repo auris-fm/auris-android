@@ -64,9 +64,8 @@ class OnboardingActivityViewModel @Inject constructor(
             is OnboardingExitInfo.IntoApp -> {
                 // Into the app ends setup for good.
                 SetupFlowModel(settings).markDone()
-                settings.onboardingIntroStep.set("", updateModifiedAt = false)
                 viewModelScope.launch {
-                    _finishState.emit(OnboardingFinish.DoneIntoApp)
+                    _finishState.emit(OnboardingFinish.Done)
                 }
             }
 

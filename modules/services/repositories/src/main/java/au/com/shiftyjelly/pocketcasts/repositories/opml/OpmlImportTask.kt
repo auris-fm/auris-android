@@ -63,7 +63,6 @@ class OpmlImportTask @AssistedInject constructor(
     private val notificationHelper: NotificationHelper,
     private val eventHorizon: EventHorizon,
     private val onboardingNotificationManager: OnboardingNotificationManager,
-    private val settings: Settings,
 ) : CoroutineWorker(context, parameters) {
 
     companion object {
@@ -125,6 +124,7 @@ class OpmlImportTask @AssistedInject constructor(
             val urls = OpmlUrlReader().readUrls(source)
             processUrls(urls)
             trackProcessed(urls.size)
+
             CoroutineScope(Dispatchers.Main).launch {
                 Toast.makeText(applicationContext, applicationContext.getString(LR.string.settings_import_opml_succeeded_message), Toast.LENGTH_LONG).show()
             }

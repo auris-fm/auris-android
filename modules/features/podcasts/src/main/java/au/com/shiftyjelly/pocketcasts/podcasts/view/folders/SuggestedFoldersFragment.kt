@@ -78,7 +78,7 @@ class SuggestedFoldersFragment : BaseDialogFragment() {
                 resolveSuggestedFolders(result)
             }
 
-            is OnboardingFinish.Done, is OnboardingFinish.DoneIntoApp -> Unit
+            is OnboardingFinish.Done -> Unit
 
             is OnboardingFinish.DoneGoToDiscover,
             is OnboardingFinish.DoneShowPlusPromotion,

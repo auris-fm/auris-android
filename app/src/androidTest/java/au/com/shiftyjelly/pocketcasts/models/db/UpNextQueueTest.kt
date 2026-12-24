@@ -57,42 +57,6 @@ class UpNextQueueTest {
      * inserted behind the loaded current instead.
      */
     @Test
-    fun testPlayNowDisplacesTheLoadedCurrent() {
-        val seededCurrentUuid = UUID.randomUUID().toString()
-        val queuedUuid = UUID.randomUUID().toString()
-        val chosenUuid = UUID.randomUUID().toString()
-
-        lateinit var seededCurrent: PodcastEpisode
-        lateinit var queued: PodcastEpisode
-        lateinit var chosen: PodcastEpisode
-        runBlocking {
-            for (uuid in listOf(seededCurrentUuid, queuedUuid, chosenUuid)) {
-                appDatabase.episodeDao().insertBlocking(PodcastEpisode(uuid = uuid, publishedDate = Date()))
-            }
-            seededCurrent = appDatabase.episodeDao().findByUuid(seededCurrentUuid)!!
-            queued = appDatabase.episodeDao().findByUuid(queuedUuid)!!
-            chosen = appDatabase.episodeDao().findByUuid(chosenUuid)!!
-            // Seed the queue the way a synced account would: a loaded current
-            // episode and one queued behind it.
-            upNextQueue.playNextBlocking(seededCurrent, onAdd = null)
-            upNextQueue.playLast(queued, onAdd = null)
-            assertTrue(upNextQueue.isCurrentEpisode(seededCurrent))
-
-            upNextQueue.playNow(chosen, automaticUpNextSource = null, isUserInitiated = true, onAdd = null)
-        }
-
-        assertTrue(
-            "the chosen episode is the loaded current",
-            upNextQueue.isCurrentEpisode(chosen),
-        )
-        val order = upNextQueue.allEpisodes.map { it.uuid }
-        assertTrue(
-            "chosen first, then the old current, then the queued episode",
-            order == listOf(chosenUuid, seededCurrentUuid, queuedUuid),
-        )
-    }
-
-    @Test
     fun testPlayNext() {
         val uuids = mutableListOf<String>()
 

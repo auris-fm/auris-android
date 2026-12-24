@@ -407,7 +407,7 @@ class MainActivity :
 
     private val onboardingLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(OnboardingActivityContract()) { result ->
         when (result) {
-            is OnboardingFinish.Done, is OnboardingFinish.DoneIntoApp -> {
+            is OnboardingFinish.Done -> {
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
@@ -1629,11 +1629,6 @@ class MainActivity :
         navigator.switchTab(tabId)
     }
 
-    /** Step 7: the chosen episode — the newest episode of the podcasts the user
-     *  picked (or imported) at step 5 ONLY, never other synced subscriptions
-     *  (spec ruling) — loaded into the player, PAUSED: pressing play is the user's
-     *  choice. Nothing is loaded when step 5 picked nothing or the picks have no
-     *  episodes in the database yet. */
     private suspend fun openLandingTabAfterOnboarding() {
         val podcastCount = podcastManager.countSubscribed()
         val landingTab = if (podcastCount == 0) VR.id.navigation_discover else VR.id.navigation_podcasts

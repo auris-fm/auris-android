@@ -1258,12 +1258,6 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
-    override val onboardingIntroStep = UserSetting.StringPref(
-        sharedPrefKey = "onboardingIntroStep",
-        defaultValue = "",
-        sharedPrefs = sharedPreferences,
-    )
-
     override val onboardingSetupStep = UserSetting.StringPref(
         sharedPrefKey = "onboardingSetupStep",
         defaultValue = "",

@@ -20,10 +20,6 @@ class OnboardingActivityContract : ActivityResultContract<Intent, OnboardingActi
         @Parcelize
         data object Done : OnboardingFinish
 
-        /** Step 7 of the intro flow: into the app with the chosen episode ready. */
-        @Parcelize
-        data object DoneIntoApp : OnboardingFinish
-
         @Parcelize
         data object DoneGoToDiscover : OnboardingFinish
 

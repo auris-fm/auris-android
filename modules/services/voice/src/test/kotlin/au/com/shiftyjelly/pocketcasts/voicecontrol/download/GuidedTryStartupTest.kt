@@ -49,7 +49,6 @@ class GuidedTryStartupTest {
     private val offered = FakeBoolSetting(false)
     private val settings: Settings = mock {
         on { hasCompletedOnboarding() }.doReturn(true)
-        on { onboardingIntroStep }.doReturn(FakeStringSetting("Account"))
         on { onboardingGuidedTryOffered }.doReturn(offered)
     }
 
@@ -99,7 +98,6 @@ class GuidedTryStartupTest {
     @Test
     fun `a blank intro step on a fresh install is not intro finished`() {
         whenever(settings.hasCompletedOnboarding()).thenReturn(false)
-        whenever(settings.onboardingIntroStep).thenReturn(FakeStringSetting(""))
         controllerState.value = ModelDownloadState.Ready
         val startup = startup()
         startup.start()

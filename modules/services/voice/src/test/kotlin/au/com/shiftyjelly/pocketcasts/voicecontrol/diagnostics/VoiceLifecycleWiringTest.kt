@@ -237,7 +237,7 @@ class VoiceLifecycleWiringTest {
                 Unit
             }
             // The engine NEVER attaches: the start stays held in Starting.
-            whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+            whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer {
                     engineStartedOnce.incrementAndGet()
                     CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
@@ -553,7 +553,7 @@ class VoiceLifecycleWiringTest {
             // The start SUCCEEDS but the attachment never confirms (the caller suspends on
             // `CaptureAttachment.await()`): the owner stays Starting, and no onAttached callback
             // will ever arrive.
-            whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+            whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer {
                     engineStarted.complete(Unit)
                     CaptureAttachment(CompletableDeferred(), kotlinx.coroutines.Job())
@@ -764,12 +764,12 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
                 var terminate: () -> Unit = {}
-                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenAnswer { invocation ->
-                        terminate = invocation.getArgument(7)
+                        terminate = invocation.getArgument(8)
                         // THE NATIVE ATTACH PATH POSTS INTO THE OWNER: the fake engine invokes
                         // onAttached before the attachment completes, exactly as production.
-                        invocation.getArgument<() -> Unit>(8)()
+                        invocation.getArgument<() -> Unit>(9)()
                         CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
                     }
                 val backend = mock<AsrBackend>()
@@ -969,10 +969,10 @@ class VoiceLifecycleWiringTest {
                 whenever(monitor.route).thenReturn(route)
                 whenever(monitor.availability).thenReturn(route)
                 val engine = mock<VoiceAsrEngine>()
-                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                whenever(engine.start(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenAnswer { invocation ->
                         // The native attach path posts into the owner before completing, as production.
-                        invocation.getArgument<() -> Unit>(8)()
+                        invocation.getArgument<() -> Unit>(9)()
                         CaptureAttachment(CompletableDeferred(true), kotlinx.coroutines.Job())
                     }
                 val backend = mock<AsrBackend>()

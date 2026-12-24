@@ -24,13 +24,13 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 /**
- * EVERY EXIT CARRIES THE PRIMARY UNKNOWN (reviewer 00b0d7a9): a cloud duck can report its
- * auxiliary grant and then the stream throws or is cancelled. In both cases the turn's own result
+ * EVERY EXIT CARRIES THE PRIMARY UNKNOWN: the answer hold can report its
+ * auxiliary pause and then the stream throws or is cancelled. In both cases the turn's own result
  * is unobserved, so the aggregate must be the explicit unknown — never the auxiliary success.
  *
- * EVIDENCE SCOPE (corrected after reviewer f175ac72): this drives the real
+ * EVIDENCE SCOPE: this drives the real
  * [VoicePlaybackIntentExecutor] and the real [PlaybackManagerPlaybackSink] over a MOCKED
- * AudioManager/PlaybackManager, with a TEST cloud-route adapter standing at that boundary. It then
+ * PlaybackManager, with a TEST cloud-route adapter standing at that boundary. It then
  * applies the dispatcher's mapping and the static aggregation directly. It does NOT cover
  * production dispatch → settlement → persisted bytes; that composition is
  * [au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue.ServiceToPersistedRecordControlTest].
@@ -38,9 +38,9 @@ import org.mockito.kotlin.whenever
 class CloudTurnExitControlTest {
 
     @Test
-    fun `duck success followed by a thrown stream still records the primary as unobserved`() {
+    fun `the hold pause followed by a thrown stream still records the primary as unobserved`() {
         val facts = runTurn(cloudRouteFor = { playback ->
-            DuckThenThrow(playback, IllegalStateException("stream failed"))
+            HoldThenThrow(playback, IllegalStateException("stream failed"))
         })
         assertAuxiliaryObserved(facts)
         assertTrue("a throw must still yield the primary unknown, was $facts", facts.contains(VoiceActionOutcome.NotObserved))
@@ -48,9 +48,9 @@ class CloudTurnExitControlTest {
     }
 
     @Test
-    fun `duck success followed by cancellation still records the primary as unobserved`() {
+    fun `the hold pause followed by cancellation still records the primary as unobserved`() {
         val facts = runTurn(cloudRouteFor = { playback ->
-            DuckThenThrow(playback, CancellationException("cancelled"))
+            HoldThenThrow(playback, CancellationException("cancelled"))
         })
         assertAuxiliaryObserved(facts)
         assertTrue("cancellation must still yield the primary unknown, was $facts", facts.contains(VoiceActionOutcome.NotObserved))
@@ -61,10 +61,10 @@ class CloudTurnExitControlTest {
     fun `an auxiliary fact plus a merely dispatched primary stays unknown`() {
         // DISPATCH IS NOT A RESULT: Dispatched proves the call was made, so it does not clear the
         // unobserved fallback (the dispatcher maps it to nothing and would drop the only marker).
-        // The REAL executor reports Dispatched for pause/resume itself; the duck runs on the real
-        // sink. So the facts reaching aggregation are exactly auxiliary-grant + dispatched-primary.
+        // The REAL executor reports Dispatched for pause/resume itself; the hold pause runs on the
+        // real sink. So the facts reaching aggregation are exactly auxiliary-grant + dispatched-primary.
         val facts = runTurn(
-            cloudRouteFor = { playback -> DuckThenPause(playback) },
+            cloudRouteFor = { playback -> HoldThenPause(playback) },
         )
         assertTrue(
             "a dispatched-only primary must still be recorded unobserved, was $facts",
@@ -75,7 +75,7 @@ class CloudTurnExitControlTest {
 
     private fun assertAuxiliaryObserved(facts: List<VoiceActionOutcome>) {
         assertTrue(
-            "the duck grant must be observed, was $facts",
+            "the hold pause must be observed, was $facts",
             facts.any { it is VoiceActionOutcome.AuxiliaryPerformed },
         )
     }
@@ -115,7 +115,7 @@ class CloudTurnExitControlTest {
             playbackManager = mock(),
             playbackContextMonitor = mock(),
         )
-        (route as? DuckThenPause)?.executor = executor
+        (route as? HoldThenPause)?.executor = executor
         val facts = mutableListOf<VoiceActionOutcome>()
         runCatching {
             runBlocking {
@@ -125,36 +125,36 @@ class CloudTurnExitControlTest {
         return facts
     }
 
-    /** The production duck, then the stream fails or is cancelled. */
-    private class DuckThenThrow(
+    /** The production hold pause, then the stream fails or is cancelled. */
+    private class HoldThenThrow(
         private val playback: PlaybackManagerPlaybackSink,
         private val failure: Throwable,
     ) : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.ObservingCloudRouteTestAdapter() {
         override suspend fun reportRoute(
             request: String,
             context: PlaybackContext,
-            onDuck: ((VoiceActionOutcome) -> Unit)?,
         ): VoiceResponse {
-            playback.duckReporting(onDuck)
+            // The hold's auxiliary fact travels the executor's OWN channel, exactly as production
+            // reports it; the adapter does not invent a fact of its own.
+            playback.pauseAsHold(holdChannel)
             throw failure
         }
     }
 
     /**
-     * The production duck, then the turn's OWN action is a real executed pause. The executor is
+     * The production hold pause, then a pause the LISTENER asked for is really executed. The executor is
      * what reports Dispatched for pause/resume (its dispatch sites), so this is the production
      * dispatched fact, not a hand-built one.
      */
-    private class DuckThenPause(private val playback: PlaybackManagerPlaybackSink) : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.ObservingCloudRouteTestAdapter() {
+    private class HoldThenPause(private val playback: PlaybackManagerPlaybackSink) : au.com.shiftyjelly.pocketcasts.voicecontrol.playback.ObservingCloudRouteTestAdapter() {
         internal var executor: VoicePlaybackIntentExecutor? = null
 
         override suspend fun reportRoute(
             request: String,
             context: PlaybackContext,
-            onDuck: ((VoiceActionOutcome) -> Unit)?,
         ): VoiceResponse {
-            playback.duckReporting(onDuck)
-            executor?.execute(VoiceIntent.Playback.Pause, onOutcome = onDuck)
+            playback.pauseAsHold(holdChannel)
+            executor?.execute(VoiceIntent.Playback.Pause)
             return VoiceResponse.Silent
         }
     }

@@ -47,7 +47,7 @@ class SetupPracticeHandoffDispatchTest {
     private fun token() = VoiceAsrEngine.InvocationToken(id = 1L, captureId = UUID.randomUUID())
 
     private fun executor(): VoicePlaybackIntentExecutor = org.mockito.kotlin.mock {
-        on { runBlocking { execute(any(), any(), any(), anyOrNull()) } }.thenReturn(VoiceResponse.Silent)
+        on { runBlocking { execute(any(), any(), any(), anyOrNull(), anyOrNull()) } }.thenReturn(VoiceResponse.Silent)
     }
 
     private fun dispatch(relay: SetupPracticeHandoffRelay, executor: VoicePlaybackIntentExecutor, intent: VoiceIntent) = runBlocking {
@@ -76,7 +76,7 @@ class SetupPracticeHandoffDispatchTest {
         dispatch(relay, executor, VoiceIntent.Playback.Pause)
 
         assertEquals(listOf(SetupPracticeCommand.Pause), taken)
-        runBlocking { Mockito.verify(executor, Mockito.never()).execute(any(), any(), any(), anyOrNull()) }
+        runBlocking { Mockito.verify(executor, Mockito.never()).execute(any(), any(), any(), anyOrNull(), anyOrNull()) }
     }
 
     @Test
@@ -87,7 +87,7 @@ class SetupPracticeHandoffDispatchTest {
 
         dispatch(relay, executor, VoiceIntent.Playback.Pause)
 
-        runBlocking { Mockito.verify(executor).execute(any(), any(), any(), anyOrNull()) }
+        runBlocking { Mockito.verify(executor).execute(any(), any(), any(), anyOrNull(), anyOrNull()) }
     }
 
     @Test
@@ -96,6 +96,6 @@ class SetupPracticeHandoffDispatchTest {
 
         dispatch(SetupPracticeHandoffRelay(), executor, VoiceIntent.Playback.Resume)
 
-        runBlocking { Mockito.verify(executor).execute(any(), any(), any(), anyOrNull()) }
+        runBlocking { Mockito.verify(executor).execute(any(), any(), any(), anyOrNull(), anyOrNull()) }
     }
 }

@@ -48,6 +48,8 @@ import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -173,6 +175,8 @@ class VoiceControlModeObserverAvailabilityTest {
 
         @Volatile var scoLinkUp = false
             internal set
+
+        override fun hasUsbOutput(): Boolean = false
 
         override fun bluetoothCandidates() = listOf(
             BluetoothCandidate(deviceId = SCO_INPUT_ID, transport = BluetoothTransport.ClassicSco),
@@ -812,29 +816,49 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `shutdown through the real wiring stops cleanly and refuses later starts`() = runBlocking {
-        setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = true)
-        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
-        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // Main must be ONE thread for this row: the lifecycle reads the platform looper for "is
+        // this Main" and hands off-Main drains to Dispatchers.Main. Binding the dispatcher to that
+        // same looper before the harness exists makes both the same thread, so the actor cannot
+        // drain concurrently with the shutdown below.
+        val mainLooper = Looper.getMainLooper()
+        Dispatchers.setMain(android.os.Handler(mainLooper).asCoroutineDispatcher())
+        var harness: Harness? = null
         try {
-            harness.awaitObserverInstalled()
-            awaitState("capture up", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= 1 }
-            val attachesBefore = harness.hardware.attachCount
+            setAirPodsConnected()
+            val modelsReady = ModelsReadyCondition(isReady = true)
+            val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+            val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+            harness = startService(modelsReady, otherAppRule, foregroundRule)
+            val running = harness
+            running.awaitObserverInstalled()
+            awaitState("capture up", probe = { running.wedgeState() }) { running.hardware.attachCount >= 1 }
+            val attachesBefore = running.hardware.attachCount
 
-            val engineStart = getField(harness.service, "engineStart") as EngineSessionLifecycle
-            engineStart.shutdown() // inline on Main: admission closes, queue drains, stop applies
+            val engineStart = getField(running.service, "engineStart") as EngineSessionLifecycle
+            var assertionsRan = 0
+            // ONE task on the Main looper carries both the shutdown and the assertion, so the stop
+            // is already applied when it reads. Counted, so a task that never ran cannot be
+            // mistaken for a passing one.
+            android.os.Handler(mainLooper).post {
+                engineStart.shutdown() // admission closes, queue drains, stop applies
+                assertFalse("shutdown must end the session", running.engineStarted())
+                assertionsRan++
+            }
+            shadowOf(mainLooper).idle()
+            assertEquals("the shutdown assertion must have run", 1, assertionsRan)
 
-            assertFalse("shutdown must end the session", harness.engineStarted())
             assertEquals(
                 "shutdown must not arm a restart (no runtime-death accounting)",
                 attachesBefore,
-                harness.hardware.attachCount,
+                running.hardware.attachCount,
             )
             // A start post after shutdown: refused at the closed channel, no hang.
             assertFalse("a start after shutdown must be refused", engineStart.requestStart(ListeningMode.WakeWord))
         } finally {
-            harness.stop()
+            // Order matters: the harness teardown needs a free-running dispatcher, and an assertion
+            // failure must not be masked by a teardown that then times out waiting for one.
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            harness?.stop()
         }
     }
 
@@ -1163,44 +1187,20 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
             harness.scoPlatform.holdScoDown = true
-            awaitState(
+            settleUntil(
                 "acquisition started",
-                probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
+                probe = { harness.wedgeState() },
             ) { harness.scoPlatform.scoStarts >= 1 }
 
             // The SCO state broadcast arrives first: the route reads Headset and the observer
             // starts the stream itself, before the acquisition has observed selection.
             harness.scoPlatform.deliverScoUpBroadcast()
-            // LOST-OR-LATE CLASSIFIER (spec): if the budget expires, keep waiting on the WALL
-            // CLOCK (no virtual-time grants) well past it. Attaching later proves timing/starva-
-            // tion (test fix: generous budget); never attaching proves the observer DROPS the
-            // SCO-up trigger under contention (product fix with a red test).
-            try {
-                awaitState(
-                    "capture up mid-acquisition",
-                    probe = { "attach=${harness.hardware.attachCount} scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() },
-                ) { harness.hardware.attachCount >= 1 }
-            } catch (e: IllegalStateException) {
-                if (!e.message.orEmpty().contains("capture up mid-acquisition")) throw e
-                val deadline = System.currentTimeMillis() + 180_000
-                var attachedLate = false
-                while (System.currentTimeMillis() < deadline) {
-                    testScheduler.runCurrent()
-                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                    Thread.sleep(20)
-                    if (harness.hardware.attachCount >= 1) {
-                        attachedLate = true
-                        break
-                    }
-                }
-                error(
-                    if (attachedLate) {
-                        "CLASSIFIED: capture attaches LATE (starvation/timing, not a lost trigger)"
-                    } else {
-                        "CLASSIFIED: SCO-up trigger LOST -- observer never attached (product bug candidate)"
-                    },
-                )
-            }
+            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
+            // time can expire the wedge's timed guards behind the subject's real work.
+            settleUntil(
+                "capture up mid-acquisition",
+                probe = { harness.wedgeState() },
+            ) { harness.hardware.attachCount >= 1 }
 
             // Selection completes; the acquisition returns Acquired through the reuse path.
             harness.scoPlatform.bringScoUp()
@@ -1346,7 +1346,8 @@ class VoiceControlModeObserverAvailabilityTest {
         val flight = b.javaClass.getDeclaredField("restartInFlight").apply { isAccessible = true }.get(b)
         return "available=$avail inFlight=$flight pending=${getField(service, "pendingAutomaticRestart")} " +
             "expired=${getField(service, "restartReconfirmationExpired")} timer=${getField(service, "reconfirmationTimer")} " +
-            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount}"
+            "attach=${hardware.attachCount} vadStop=${hardware.vadStopCount} open=${hardware.openCount} " +
+            "scoStarts=${scoPlatform.scoStarts} scoLinkUp=${scoPlatform.scoLinkUp}"
     }
 
     /** Runs what is due WITHOUT moving the virtual clock, so time-bound state can be inspected. */
@@ -1394,13 +1395,15 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
             harness.scoPlatform.holdScoDown = true
-            awaitState("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
+            settleUntil("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
                 harness.scoPlatform.scoStarts >= 1
             }
             // The SCO state broadcast arrives first: the route reads Headset and the observer starts
             // the stream itself, before the acquisition has observed selection. Held here.
             harness.scoPlatform.deliverScoUpBroadcast()
-            awaitState("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
+            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
+            // time can expire the wedge's timed guards behind the subject's real work.
+            settleUntil("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the

@@ -170,10 +170,16 @@ class VoiceControlCaptureRestartTest {
         @Volatile var scoLinkUp = false
             private set
 
-        // The establishment thread is interrupted before each new one spawns: production can call
-        // startBluetoothSco on every acquisition poll, and an unbounded thread per call leaks the
-        // executor (observed: ~1200 live sleeping threads after a triggerless self-end restart).
-        private var pendingEstablish: Thread? = null
+        // Establishment runs on the test's SIMULATED clock, not on a real timer thread. A
+        // Thread.sleep here races the scheduler-driven waits: under a loaded host the real
+        // 150ms can outlast a whole simulated wait budget, and the wait then reads as a
+        // product stall (Buildkite 855: attach=0, scoStarts=1, scoOn=false). On the shared
+        // scheduler the link comes up after 150ms of the same simulated time the waits count,
+        // so it always arrives inside any budget that is generous against the debounces.
+        private var pendingEstablish: kotlinx.coroutines.Job? = null
+        private val establishScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler),
+        )
 
         override fun bluetoothCandidates(): List<au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate> = listOf(
             au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate(
@@ -184,40 +190,36 @@ class VoiceControlCaptureRestartTest {
 
         override fun startBluetoothSco() {
             scoStarts++
-            pendingEstablish?.interrupt()
-            // Asynchronous establishment: see the class doc. The flag flips on the timer thread;
-            // the state-changed broadcast is posted to the MAIN looper (platform broadcasts are
-            // delivered on the main thread) and drained when the test pumps `idle()`.
-            pendingEstablish = Thread {
-                try {
-                    Thread.sleep(150)
-                    if (Thread.interrupted()) return@Thread
-                    scoLinkUp = true
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        // Update the shadow audio manager so the monitor observes an active SCO
-                        // headset and transitions availability from BluetoothA2dpOnly to Headset.
-                        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-                        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        setShadowBluetoothScoOn(am, true)
-                        shadowOf(am).setInputDevices(
-                            listOf(
-                                AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
-                            ),
-                        )
-                        @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
-                        deliver(
-                            Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
-                                .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
-                        )
-                    }
-                } catch (_: InterruptedException) {
-                    // Interrupted establishment: the link never comes up, like a failed HFP session.
+            pendingEstablish?.cancel()
+            // Asynchronous establishment on the shared scheduler: see the field doc. The flag
+            // flips when the scheduler is pumped; the state-changed broadcast is posted to the
+            // MAIN looper (platform broadcasts are delivered on the main thread) and drained by
+            // the same pump.
+            pendingEstablish = establishScope.launch {
+                kotlinx.coroutines.delay(150)
+                scoLinkUp = true
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    // Update the shadow audio manager so the monitor observes an active SCO
+                    // headset and transitions availability from BluetoothA2dpOnly to Headset.
+                    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+                    val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    setShadowBluetoothScoOn(am, true)
+                    shadowOf(am).setInputDevices(
+                        listOf(
+                            AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
+                        ),
+                    )
+                    @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
+                    deliver(
+                        Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                            .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
+                    )
                 }
-            }.apply { isDaemon = true }.also { it.start() }
+            }
         }
 
         override fun stopBluetoothSco() {
-            pendingEstablish?.interrupt()
+            pendingEstablish?.cancel()
             scoStops++
             scoLinkUp = false
             // Reset the shadow audio manager so the monitor transitions back.
@@ -249,6 +251,8 @@ class VoiceControlCaptureRestartTest {
 
         // Device truth: once the HFP link is up, the opened stream selects the SCO input device.
         override fun deviceType(deviceId: Int): Int? = if (deviceId == SCO_INPUT_ID) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else null
+
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int = microphoneCapture.openStreamForAcquisition()
 

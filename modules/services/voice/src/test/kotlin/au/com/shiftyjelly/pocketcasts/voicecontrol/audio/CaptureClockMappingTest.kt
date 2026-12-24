@@ -229,7 +229,7 @@ class CaptureClockMappingTest {
 
     @Test
     fun `an onset one millisecond before the segment's end lands one millisecond before the observation`() {
-        // Complement, NONZERO PRE-ROLL (reviewer round 3): a 1 s segment whose speech starts only
+        // Complement, NONZERO PRE-ROLL: a 1 s segment whose speech starts only
         // at its last millisecond. The buffer's sample 0 sits at 16 000 - 16 000 = 0, i.e. 1 s
         // before the observation; an onset-anchoring mutant would report 3 999 ms (1 ms before the
         // observation) and fail. 16 samples at 16 kHz is exactly 1 ms, so the arithmetic is

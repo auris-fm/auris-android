@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -29,7 +30,6 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
@@ -147,7 +147,12 @@ private fun SetupOpeningStillLockup(modifier: Modifier = Modifier) {
  * Plays the bundled clip, muted, once. Its end (or a playback error) ends the opening; leaving
  * composition releases the player along with its listener.
  */
-@UnstableApi
+// Media3's UnstableApi is lint-enforced only; here `@OptIn(UnstableApi::class)` is a fatal
+// Kotlin warning under -Werror (media3-common ships the marker without the Kotlin-relevant
+// metadata in this module), and marking this declaration @UnstableApi would push the marker
+// out to the whole onboarding nav graph. The unstable APIs stay inside this one private
+// composable, which the targeted suppression documents.
+@SuppressLint("UnsafeOptInUsageError")
 @Composable
 private fun SetupOpeningClip(
     end: SetupOpeningEnd,

@@ -229,27 +229,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
             // observed — a server projection OR the durable choice itself (ONE LOCAL TRUTH: the
             // switch must render from the durable record even before any projection has landed).
             val sharing = if (sharingState.settingAvailable && (sharingState.projectionObserved || sharingState.durableChoiceKnown)) sharingState else null
-            // The destructive confirmation is OWNED BY THE VIEWMODEL and bound to the session that
-            // opened it: confirming after an account switch is rejected, never
-            // silently re-owned by the new account.
-            if (sharingState.deleteConfirmationOpen) {
-                AlertDialog(
-                    onDismissRequest = { voiceSharingSettings.dismissDelete() },
-                    title = { Text(stringResource(LR.string.voice_sharing_delete_confirm_title)) },
-                    text = { Text(stringResource(LR.string.voice_sharing_delete_confirm_body)) },
-                    confirmButton = {
-                        TextButton(onClick = { voiceSharingSettings.confirmDelete() }) {
-                            Text(stringResource(LR.string.voice_sharing_delete_action))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { voiceSharingSettings.dismissDelete() }) {
-                            Text(stringResource(LR.string.voice_sharing_delete_dismiss))
-                        }
-                    },
-                )
-            }
-
             VoiceControlSettingsPage(
                 enabled = !enabled,
                 recognitionBackend = recognitionBackend,
@@ -291,7 +270,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     // (before any request) and enrolls release the stop only inside the fence.
                     if (checked) voiceSharingSettings.enroll() else voiceSharingSettings.withdraw()
                 },
-                onDeleteSharedData = { voiceSharingSettings.requestDelete() },
                 onBackPress = { activity?.onBackPressedDispatcher?.onBackPressed() },
                 bottomInset = bottomInset.value.pxToDp(LocalContext.current).dp,
             )
@@ -309,7 +287,6 @@ private fun VoiceControlSettingsPage(
     sharing: VoiceSharingSettingsUiState?,
     onEnabledChange: (Boolean) -> Unit,
     onSharingChange: (Boolean) -> Unit,
-    onDeleteSharedData: () -> Unit,
     onBackPress: () -> Unit,
     bottomInset: Dp,
 ) {
@@ -321,8 +298,6 @@ private fun VoiceControlSettingsPage(
         LR.string.voice_sharing_enroll_failed to stringResource(LR.string.voice_sharing_enroll_failed),
         LR.string.voice_sharing_withdraw_failed to stringResource(LR.string.voice_sharing_withdraw_failed),
         LR.string.voice_sharing_local_stop_failed to stringResource(LR.string.voice_sharing_local_stop_failed),
-        LR.string.voice_sharing_delete_pending to stringResource(LR.string.voice_sharing_delete_pending),
-        LR.string.voice_sharing_delete_failed to stringResource(LR.string.voice_sharing_delete_failed),
     )
     val copyResolver: (Int) -> String = { rowStrings[it].orEmpty() }
     Column(modifier = Modifier.padding(bottom = bottomInset)) {
@@ -395,19 +370,6 @@ private fun VoiceControlSettingsPage(
                         indent = false,
                     )
                 }
-                // Deletion completes synchronously on 204.
-                if (sharing.deleteAvailable) {
-                    item {
-                        val deleteSecondary = VoiceSharingSettingsRowCopy.deleteSecondary(sharing, copyResolver)
-                        SettingRow(
-                            primaryText = stringResource(LR.string.voice_sharing_delete_action),
-                            secondaryText = deleteSecondary,
-                            toggle = SettingRowToggle.None,
-                            modifier = Modifier.rowModifier(onDeleteSharedData),
-                            indent = false,
-                        )
-                    }
-                }
             }
         }
     }
@@ -431,7 +393,6 @@ private fun VoiceControlSettingsPagePreview(
             sharing = null,
             onEnabledChange = {},
             onSharingChange = {},
-            onDeleteSharedData = {},
             onBackPress = {},
             bottomInset = 0.dp,
         )

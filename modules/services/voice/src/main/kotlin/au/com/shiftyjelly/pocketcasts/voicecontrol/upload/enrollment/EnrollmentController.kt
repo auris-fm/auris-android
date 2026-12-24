@@ -27,9 +27,6 @@ sealed interface EnrollmentState {
     data object Failed : EnrollmentState
 }
 
-/** The separate deletion workflow's observed status. Deletion is a synchronous 204, so Done means the server confirmed it. */
-enum class DeletionState { Done, }
-
 sealed interface EnrollmentOutcome {
     /**
      * Which action and which account produced this result.
@@ -43,7 +40,6 @@ sealed interface EnrollmentOutcome {
 
     data class Applied(val state: EnrollmentState, override val attempt: MutationFence.Attempt? = null) : EnrollmentOutcome
     data class Failed(val state: EnrollmentState, override val attempt: MutationFence.Attempt? = null) : EnrollmentOutcome
-    data class DataDeleted(val state: DeletionState, override val attempt: MutationFence.Attempt? = null) : EnrollmentOutcome
 
     /** Refused locally before any network call (e.g. no accepted disclosure). */
     data class Refused(val reason: String, override val attempt: MutationFence.Attempt? = null) : EnrollmentOutcome
@@ -72,8 +68,8 @@ sealed interface EnrollmentOutcome {
  *    caller surfaces the conflict and requires a fresh user action, because silently retrying would
  *    enroll somebody who did not just ask again.
  *
- * Deletion is a DIFFERENT operation from withdrawal and is never presented as part of it: withdrawal
- * stops future collection, deletion requests removal of data already accepted.
+ * The off is ONE operation (the Voice Sharing spec): `DELETE /data` withdraws membership and deletes the
+ * accepted recordings together. There is no separate delete workflow.
  */
 class EnrollmentController(
     /**
@@ -86,8 +82,13 @@ class EnrollmentController(
      */
     private val enrollOperation: suspend (acceptedDisclosureVersion: String, applyUnderGuard: (() -> Boolean) -> Boolean) -> VoiceSharingMutationResult,
     private val withdrawOperation: suspend (applyUnderGuard: (() -> Boolean) -> Boolean, admittedAccount: String?, admittedSession: Long?) -> VoiceSharingMutationResult,
-    private val deleteOperation: suspend () -> Boolean,
     private val clearLocalPending: () -> Unit,
+    /**
+     * Whether an off is still to be sent for [account] (the Voice Sharing spec): a later on is sent only
+     * after the off's own confirmed answer, so an opt-in tap while the off is pending is refused
+     * locally rather than racing the deletion.
+     */
+    private val pendingOffExists: (account: String?) -> Boolean = { false },
     /**
      * Writes the durable WITHDRAWN record for the current account, synchronously, BEFORE the
      * withdrawal request is issued. The saved WITHDRAWN record is the local stop: it must be in
@@ -123,6 +124,11 @@ class EnrollmentController(
      * bypass the consent this whole surface exists to collect.
      */
     suspend fun enroll(acceptedDisclosureVersion: String): EnrollmentOutcome {
+        // A later on goes out only after the earlier off was confirmed (the Voice Sharing spec): the
+        // pending off belongs to THIS account, and enrolling over it would race the deletion.
+        if (pendingOffExists(liveAccount())) {
+            return EnrollmentOutcome.Refused("an unanswered off is still pending for this account", fence.peek())
+        }
         if (acceptedDisclosureVersion.isBlank()) {
             return EnrollmentOutcome.Refused(
                 "enrollment requires an accepted disclosure version",
@@ -131,7 +137,7 @@ class EnrollmentController(
         }
         mutableState.value = EnrollmentState.Pending
         val attempt = fence.issue(ownerSession())
-        // THE GUARD IS THE CRITICAL SECTION (Reviewer on `561d3c5b6e`): the operations hand their
+        // THE GUARD IS THE CRITICAL SECTION (the no-check-then-write-gap rule): the operations hand their
         // publish+persist THROUGH this function, and applyIfCurrent runs the decision AND the
         // effects under the fence's own lock. A supersession issued between validation and
         // publication cannot interleave — it waits for the section, and the newer intent wins from
@@ -150,11 +156,14 @@ class EnrollmentController(
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentState.Applied
+            // Unreachable from enroll (the off is the withdrawal's answer), exhaustive anyway.
+            is VoiceSharingMutationResult.OffApplied -> EnrollmentState.Applied
             VoiceSharingMutationResult.Failure -> EnrollmentState.Failed
         }
         mutableState.value = settled
         return when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentOutcome.Applied(settled, attempt)
+            is VoiceSharingMutationResult.OffApplied -> EnrollmentOutcome.Applied(settled, attempt)
             VoiceSharingMutationResult.Failure -> EnrollmentOutcome.Failed(settled, attempt)
         }
     }
@@ -266,31 +275,17 @@ class EnrollmentController(
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentState.Applied
+            VoiceSharingMutationResult.OffApplied -> EnrollmentState.Applied
             VoiceSharingMutationResult.Failure -> EnrollmentState.Failed
         }
         mutableState.value = settled
         return when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentOutcome.Applied(settled, attempt)
+            is VoiceSharingMutationResult.OffApplied -> EnrollmentOutcome.Applied(settled, attempt)
             VoiceSharingMutationResult.Failure -> EnrollmentOutcome.Failed(settled, attempt)
         }
     }
 
-    /**
-     * Delete already-accepted data. Separate from withdrawal, and never described as stopping
-     * future sharing.
-     *
-     * Deletion is synchronous, so there is no pending state to report: the server has either done it
-     * or not. A refusal is reported as failed rather than assumed to have succeeded.
-     */
-    suspend fun deleteSharedData(): EnrollmentOutcome {
-        mutableState.value = EnrollmentState.Pending
-        if (!deleteOperation()) {
-            mutableState.value = EnrollmentState.Failed
-            return EnrollmentOutcome.Failed(EnrollmentState.Failed)
-        }
-        mutableState.value = EnrollmentState.Applied
-        return EnrollmentOutcome.DataDeleted(DeletionState.Done)
-    }
 }
 
 /** A tap-time withdrawal admission: the fence attempt the request must carry, its session, and whether the durable WITHDRAWN record landed. */

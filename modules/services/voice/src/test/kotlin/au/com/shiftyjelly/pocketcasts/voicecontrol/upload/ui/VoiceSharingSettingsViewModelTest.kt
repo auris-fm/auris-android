@@ -78,7 +78,6 @@ class VoiceSharingSettingsViewModelTest {
         suspend fun await(): Boolean = release.await()
     }
 
-    private val deleteGate = ReceiptGate()
     private fun enrolledProjection() = VoiceSharingAccountProjection(
         plan = VoiceSharingPlan.PRO,
         voiceSharingEnrolled = true,
@@ -148,7 +147,6 @@ class VoiceSharingSettingsViewModelTest {
                 onWithdrawIssue?.invoke()
                 withdrawGate.await()
             },
-            deleteOperation = { false },
             clearLocalPending = {},
             recordLocalWithdrawal = recordLocalWithdrawal,
             ownerSession = ownerSession,
@@ -563,69 +561,6 @@ class VoiceSharingSettingsViewModelTest {
     }
 
     @Test
-    fun `deletion is honest - pending is not success and failure stays visible`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { 1L },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { 1L },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("deletion in flight shows the REQUEST state", vm.state.value.deletionRequested)
-        assertFalse("pending deletion is not settled success", vm.state.value.deletionFailed)
-        deleteGate.release.complete(false)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("a failed deletion is no longer in flight", vm.state.value.deletionRequested)
-        assertTrue("a failed deletion stays visible until the next action", vm.state.value.deletionFailed)
-    }
-
-    @Test
-    fun `a session switch retires deletion presentation`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: deletion request in flight", vm.state.value.deletionRequested)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("account B must not see account A's deletion state", vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
-    }
-
-    @Test
     fun `the shell reports whether an account projection has been observed`() = runTest(mainDispatcher) {
         val vm = viewModel()
 
@@ -633,71 +568,6 @@ class VoiceSharingSettingsViewModelTest {
         setProjection(enrolledProjection())
         mainDispatcher.scheduler.advanceUntilIdle()
         assertTrue(vm.state.value.projectionObserved)
-    }
-
-    @Test
-    fun `a deletion in flight is distinct from confirmed deletion`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { 1L },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { 1L },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("the tap is the REQUEST in flight", vm.state.value.deletionRequested)
-
-        deleteGate.release.complete(true)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("the confirmed deletion ends the request-in-flight state", vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
-    }
-
-    @Test
-    fun `a deletion completing after a session switch mutates nothing`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection())
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: the confirmation dialog is open", vm.state.value.deleteConfirmationOpen)
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: deletion request in flight", vm.state.value.deletionRequested)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        deleteGate.release.complete(true)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse(vm.state.value.deletionRequested)
-        assertFalse(vm.state.value.deletionFailed)
     }
 
     @Test
@@ -715,173 +585,8 @@ class VoiceSharingSettingsViewModelTest {
         assertFalse(vm.state.value.enrolled)
     }
 
-    @Test
-    fun `deleting previously accepted data stays available after a withdrawal with an epoch`() = runTest(mainDispatcher) {
-        val withdrawn = enrolledProjection().copy(
-            voiceSharingEnrolled = false,
-            withdrawalState = WithdrawalState.WITHDRAWN,
-            enrollmentEpoch = "epoch-1",
-        )
-        setProjection(withdrawn)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        val vm = viewModel()
-        assertFalse("PREMISE: withdrawn", vm.state.value.enrolled)
-        assertTrue(
-            "a withdrawal clears membership, not the right to delete accepted data",
-            vm.state.value.deleteAvailable,
-        )
-    }
-
-    @Test
-    fun `deletion is unavailable without membership or a recorded epoch`() = runTest(mainDispatcher) {
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED, enrollmentEpoch = null))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        val vm = viewModel()
-        assertFalse(vm.state.value.deleteAvailable)
-    }
-
-    @Test
-    fun `a confirmation opened under one session is rejected when confirmed under another`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        var deletions = 0
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = {
-                deletions++
-                deleteGate.await()
-            },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: confirmation open under A", vm.state.value.deleteConfirmationOpen)
-        session = 2L
-        setProjection(enrolledProjection().copy(enrollmentEpoch = "epoch-B"))
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("B must not become the tap owner of A's confirmation", 0, deletions)
-        assertFalse("the stale confirmation is dismissed, not silently re-owned", vm.state.value.deleteConfirmationOpen)
-        session = 1L
-        setProjection(enrolledProjection())
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: confirmation open under A", vm.state.value.deleteConfirmationOpen)
-        session = 3L
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("a no-emission session move must also reject the confirmation", 0, deletions)
-        assertFalse(vm.state.value.deleteConfirmationOpen)
-    }
-
-    @Test
-    fun `a confirmation opened under the new session before the collector runs survives the retire`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        session = 2L
-        vm.requestDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(
-            "B's own confirmation must survive the queued retire",
-            vm.state.value.deleteConfirmationOpen,
-        )
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(
-            "B's deletion request must survive the queued retire",
-            vm.state.value.deletionRequested,
-        )
-    }
-
-    @Test
-    fun `a cross-operation action retires the old session's stale presentation before its own`() = runTest(mainDispatcher) {
-        var session = 1L
-        lateinit var vm: VoiceSharingSettingsViewModel
-        val controller = EnrollmentController(
-            enrollOperation = { _, _ -> enrollGate.await() },
-            withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
-            clearLocalPending = {},
-            ownerSession = { session },
-        )
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = controller,
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED))
-        vm.enroll()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        enrollGate.result = VoiceSharingMutationResult.Failure
-        enrollGate.release.complete(Unit)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("PREMISE: A's failure is visible", SettingsOperationStatus.FAILED, vm.state.value.status)
-        session = 2L
-        vm.requestDelete()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertEquals("B's screen must not carry A's failure", SettingsOperationStatus.NONE, vm.state.value.status)
-        assertEquals(FailedOperation.NONE, vm.state.value.failedOperation)
-        assertTrue("PREMISE: B's deletion is in flight", vm.state.value.deletionRequested)
-        session = 1L
-        setProjection(enrolledProjection().copy(voiceSharingEnrolled = false, withdrawalState = WithdrawalState.NOT_ENROLLED))
-        vm = VoiceSharingSettingsViewModel(
-            projection = projection,
-            enrollmentController = EnrollmentController(
-                enrollOperation = { _, _ -> enrollGate2.await() },
-                withdrawOperation = { _, _, _ -> withdrawGate2.await() },
-                deleteOperation = { deleteGate2.await() },
-                clearLocalPending = {},
-                ownerSession = { session },
-            ),
-            ownerSession = { session },
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher).also { scopes += it },
-        )
-        mainDispatcher.scheduler.advanceUntilIdle()
-        vm.requestDelete()
-        vm.confirmDelete()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        deleteGate2.release.complete(false)
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertTrue("PREMISE: A's deletion failure is visible", vm.state.value.deletionFailed)
-
-        session = 2L
-        vm.enroll()
-        mainDispatcher.scheduler.advanceUntilIdle()
-        assertFalse("B's enroll must not preserve A's deletion failure", vm.state.value.deletionFailed)
-        assertFalse(vm.state.value.deletionRequested)
-    }
-
     private val enrollGate2 = Gate()
     private val withdrawGate2 = Gate()
-    private val deleteGate2 = ReceiptGate()
 
     @Test
     fun `a retired stale tap does not clear a newer action's pending presentation`() = runTest(mainDispatcher) {
@@ -954,7 +659,6 @@ class VoiceSharingSettingsViewModelTest {
         val controller = EnrollmentController(
             enrollOperation = { _, _ -> enrollGate.await() },
             withdrawOperation = { _, _, _ -> withdrawGate.await() },
-            deleteOperation = { deleteGate.await() },
             clearLocalPending = {},
             ownerSession = { 1L },
         )

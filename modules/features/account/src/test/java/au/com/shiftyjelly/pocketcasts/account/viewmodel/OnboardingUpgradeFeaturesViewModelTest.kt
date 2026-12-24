@@ -1,9 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.account.viewmodel
 
 import app.cash.turbine.test
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Experiment
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.ExperimentProvider
-import au.com.shiftyjelly.pocketcasts.analytics.experiments.Variation
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
 import au.com.shiftyjelly.pocketcasts.payment.FakePaymentDataSource
@@ -37,13 +34,11 @@ class OnboardingUpgradeFeaturesViewModelTest {
     private val paymentDataSource = FakePaymentDataSource()
     private val paymentClient = PaymentClient.test(paymentDataSource)
     private val notificationManager = mock<NotificationManager>()
-    private val experimentProvider = mock<ExperimentProvider>()
     private val flow = OnboardingFlow.InitialOnboarding
 
     @Test
     fun `given feature flag off, when subscriptions load, then shouldUseInstallmentPlans is false`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, false)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Treatment())
 
         val viewModel = createViewModel()
 
@@ -54,22 +49,8 @@ class OnboardingUpgradeFeaturesViewModelTest {
     }
 
     @Test
-    fun `given feature flag on and control variation, when subscriptions load, then shouldUseInstallmentPlans is false`() = runTest {
+    fun `given feature flag on, when subscriptions load, then shouldUseInstallmentPlans is true`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Control)
-
-        val viewModel = createViewModel()
-
-        viewModel.state.test {
-            val state = awaitItem() as? OnboardingUpgradeFeaturesState.Loaded
-            assertFalse("Should not use installment plans for control group", state?.shouldUseInstallmentPlans ?: true)
-        }
-    }
-
-    @Test
-    fun `given feature flag on and treatment variation, when subscriptions load, then shouldUseInstallmentPlans is true`() = runTest {
-        FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Treatment())
 
         val viewModel = createViewModel()
 
@@ -80,25 +61,8 @@ class OnboardingUpgradeFeaturesViewModelTest {
     }
 
     @Test
-    fun `given control variation, when plus yearly plan selected, then regular plan is used`() = runTest {
+    fun `given feature flag on and installment available, when plus yearly plan selected, then installment plan is used if available`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Control)
-
-        val viewModel = createViewModel()
-
-        viewModel.state.test {
-            val state = awaitItem() as? OnboardingUpgradeFeaturesState.Loaded
-            val selectedPlan = state?.availablePlans?.firstOrNull {
-                it.key.tier == SubscriptionTier.Plus && it.key.billingCycle == BillingCycle.Yearly
-            }
-            assertFalse("Plus yearly plan should not be installment in control group", selectedPlan?.key?.isInstallment ?: true)
-        }
-    }
-
-    @Test
-    fun `given treatment variation, when plus yearly plan selected, then installment plan is used if available`() = runTest {
-        FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Treatment())
 
         val viewModel = createViewModel()
 
@@ -113,9 +77,8 @@ class OnboardingUpgradeFeaturesViewModelTest {
     }
 
     @Test
-    fun `given treatment variation but installments not available, when subscriptions load, then regular plan is used as fallback`() = runTest {
+    fun `given feature flag on but installments not available, when subscriptions load, then regular plan is used as fallback`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Treatment())
 
         // Remove installment products
         paymentDataSource.loadedProducts = paymentDataSource.loadedProducts.filterNot {
@@ -137,7 +100,6 @@ class OnboardingUpgradeFeaturesViewModelTest {
     @Test
     fun `given subscriptions fail to load, when vm init, then state is NoSubscriptions`() = runTest {
         paymentDataSource.loadedProducts = emptyList()
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Control)
 
         val viewModel = createViewModel()
 
@@ -148,9 +110,8 @@ class OnboardingUpgradeFeaturesViewModelTest {
     }
 
     @Test
-    fun `given treatment variation, when change billing cycle, then installment state persists`() = runTest {
+    fun `given installment plans in use, when change billing cycle, then installment state persists`() = runTest {
         FeatureFlag.setEnabled(Feature.NEW_INSTALLMENT_PLAN, true)
-        whenever(experimentProvider.getVariation(Experiment.YearlyInstallments)).thenReturn(Variation.Treatment())
 
         val viewModel = createViewModel()
 
@@ -173,7 +134,6 @@ class OnboardingUpgradeFeaturesViewModelTest {
             paymentClient = paymentClient,
             eventHorizon = EventHorizon(TestEventSink()),
             notificationManager = notificationManager,
-            experimentProvider = experimentProvider,
             flow = flow,
         )
     }

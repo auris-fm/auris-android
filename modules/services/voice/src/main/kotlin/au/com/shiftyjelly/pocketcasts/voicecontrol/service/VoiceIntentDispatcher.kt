@@ -73,6 +73,9 @@ class VoiceIntentDispatcher @Inject constructor(
                 engine.reportExecutionResult(it, ExecutionOutcome.Refused)
                 engine.settleInvocation(it)
             }
+            // THE CLAIM SETTLES BY ITS OWN ID at the same boundary —
+            // with sharing off there is no token here, but the hold claim still exists.
+            engine.settleHandoverClaim(timingRequestId)
             // A debounced dispatch never reaches the executor, whose finally would finish the
             // record — finish it here, or the registry keeps one live entry per dropped turn.
             if (timingRequestId != null) {
@@ -125,7 +128,16 @@ class VoiceIntentDispatcher @Inject constructor(
                             au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse.Silent
                         } else {
                             executorOwnsRecord.set(true)
-                            executor.execute(intent, outcome = turnOutcome, onOutcome = onOutcome, timingRequestId = timingRequestId)
+                            executor.execute(
+                                intent,
+                                outcome = turnOutcome,
+                                onOutcome = onOutcome,
+                                timingRequestId = timingRequestId,
+                                // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
+                                // which capture this dispatch answers for, so a claimed hold binds to
+                                // ITS OWN turn at registration.
+                                captureId = token?.captureId,
+                            )
                         }
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not
@@ -155,6 +167,7 @@ class VoiceIntentDispatcher @Inject constructor(
                     // before or during the call) still settles the no-queue slot for this utterance.
                     engine.noteExecutionSettled(timingRequestId)
                     if (token != null) engine.settleInvocation(token)
+                    engine.settleHandoverClaim(timingRequestId)
                     // A dispatch that never reached the executor has no other owner for its record:
                     // the executor's finally is what finishes it on every exit once the call begins.
                     // Until then -- cancelled before the body ran, or between the body's start and
@@ -178,6 +191,7 @@ class VoiceIntentDispatcher @Inject constructor(
             // The engine already holds this utterance's no-queue slot on our ownership, so the
             // launch failure must release it too — every dispatcher exit settles the signal.
             if (token != null) engine.settleInvocation(token)
+            engine.settleHandoverClaim(timingRequestId)
             engine.noteExecutionSettled(timingRequestId)
             null
         }

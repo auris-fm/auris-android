@@ -692,7 +692,7 @@ class VoiceControlService : Service() {
                     // candidate still present, or has it become the selected external microphone", which
                     // is what a pending acquisition needs. `route` is the OBSERVATION and stays Unknown
                     // without one; reading it here would either abort a succeeding acquisition or force
-                    // the observation to carry availability, which is the inference PR #56 removed.
+                    // the observation to carry availability, which is the inference the availability-vs-acquisition fix removed.
                     // RULE 2, COALESCING: a gate going Blocked while an attempt is in flight
                     // is a trigger consumed by the in-flight guard — remember it, so the
                     // attempt's end can re-run the decision once. Other mid-attempt emissions
@@ -1200,6 +1200,9 @@ class VoiceControlService : Service() {
                         ?: playbackBufferRecorder.window()
                 },
                 micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
+                // THE SHARING ROUTE IDENTIFICATION (the Voice Sharing spec), resolved per start from the
+                // live capture input; frozen onto the capture context at segment start.
+                routeShareable = audioRouteMonitor.identifiesShareableInput(),
                 onIntent = { intent, token, requestId -> handleIntent(intent, token, requestId) },
                 onTerminated = { engineStart.postEnded(session) },
                 // NATIVE ATTACH POSTS INTO THE OWNER, in the order it happened and BEFORE the

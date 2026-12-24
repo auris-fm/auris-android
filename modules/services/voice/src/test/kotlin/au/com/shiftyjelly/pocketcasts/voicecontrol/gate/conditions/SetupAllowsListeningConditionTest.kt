@@ -16,7 +16,7 @@ import org.mockito.kotlin.whenever
 
 /**
  * `SetupAllowsListening` (voice-control-core.md): first-run setup is finished, or the user is on
- * an onboarding practice step (3 or 4). Steps 1, 2 and 5 never listen.
+ * step 3 (the wake word). Steps 1, 2 and 4 never listen.
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SetupAllowsListeningConditionTest {

@@ -2662,7 +2662,7 @@ Language: es
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Preparando la voz</string>
     <string name="onboarding_voice_getting_ready_progress">Preparando la voz · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Puedes continuar; la voz termina de prepararse en segundo plano.</string>
     <string name="onboarding_voice_needs_free_space">Necesita %1$s de espacio libre</string>
     <string name="onboarding_voice_download_failed">Error al descargar el modelo de voz</string>
     <string name="onboarding_sign_in_to_ask">Inicia sesión para preguntar</string>
@@ -2692,19 +2692,14 @@ Language: es
     <string name="onboarding_setup_wake_body">Solo el nombre. Fíjate en la onda cuando Auris te oiga.</string>
     <string name="onboarding_setup_listening">Escuchando…</string>
     <string name="onboarding_setup_heard_you">Te he oído.</string>
-    <string name="onboarding_setup_heard_confirmation">El micrófono y la palabra de activación funcionan. Ahora prueba a controlar un clip de práctica.</string>
+    <string name="onboarding_setup_heard_confirmation">La voz funciona. Continúa para terminar la configuración.</string>
     <string name="onboarding_setup_wake_hint">¿Nada todavía? Acerca el micrófono e inténtalo de nuevo.</string>
-    <string name="onboarding_setup_practice_later">Practicar más tarde</string>
-    <string name="onboarding_setup_practice_title">Prueba un clip de práctica</string>
     <string name="onboarding_setup_say_pause">Di «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Di «Auris, reproducir»</string>
     <string name="onboarding_setup_say_skip">Di «Auris, avanza 30 segundos»</string>
     <string name="onboarding_setup_pause_hint">Escucha hasta que se detenga el sonido.</string>
     <string name="onboarding_setup_play_hint">Escucha hasta que el episodio vuelva a sonar.</string>
     <string name="onboarding_setup_skip_hint">Mira cómo cambia el tiempo.</string>
-    <string name="onboarding_setup_practice_done">Lo has conseguido.</string>
-    <string name="onboarding_setup_practice_done_body">Pausa, reproducción y avance funcionan.</string>
-    <string name="onboarding_setup_finish_practice">Terminar práctica</string>
     <string name="onboarding_setup_playing">Reproduciendo</string>
     <string name="onboarding_setup_paused">En pausa</string>
 </resources>

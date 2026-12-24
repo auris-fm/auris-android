@@ -1288,12 +1288,6 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
-    override val onboardingGuidedFirstTryPractised = UserSetting.BoolPref(
-        sharedPrefKey = "onboardingGuidedFirstTryPractised",
-        defaultValue = false,
-        sharedPrefs = sharedPreferences,
-    )
-
     override val onboardingStepFivePodcastUuids = UserSetting.StringPref(
         sharedPrefKey = "onboardingStepFivePodcastUuids",
         defaultValue = "",

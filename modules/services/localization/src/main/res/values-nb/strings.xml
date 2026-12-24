@@ -1371,7 +1371,7 @@ Language: nb_NO
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Gjør talen klar</string>
     <string name="onboarding_voice_getting_ready_progress">Gjør talen klar · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Du kan fortsette; talen fullfører forberedelsene i bakgrunnen.</string>
     <string name="onboarding_voice_needs_free_space">Trenger %1$s ledig plass</string>
     <string name="onboarding_voice_download_failed">Nedlasting av talemodellen mislyktes</string>
     <string name="onboarding_sign_in_to_ask">Logg inn for å spørre</string>
@@ -1401,19 +1401,14 @@ Language: nb_NO
     <string name="onboarding_setup_wake_body">Bare navnet. Se etter bølgen når Auris hører deg.</string>
     <string name="onboarding_setup_listening">Lytter…</string>
     <string name="onboarding_setup_heard_you">Jeg hørte deg.</string>
-    <string name="onboarding_setup_heard_confirmation">Mikrofonen og vekkeordet fungerer. Prøv nå å styre et øvelsesklipp.</string>
+    <string name="onboarding_setup_heard_confirmation">Talen fungerer. Fortsett for å fullføre oppsettet.</string>
     <string name="onboarding_setup_wake_hint">Ingenting ennå? Flytt mikrofonen nærmere og prøv igjen.</string>
-    <string name="onboarding_setup_practice_later">Øv senere</string>
-    <string name="onboarding_setup_practice_title">Prøv et øvelsesklipp</string>
     <string name="onboarding_setup_say_pause">Si «Auris, pause»</string>
     <string name="onboarding_setup_say_play">Si «Auris, spill av»</string>
     <string name="onboarding_setup_say_skip">Si «Auris, hopp 30 sekunder frem»</string>
     <string name="onboarding_setup_pause_hint">Lytt etter at lyden stopper.</string>
     <string name="onboarding_setup_play_hint">Lytt etter at episoden starter igjen.</string>
     <string name="onboarding_setup_skip_hint">Se at tiden endrer seg.</string>
-    <string name="onboarding_setup_practice_done">Bra jobbet.</string>
-    <string name="onboarding_setup_practice_done_body">Pause, avspilling og hopp frem fungerer.</string>
-    <string name="onboarding_setup_finish_practice">Fullfør øvelsen</string>
     <string name="onboarding_setup_playing">Spiller av</string>
     <string name="onboarding_setup_paused">Pauset</string>
 </resources>

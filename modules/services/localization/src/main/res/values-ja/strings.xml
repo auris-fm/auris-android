@@ -2620,7 +2620,7 @@ Language: ja_JP
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">音声を準備しています</string>
     <string name="onboarding_voice_getting_ready_progress">音声を準備しています · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">このまま続行できます。音声の準備はバックグラウンドで完了します。</string>
     <string name="onboarding_voice_needs_free_space">空き容量 %1$s が必要です</string>
     <string name="onboarding_voice_download_failed">音声モデルのダウンロードに失敗しました</string>
     <string name="onboarding_sign_in_to_ask">質問にはサインイン</string>
@@ -2650,19 +2650,14 @@ Language: ja_JP
     <string name="onboarding_setup_wake_body">名前だけで大丈夫。Auris が聞き取ると波が表示されます。</string>
     <string name="onboarding_setup_listening">聞き取り中…</string>
     <string name="onboarding_setup_heard_you">聞こえました。</string>
-    <string name="onboarding_setup_heard_confirmation">マイクとウェイクワードが機能しました。次は練習用クリップを操作してみましょう。</string>
+    <string name="onboarding_setup_heard_confirmation">音声が動作しています。続行して設定を完了しましょう。</string>
     <string name="onboarding_setup_wake_hint">まだ反応がありませんか？マイクに近づいてもう一度試してください。</string>
-    <string name="onboarding_setup_practice_later">あとで練習する</string>
-    <string name="onboarding_setup_practice_title">練習用クリップを試す</string>
     <string name="onboarding_setup_say_pause">「Auris、一時停止」と言う</string>
     <string name="onboarding_setup_say_play">「Auris、再生」と言う</string>
     <string name="onboarding_setup_say_skip">「Auris、30秒進む」と言う</string>
     <string name="onboarding_setup_pause_hint">音が止まるのを確認しましょう。</string>
     <string name="onboarding_setup_play_hint">エピソードが再び始まるのを確認しましょう。</string>
     <string name="onboarding_setup_skip_hint">時間が変わるのを見てみましょう。</string>
-    <string name="onboarding_setup_practice_done">できました。</string>
-    <string name="onboarding_setup_practice_done_body">一時停止、再生、早送りがすべて機能します。</string>
-    <string name="onboarding_setup_finish_practice">練習を終える</string>
     <string name="onboarding_setup_playing">再生中</string>
     <string name="onboarding_setup_paused">一時停止中</string>
 </resources>

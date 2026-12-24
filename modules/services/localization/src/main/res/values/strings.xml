@@ -3135,19 +3135,14 @@
     <string name="onboarding_setup_wake_body">Just the name. Watch for the wave when Auris hears you.</string>
     <string name="onboarding_setup_listening">Listening…</string>
     <string name="onboarding_setup_heard_you">I heard you.</string>
-    <string name="onboarding_setup_heard_confirmation">Your microphone and wake word work. Next, try controlling a practice clip.</string>
+    <string name="onboarding_setup_heard_confirmation">Voice is working. Continue to finish setup.</string>
     <string name="onboarding_setup_wake_hint">Nothing yet? Move the microphone closer and try again.</string>
-    <string name="onboarding_setup_practice_later">Practice later</string>
-    <string name="onboarding_setup_practice_title">Try a practice clip</string>
     <string name="onboarding_setup_say_pause">Say “Auris, pause”</string>
     <string name="onboarding_setup_say_play">Say “Auris, play”</string>
     <string name="onboarding_setup_say_skip">Say “Auris, skip ahead 30 seconds”</string>
     <string name="onboarding_setup_pause_hint">Listen for the sound to stop.</string>
     <string name="onboarding_setup_play_hint">Listen for the episode to start again.</string>
     <string name="onboarding_setup_skip_hint">Watch the time change.</string>
-    <string name="onboarding_setup_practice_done">You did it.</string>
-    <string name="onboarding_setup_practice_done_body">Pause, play and jumping ahead all work.</string>
-    <string name="onboarding_setup_finish_practice">Finish practice</string>
     <string name="onboarding_setup_playing">Playing</string>
     <string name="onboarding_setup_paused">Paused</string>
 </resources>

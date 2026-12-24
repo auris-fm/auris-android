@@ -13,7 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -98,6 +97,10 @@ class VoiceIntentDispatcher @Inject constructor() {
                 try {
                     val turnOutcome = VoicePlaybackIntentExecutor.TurnOutcome()
                     val response = try {
+                        // The handoff, marked IMMEDIATELY before the call whose finally finishes the
+                        // record. Marking at the top of the body instead leaves a gap: a cancellation
+                        // between there and this call has an owner in name only, and the record stays
+                        // live. From this point the executor's finally runs on every exit.
                         executorOwnsRecord.set(true)
                         executor.execute(
                             intent,
@@ -120,9 +123,7 @@ class VoiceIntentDispatcher @Inject constructor() {
                     // so speech during the response is not dropped (NO QUEUE, recognition-pipeline).
                     engine.noteExecutionSettled(timingRequestId)
                     render(intent, response)
-                    if (executor.capabilityOf(intent, turnOutcome).allowsRecognition) {
-                        onCommandRecognized(intent)
-                    }
+                    if (executor.capabilityOf(intent, turnOutcome).allowsRecognition) onCommandRecognized(intent)
                 } catch (t: Throwable) {
                     // NO throw→failure inference: a generic throw after an unobserved effect
                     // cannot prove action_failed. A sink's own fact stands; otherwise settlement
@@ -148,8 +149,7 @@ class VoiceIntentDispatcher @Inject constructor() {
                     if (timingRequestId != null && !executorOwnsRecord.get()) {
                         TurnTimingRecord.finishFor(
                             timingRequestId,
-                            // Reached without the executor owning the record: nothing ran at all,
-                            // so the record closes as cancelled, not as an executed turn.
+                            // Nothing ran: no action was attempted and none failed.
                             cancelled = true,
                             failed = false,
                         )

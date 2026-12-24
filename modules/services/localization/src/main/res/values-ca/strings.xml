@@ -2662,7 +2662,7 @@ Language: ca
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Preparant la veu</string>
     <string name="onboarding_voice_getting_ready_progress">Preparant la veu · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Pots continuar; la veu acabarà de preparar-se en segon pla.</string>
     <string name="onboarding_voice_needs_free_space">Cal %1$s d\'espai lliure</string>
     <string name="onboarding_voice_download_failed">Ha fallat la baixada del model de veu</string>
     <string name="onboarding_sign_in_to_ask">Inicia la sessió per preguntar</string>
@@ -2692,19 +2692,14 @@ Language: ca
     <string name="onboarding_setup_wake_body">Només el nom. Fixa\'t en l\'ona quan l\'Auris et senti.</string>
     <string name="onboarding_setup_listening">Escoltant…</string>
     <string name="onboarding_setup_heard_you">T\'he sentit.</string>
-    <string name="onboarding_setup_heard_confirmation">El micròfon i la paraula d\'activació funcionen. Ara prova de controlar un clip de pràctica.</string>
+    <string name="onboarding_setup_heard_confirmation">La veu funciona. Continua per acabar la configuració.</string>
     <string name="onboarding_setup_wake_hint">Encara res? Acosta el micròfon i torna-ho a provar.</string>
-    <string name="onboarding_setup_practice_later">Practica-ho més tard</string>
-    <string name="onboarding_setup_practice_title">Prova un clip de pràctica</string>
     <string name="onboarding_setup_say_pause">Digues «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Digues «Auris, reprodueix»</string>
     <string name="onboarding_setup_say_skip">Digues «Auris, avança 30 segons»</string>
     <string name="onboarding_setup_pause_hint">Escolta fins que el so s\'aturi.</string>
     <string name="onboarding_setup_play_hint">Escolta fins que l\'episodi torni a començar.</string>
     <string name="onboarding_setup_skip_hint">Mira com canvia el temps.</string>
-    <string name="onboarding_setup_practice_done">Ho has aconseguit.</string>
-    <string name="onboarding_setup_practice_done_body">Pausa, reproducció i salt endavant funcionen.</string>
-    <string name="onboarding_setup_finish_practice">Acaba la pràctica</string>
     <string name="onboarding_setup_playing">Reproduint</string>
     <string name="onboarding_setup_paused">En pausa</string>
 </resources>

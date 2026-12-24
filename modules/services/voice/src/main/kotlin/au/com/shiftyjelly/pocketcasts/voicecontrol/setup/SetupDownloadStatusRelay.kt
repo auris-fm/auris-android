@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * The models download as setup's practice step sees it: the download controller's state, as
+ * The models download as setup's step 3 sees it: the download controller's state, as
  * percent while downloading and ready once the files are on disk.
  */
 @Singleton

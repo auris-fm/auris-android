@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * `SetupAllowsListening` (voice-control-core.md): first-run setup is finished, or the user is on
- * an onboarding practice step (3 or 4). Steps 1, 2 and 5 never listen. Re-read whenever the setup
+ * step 3 (the wake word). Steps 1, 2 and 4 never listen. Re-read whenever the setup
  * flow moves — a step change, or setup finishing.
  *
  * "Finished" is the same rule the app's setup launch decision (`SetupLaunch.shouldOpen`) answers

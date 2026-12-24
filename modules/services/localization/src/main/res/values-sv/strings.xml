@@ -2662,7 +2662,7 @@ Language: sv_SE
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">Förbereder rösten</string>
     <string name="onboarding_voice_getting_ready_progress">Förbereder rösten · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Du kan fortsätta; rösten blir klar i bakgrunden.</string>
     <string name="onboarding_voice_needs_free_space">Behöver %1$s ledigt utrymme</string>
     <string name="onboarding_voice_download_failed">Hämtningen av röstmodellen misslyckades</string>
     <string name="onboarding_sign_in_to_ask">Logga in för att fråga</string>
@@ -2692,19 +2692,14 @@ Language: sv_SE
     <string name="onboarding_setup_wake_body">Bara namnet. Håll utkik efter vågen när Auris hör dig.</string>
     <string name="onboarding_setup_listening">Lyssnar…</string>
     <string name="onboarding_setup_heard_you">Jag hörde dig.</string>
-    <string name="onboarding_setup_heard_confirmation">Mikrofonen och aktiveringsordet fungerar. Prova nu att styra ett övningsklipp.</string>
+    <string name="onboarding_setup_heard_confirmation">Rösten fungerar. Fortsätt för att slutföre konfigurationen.</string>
     <string name="onboarding_setup_wake_hint">Inget än? Flytta mikrofonen närmare och försök igen.</string>
-    <string name="onboarding_setup_practice_later">Öva senare</string>
-    <string name="onboarding_setup_practice_title">Prova ett övningsklipp</string>
     <string name="onboarding_setup_say_pause">Säg ”Auris, pausa”</string>
     <string name="onboarding_setup_say_play">Säg ”Auris, spela upp”</string>
     <string name="onboarding_setup_say_skip">Säg ”Auris, hoppa fram 30 sekunder”</string>
     <string name="onboarding_setup_pause_hint">Lyssna efter att ljudet stannar.</string>
     <string name="onboarding_setup_play_hint">Lyssna efter att avsnittet startar igen.</string>
     <string name="onboarding_setup_skip_hint">Se hur tiden ändras.</string>
-    <string name="onboarding_setup_practice_done">Snyggt.</string>
-    <string name="onboarding_setup_practice_done_body">Pausa, spela upp och hoppa fram fungerar.</string>
-    <string name="onboarding_setup_finish_practice">Avsluta övningen</string>
     <string name="onboarding_setup_playing">Spelar</string>
     <string name="onboarding_setup_paused">Pausad</string>
 </resources>

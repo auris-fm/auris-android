@@ -2618,7 +2618,7 @@ Language: zh_TW
     </plurals>
     <string name="onboarding_voice_getting_ready">正在準備語音</string>
     <string name="onboarding_voice_getting_ready_progress">正在準備語音 · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">可以繼續，語音會在背景完成準備。</string>
     <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空間</string>
     <string name="onboarding_voice_download_failed">語音模型下載失敗</string>
     <string name="onboarding_sign_in_to_ask">登入即可提問</string>
@@ -2648,19 +2648,14 @@ Language: zh_TW
     <string name="onboarding_setup_wake_body">只要說名字就好。Auris 聽到時會顯示聲波。</string>
     <string name="onboarding_setup_listening">正在聆聽…</string>
     <string name="onboarding_setup_heard_you">我聽到了。</string>
-    <string name="onboarding_setup_heard_confirmation">麥克風和喚醒詞都能用了。接下來，試著控制一段練習片段。</string>
+    <string name="onboarding_setup_heard_confirmation">語音功能正常。繼續以完成設定。</string>
     <string name="onboarding_setup_wake_hint">還沒有反應？把麥克風靠近一點再試一次。</string>
-    <string name="onboarding_setup_practice_later">稍後再練習</string>
-    <string name="onboarding_setup_practice_title">試試練習片段</string>
     <string name="onboarding_setup_say_pause">說「Auris，暫停」</string>
     <string name="onboarding_setup_say_play">說「Auris，播放」</string>
     <string name="onboarding_setup_say_skip">說「Auris，快轉 30 秒」</string>
     <string name="onboarding_setup_pause_hint">聽聲音是否停下來。</string>
     <string name="onboarding_setup_play_hint">聽節目是否重新開始。</string>
     <string name="onboarding_setup_skip_hint">看時間有沒有變化。</string>
-    <string name="onboarding_setup_practice_done">成功了。</string>
-    <string name="onboarding_setup_practice_done_body">暫停、播放和快轉都能用了。</string>
-    <string name="onboarding_setup_finish_practice">完成練習</string>
     <string name="onboarding_setup_playing">正在播放</string>
     <string name="onboarding_setup_paused">已暫停</string>
 </resources>

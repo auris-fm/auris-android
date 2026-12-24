@@ -2798,7 +2798,7 @@ Language: ar
     <!-- Onboarding model download -->
     <string name="onboarding_voice_getting_ready">جارٍ تجهيز الصوت</string>
     <string name="onboarding_voice_getting_ready_progress">جارٍ تجهيز الصوت · %1$d%%</string>
-    <string name="onboarding_setup_wake_go_on_while_downloading">You can go on; voice finishes getting ready in the background.</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">يمكنك المتابعة؛ ستنهي الميزة الصوتية استعدادها في الخلفية.</string>
     <string name="onboarding_voice_needs_free_space">يحتاج إلى %1$s من المساحة الحرة</string>
     <string name="onboarding_voice_download_failed">فشل تنزيل نموذج الصوت</string>
     <string name="onboarding_sign_in_to_ask">سجّل الدخول للسؤال</string>
@@ -2828,19 +2828,14 @@ Language: ar
     <string name="onboarding_setup_wake_body">الاسم فقط. انتبه للموجة عندما يسمعك Auris.</string>
     <string name="onboarding_setup_listening">جارٍ الاستماع…</string>
     <string name="onboarding_setup_heard_you">سمعتك.</string>
-    <string name="onboarding_setup_heard_confirmation">الميكروفون وكلمة التنبيه يعملان. الآن جرّب التحكم في مقطع تدريبي.</string>
+    <string name="onboarding_setup_heard_confirmation">الصوت يعمل. تابع لإكمال الإعداد.</string>
     <string name="onboarding_setup_wake_hint">لم يحدث شيء بعد؟ قرّب الميكروفون وحاول مرة أخرى.</string>
-    <string name="onboarding_setup_practice_later">تدرّب لاحقًا</string>
-    <string name="onboarding_setup_practice_title">جرّب مقطعًا تدريبيًا</string>
     <string name="onboarding_setup_say_pause">قل «Auris، إيقاف مؤقت»</string>
     <string name="onboarding_setup_say_play">قل «Auris، تشغيل»</string>
     <string name="onboarding_setup_say_skip">قل «Auris، تقدّم 30 ثانية»</string>
     <string name="onboarding_setup_pause_hint">استمع حتى يتوقف الصوت.</string>
     <string name="onboarding_setup_play_hint">استمع حتى تبدأ الحلقة من جديد.</string>
     <string name="onboarding_setup_skip_hint">راقب تغيّر الوقت.</string>
-    <string name="onboarding_setup_practice_done">أحسنت.</string>
-    <string name="onboarding_setup_practice_done_body">الإيقاف المؤقت والتشغيل والتقدّم كلها تعمل.</string>
-    <string name="onboarding_setup_finish_practice">إنهاء التدريب</string>
     <string name="onboarding_setup_playing">قيد التشغيل</string>
     <string name="onboarding_setup_paused">متوقف مؤقتًا</string>
 </resources>

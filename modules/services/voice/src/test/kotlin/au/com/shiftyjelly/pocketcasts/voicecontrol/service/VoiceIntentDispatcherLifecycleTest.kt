@@ -44,8 +44,8 @@ import org.mockito.kotlin.verify
 class VoiceIntentDispatcherLifecycleTest {
 
     /**
-     * The practice handoff is taken on Main (the step's handler drives its MediaPlayer and
-     * Compose state there), so these plain JVM tests install a Main dispatcher for the hop.
+     * The executor runs on the dispatcher's IO worker while responses render on Main, so these
+     * plain JVM tests install a Main dispatcher for the hop.
      */
     @org.junit.Before
     fun setUpMainDispatcher() {

@@ -23,7 +23,16 @@ class RoutedOutputPublicationAdapter @Inject constructor(
 
     @Synchronized
     override fun publish(routedType: Int?) {
-        val current = claim?.takeIf { it.isStillCurrent() } ?: observer.observe().also { claim = it }
+        val existing = claim
+        if (routedType == null) {
+            // A clear applies only to a claim that is still ours: if another stream has
+            // taken the slot since, its value is not ours to withdraw.
+            if (existing != null && existing.isStillCurrent()) {
+                existing.publishType(null)
+            }
+            return
+        }
+        val current = existing?.takeIf { it.isStillCurrent() } ?: observer.observe().also { claim = it }
         current.publishType(routedType)
     }
 }

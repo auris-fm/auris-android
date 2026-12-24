@@ -29,6 +29,26 @@ class RoutedOutputPublicationAdapterTest {
     }
 
     @Test
+    fun `a superseded stream publishing null leaves the other stream's value`() {
+        val observer = RoutedOutputObserver()
+        val adapter = RoutedOutputPublicationAdapter(observer)
+        adapter.publish(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+
+        // Another stream takes the slot and publishes its own route.
+        val other = observer.observe()
+        other.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+
+        // The main player pauses: its claim is stale, so its clear must not touch the
+        // other stream's value.
+        adapter.publish(null)
+        assertEquals(
+            "a superseded stream's null must not clear the replacement's value",
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            observer.current(),
+        )
+    }
+
+    @Test
     fun `a superseded claim re-observes on the next publish`() {
         val observer = RoutedOutputObserver()
         val adapter = RoutedOutputPublicationAdapter(observer)

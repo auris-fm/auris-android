@@ -13,8 +13,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -36,8 +36,12 @@ class GuidedTryStartup @Inject constructor(
     private val guidedTryObserver: GuidedTryObserver,
     private val settings: Settings,
     @ApplicationContext private val context: Context,
+    // Injected so tests can drive the collector on a test dispatcher instead
+    // of waiting on the wall clock.
+    @javax.inject.Named("guidedTryStartup")
+    private val dispatcher: CoroutineDispatcher,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {

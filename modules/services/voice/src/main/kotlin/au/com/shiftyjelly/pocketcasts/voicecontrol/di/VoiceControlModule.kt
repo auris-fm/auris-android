@@ -118,7 +118,6 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindSetupWakeWordSignal(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupWakeWordSignal
 
-
     @Binds abstract fun bindSetupDownloadStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupDownloadStatusRelay): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupDownloadStatus
 
     @Binds abstract fun bindSetupCaptureStatus(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceControlCaptureStateHolder): au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
@@ -143,6 +142,15 @@ abstract class VoiceControlModule {
          */
         @Provides
         fun provideVoiceRecognitionDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+
+        /**
+         * The guided-try startup collector's dispatcher (Default, as before),
+         * injectable so tests can drive the collector deterministically.
+         * Dagger does not apply Kotlin defaults, so this binding is required.
+         */
+        @Provides
+        @javax.inject.Named("guidedTryStartup")
+        fun provideGuidedTryStartupDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default
 
         /**
          * The engine's teardown job list. UNSCOPED on purpose: each engine must own its own list,
@@ -199,10 +207,9 @@ abstract class VoiceControlModule {
         @Provides @Singleton
         fun provideCaptureInputDeviceId(
             audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId =
-            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
-                audioRouteMonitor.captureInputDeviceId()
-            }
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId = au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
+            audioRouteMonitor.captureInputDeviceId()
+        }
 
         /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
         @Provides @Singleton
@@ -448,16 +455,15 @@ abstract class VoiceControlModule {
         @Provides
         fun provideSpeakerCheck(
             speakerCheckAnalytics: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics,
-        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
-            if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
-                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
-                    embed = { null },
-                    loadModel = {},
-                    analytics = speakerCheckAnalytics,
-                )
-            } else {
-                null
-            }
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? = if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
+            au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
+                embed = { null },
+                loadModel = {},
+                analytics = speakerCheckAnalytics,
+            )
+        } else {
+            null
+        }
 
         /**
          * The live capture route, read from the capture stream's own device id. Provided rather than

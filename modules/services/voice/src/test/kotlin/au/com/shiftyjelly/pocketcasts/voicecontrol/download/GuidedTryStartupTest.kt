@@ -9,8 +9,13 @@ import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import java.time.Clock
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,13 +76,14 @@ class GuidedTryStartupTest {
         notifications.cancelAll()
     }
 
-    private fun startup() = GuidedTryStartup(
+    private fun startup(dispatcher: CoroutineDispatcher = Dispatchers.Default) = GuidedTryStartup(
         modelDownloadController = controller,
         foregroundStateMonitor = foregroundMonitor,
         voiceLanguageSupport = languageSupport,
         guidedTryObserver = GuidedTryObserver(),
         settings = settings,
         context = context,
+        dispatcher = dispatcher,
     )
 
     @Test
@@ -133,24 +139,20 @@ class GuidedTryStartupTest {
     }
 
     @Test
-    fun `a process restart does not post the notification again`() {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun `a process restart does not post the notification again`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
         controllerState.value = ModelDownloadState.Ready
-        startup().start()
-        awaitNotification(1)
+        startup(dispatcher).start()
+        advanceUntilIdle()
+        assertEquals(1, notifications.activeNotifications.size)
         // A fresh process: new instances, same persisted settings.
         notifications.cancelAll()
-        val fresh = GuidedTryStartup(
-            modelDownloadController = controller,
-            foregroundStateMonitor = foregroundMonitor,
-            voiceLanguageSupport = languageSupport,
-            guidedTryObserver = GuidedTryObserver(),
-            settings = settings,
-            context = context,
-        )
-        fresh.start()
-        // Give a wrongly-posting instance time to post, then assert still none.
-        Thread.sleep(1_000)
-        assertEquals(0, notifications.activeNotifications.size)
+        startup(dispatcher).start()
+        controllerState.value = ModelDownloadState.Downloading(progressPercent = 10)
+        controllerState.value = ModelDownloadState.Ready
+        advanceUntilIdle()
+        assertEquals("the notification posts once, across process restarts", 0, notifications.activeNotifications.size)
     }
 
     @Test

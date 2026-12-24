@@ -550,25 +550,13 @@ class MainActivity :
         // that cannot show the sheet spends nothing: the offer waits for the
         // next qualifying start. The offer is spent here, at the launch, so
         // nothing is spent unless the sheet is shown.
-        var lastGuidedTryPlaybackPlaying = false
+        // The guided first try's playback-start decision (edge, open player,
+        // minute remaining, spend) lives in the view model; the activity only
+        // launches the try when it fires.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                playbackManager.playbackStateFlow.collect { state ->
-                    val playing = state.isPlaying
-                    if (playing && !lastGuidedTryPlaybackPlaying) {
-                        // The sheet shows over the OPEN player only. The
-                        // fragment list can't tell (PlayerContainerFragment is
-                        // declared statically, so it is "in" every screen);
-                        // the view model owns the sheet's real open state.
-                        val playerOnScreen = viewModel.guidedTryPlayerOnScreen()
-                        val minuteRemaining = state.durationMs - state.positionMs >= 60_000
-                        if (guidedTryInAppOffer.decideAtPlaybackStart(playerOnScreen, minuteRemaining) &&
-                            guidedTryInAppOffer.spend()
-                        ) {
-                            startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
-                        }
-                    }
-                    lastGuidedTryPlaybackPlaying = playing
+                viewModel.showGuidedTry.collect {
+                    startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
                 }
             }
         }

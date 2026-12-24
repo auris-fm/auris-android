@@ -31,8 +31,8 @@ import au.com.shiftyjelly.pocketcasts.account.R as AccountR
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
 /**
- * The shared chrome of every setup screen: the mark with "Auris" and the five-step progress bar
- * ("Step N of 5"). No Skip or Not now exists anywhere in setup.
+ * The shared chrome of every setup screen: the mark with "Auris" and the setup progress bar
+ * ("Step N of M"). No Skip or Not now exists anywhere in setup.
  */
 @Composable
 fun SetupChrome(
@@ -92,7 +92,7 @@ fun SetupChrome(
     }
 }
 
-/** The step progress bar: segments, not a smooth fill, so "Step N of 5" reads at a glance. */
+/** The step progress bar: segments, not a smooth fill, so "Step N of M" reads at a glance. */
 @Composable
 private fun SetupProgressBar(
     stepNumber: Int,

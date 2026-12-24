@@ -19,14 +19,14 @@ class GuidedTryFinishNotificationTest {
         introFinished: Boolean = true,
         micGranted: Boolean = true,
         notificationPermission: Boolean = true,
-        offeredBefore: Boolean = false,
+        notifiedBefore: Boolean = false,
         languageSupported: Boolean = true,
     ) = GuidedTryFinishNotification.shouldNotify(
         inForeground = inForeground,
         introFinished = introFinished,
         micGranted = micGranted,
         notificationPermission = notificationPermission,
-        offeredBefore = offeredBefore,
+        notifiedBefore = notifiedBefore,
         languageSupported = languageSupported,
     )
 
@@ -56,8 +56,8 @@ class GuidedTryFinishNotificationTest {
     }
 
     @Test
-    fun `the offer is spent after the first notification`() {
-        assertFalse(notify(offeredBefore = true))
+    fun `the notification posts only once`() {
+        assertFalse(notify(notifiedBefore = true))
     }
 
     @Test

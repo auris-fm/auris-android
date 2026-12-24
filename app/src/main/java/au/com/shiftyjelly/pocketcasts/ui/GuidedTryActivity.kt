@@ -12,9 +12,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * Onboarding step 7 ("Into the app", onboarding.md): when the models are
- * already ready as the user lands in the app after the intro, the guided
- * first try is offered here — full screen, dismissible, once.
+ * "Into the app" (onboarding.md): when the models are already ready as the
+ * user lands in the app after the intro, the guided first try is offered
+ * here — full screen, dismissible, once.
  */
 @AndroidEntryPoint
 class GuidedTryActivity : AppCompatActivity() {

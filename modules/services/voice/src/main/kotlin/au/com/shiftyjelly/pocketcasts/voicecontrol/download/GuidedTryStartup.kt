@@ -21,11 +21,12 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * Offers the guided first try by notification when the models finish while the
- * app is in the background (spec onboarding.md, guided first try). The offer is
- * spent by this notification and by the in-app surfaces alike
- * ([Settings.onboardingGuidedTryOffered]); without notification permission the
- * notification is skipped so the next open offers in the app.
+ * Notifies that voice is ready when the models finish while the app is in the
+ * background (spec onboarding.md, guided first try): the notification only
+ * says voice is ready and opens the app — it NEVER spends the guided-try
+ * offer, and the sheet comes only at the next playback start over the player.
+ * Posts at most once per process; without notification permission nothing
+ * posts, and the try is offered in the app at the next qualifying start.
  */
 @Singleton
 class GuidedTryStartup @Inject constructor(
@@ -38,6 +39,11 @@ class GuidedTryStartup @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** The notification posts once per process (spec: it only says voice is
+     *  ready; it spends nothing, so the offer flag cannot dedupe it). */
+    @Volatile
+    private var notified = false
+
     /** Starts watching for a background finish. Called once from the Application. */
     fun start() {
         scope.launch {
@@ -49,27 +55,29 @@ class GuidedTryStartup @Inject constructor(
                 state to foreground
             }.collect { (state, foreground) ->
                 if (state !is ModelDownloadState.Ready) return@collect
-                val notify = GuidedTryFinishNotification.shouldNotify(
+                val notify = !notified && GuidedTryFinishNotification.shouldNotify(
                     inForeground = foreground,
                     // Setup isn't finished until onboarding has completed; a
                     // fresh install has not, whatever else is ready.
                     introFinished = settings.hasCompletedOnboarding(),
                     micGranted = micGranted(),
                     notificationPermission = NotificationManagerCompat.from(context).areNotificationsEnabled(),
-                    offeredBefore = settings.onboardingGuidedTryOffered.value,
+                    notifiedBefore = notified,
                     languageSupported = voiceLanguageSupport.isSupported(),
                 )
                 if (notify) {
                     if (!canPostNotifications()) {
-                        // Denied permission is visible, not swallowed: the
-                        // offer stays unspent, so the next open offers in the
-                        // app (the spec's no-permission path).
+                        // Denied permission is visible, not swallowed: nothing
+                        // posts, and the next qualifying playback start still
+                        // offers in the app (the spec's no-permission path).
                         Timber.w("Guided-try notification skipped: notification permission not granted")
                         return@collect
                     }
-                    // Spend the offer BEFORE posting, so a re-emitted Ready (a
-                    // re-verification, a second collector) cannot notify twice.
-                    settings.onboardingGuidedTryOffered.set(true, updateModifiedAt = false)
+                    // Mark posted BEFORE posting, so a re-emitted Ready (a
+                    // re-verification, a second collector) cannot post twice.
+                    // The OFFER is not touched: spending it is the playback
+                    // start's job, when the sheet is actually shown.
+                    notified = true
                     postNotification()
                 }
             }
@@ -86,12 +94,12 @@ class GuidedTryStartup @Inject constructor(
             // the try.
             NotificationChannel(CHANNEL_ID, context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_channel), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        // The tap opens the guided try in the app's own task: NEW_TASK only,
-        // no clear flags. A running task (player, podcast page) comes forward
-        // with the try on top of it; if the process was dead the try is the
-        // task's root and starts MainActivity when it finishes.
-        val openIntent = Intent(GuidedTryStartup.ACTION_OPEN_GUIDED_TRY)
-            .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity")
+        // The tap opens the APP, not the try: it only says voice is ready
+        // (spec onboarding.md l73), and the sheet comes the next time playback
+        // starts over the player. NEW_TASK only, no clear flags: a running
+        // task (player, podcast page) comes forward where it was.
+        val openIntent = Intent(Intent.ACTION_MAIN)
+            .setClassName(context, "au.com.shiftyjelly.pocketcasts.ui.MainActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val open = PendingIntent.getActivity(
             context,
@@ -120,9 +128,6 @@ class GuidedTryStartup @Inject constructor(
     companion object {
         private const val CHANNEL_ID = "auris_guided_try"
         private const val NOTIFICATION_ID = 4210
-
-        /** The action the guided-try activity is launched with. */
-        const val ACTION_OPEN_GUIDED_TRY = "fm.auris.action.OPEN_GUIDED_TRY"
     }
 }
 

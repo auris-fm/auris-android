@@ -15,8 +15,8 @@ import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
 /**
  * First-run setup: the opening (once per install), then steps 1–4 under the shared chrome.
- * From the account step on, the flow hands off to the interim tail
- * (recommendations → sign in → into the app).
+ * The account step is the last one: completing it exits into the app (the
+ * player opens) through [onTail].
  */
 @Composable
 fun SetupRoot(

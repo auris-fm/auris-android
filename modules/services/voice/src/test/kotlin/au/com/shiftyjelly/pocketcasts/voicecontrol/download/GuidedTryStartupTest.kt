@@ -27,9 +27,10 @@ import org.robolectric.shadows.ShadowApplication
 /**
  * The background-finish notification watches the download CONTROLLER's state —
  * the verified-Ready state that includes the translation model (watching the
- * manager state instead notified and spent the offer while voice was still
- * blocked). The notification also opens the guided try itself, not the app's
- * launch screen.
+ * manager state instead notified while voice was still blocked). The
+ * notification only says voice is ready: it spends NOTHING, and its tap opens
+ * the app, not the guided try — the sheet comes only at the next playback
+ * start over the player (spec onboarding.md l73).
  */
 @RunWith(RobolectricTestRunner::class)
 class GuidedTryStartupTest {
@@ -126,7 +127,18 @@ class GuidedTryStartupTest {
         val startup = startup()
         startup.start()
         awaitNotification(1)
-        assertEquals(1, offered.written.size)
+        assertEquals("posting the notification must not spend the offer", 0, offered.written.size)
+    }
+
+    @Test
+    fun `a re-emitted Ready does not post twice`() {
+        controllerState.value = ModelDownloadState.Ready
+        val startup = startup()
+        startup.start()
+        awaitNotification(1)
+        controllerState.value = ModelDownloadState.Downloading(progressPercent = 10)
+        controllerState.value = ModelDownloadState.Ready
+        awaitNotification(1)
     }
 
     @Test
@@ -142,7 +154,7 @@ class GuidedTryStartupTest {
     }
 
     @Test
-    fun `the notification opens the guided try, not the launch screen`() {
+    fun `the notification opens the app, not the guided try`() {
         controllerState.value = ModelDownloadState.Ready
         val startup = startup()
         startup.start()
@@ -150,13 +162,14 @@ class GuidedTryStartupTest {
         val posted = notifications.activeNotifications.single()
         val intent = shadowOf(posted.notification.contentIntent).savedIntent
         assertEquals(
-            "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
+            "the tap opens the app; the sheet comes only at a playback start",
+            "au.com.shiftyjelly.pocketcasts.ui.MainActivity",
             intent.component?.className,
         )
     }
 
     @Test
-    fun `the notification opens the guided try in the existing task, clearing nothing`() {
+    fun `the notification opens the app in the existing task, clearing nothing`() {
         controllerState.value = ModelDownloadState.Ready
         val startup = startup()
         startup.start()
@@ -164,11 +177,11 @@ class GuidedTryStartupTest {
         val posted = notifications.activeNotifications.single()
         val intent = shadowOf(posted.notification.contentIntent).savedIntent
         assertEquals(
-            "au.com.shiftyjelly.pocketcasts.ui.GuidedTryActivity",
+            "au.com.shiftyjelly.pocketcasts.ui.MainActivity",
             intent.component?.className,
         )
         // NEW_TASK only: a running task (player, podcast page) comes forward
-        // with the try on top of it; nothing above MainActivity is cleared.
+        // where it was; nothing above MainActivity is cleared.
         assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
         assertEquals(0, intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP)

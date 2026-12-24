@@ -92,7 +92,7 @@ private fun Content(
 
             is OnboardingFlow.DeviceApproval, is OnboardingFlow.EpisodeChatSignIn -> exitOnboarding(OnboardingExitInfo.Simple)
 
-            // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+            // Sign-in in the intro flow → into the app (no upsell).
             is OnboardingFlow.InitialOnboarding -> exitOnboarding(OnboardingExitInfo.IntoApp)
 
             else -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
@@ -171,8 +171,8 @@ private fun onLoginToExistingAccount(
 }
 
 /** Where signing in to an EXISTING account leaves the onboarding. The intro flow
- *  goes into the app for step 7 (like the new-account and Not-now paths); the
- *  other direct flows keep their upsell or simple exits. Returns null for the
+ *  goes into the app (like the new-account path); the other direct flows
+ *  keep their upsell or simple exits. Returns null for the
  *  upgrade flows, which navigate to the upsell instead of exiting. */
 internal fun loginToExistingAccountExitInfo(flow: OnboardingFlow): OnboardingExitInfo? = when (flow) {
     is OnboardingFlow.AccountEncouragement,
@@ -180,7 +180,7 @@ internal fun loginToExistingAccountExitInfo(flow: OnboardingFlow): OnboardingExi
     is OnboardingFlow.EngageSdk,
     -> OnboardingExitInfo.ShowPlusPromotion
 
-    // Step 6 sign-in in the intro flow → step 7: into the app (no upsell).
+    // Sign-in in the intro flow → into the app (no upsell).
     is OnboardingFlow.InitialOnboarding -> OnboardingExitInfo.IntoApp
 
     is OnboardingFlow.ReferralLoginOrSignUp,

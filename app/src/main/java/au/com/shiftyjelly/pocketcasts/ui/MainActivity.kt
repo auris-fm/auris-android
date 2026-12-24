@@ -556,7 +556,11 @@ class MainActivity :
                 playbackManager.playbackStateFlow.collect { state ->
                     val playing = state.isPlaying
                     if (playing && !lastGuidedTryPlaybackPlaying) {
-                        val playerOnScreen = supportFragmentManager.fragments.any { it is PlayerContainerFragment }
+                        // The sheet shows over the OPEN player only. The
+                        // fragment list can't tell (PlayerContainerFragment is
+                        // declared statically, so it is "in" every screen);
+                        // the view model tracks the sheet's real open state.
+                        val playerOnScreen = viewModel.isPlayerOpen
                         val minuteRemaining = state.durationMs - state.positionMs >= 60_000
                         if (guidedTryInAppOffer.decideAtPlaybackStart(playerOnScreen, minuteRemaining) &&
                             guidedTryInAppOffer.spend()

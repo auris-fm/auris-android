@@ -476,12 +476,12 @@ interface Settings : RemoteConfigFetchSettings {
      *  downloaded from then on. */
     val voiceLanguageOverride: UserSetting<String>
 
-    /** The five-step setup flow's current step (a step name), or empty when the
+    /** The setup flow's current step (a step name), or empty when the
      *  flow has not started or is done. Persisted so leaving the app mid-flow
      *  resumes at the same step on the next launch. */
     val onboardingSetupStep: UserSetting<String>
 
-    /** Whether the five-step setup flow is finished (the player was reached). */
+    /** Whether the setup flow is finished (the player was reached). */
     val onboardingSetupDone: UserSetting<Boolean>
 
     /** Whether the setup opening already played once; it plays only once per install. */

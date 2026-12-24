@@ -112,7 +112,12 @@ class MainActivityViewModel
                 val playing = state.isPlaying
                 if (playing && !lastGuidedTryPlaybackPlaying) {
                     val minuteRemaining = state.durationMs - state.positionMs >= 60_000
-                    if (guidedTryInAppOffer.decideAtPlaybackStart(
+                    // A start can only show the sheet while the activity's
+                    // RESUMED collector is on [showGuidedTry]; without it —
+                    // the activity paused or stopped — this is one of the
+                    // starts that spends nothing (spec onboarding.md l96).
+                    if (_showGuidedTry.subscriptionCount.value > 0 &&
+                        guidedTryInAppOffer.decideAtPlaybackStart(
                             // The sheet shows over the OPEN player only. The
                             // fragment list can't tell (PlayerContainerFragment
                             // is declared statically, so it is "in" every

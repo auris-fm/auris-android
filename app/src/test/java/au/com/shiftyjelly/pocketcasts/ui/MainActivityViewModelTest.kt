@@ -149,6 +149,18 @@ class MainActivityViewModelTest {
     }
 
     @Test
+    fun `a playback start with nobody collecting launches nothing and spends nothing`() = runTest {
+        val flow = MutableStateFlow(PlaybackState())
+        buildViewModelWithPlaybackFlow(flow)
+        viewModel.isPlayerOpen = true
+        // No collector on showGuidedTry: the activity is not RESUMED, so the
+        // sheet cannot be shown and the start must spend nothing.
+        flow.value = playingStart()
+        advanceUntilIdle()
+        verify(guidedTryInAppOffer, never()).spend()
+    }
+
+    @Test
     fun `a playback start with the player open launches once and spends`() = runTest {
         whenever(guidedTryInAppOffer.decideAtPlaybackStart(any(), any())).thenAnswer { it.getArgument<Boolean>(0) }
         whenever(guidedTryInAppOffer.spend()).thenReturn(true)

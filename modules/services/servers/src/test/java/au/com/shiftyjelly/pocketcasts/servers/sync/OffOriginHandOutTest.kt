@@ -1,12 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.servers.sync
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
-import okhttp3.Cache
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import com.squareup.moshi.Moshi
+import java.util.concurrent.TimeUnit
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -18,7 +19,6 @@ import org.junit.Test
 import org.mockito.kotlin.mock
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
-import java.util.concurrent.TimeUnit
 
 /**
  * The account session's audience is the Auris origins: a Pocket Casts host is never handed the

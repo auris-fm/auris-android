@@ -137,12 +137,6 @@ class VoiceSharingAccountOperations(
     ): VoiceSharingMutationResult = setVoiceSharing(enrolled = true, acceptedDisclosureVersion = acceptedDisclosureVersion, applyUnderGuard = applyUnderGuard)
 
     /**
-     * [admittedAccount] is the account the user's tap was admitted for. The withdrawal is issued and
-     * applied ONLY while that account still owns the session — the identity is resolved once here at
-     * issue time and checked again at apply time, so an account switch after the tap can never send
-     * or persist a withdrawal for the replacement account.
-     */
-    /**
      * Turning sharing OFF is ONE desired-state `PUT /api/v1/account/voice-sharing` with
      * `{"enrolled": false}` (Voice Sharing, Account operations): the same request withdraws
      * membership and marks every recording of the account deleted server-side, in one

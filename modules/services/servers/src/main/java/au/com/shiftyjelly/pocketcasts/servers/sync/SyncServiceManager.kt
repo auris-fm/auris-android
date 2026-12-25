@@ -10,6 +10,11 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearResponse
@@ -23,11 +28,6 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.login.ExchangeSonosResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginGoogleRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginPocketCastsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.register.RegisterRequest
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform

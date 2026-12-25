@@ -6,9 +6,9 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
+import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
 import com.automattic.eventhorizon.EventHorizon
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.test.runTest

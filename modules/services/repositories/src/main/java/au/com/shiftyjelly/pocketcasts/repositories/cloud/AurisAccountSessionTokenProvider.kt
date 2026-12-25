@@ -81,12 +81,6 @@ class AurisAccountSessionTokenProvider @Inject constructor(
     override suspend fun currentToken(): String? = tokens.accessToken()?.takeIf { it.isNotBlank() }
 
     /**
-     * The token a `401` is judged against: the session's token as it is now.
-     *
-     * Suspending because the session has no in-process copy to peek at, and a copy would be the
-     * very staleness this fence detects.
-     */
-    /**
      * The token a `401` is judged against: the session's token as it is stored, read with no
      * network and no refresh. A stored copy cannot be the staleness this fence detects — it is
      * what the request actually carried — and it cannot throw a network error into a caller that

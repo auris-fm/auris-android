@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.accounts.Account
 import android.accounts.AccountManager
+import android.content.Context
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
@@ -12,7 +13,6 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
-import android.content.Context
 import com.automattic.eventhorizon.EventHorizon
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking

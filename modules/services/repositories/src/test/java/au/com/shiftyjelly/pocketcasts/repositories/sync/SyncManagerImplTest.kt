@@ -209,7 +209,7 @@ class SyncManagerImplTest {
         val response = retrofit2.Response.success<Unit>(null)
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.aurisDeleteAccount()).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
 
         assertEquals(true, syncManager.deleteAccount().success)
         assertEquals(UserAccountDeletedEvent, eventSink.pollEvent())
@@ -221,7 +221,7 @@ class SyncManagerImplTest {
         val response = retrofit2.Response.error<Unit>(403, "".toResponseBody(null))
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.aurisDeleteAccount()).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
 
         assertEquals(false, syncManager.deleteAccount().success)
         assertTrue(eventSink.isEmpty())

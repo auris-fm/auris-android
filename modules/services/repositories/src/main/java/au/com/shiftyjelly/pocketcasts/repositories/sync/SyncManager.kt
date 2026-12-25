@@ -89,7 +89,7 @@ interface SyncManager : NamedSettingsCaller {
         flow: OnboardingFlowType = OnboardingFlowType.Unknown,
     ): LoginResult
 
-/**
+    /**
      * Ask the account service to email a sign-in code to [email].
      *
      * Returns normally only when the request reached the service: a rate limit or a fault throws,
@@ -98,7 +98,6 @@ interface SyncManager : NamedSettingsCaller {
      * "accepted", not "delivered"; there is no failure result for an address, only for a request
      * that did not reach the service.
      */
-
     suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
 
     /**

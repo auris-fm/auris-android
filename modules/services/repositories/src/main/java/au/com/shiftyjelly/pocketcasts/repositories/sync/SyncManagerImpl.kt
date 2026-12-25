@@ -111,11 +111,10 @@ class SyncManagerImpl @Inject constructor(
         val removed = syncAccountManager.discardLegacySession()
         if (removed > 0) {
             // The observable was seeded during injection — before this ran — so it still says
-            // signed-in. The removed accounts were legacy Pocket Casts sessions, not the Auris
-            // session, but the account list they left made isLoggedIn() true; say signed-out and
-            // run the local sign-out cleanup so nothing keeps acting on the stale flag.
-            syncAccountManager.signOut()
-            isLoggedInObservable.accept(false)
+            // signed-in. The removed accounts were legacy Pocket Casts sessions; sign out only
+            // if no account remains, because an Auris account beside them stays live and
+            // signOut() would remove every account of the type.
+            isLoggedInObservable.accept(syncAccountManager.isLoggedIn())
         }
         return removed
     }
@@ -151,7 +150,7 @@ class SyncManagerImpl @Inject constructor(
         // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
         // must not surface as "HTTP 401".
         val outcome = getCacheTokenOrLogin { token ->
-            val response = syncServiceManager.aurisDeleteAccount()
+            val response = syncServiceManager.aurisDeleteAccount(token)
             if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
             response
         }

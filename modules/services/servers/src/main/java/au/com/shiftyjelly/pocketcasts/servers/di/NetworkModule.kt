@@ -270,7 +270,7 @@ class NetworkModule {
     @Singleton
     fun provideAurisAccountRetrofit(
         builder: Retrofit.Builder,
-        @NoCacheTokened httpClient: Lazy<OkHttpClient>,
+        @Cached httpClient: Lazy<OkHttpClient>,
     ): Retrofit {
         return builder
             .baseUrl(BuildConfig.AURIS_ACCOUNT_BASE_URL)

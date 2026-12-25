@@ -117,18 +117,6 @@ object InterceptorModule {
 
     private val basicAuthInterceptor = BasicAuthInterceptor().toClientInterceptor()
 
-    /**
-     * An Authorization header with no credential is a refused hand-out (the account session's
-     * audience is the Auris origins): it must not reach the wire as an empty header.
-     */
-    private val refusedBearerStripper = Interceptor { chain ->
-        val request = chain.request()
-        if (request.header("Authorization")?.isBlank() == true) {
-            chain.proceed(request.newBuilder().removeHeader("Authorization").build())
-        } else {
-            chain.proceed(request)
-        }
-    }.toClientInterceptor()
 
     private val httpStatusUrlLoggingInterceptor = HttpStatusUrlLoggingInterceptor().toClientInterceptor()
 
@@ -170,7 +158,6 @@ object InterceptorModule {
         @I18nInterceptor i18nInterceptor: Interceptor,
     ): List<OkHttpInterceptor> {
         return buildList {
-            add(refusedBearerStripper)
             add(httpStatusUrlLoggingInterceptor)
             add(cacheControlInterceptor.toClientInterceptor())
             add(internalUserAgentInterceptor.toClientInterceptor())
@@ -192,7 +179,6 @@ object InterceptorModule {
         @I18nInterceptor i18nInterceptor: Interceptor,
     ): List<OkHttpInterceptor> {
         return buildList {
-            add(refusedBearerStripper)
             add(httpStatusUrlLoggingInterceptor)
             add(internalUserAgentInterceptor.toClientInterceptor())
             add(i18nInterceptor.toClientInterceptor())
@@ -214,7 +200,6 @@ object InterceptorModule {
         @I18nInterceptor i18nInterceptor: Interceptor,
     ): List<OkHttpInterceptor> {
         return buildList {
-            add(refusedBearerStripper)
             add(httpStatusUrlLoggingInterceptor)
             add(internalUserAgentInterceptor.toClientInterceptor())
             add(i18nInterceptor.toClientInterceptor())

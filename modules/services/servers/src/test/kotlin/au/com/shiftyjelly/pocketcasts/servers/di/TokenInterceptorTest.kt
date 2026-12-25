@@ -155,6 +155,27 @@ class TokenInterceptorTest {
     }
 
     @Test
+    fun `a refresh that returns the refused token itself does not retry`() {
+        FeatureFlag.setEnabled(Feature.INTERCEPTOR_REFRESH_TOKEN_FALLBACK, true)
+        val refused = AccessToken("expired-access-token")
+        // The refresh "succeeded" but handed back the very token the server refused.
+        val tokenHandler = FakeTokenHandler(
+            TokenResult.Token(refused),
+            TokenResult.Token(refused),
+        )
+        val client = newClient(tokenHandler)
+        server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
+
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, response.code)
+        }
+
+        val firstRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals("Bearer expired-access-token", firstRequest.getHeader("Authorization"))
+        assertEquals("one request: re-sending the refused token cannot succeed", 1, server.requestCount)
+    }
+
+    @Test
     fun `fails the async call without crashing when the authenticator cannot be bound`() {
         val bindFailure = AuthenticatorException("bind failure")
         val tokenHandler = FakeTokenHandler(TokenResult.Failure(bindFailure))

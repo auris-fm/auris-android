@@ -8,12 +8,14 @@ import android.content.Context
 import com.automattic.eventhorizon.EventHorizon
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -43,7 +45,7 @@ class SyncManagerDiscardFlagTest {
         )
 
     @Test
-    fun `removing a legacy account says signed out`() = runBlocking {
+    fun `removing the last legacy account says signed out`() = runBlocking {
         val accounts = mock<SyncAccountManager> {
             on { isLoggedIn() }.thenReturn(true)
             on { discardLegacySession() }.thenReturn(1)
@@ -52,10 +54,28 @@ class SyncManagerDiscardFlagTest {
         val manager = syncManager(accounts)
         // The seeded flag says signed-in: that is the stale state the discard has to correct.
         assertTrue(manager.isLoggedInObservable.value ?: false)
+        // The legacy account was the only one: what remains is signed-out.
+        whenever(accounts.isLoggedIn()).thenReturn(false)
 
         manager.discardLegacySession()
 
-        assertFalse("the discard corrects the seeded flag", manager.isLoggedInObservable.value ?: true)
+        assertFalse("the discard reads what remains", manager.isLoggedInObservable.value ?: true)
+    }
+
+    @Test
+    fun `an auris account beside the legacy one stays and keeps the flag`() = runBlocking {
+        val accounts = mock<SyncAccountManager> {
+            on { isLoggedIn() }.thenReturn(true)
+            on { discardLegacySession() }.thenReturn(1)
+        }
+
+        val manager = syncManager(accounts)
+        manager.discardLegacySession()
+
+        // signOut() removes every account of the type, so the discard must not call it: the
+        // marked Auris account beside the removed legacy one is live and stays.
+        verify(accounts, never()).signOut()
+        assertTrue("the auris session keeps the app signed in", manager.isLoggedInObservable.value ?: false)
     }
 
     @Test
@@ -80,7 +100,7 @@ class SyncManagerDiscardFlagTest {
             whenever(accounts.getAccessToken()).thenReturn(AccessToken("access-1"))
             whenever(refresher.renew(org.mockito.kotlin.anyOrNull()))
                 .thenReturn(SessionRenewal.Renewed(AccessToken("access-1")))
-            whenever(service.aurisDeleteAccount())
+            whenever(service.aurisDeleteAccount(any()))
                 .thenReturn(retrofit2.Response.success(null))
         }
         val manager = syncManager(accounts, refresher = refresher, service = service)

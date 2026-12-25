@@ -63,19 +63,19 @@ class AurisDeleteAccountTest {
     @Test
     fun `deletion asks the Auris route and treats 204 as success`(): Unit = runBlocking {
         val service: SyncServiceManager = mock()
-        whenever(service.aurisDeleteAccount()).thenReturn(Response.success(null))
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.success(null))
 
         val result = managerWith(service).deleteAccount()
 
         assertEquals("a 204 is a completed deletion", true, result.success)
-        verify(service).aurisDeleteAccount()
+        verify(service).aurisDeleteAccount(any())
         verify(service, never()).deleteAccount(any())
     }
 
     @Test
     fun `a completed deletion signs the user out locally`(): Unit = runBlocking {
         val service: SyncServiceManager = mock()
-        whenever(service.aurisDeleteAccount()).thenReturn(Response.success(null))
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.success(null))
         val accountManager: SyncAccountManager = mock()
         runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
         val manager = managerWith(service, accountManager)
@@ -89,13 +89,13 @@ class AurisDeleteAccountTest {
 
         // And nothing retries: the next launch reads the account list, finds no account, and the
         // discard/refresh path never issues a deletion for a session that is already gone.
-        verify(service, times(1)).aurisDeleteAccount()
+        verify(service, times(1)).aurisDeleteAccount(any())
     }
 
     @Test
     fun `a refused deletion leaves the user signed in`(): Unit = runBlocking {
         val service: SyncServiceManager = mock()
-        whenever(service.aurisDeleteAccount()).thenReturn(Response.error(403, "".toResponseBody(null)))
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.error(403, "".toResponseBody(null)))
         val accountManager: SyncAccountManager = mock()
         runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
         val manager = managerWith(service, accountManager)
@@ -110,7 +110,7 @@ class AurisDeleteAccountTest {
     @Test
     fun `a refused deletion is reported as a failure`(): Unit = runBlocking {
         val service: SyncServiceManager = mock()
-        whenever(service.aurisDeleteAccount()).thenReturn(Response.error(403, "".toResponseBody(null)))
+        whenever(service.aurisDeleteAccount(any())).thenReturn(Response.error(403, "".toResponseBody(null)))
 
         val result = managerWith(service).deleteAccount()
 
@@ -122,7 +122,7 @@ class AurisDeleteAccountTest {
         val service: SyncServiceManager = mock()
         // The first attempt answers 401 so the expired token renews; the retry succeeds.
         runBlocking {
-            whenever(service.aurisDeleteAccount())
+            whenever(service.aurisDeleteAccount(any()))
                 .thenReturn(
                     Response.error(401, "".toResponseBody(null)),
                     Response.success(null),
@@ -143,7 +143,7 @@ class AurisDeleteAccountTest {
         val result = manager.deleteAccount()
 
         assertTrue("the renewed attempt is the outcome", result.success == true)
-        verify(service, times(2)).aurisDeleteAccount()
+        verify(service, times(2)).aurisDeleteAccount(any())
     }
 
 }

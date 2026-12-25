@@ -77,6 +77,10 @@ import retrofit2.Response
 /**
  * The only class outside of the server module that should use this class is the
  * repository module's SyncManager class. Consider using that instead of this class.
+ *
+ * Pocket Casts endpoints are sent without the account session credential: its audience is the
+ * Auris origins (docs/specs/accounts.md), and the Auris routes carry it as an explicit parameter
+ * or via the origin-gated interceptor.
  */
 @Singleton
 open class SyncServiceManager @Inject constructor(
@@ -455,10 +459,6 @@ open class SyncServiceManager @Inject constructor(
             version = Settings.SYNC_API_VERSION,
         )
     }
-
-    // Pocket Casts endpoints are sent without the account session credential (its audience is
-    // the Auris origins, docs/specs/accounts.md), and the Auris routes carry it as an explicit
-    // parameter or via the origin-gated interceptor.
 
     private fun addDeviceFields(fields: MutableMap<String, String>) {
         with(fields) {

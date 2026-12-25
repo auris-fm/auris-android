@@ -25,7 +25,7 @@ object SlotRepair {
         // to redo); a command with a condition on WHEN to act is a slot failure, with or
         // without an amount, because executing now ignores the condition; a hedge on a
         // single amount is that amount.
-        val resolved = resolveAlternatives(correctedNumericRequest(utterance))
+        val resolved = applyAmountRules(utterance)
         if (CONDITION_CLAUSE_REGEX.containsMatchIn(utterance)) return null
         val hedged = HEDGE_REGEX.replace(resolved, " ")
         // Core parity (extract_call): spoken quantities must pass their slot constraints at
@@ -507,7 +507,13 @@ object SlotRepair {
     private fun extractChapterIndex(utterance: String): Int? {
         for (chapter in CHAPTER_WORD_REGEX.findAll(utterance)) {
             val number = NUMBER_REGEX.matchAt(utterance, chapter.range.last + 1)
-            if (number != null) return parseNumberPhrase(number.value)?.toDouble()?.toInt()
+            if (number != null) {
+                val value = parseNumberPhrase(number.value)?.toDouble() ?: return null
+                // "chapter 3.5" names no chapter: a fractional index is a slot failure,
+                // never the floor of the number.
+                if (value != value.toInt().toDouble()) return null
+                return value.toInt()
+            }
             val rest = utterance.substring(chapter.range.last + 1)
             ORDINAL_REGEX.matchAt(rest, 0)?.let { return ORDINALS[it.value.lowercase()] }
         }
@@ -552,6 +558,133 @@ object SlotRepair {
     // Core _corrected_numeric_request: keep the command prefix and the last corrected
     // value. A bare numeric restatement ("skip ten, no, twenty seconds") re-attaches the
     // unit stated in the abandoned phrase; filler words do not change quantity ownership.
+    // One amount rule, applied to the PARSED amount spans (the amountCandidates path —
+    // word-bounded, decimal-aware, unit-attached), never to a second transcript regex.
+    // Span grouping mirrors how a listener reads the amount words:
+    // 1. Duration spans adjacent with only a unit word between them ("one minute thirty
+    //    seconds") are ONE compound amount — their values sum.
+    // 2. A self-correction names a rejected value; the amount that counts is the one AFTER
+    //    the marker, so every compound before the last marker-with-a-restatement drops.
+    // 3. Compounds joined by "or" are alternatives: the LAST stated amount wins; a unitless
+    //    winner borrows the unit stated earlier ("skip ten seconds or twenty" → 20 s).
+    // 4. Contrast phrasing ("rather than", "instead of") names REJECTED values, stripped
+    //    first so it never reads as a correction.
+    internal fun applyAmountRules(utterance: String): String {
+        val stripped = CONTRAST_REGEX.replace(utterance, " ")
+        val spans = amountSpans(stripped)
+        if (spans.isEmpty()) return stripped
+
+        // Compounds: consecutive duration spans separated by nothing but a unit word.
+        val compounds = mutableListOf<MutableList<AmountSpan>>(mutableListOf(spans.first()))
+        for (span in spans.drop(1)) {
+            val prev = compounds.last().last()
+            if (span.numberRange.first <= prev.valueRange.last) continue
+            val between = stripped.substring(prev.valueRange.last + 1, span.numberRange.first)
+            if (UNIT_ONLY_BETWEEN_REGEX.matches(between)) {
+                compounds.last().add(span)
+            } else {
+                compounds.add(mutableListOf(span))
+            }
+        }
+
+        // Alternatives: compounds whose gap is just "or" collapse to the last of the run.
+        val altRuns = mutableListOf<MutableList<Int>>(mutableListOf(0))
+        for (i in 1 until compounds.size) {
+            val prevEnd = compounds[i - 1].last().valueRange.last
+            if (compounds[i].first().numberRange.first <= prevEnd) continue
+            val between = stripped.substring(prevEnd + 1, compounds[i].first().numberRange.first)
+            if (OR_JOIN_REGEX.matches(between)) {
+                altRuns.last().add(i)
+            } else {
+                altRuns.add(mutableListOf(i))
+            }
+        }
+
+        // Correction: the kept amount is the first compound after the LAST correction
+        // marker that is followed by a restatement; every earlier compound drops.
+        var keepFrom = 0
+        var markerStart = -1
+        for (marker in CORRECTION_MARKER_REGEX.findAll(stripped).toList().reversed()) {
+            val restatement = compounds.firstOrNull { it.first().numberRange.first > marker.range.last }
+            if (restatement != null && restatement.first().numberRange.first - marker.range.last <= 30) {
+                keepFrom = restatement.first().numberRange.first
+                markerStart = marker.range.first
+                break
+            }
+        }
+
+        var result = stripped
+        val blanked = mutableListOf<AmountSpan>()
+        val rewritten = mutableListOf<Pair<IntRange, String>>()
+        for (run in altRuns) {
+            if (run.size < 2) continue // a lone amount is left exactly as spoken
+            val winnerIndex = run.last()
+            val winner = compounds[winnerIndex]
+            if (compounds[winnerIndex].first().numberRange.first < keepFrom) continue
+            var replacement = stripped.substring(winner.first().numberRange)
+            val winnerUnit = winner.last().unit
+                ?: run.take(winnerIndex).asReversed()
+                    .firstOrNull { compounds[it].last().unit != null }
+                    ?.let { compounds[it].last().unit }
+            if (winnerUnit != null) replacement = replacement.trimEnd() + " " + winnerUnit
+            rewritten.add((winner.first().numberRange.first..winner.last().valueRange.last) to replacement)
+            for (i in run) {
+                if (i != winnerIndex) blanked.addAll(compounds[i])
+            }
+        }
+        for (compound in compounds) {
+            if (compound.first().numberRange.first < keepFrom && !blanked.contains(compound.first())) {
+                blanked.addAll(compound)
+            }
+        }
+        // The correction phrase itself ("no", "actually, make that") names the rejection,
+        // not the amount: it goes with the abandoned value.
+        val correctionGap = if (markerStart in 0 until keepFrom) markerStart until keepFrom else null
+        // Apply high-to-low so ranges stay valid.
+        for ((range, text) in rewritten.sortedByDescending { it.first.first }) {
+            result = result.replaceRange(range.first, range.last + 1, text)
+        }
+        val blankRanges = blanked.map { it.numberRange.first..it.valueRange.last }.toMutableList()
+        correctionGap?.let { blankRanges.add(it.first..it.last - 1) }
+        for (span in blankRanges.sortedByDescending { it.first }) {
+            if (span.first < result.length) result = result.replaceRange(span.first, span.last + 1, " ")
+        }
+        return result
+    }
+
+    private fun IntRange.intersects(other: IntRange): Boolean =
+        first <= other.last && other.first <= last
+
+    private val CORRECTION_MARKER_REGEX = Regex(
+        """\b(?:no|rather|instead|actually|sorry|make\s+that|no\s+wait|I\s+mean)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b\s*)?(?:,\s*)?or\b\s*""")
+    private val UNIT_ONLY_BETWEEN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)?\s*""")
+
+    /** One parsed amount: the number words plus the duration unit attached right after them. */
+    private class AmountSpan(
+        val numberRange: IntRange,
+        val valueRange: IntRange,
+        val unit: String?,
+    )
+
+    private fun amountSpans(text: String): List<AmountSpan> {
+        val spans = iterNumbers(text).map { m ->
+            val unitMatch = UNIT_REGEX.matchAt(text, m.range.last + 1)
+            val unit = unitMatch?.groupValues[1]?.lowercase()
+            val valueEnd = unitMatch?.range?.last ?: m.range.last
+            AmountSpan(m.range, m.range.first..valueEnd, unit)
+        }
+        // A bare article before its unit is an amount of one ("a minute") — the same
+        // reading the duration pairs use; it joins alternatives like any other span.
+        val article = ARTICLE_UNIT_REGEX.findAll(text)
+            .filter { a -> spans.none { s -> a.range.intersects(s.numberRange) } }
+            .map { a -> AmountSpan(a.range, a.range, a.groupValues[1].lowercase()) }
+        return (spans + article).sortedBy { it.numberRange.first }
+    }
+
+
     private fun correctedNumericRequest(utterance: String): String {
         val stripped = CONTRAST_REGEX.replace(utterance, " ")
         for (marker in Regex("""\b(?:no|rather|instead)\b""", RegexOption.IGNORE_CASE)
@@ -756,6 +889,10 @@ object SlotRepair {
             60.0
         } else {
             secondsFromPairs(pairs)
+        } ?: run {
+            // A bare number on a seek is seconds (core rule): "skip ten" → +10, the last
+            // stated amount after the alternatives rule has collapsed the utterance.
+            amountCandidates(utterance).lastOrNull()?.let { parseNumberPhrase(it.value)?.toDouble() }
         } ?: return null
         return if (seekDirection(lower) == "backward") -seconds else seconds
     }

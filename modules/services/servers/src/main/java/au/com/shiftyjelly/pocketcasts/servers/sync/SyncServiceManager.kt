@@ -180,7 +180,8 @@ open class SyncServiceManager @Inject constructor(
      */
     suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
         val response = accountService.aurisEmailSignInBlocking(
-            AurisEmailSignInRequest(email = email, code = code))
+            AurisEmailSignInRequest(email = email, code = code),
+        )
         if (!response.isSuccessful) {
             throw HttpException(response)
         }

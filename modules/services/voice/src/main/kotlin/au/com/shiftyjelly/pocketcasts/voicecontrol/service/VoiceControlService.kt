@@ -1488,6 +1488,8 @@ class VoiceControlService : Service() {
                     }
 
                     is AcquisitionResult.Failed -> {
+                        // Every attempt end must clear the refusal marker (see Cancelled).
+                        startRefusedWhileAcquiring = false
                         val gateState = gate.state.value
                         // A failure while the gate is not Allowed was an abandonment, not a
                         // failed attempt: record nothing, the blocker clearing is the trigger.
@@ -1523,15 +1525,23 @@ class VoiceControlService : Service() {
                         )
                     }
 
-                    AcquisitionResult.Cancelled -> Unit
+                    AcquisitionResult.Cancelled -> {
+                        // Every attempt end must clear the refusal marker: otherwise a start
+                        // refused during THIS attempt nudges some later, unrelated one.
+                        startRefusedWhileAcquiring = false
+                    }
 
                     // A silent NotNeeded is what hid the route/availability divergence: the branch
                     // decided to acquire and acquisition answered "not needed" without a trace.
-                    AcquisitionResult.NotNeeded -> Timber.w(
-                        "[VoicePipeline] acquisition not needed for route=%s (availability=%s)",
-                        route,
-                        audioRouteMonitor.availability.value,
-                    )
+                    AcquisitionResult.NotNeeded -> {
+                        // Every attempt end must clear the refusal marker (see Cancelled).
+                        startRefusedWhileAcquiring = false
+                        Timber.w(
+                            "[VoicePipeline] acquisition not needed for route=%s (availability=%s)",
+                            route,
+                            audioRouteMonitor.availability.value,
+                        )
+                    }
                 }
             } finally {
                 val superseded = acquisitionJob !== null && acquisitionJob !== currentCoroutineContext()[Job]

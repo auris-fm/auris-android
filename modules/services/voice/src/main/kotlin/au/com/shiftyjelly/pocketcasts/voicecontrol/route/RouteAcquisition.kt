@@ -124,7 +124,15 @@ class RouteAcquisition(
      * True while an attempt is inside [performAcquisition] (waiting for selection, then opening
      * its stream). Routing the attempt acquired belongs to it until it ends: a release from
      * another owner while this is set cannot undo it (see [release]).
+     *
+     * Threads: written by the acquisition coroutine on the service's Main scope (its
+     * [acquire] entry and every terminal path); read by [release] both there and on the
+     * capture-start path, which [VoiceControlService] runs inside its `Dispatchers.IO` start
+     * job. Plain reads/writes of a boolean never tear, and the flag is only ever cleared by
+     * the attempt that set it, so `@Volatile` is enough to keep the IO reader from seeing a
+     * stale value.
      */
+    @Volatile
     private var attemptInFlight = false
 
     /** Device id reported by the stream this attempt opened, reused when capture already started it. */
@@ -160,12 +168,11 @@ class RouteAcquisition(
         return try {
             performAcquisition(candidate, gateAllows)
         } catch (e: CancellationException) {
-            // The attempt ended: its own release is unconditional (see [releaseOwned]).
-            attemptInFlight = false
+            // The attempt ended: its own release is unconditional (see [releaseOwned]);
+            // attemptInFlight is cleared in the finally below.
             releaseOwned()
             throw e
         } catch (e: Exception) {
-            attemptInFlight = false
             Timber.w(e, "[RouteAcquisition] route_acquisition_failed: %s", e.message)
             releaseOwned()
             AcquisitionResult.Failed(REASON_FAILED)
@@ -341,12 +348,14 @@ class RouteAcquisition(
      * would delete the engine's live capture. Idempotent.
      */
     fun release() {
-        if (attemptInFlight && !openedStream) {
+        if (attemptInFlight) {
             // ROUTING AN IN-FLIGHT ATTEMPT ACQUIRED IS THE ATTEMPT'S TO UNDO. A capture start
             // refused before any capture existed (confirmCaptureStream's failed open, and the
             // owner's releaseRouting after the refusal) releases "the routing of a start";
-            // while an attempt is still waiting for selection nobody else owns that routing.
-            // Stopping SCO there flips availability back to BluetoothA2dpOnly -- the surface
+            // while an attempt is still running nobody else owns its routing or its stream --
+            // including the window after the attempt opened its stream but before it handed
+            // it off: the attempt releases both on every terminal path. Stopping SCO there
+            // flips availability back to BluetoothA2dpOnly -- the surface
             // the attempt started against -- and leaves the attempt polling a link that was
             // just switched off, with its still-set in-flight flag swallowing the very
             // re-trigger that flip produces. The attempt ends and releases its own routing

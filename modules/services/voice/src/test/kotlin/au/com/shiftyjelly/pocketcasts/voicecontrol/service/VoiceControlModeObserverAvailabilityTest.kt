@@ -1410,6 +1410,33 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * The stop path must still release what the cancelled attempt owns: `stopEngine` cancels
+     * the acquisition job and the owner releases, both swallowed by the in-flight guard -- the
+     * routing drops only when the cancelled coroutine reaches its own terminal path. Proves
+     * the guard cannot turn a stop mid-acquisition into a leak: after the stop settles, the
+     * SCO link is down and the attempt's routing is gone.
+     */
+    @Test
+    fun `stopping mid-acquisition still releases the routing the cancelled attempt owns`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
+        harness.awaitObserverInstalled()
+        settleUntil("acquisition started", probe = { harness.wedgeState() }) {
+            harness.scoPlatform.scoStarts >= 1
+        }
+        assertEquals("the in-flight attempt holds the link", 0, harness.scoPlatform.scoStops)
+        // Stop while the attempt is still waiting for selection: cancellation is cooperative,
+        // so the release happens on the attempt's own terminal path, after it resumes.
+        harness.stop()
+        settleUntil("the cancelled attempt released its routing", probe = { harness.wedgeState() }) {
+            harness.scoPlatform.scoStops >= 1
+        }
+    }
+
     private fun Harness.wedgeState(): String {
         val b = getField(service, "captureRestartBudget")!!
         val avail = b.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }.get(b)

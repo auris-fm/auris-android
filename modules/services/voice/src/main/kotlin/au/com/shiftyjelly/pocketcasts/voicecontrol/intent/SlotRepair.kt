@@ -1298,6 +1298,14 @@ object SlotRepair {
             when {
                 key == "query" && quotes.isNotEmpty() -> out[key] = quotes.last()
                 key in setOf("episode", "podcast") && quotes.isNotEmpty() -> out[key] = quotes[0]
+                // Bookmark rename states its two quoted spans in order: "rename 'Intro' to
+                // 'Key point'" → ref Intro, title Key point.
+                key in setOf("ref", "title") && tool == "bookmark" && quotes.isNotEmpty() -> {
+                    when {
+                        key == "ref" -> out[key] = quotes[0]
+                        quotes.size >= 2 -> out[key] = quotes[1]
+                    }
+                }
                 key == "episode" && tool == "queue" && out[key] == null -> {
                     // The queue's title fill is narrow and start-anchored: the words between
                     // the leading verb and the placement clause are the episode name, unless

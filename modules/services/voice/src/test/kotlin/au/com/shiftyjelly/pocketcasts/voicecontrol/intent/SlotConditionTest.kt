@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -162,5 +163,17 @@ class SlotConditionTest {
         assertEquals(15.0, (plain!!.params["delta_seconds"] as Number).toDouble(), 0.0)
         val minutes = extract("playback", "seek_relative", "rewind two minutes")
         assertEquals(-120.0, (minutes!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+    }
+
+    // Bookmark: add takes no title and runs with empty params; rename needs both quoted spans.
+    @Test
+    fun bookmarkAddRunsEmptyAndRenameNeedsTitle() {
+        val add = extract("bookmark", "add", "bookmark this")
+        assertNotNull(add)
+        assertTrue(add!!.params.isEmpty())
+        assertNull(extract("bookmark", "rename", "rename 'Intro'"))
+        val rename = extract("bookmark", "rename", "rename 'Intro' to 'Key point'")
+        assertEquals("Intro", rename!!.params["ref"])
+        assertEquals("Key point", rename.params["title"])
     }
 }

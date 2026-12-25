@@ -27,6 +27,15 @@ object SlotRepair {
         // single amount is that amount.
         val resolved = applyAmountRules(utterance)
         if (isCondition(utterance, tool, action)) return null
+        // A fractional chapter index ("open chapter 3.5") names no chapter: slot failure even
+        // when the model produced an empty call.
+        if ("index" in allowedParams(tool, action)) {
+            for (chapter in CHAPTER_WORD_REGEX.findAll(utterance)) {
+                val rest = utterance.substring(chapter.range.last + 1)
+                val frac = Regex("""^\s*(\d+\.\d+)""").find(rest)?.groupValues?.get(1)?.toDoubleOrNull()
+                if (frac != null && frac != frac.toInt().toDouble()) return null
+            }
+        }
         val hedged = HEDGE_REGEX.replace(resolved, " ")
         // Core parity (extract_call): spoken quantities must pass their slot constraints at
         // the boundary — a fractional minute or an out-of-bound value is a slot FAILURE,
@@ -239,6 +248,15 @@ object SlotRepair {
         utterance: String,
     ): Map<String, Any?>? {
         val allowed = allowedParams(tool, action)
+        // "open chapter 3.5" names no chapter: a fractional chapter index is a slot failure
+        // even when the model produced an empty call.
+        if ("index" in allowed && "chapter" in allowed) {
+            for (chapter in CHAPTER_WORD_REGEX.findAll(utterance)) {
+                val number = NUMBER_REGEX.matchAt(utterance, chapter.range.last + 1) ?: continue
+                val value = parseNumberPhrase(number.value)?.toDouble()
+                if (value != null && value != value.toInt().toDouble()) return null
+            }
+        }
         val extracted = extractNumericSlots(tool, action, utterance)
         // A stated amount must be in range and integral for volume, or the whole repair
         // refuses — a produced value does not rescue it, and repair may not discard a
@@ -496,12 +514,55 @@ object SlotRepair {
         return null
     }
 
+    // An absolute position stated as a count of minutes ("go to minute ten", "go to minute
+    // ten thirty", "go to minute 1.5"): minutes and an optional sub-unit of seconds.
+    private val NUM_FOR_POSITIONS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|forty\\s+five|fifty|sixty|ninety|\\d+(?:\\.\\d+)?)"
+    private val MINUTE_N_REGEX = Regex(
+        """\bminutes?\s+($NUM_FOR_POSITIONS)(?:\s+($NUM_FOR_POSITIONS))?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun minuteNPosition(utterance: String): Double? {
+        val m = MINUTE_N_REGEX.find(utterance) ?: return null
+        val minutes = parseNumberPhrase(m.groupValues[1])?.toDouble() ?: return null
+        val sub = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { parseNumberPhrase(it)?.toDouble() } ?: 0.0
+        // A minute-N count is only an absolute position when a preposition introduces it
+        // ("go to minute ten"); "the ten minute thirty mark" is handled by the unit reading
+        // below and would otherwise be counted twice.
+        val before = utterance.substring(0, m.range.first).trimEnd().lowercase()
+        if (!Regex("""\b(?:to|at|for|on|by)$""").containsMatchIn(before)) return null
+        return minutes * 60.0 + sub
+    }
+
     private fun extractPositionSeconds(utterance: String): Double? {
         val lower = utterance.lowercase()
         if (RESTART_REGEX.containsMatchIn(lower)) return 0.0
+        minuteNPosition(utterance)?.let { seconds ->
+            return if (FROM_END_REGEX.containsMatchIn(lower)) -seconds else seconds
+        }
         val seconds = secondsFromPairs(durationPairs(utterance)) ?: return null
-        if (FROM_END_REGEX.containsMatchIn(lower)) return -seconds
-        return seconds
+        // A bare number after a unit word is the next smaller unit: ("the ten minute thirty
+        // mark" → 10 m 30 s = 630), the same reading the compound durations get. Only a
+        // number that is not itself a duration pair (no unit after it) counts.
+        val lastUnit = UNIT_REGEX.findAll(lower).lastOrNull()
+        var total = seconds
+        if (lastUnit != null) {
+            val after = lower.substring(minOf(lastUnit.range.last + 1, lower.length))
+            BARE_NUMBER_ONLY_REGEX.find(after)?.let { m ->
+                val extra = parseNumberPhrase(m.groupValues[1])?.toDouble() ?: 0.0
+                // UNIT_REGEX includes the leading whitespace in the match; the unit word
+                // is the last token of it.
+                val unitWord = lastUnit.value.trim().substringAfterLast(" ").lowercase()
+                // "the ten minute thirty mark": after "minute" the bare number is seconds.
+                total += when (unitWord) {
+                    "hour", "hours", "hr", "hrs" -> extra * 60.0
+                    "min", "mins", "minute", "minutes" -> extra
+                    else -> 0.0
+                }
+            }
+        }
+        if (FROM_END_REGEX.containsMatchIn(lower)) return -total
+        return total
     }
 
     private fun extractChapterIndex(utterance: String): Int? {
@@ -524,6 +585,11 @@ object SlotRepair {
     private val ATTACHED_X_REGEX = Regex("""(\d+(?:\.\d+)?)\s*x\b""")
     private val MAX_SPEED_REGEX = Regex("""\b(maximum|max(?:imum)? speed)\b""")
     private val NORMAL_SPEED_REGEX = Regex("""\bnormal speed\b""")
+    private val BARE_NUMBER_ONLY_REGEX = Regex(
+        """^\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|forty\s+five|fifty|sixty|ninety|\d+)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)(?!\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val RESTART_REGEX = Regex("""\b(restart|beginning|start of)\b""")
     private val FROM_END_REGEX = Regex("""\b((before|from)\s+(the\s+)?(end|last)|from the end)\b""")
     private val CHAPTER_WORD_REGEX = Regex("""\bchapter\s+""", RegexOption.IGNORE_CASE)
@@ -755,6 +821,7 @@ object SlotRepair {
         RegexOption.IGNORE_CASE,
     )
     private val WHEN_TRIGGER_REGEX = Regex("""\bwhen\b""", RegexOption.IGNORE_CASE)
+    private val ONCE_TRIGGER_REGEX = Regex("""\bonce\b(?!\s*(?:more|again|twice))""", RegexOption.IGNORE_CASE)
     private val DELAY_REGEX = Regex(
         """\b(?:in|after)\s+(?:(?:a\s+)?(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty\s+five|fifty|sixty|ninety|couple\s+of|couple|half\s+an?|an?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)?|a\s+bit|a\s+while)\b""",
         RegexOption.IGNORE_CASE,
@@ -769,6 +836,10 @@ object SlotRepair {
 
     private fun isCondition(utterance: String, tool: String, action: String): Boolean {
         if (tool == "queries" || tool == "cloud_route") return false
+        // A read-only empty-call action has nothing a timing could spoil: "what comes after
+        // this chapter" (playback query_next) answers with an empty call, not a refusal.
+        // A slotless pause with a stated delay still defers.
+        if (tool == "playback" && action.startsWith("query_")) return false
         val text = POLITENESS_REGEX.replace(utterance, " ")
         if (DELAY_IS_SLOT.contains(tool to action)) {
             // The delay is the value; only a "when"/"after this" trigger defers.
@@ -781,9 +852,15 @@ object SlotRepair {
             return WHEN_TRIGGER_REGEX.containsMatchIn(text) || DELAY_REGEX.containsMatchIn(text)
         }
         if (WHEN_TRIGGER_REGEX.containsMatchIn(text) && !SEEK_TARGET_REGEX.containsMatchIn(text)) return true
+        if (ONCE_TRIGGER_REGEX.containsMatchIn(text)) return true
         if (AFTER_THIS_REGEX.containsMatchIn(text)) return true
         return DELAY_REGEX.containsMatchIn(text)
     }
+
+    private val FRACTION_AMOUNT_REGEX = Regex(
+        """\b(one|two|three|a|an|\d+)?\s*(halves|half|quarters|quarter|thirds|third)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     // "ten or so seconds" / "about ten seconds": a hedge keeps the amount.
     private val HEDGE_REGEX = Regex(
@@ -848,6 +925,26 @@ object SlotRepair {
                     ADJACENT_AMOUNT_REGEX.find(lower)?.let { m ->
                         parsed = m.groupValues.filter { g -> g.isNotEmpty() && g.toDoubleOrNull() != null }
                             .firstOrNull()?.toDouble()
+                    }
+                }
+                if (parsed == null) {
+                    // After the correction rule has collapsed the utterance, the surviving
+                    // amount is the one that counts — even when the direction word is no
+                    // longer adjacent to it ("volume up five, no, ten" → 10).
+                    amountCandidates(utterance).lastOrNull()?.let { parsed = parseNumberPhrase(it.value)?.toDouble() }
+                }
+                if (parsed == null) {
+                    // A stated fraction is an amount ("speed up a quarter" → 0.25,
+                    // "speed up three quarters" → 0.75).
+                    FRACTION_AMOUNT_REGEX.find(lower)?.let { m ->
+                        val numerator = m.groupValues[1].takeIf { it.isNotEmpty() }
+                            ?.let { parseNumberPhrase(it)?.toDouble() } ?: 1.0
+                        val unitValue = when (m.groupValues[2].lowercase()) {
+                            "half", "halves" -> 0.5
+                            "quarter", "quarters" -> 0.25
+                            else -> 1.0 / 3.0
+                        }
+                        parsed = numerator * unitValue
                     }
                 }
                 parsed ?: return null
@@ -1155,6 +1252,11 @@ object SlotRepair {
         "ninety" to 90,
     )
 
+    private val QUEUE_TITLE_REGEX = Regex(
+        """^(?:play|add|move|queue)\s+([A-Za-z0-9'’ &.-]+?)\s+(?:to\s+the\s+queue\s+)?(?:after\s+(?:this|the)\s+(?:one|current\s+one|episode)|to\s+the\s+queue|before\s+this)\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun repairStringParams(
         tool: String,
         action: String,
@@ -1179,6 +1281,16 @@ object SlotRepair {
             when {
                 key == "query" && quotes.isNotEmpty() -> out[key] = quotes.last()
                 key in setOf("episode", "podcast") && quotes.isNotEmpty() -> out[key] = quotes[0]
+                key == "episode" && tool == "queue" && out[key] == null -> {
+                    // The queue's title fill is narrow and start-anchored: the words between
+                    // the leading verb and the placement clause are the episode name, unless
+                    // they are a pronoun — "play \"The Daily\" after this one" fills, while
+                    // "play this after this one" and "can you play ..." do not.
+                    QUEUE_TITLE_REGEX.matchAt(utterance, 0)?.let { m ->
+                        val title = m.groupValues[1].trim()
+                        if (!title.lowercase().matches(Regex("""(this|it|that|them|one)"""))) out[key] = title
+                    }
+                }
             }
         }
         return out

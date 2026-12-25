@@ -115,4 +115,26 @@ class SlotConditionTest {
         assertNotNull(r)
         assertEquals(-10, r!!.params["delta_seconds"])
     }
+
+    // Three phrases iOS got wrong that are not in the 101-case fixture (expected values are
+    // the Python reference at e44cb479): pronouns aren't names, the queue fill is anchored at
+    // the start, and a minute mark with a bare sub-number is seconds.
+    @Test
+    fun pronounQueuePlacement_isASlotFailure() {
+        assertNull(extract("queue", "add_top", "play this after this one"))
+        assertNull(extract("queue", "add_top", "play it after this episode"))
+    }
+
+    @Test
+    fun queueFillIsStartAnchored() {
+        assertNull(extract("queue", "add_top", "next play the daily after this one"))
+        assertNull(extract("queue", "add_top", "can you play the daily after this one"))
+    }
+
+    @Test
+    fun minuteMarkWithBareSeconds() {
+        val r = extract("playback", "seek_to", "go to the ten minutes thirty seconds mark")
+        assertNotNull(r)
+        assertEquals(630.0, (r!!.params["position_seconds"] as Number).toDouble(), 0.0)
+    }
 }

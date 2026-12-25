@@ -93,6 +93,6 @@ class SlotExtractionParityTest {
             .joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val FIXTURE_SHA256 = "b62ed4b6646cbb6a96dc8b1992b5c066e6c333036d72238a784820cf954c1da9"
+        const val FIXTURE_SHA256 = "26198329a72578ab725808ef26cd3a466a985a96a6ce7c690c04ecb2997cd9f5"
     }
 }

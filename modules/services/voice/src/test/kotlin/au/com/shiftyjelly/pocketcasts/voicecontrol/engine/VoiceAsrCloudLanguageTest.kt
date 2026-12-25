@@ -145,7 +145,7 @@ class VoiceAsrCloudLanguageTest {
 
     @Test
     fun `recognizer owned request identity survives the engine handoff`() = runTest {
-        val chosen = VoiceIntent.CloudRoute("runtime request", VoiceIntent.CloudTier.Premium, logicalRequestId = "dialog-owned-request")
+        val chosen = VoiceIntent.CloudRoute("runtime request", logicalRequestId = "dialog-owned-request")
         val fixture = startPipeline("A question.", "en", "A question.", chosen)
         try {
             kotlinx.coroutines.withTimeout(5_000L) { fixture.completed.await() }
@@ -171,7 +171,7 @@ class VoiceAsrCloudLanguageTest {
                 ToolCall(
                     "cloud_route",
                     "route",
-                    mapOf("request" to "Model-authored English paraphrase", "tier" to "premium"),
+                    mapOf("request" to "Model-authored English paraphrase"),
                 ),
             )
         }

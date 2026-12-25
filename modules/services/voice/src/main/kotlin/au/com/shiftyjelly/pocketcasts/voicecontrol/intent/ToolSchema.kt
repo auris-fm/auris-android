@@ -243,8 +243,7 @@ object ToolSchema {
             "description": "Route cross-podcast, cross-episode, web-backed, or cloud-enhanced assistant requests to the cloud assistant. Use when the request is broader than current episode local playback, metadata, queue, chapter, bookmark, or transcript tools. Preserve the full user request; do not locally decompose it into local actions.",
             "parameters": {
               "action": {"type": "string", "enum": ["route"]},
-              "request": {"type": "string", "description": "The complete user utterance or resolved multi-turn request to send to cloud."},
-              "tier": {"type": "string", "enum": ["free", "premium", "unknown"], "description": "Lowest cloud tier that appears to cover the request. Use unknown when tier cannot be determined locally."}
+              "request": {"type": "string", "description": "The complete user utterance or resolved multi-turn request to send to cloud."}
             }
           },
           {

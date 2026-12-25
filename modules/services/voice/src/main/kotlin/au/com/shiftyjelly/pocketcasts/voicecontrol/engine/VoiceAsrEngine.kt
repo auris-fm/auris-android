@@ -1994,7 +1994,6 @@ class VoiceAsrEngine @Inject constructor(
                     VoiceIntent.CloudRoute(
                         request = input.sourceTranscript ?: input.routerTranscript,
                         sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                        tier = VoiceIntent.CloudTier.Unknown,
                         // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
                         // issued under -- the same value the chosen-route path uses.
                         windowGeneration = windowAtRequest,

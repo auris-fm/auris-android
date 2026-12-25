@@ -200,7 +200,6 @@ class LfmIntentRouter internal constructor(
                         base.success(
                             intent = VoiceIntent.CloudRoute(
                                 request = input.sourceTranscript ?: input.routerTranscript,
-                                tier = VoiceIntent.CloudTier.Unknown,
                                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
                             ),
                             classifierLabel = label,
@@ -220,7 +219,6 @@ class LfmIntentRouter internal constructor(
                         base.success(
                             intent = VoiceIntent.CloudRoute(
                                 request = input.sourceTranscript ?: input.routerTranscript,
-                                tier = VoiceIntent.CloudTier.Unknown,
                                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
                             ),
                             classifierLabel = label,

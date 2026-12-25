@@ -170,11 +170,11 @@ class ToolCallMapperTest {
             ToolCall(
                 "cloud_route",
                 "route",
-                mapOf("request" to "summarize this episode", "tier" to "premium"),
+                mapOf("request" to "summarize this episode"),
             ),
         )
         assertEquals(
-            VoiceIntent.CloudRoute("summarize this episode", VoiceIntent.CloudTier.Premium),
+            VoiceIntent.CloudRoute("summarize this episode"),
             result,
         )
     }

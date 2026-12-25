@@ -270,11 +270,6 @@ class ToolCallMapper @Inject constructor() {
     private fun mapCloudRoute(action: String, call: ToolCall): VoiceIntent.CloudRoute? {
         if (action != "route") return null
         val request = call.stringParam("request") ?: return null
-        val tier = when (call.stringParam("tier")?.lowercase()) {
-            "free" -> VoiceIntent.CloudTier.Free
-            "premium" -> VoiceIntent.CloudTier.Premium
-            else -> VoiceIntent.CloudTier.Unknown
-        }
-        return VoiceIntent.CloudRoute(request, tier)
+        return VoiceIntent.CloudRoute(request)
     }
 }

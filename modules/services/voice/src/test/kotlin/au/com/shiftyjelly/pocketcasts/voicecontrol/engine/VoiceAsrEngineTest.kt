@@ -1030,7 +1030,6 @@ class VoiceAsrEngineTest {
             listOf(
                 VoiceIntent.CloudRoute(
                     request = "what did the guests say about sleep and memory",
-                    tier = VoiceIntent.CloudTier.Unknown,
                     // Issued under the open window the helper opened, so handling
                     // it cannot re-arm that window's allowance or reopen a later
                     // one; and marked as the fallback, which must not restore it.
@@ -2464,7 +2463,6 @@ class VoiceAsrEngineTest {
                 return VoiceRecognizeResult(
                     intent = VoiceIntent.CloudRoute(
                         request = "What is the weather?",
-                        tier = VoiceIntent.CloudTier.Unknown,
                         windowGeneration = null,
                         origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                         logicalRequestId = null, // dialog-completed: no identity
@@ -2790,7 +2788,6 @@ class VoiceAsrEngineTest {
             return VoiceRecognizeResult(
                 intent = VoiceIntent.CloudRoute(
                     request = input.routerTranscript,
-                    tier = VoiceIntent.CloudTier.Unknown,
                     windowGeneration = null, // will be overwritten by engine's stamp
                     origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                     logicalRequestId = logicalRequestId,

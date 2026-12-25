@@ -119,7 +119,6 @@ object SlotRepair {
         "request",
         "value",
         "timeframe",
-        "tier",
         "sort_order",
         "mode",
         "slot",
@@ -1017,7 +1016,7 @@ object SlotRepair {
     // A number that counts things — before or after it — states no seek amount: "rewind two
     // chapters" and "skip ahead two episodes" are direction-only seeks, not ±2 seconds.
     private val COUNTING_NOUN_AFTER_REGEX =
-        Regex("""^\s*(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|x|speed)\b""")
+        Regex("""^[\s-]*(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|x|speed)\b""")
 
     private fun isCountedNounAfter(utterance: String, start: Int): Boolean =
         start <= utterance.length && COUNTING_NOUN_AFTER_REGEX.containsMatchIn(utterance.substring(start))

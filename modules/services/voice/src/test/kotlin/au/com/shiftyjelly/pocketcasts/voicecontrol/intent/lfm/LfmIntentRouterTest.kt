@@ -454,7 +454,6 @@ class LfmIntentRouterTest {
         assertTrue("expected a CloudRoute defer, got $intent", intent is VoiceIntent.CloudRoute)
         intent as VoiceIntent.CloudRoute
         assertEquals("what show is this", intent.request)
-        assertEquals(VoiceIntent.CloudTier.Unknown, intent.tier)
         assertEquals(VoiceIntent.CloudRouteOrigin.RoutingFailure, intent.origin)
     }
 

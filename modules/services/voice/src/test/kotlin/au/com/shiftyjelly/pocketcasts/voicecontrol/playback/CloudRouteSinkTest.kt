@@ -5857,7 +5857,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 // NON-ENGLISH ASR: the detected utterance language rides the intent
@@ -6104,7 +6103,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6214,7 +6212,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6423,7 +6420,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6511,7 +6507,7 @@ class CloudRouteSinkTest {
         var threwOther: String? = null
         try {
             service.renderWithFailureHandling(
-                VoiceIntent.CloudRoute(request = "q", tier = VoiceIntent.CloudTier.Premium, logicalRequestId = testWireId),
+                VoiceIntent.CloudRoute(request = "q", logicalRequestId = testWireId),
             )
         } catch (expected: kotlinx.coroutines.CancellationException) {
             releasedThenRethrown = !graceSignal.hasOutputHold(testWireId)

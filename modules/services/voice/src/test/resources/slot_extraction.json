@@ -1272,5 +1272,37 @@
     "action": "remove_by_podcast",
     "utterance": "remove the podcast from the queue",
     "params": null
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go back to the 5-second mark",
+    "params": {
+      "position_seconds": 5
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to the 1-hour 10-minute mark",
+    "params": {
+      "position_seconds": 4200
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip the two-part intro",
+    "params": {}
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip the 3-episode recap",
+    "params": {}
   }
 ]

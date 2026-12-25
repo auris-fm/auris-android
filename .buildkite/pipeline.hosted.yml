@@ -33,10 +33,11 @@
 #
 #   auris-android-sdk:0ee6b9bd58e7   # sha256(docker/android-sdk.Dockerfile)[0:12]
 #
-# and each host builds exactly that tag before a job runs:
-#
-#   TAG="auris-android-sdk:$(sha256sum docker/android-sdk.Dockerfile | cut -c1-12)"   # macOS: shasum -a 256
-#   DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f docker/android-sdk.Dockerfile -t "$TAG" .
+# and each host builds exactly that tag before a job's container starts, via the repo
+# hook `.buildkite/hooks/pre-command` calling `.buildkite/commands/build-sdk-image.sh`
+# (a repo-level build step cannot guarantee host affinity once two hosts share a queue,
+# so the build lives in a hook that runs on whichever host took the job; it skips when
+# the tag already exists there).
 #
 # Edit the Dockerfile and the tag changes with it: `merge-queue-routing.test.sh` recomputes
 # the tag and fails the control when this file's `image:` does not match the Dockerfile, so
@@ -61,18 +62,8 @@ agents:
   queue: linux-la
 
 steps:
-  - label: "build the sdk image"
-    key: build-sdk-image
-    # The image tag is never pushed and must exist in THIS host's daemon before any
-    # containerised step runs (859: every job exit 125 on a missing tag). Runs on the host,
-    # so it is the one step without the docker plugin -- the routing control exempts exactly
-    # this key. Every other step depends on it.
-    timeout_in_minutes: 60
-    command: ".buildkite/commands/build-sdk-image.sh"
-
   - label: "voice:testDebugUnitTest"
     key: voice-tests
-    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # Sized against the cold-cache time, not the warm one: BK 475's warm run was 2m, and a cold
@@ -106,6 +97,8 @@ steps:
             - "KOTLIN_DAEMON_JVMARGS"
             - "EXTRA_GRADLE_PROPS"
             - "GRADLE_MAX_WORKERS"
+            - "HOSTED_COMPILE_TEST_SPLIT"
+            - "GRADLE_TEST_MAX_WORKERS"
           volumes:
             - "/home/buildkite/.gradle-cache:/gradle-home"
             - "/home/buildkite/.m2-cache:/m2"
@@ -116,17 +109,20 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
-    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
+    # The label is a required merge-queue status, so this step ALSO compiles every module's
+    # release-variant Kotlin (hosted-release-compiles.sh; see that script for why, its
+    # limits, and the app-module exclusion). A NEW label would need the GitHub ruleset to
+    # list it before it blocked anything, so the release compile rides this
+    # already-required step instead.
     timeout_in_minutes: 45
-    command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
+    command: ".buildkite/commands/hosted-variant-compiles.sh"
     plugins: *la_ci_docker
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
-    depends_on: build-sdk-image
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
     # file in any module sat on main with the pipeline green as long as no dedicated step
@@ -143,11 +139,9 @@ steps:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"
       - "all-module-test-output.log"
-      - "build-jvm-witness.txt"
 
   - label: "lint errors (app + dependencies)"
     key: lint
-    depends_on: build-sdk-image
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
     # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
@@ -159,7 +153,6 @@ steps:
 
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
-    depends_on: build-sdk-image
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.

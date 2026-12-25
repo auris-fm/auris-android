@@ -7,7 +7,9 @@ set -euo pipefail
 # The step runs on the HOST as the agent user (no docker plugin: a step cannot run inside the
 # image it builds). It is the one step without the docker plugin; the routing control exempts
 # exactly this key.
-export DOCKER_HOST="${DOCKER_HOST:-unix:///Users/bklinuxla/.colima/default/docker.sock}"
+# DOCKER_HOST must come from the host's agent environment hook (it names the docker daemon
+# this host's jobs run against). No default: guessing a socket would point one host's build
+# at another host's daemon.
 # The tag is derived, not hard-coded: the same sha256 the pipeline header and the routing
 # control compute. A Dockerfile edit changes the tag and this step builds THAT tag.
 TAG="auris-android-sdk:$(shasum -a 256 docker/android-sdk.Dockerfile | cut -c1-12)"

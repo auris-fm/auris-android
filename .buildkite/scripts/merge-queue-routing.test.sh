@@ -45,14 +45,11 @@ abort "top-level queue is #{q.inspect}, expected linux-la" unless q == "linux-la
 
 # 3. Every step reaches it in the same container. Compared by value, so an anchor that drifted on
 #    one step, or a step with no plugin at all, both show up.
-# The build-sdk-image step runs on the host (a step cannot run inside the image it
-# builds) and is exempt here; every other step must be containerised.
-containerised = steps.reject { |s| s["key"] == "build-sdk-image" }
-blocks = containerised.map { |s| (s["plugins"] || []).select { |p| p.is_a?(Hash) && p.keys.any? { |k| k.start_with?("docker#") } } }
-missing = containerised.each_with_index.reject { |_, i| blocks[i].size == 1 }.map { |s, _| s["label"] }
+blocks = steps.map { |s| (s["plugins"] || []).select { |p| p.is_a?(Hash) && p.keys.any? { |k| k.start_with?("docker#") } } }
+missing = steps.each_with_index.reject { |_, i| blocks[i].size == 1 }.map { |s, _| s["label"] }
 abort "steps without exactly one docker plugin: #{missing.join(', ')}" unless missing.empty?
 first = blocks.first
-drifted = containerised.each_with_index.reject { |_, i| blocks[i] == first }.map { |s, _| s["label"] }
+drifted = steps.each_with_index.reject { |_, i| blocks[i] == first }.map { |s, _| s["label"] }
 abort "steps with a different plugin block: #{drifted.join(', ')}" unless drifted.empty?
 # The image is named by a tag DERIVED from its inputs — the first 12 hex of the sha256 of
 # docker/android-sdk.Dockerfile, whose FROM is pinned by digest — so the same commit names the

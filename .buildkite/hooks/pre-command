@@ -1,0 +1,13 @@
+#!/bin/bash
+# Host-side image build for the hosted PR pipeline. Every containerised step runs the
+# SDK image named by its content-derived tag, and the image is never pushed — so each
+# host builds its own copy. A pipeline-level build step cannot do that once two hosts
+# share one queue: depends_on orders steps but does not pin them to one host, so the
+# build can land on one machine and the next job on another. This hook runs on whatever
+# host takes the job, after checkout and before the docker plugin starts the container.
+# Gated on the pipeline slug so the release pipeline and any other pipeline on these
+# agents is untouched. With the agent at spawn=1 two builds cannot run at once on the
+# same host; the script's inspect-then-skip keeps a warm host at a no-op.
+if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ]; then
+  bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../commands/build-sdk-image.sh"
+fi

@@ -50,6 +50,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,10 +153,13 @@ class VoiceControlCaptureRestartTest {
      * device exists while the profile is idle), and `bluetoothCandidates` names that SCO input;
      * - `startBluetoothSco` returns immediately and the link establishes asynchronously (~150ms
      * of HFP negotiation on device). Robolectric's ShadowAudioManager implements neither the
-     * call nor the establishment, so the harness models both: a background timer flips the link
-     * flag after the establishment delay and posts the platform's SCO_AUDIO_STATE_UPDATED
-     * broadcast to the main looper, where the production route monitor receives it -- exactly
-     * as on device. The polling loop inside RouteAcquisition then observes `isBluetoothScoOn`.
+     * call nor the establishment, so the harness models both: the establishment is a MAIN-LOOPER
+     * task — deferred past the caller's dispatch, so the acquisition poll observes
+     * `isBluetoothScoOn` false first, and the awaitState pump drains it deterministically, with
+     * no real-time sleep a loaded host could starve — that flips the link flag and posts the
+     * platform's SCO_AUDIO_STATE_UPDATED broadcast to the main looper, where the production
+     * route monitor receives it -- exactly as on device. The polling loop inside
+     * RouteAcquisition then observes `isBluetoothScoOn`.
      * - opening/starting/closing the input stream goes through the REAL MicrophoneCapture, so
      * capture generations advance exactly as in production.
      */
@@ -168,10 +172,12 @@ class VoiceControlCaptureRestartTest {
         @Volatile var scoLinkUp = false
             private set
 
-        // The establishment thread is interrupted before each new one spawns: production can call
-        // startBluetoothSco on every acquisition poll, and an unbounded thread per call leaks the
-        // executor (observed: ~1200 live sleeping threads after a triggerless self-end restart).
-        private var pendingEstablish: Thread? = null
+        // Establishment supersession: production can call startBluetoothSco on every acquisition
+        // poll; a generation check makes each posted establishment ignoreable, so a newer start
+        // (or a stop) invalidates the posted one — the old Thread.interrupt semantics, without a
+        // real-time sleeping thread per call (an unbounded one per poll leaked the executor:
+        // observed ~1200 live sleeping threads after a triggerless self-end restart).
+        private val establishGeneration = java.util.concurrent.atomic.AtomicLong(0)
 
         override fun bluetoothCandidates(): List<au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate> = listOf(
             au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate(
@@ -182,40 +188,33 @@ class VoiceControlCaptureRestartTest {
 
         override fun startBluetoothSco() {
             scoStarts++
-            pendingEstablish?.interrupt()
-            // Asynchronous establishment: see the class doc. The flag flips on the timer thread;
-            // the state-changed broadcast is posted to the MAIN looper (platform broadcasts are
-            // delivered on the main thread) and drained when the test pumps `idle()`.
-            pendingEstablish = Thread {
-                try {
-                    Thread.sleep(150)
-                    if (Thread.interrupted()) return@Thread
-                    scoLinkUp = true
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        // Update the shadow audio manager so the monitor observes an active SCO
-                        // headset and transitions availability from BluetoothA2dpOnly to Headset.
-                        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-                        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        setShadowBluetoothScoOn(am, true)
-                        shadowOf(am).setInputDevices(
-                            listOf(
-                                AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
-                            ),
-                        )
-                        @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
-                        deliver(
-                            Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
-                                .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
-                        )
-                    }
-                } catch (_: InterruptedException) {
-                    // Interrupted establishment: the link never comes up, like a failed HFP session.
-                }
-            }.apply { isDaemon = true }.also { it.start() }
+            val generation = establishGeneration.incrementAndGet()
+            // Asynchronous establishment: see the class doc. The whole establishment — flag flip
+            // and broadcast — is one posted MAIN-looper task (platform broadcasts are delivered
+            // on the main thread), superseded by any newer start or a stop via the generation.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (establishGeneration.get() != generation) return@post
+                scoLinkUp = true
+                // Update the shadow audio manager so the monitor observes an active SCO headset
+                // and transitions availability from BluetoothA2dpOnly to Headset.
+                val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+                val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                setShadowBluetoothScoOn(am, true)
+                shadowOf(am).setInputDevices(
+                    listOf(
+                        AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
+                    ),
+                )
+                @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
+                deliver(
+                    Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                        .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
+                )
+            }
         }
 
         override fun stopBluetoothSco() {
-            pendingEstablish?.interrupt()
+            establishGeneration.incrementAndGet() // supersede any posted establishment
             scoStops++
             scoLinkUp = false
             // Reset the shadow audio manager so the monitor transitions back.
@@ -477,27 +476,31 @@ class VoiceControlCaptureRestartTest {
     private fun deliverDevicesChanged(monitor: AndroidAudioRouteMonitor) = monitor.onDevicesChanged()
 
     /**
-     * Let the monitor's debounce run and publish the surface it just read. The debounce runs on the
-     * monitor's own Dispatchers.Default scope, so real time must pass for it; pumping the test
-     * scheduler alone would never deliver that read. Returns once [expected] is published.
+     * Let the monitor's debounce run and publish the surface it just read. The monitor runs its
+     * debounce on the TEST SCHEDULER's scope (the test constructs it that way), so simulated time
+     * drives it: pump the scheduler in fixed steps until [expected] is published. A loaded host
+     * cannot starve this — no wall clock is involved; the bound is simulated, like every other
+     * wait in this harness.
      */
     private fun settleRouteRead(monitor: AndroidAudioRouteMonitor, expected: AudioRoute) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && monitor.availability.value != expected) {
+        var simulated = 0L
+        while (simulated < 5_000L && monitor.availability.value != expected) {
             testScheduler.runCurrent()
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(20)
+            testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+            simulated += WAIT_STEP_MS
         }
         assertEquals("the route read did not publish the expected surface", expected, monitor.availability.value)
     }
 
     /** As [settleRouteRead], for a change whose exact answer the control does not pin. */
     private fun settleRouteReadUntil(monitor: AndroidAudioRouteMonitor, settled: (AudioRoute) -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && !settled(monitor.availability.value)) {
+        var simulated = 0L
+        while (simulated < 5_000L && !settled(monitor.availability.value)) {
             testScheduler.runCurrent()
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(20)
+            testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+            simulated += WAIT_STEP_MS
         }
         assertTrue("the route read did not settle", settled(monitor.availability.value))
     }
@@ -790,10 +793,14 @@ private suspend fun buildCycleHarness(): CycleHarness {
         var scoLinkUp: () -> Boolean = { false }
         val hardware = FakeHardware(scoReady = { scoLinkUp() })
         val microphoneCapture = MicrophoneCapture(context, hardware, mock(EpisodeReferenceEligibility::class.java))
+        // The monitor's debounce runs on ITS scope; give it the shared test scheduler so the
+        // route read is driven by simulated time like everything else, not real wall clock.
+        val monitorScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
         val monitor = AndroidAudioRouteMonitor(
             context,
             GracePeriodSignal(),
             enumeratedDeviceTypes = { deviceSet.get() },
+            scope = monitorScope,
         )
         val scoPlatform = FakeScoPlatform(microphoneCapture).also { scoLinkUp = { it.scoLinkUp } }
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = 1_200L, pollIntervalMs = 10L)
@@ -876,6 +883,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
             }
             runCatching { microphoneCapture.stopCapture() }
             runCatching { attempt?.join() }
+            monitorScope.cancel()
             testScheduler.runCurrent()
         }
     }

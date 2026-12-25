@@ -56,7 +56,7 @@ class SyncServiceManagerWhatsNewTest {
         assertEquals("POST", request.method)
         assertEquals("/user/whats_new/read_state/list", request.path)
         // The account session's audience is the Auris origins: a Pocket Casts host is never
-        // handed the credential (review item 9). The sync-surface cutover owns this route's move.
+        // handed the credential (docs/specs/accounts.md).
         assertTrue(
             "no credential on a Pocket Casts host (an empty value is a refused hand-out)",
             request.getHeader("Authorization").isNullOrEmpty(),

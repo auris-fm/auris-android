@@ -456,13 +456,9 @@ open class SyncServiceManager @Inject constructor(
         )
     }
 
-    /**
-     * The account session's audience is the Auris origins: a Pocket Casts host is never handed
-     * the credential. The header carries nothing and the client strips an empty Authorization
-     * header before the wire, so these endpoints fail exactly as they do with a rejected token —
-     * without leaking it. The sync-surface cutover task owns moving these calls to the Auris
-     * routes or gating them off.
-     */
+    // Pocket Casts endpoints are sent without the account session credential (its audience is
+    // the Auris origins, docs/specs/accounts.md), and the Auris routes carry it as an explicit
+    // parameter or via the origin-gated interceptor.
 
     private fun addDeviceFields(fields: MutableMap<String, String>) {
         with(fields) {

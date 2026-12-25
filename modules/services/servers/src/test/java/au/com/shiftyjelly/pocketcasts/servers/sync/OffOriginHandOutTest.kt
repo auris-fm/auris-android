@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The account session's audience is the Auris origins: a Pocket Casts host is never handed the
- * credential (review item 9). SyncServiceManager's explicit hand-out refuses off-origin targets,
- * and a refused hand-out adds no header at all — there is nothing to clean up afterwards.
+ * credential (docs/specs/accounts.md). SyncServiceManager's hand-out on a Pocket Casts host adds
+ * no Authorization header at all.
  */
 class OffOriginHandOutTest {
 

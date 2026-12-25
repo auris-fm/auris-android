@@ -10,6 +10,9 @@
 # any step exists, must not build anything (BK 931/932: the upload job fired the hook
 # and failed before the upload). With the agent at spawn=1 two builds cannot run at
 # once on the same host; the script's inspect-then-skip keeps a warm host at a no-op.
-if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ] && [[ "${BUILDKITE_PLUGINS:-}" == *docker#* ]]; then
+# BUILDKITE_PLUGINS normalizes the plugin name (docker#v5.12.0 arrives as
+# github.com/buildkite-plugins/docker-buildkite-plugin#v5.12.0), so match both spellings.
+if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ] \
+   && [[ "${BUILDKITE_PLUGINS:-}" == *docker* ]]; then
   bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../commands/build-sdk-image.sh"
 fi

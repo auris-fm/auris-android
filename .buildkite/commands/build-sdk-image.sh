@@ -4,6 +4,8 @@
 # has not built it fails every step at `docker run` (859: pull access denied, all jobs exit
 # 125 in ~11 s).
 set -euo pipefail
+WORK_BUILD_LOG="$(mktemp)"
+trap 'rm -f "$WORK_BUILD_LOG"' EXIT
 # Runs on the HOST as the agent user, from the repo hook .buildkite/hooks/pre-command (a
 # container cannot build the image it runs in, and a host must build its own copy of an
 # image that is never pushed). The hook gates this on the hosted pipeline's slug; this
@@ -23,7 +25,21 @@ else
   # resolves FROM to whatever architecture the local store already holds (779 built an arm64
   # image under an amd64 tag this way). The NDK's prebuilt toolchain is x86_64 only, so the
   # image is amd64 on every host; an arm64 host runs it under emulation.
-  DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 -f docker/android-sdk.Dockerfile -t "$TAG" .
+  # --load: with a buildx container-driver builder the built image stays in the builder's
+  # store unless loaded into the daemon's local store (932: "No output specified", the
+  # step's docker run then found nothing). A legacy builder rejects --load, so retry
+  # without it; BUILDKIT=1 is set for both paths (779's arm64 FROM resolution).
+  if ! DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 --load \
+       -f docker/android-sdk.Dockerfile -t "$TAG" . 2>"$WORK_BUILD_LOG"; then
+    if grep -q "unknown flag: --load\|unknown shorthand flag" "$WORK_BUILD_LOG"; then
+      echo "builder rejected --load; building without it"
+      DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 \
+        -f docker/android-sdk.Dockerfile -t "$TAG" .
+    else
+      cat "$WORK_BUILD_LOG"
+      exit 1
+    fi
+  fi
 fi
 # Guard: a wrong-architecture image must not reach the test step. The steps' docker runs are
 # pinned to linux/amd64 and will try to pull (and fail) rather than reuse an arm64 image.

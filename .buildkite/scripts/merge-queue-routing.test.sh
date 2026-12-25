@@ -135,7 +135,7 @@ fi
 hook_ok() {
   [ -f "$1" ] && [ -x "$1" ] \
     && grep -q 'auris-android-hosted' "$1" \
-    && grep -q 'docker#' "$1" \
+    && grep -q 'BUILDKITE_PLUGINS:-}' "$1" \
     && grep -q 'build-sdk-image.sh' "$1"
 }
 if hook_ok "$DIR/../hooks/pre-command"; then
@@ -154,7 +154,8 @@ else
 fi
 # MUTATION: the hook without its docker-plugin gate (the upload step's shape) must fail,
 # because the upload job has no docker plugin and must never build.
-sed 's/ && \[\[ "${BUILDKITE_PLUGINS:-}" == \*docker#\* \]\]//' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook-noplugin"
+# the guard line deleted: the hook must refuse to build without a docker plugin present
+sed '/BUILDKITE_PLUGINS:-}/d' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook-noplugin"
 chmod +x "$WORK/mutated-hook-noplugin"
 if hook_ok "$WORK/mutated-hook-noplugin"; then
   check "mutation: a hook without the docker-plugin gate is caught" 1

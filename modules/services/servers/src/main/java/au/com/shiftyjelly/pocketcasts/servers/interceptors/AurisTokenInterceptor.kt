@@ -43,13 +43,17 @@ class AurisTokenInterceptor(
         }
         val token = tokenHandler.getAccessTokenBlocking() ?: return chain.proceed(original)
         val response = chain.proceed(buildRequestWithToken(original, token))
-        if (response.code == HttpURLConnection.HTTP_UNAUTHORIZED) {
-            tokenHandler.invalidateAccessToken(token)
-            response.close()
-            val newToken = tokenHandler.getAccessTokenBlocking()
-            return chain.proceed(buildRequestWithToken(original, newToken))
+        if (response.code != HttpURLConnection.HTTP_UNAUTHORIZED) return response
+        tokenHandler.invalidateAccessToken(token)
+        val newToken = tokenHandler.getAccessTokenBlocking()
+        if (newToken == null || newToken.value == token.value) {
+            // Nothing new came out of the refresh — the session could not be renewed. Hand back
+            // the refusal rather than re-send the request without a bearer, or with the token the
+            // server just refused.
+            return response
         }
-        return response
+        response.close()
+        return chain.proceed(buildRequestWithToken(original, newToken))
     }
 }
 

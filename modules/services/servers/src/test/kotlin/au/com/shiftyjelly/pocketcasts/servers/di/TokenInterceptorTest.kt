@@ -132,7 +132,7 @@ class TokenInterceptorTest {
     }
 
     @Test
-    fun `continues without authorization when refreshed token has expired and fallback is enabled`() {
+    fun `hands back the refusal when the refresh produced nothing new`() {
         FeatureFlag.setEnabled(Feature.INTERCEPTOR_REFRESH_TOKEN_FALLBACK, true)
         val tokenHandler = FakeTokenHandler(
             TokenResult.Token(AccessToken("expired-access-token")),
@@ -140,16 +140,16 @@ class TokenInterceptorTest {
         )
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
-        server.enqueue(MockResponse())
 
+        // The refresh after the 401 produced no token: re-sending would go out without a bearer,
+        // or with the token the server just refused, so the original 401 is the answer.
         client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
-            assertEquals(HttpURLConnection.HTTP_OK, response.code)
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, response.code)
         }
 
         val firstRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-        val secondRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
         assertEquals("Bearer expired-access-token", firstRequest.getHeader("Authorization"))
-        assertNull(secondRequest.getHeader("Authorization"))
+        assertEquals("one request, not a retry that cannot succeed", 1, server.requestCount)
         assertEquals(2, tokenHandler.getAccessTokenCalls)
         assertTrue(tokenHandler.invalidatedAccessToken)
     }

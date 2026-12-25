@@ -82,6 +82,34 @@ class AurisSessionRefresherTest {
     }
 
     @Test
+    fun `two callers that observed no token still refresh exactly once`() = runBlocking {
+        // The AccountManager authenticator path arrives after an invalidate, so its observed
+        // token is null. Two such callers queueing must still produce a single rotation.
+        var calls = 0
+        val arrived = CountDownLatch(1)
+        val slow = mock<SyncServiceManager> {
+            on { aurisRefresh(any()) }.thenAnswer {
+                calls++
+                arrived.countDown()
+                Thread.sleep(200)
+                refresherTestSession("access-new", "refresh-2")
+            }
+        }
+        // The authenticator path arrives after an invalidate, so nothing is stored when the
+        // first caller asks.
+        val store = Store().apply { access = null }
+        val session = refresher(slow, store)
+
+        val first = async(Dispatchers.IO) { session.renew(null) }
+        assertTrue(arrived.await(5, TimeUnit.SECONDS))
+        val second = async(Dispatchers.IO) { session.renew(null) }
+
+        assertEquals(SessionRenewal.Renewed(AccessToken("access-new")), first.await())
+        assertEquals(SessionRenewal.Renewed(AccessToken("access-new")), second.await())
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun `a 401 on refresh clears both tokens only while they are the ones sent`() = runBlocking {
         val refused = mock<SyncServiceManager> {
             on { aurisRefresh(any()) }.thenAnswer {

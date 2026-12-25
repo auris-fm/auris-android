@@ -28,14 +28,14 @@ sealed interface SessionRenewal {
 /**
  * The one refresher every token path goes through.
  *
- * The account service rotates the refresh token on every `/refresh`, so two refreshers spending
+ * The account service rotates the refresh token on every `/refresh`, so two refreshes spending
  * the same stored token means the second is a replay — and the service answers a replay by
- * revoking the whole chain, signing the user out. Before this class, the sync authenticator and
- * the cloud token provider each spent it on their own (docs/specs/accounts.md#tokens).
+ * revoking the whole chain, signing the user out (docs/specs/accounts.md#tokens).
  *
- * The lock alone is not enough: the second caller must not refresh at all, it must use what the
- * first one stored. So the caller hands in the access token it observed, and inside the lock a
- * stored token that differs means a refresh already happened — return that one.
+ * The rule: at most one `/refresh` per observed token. The caller hands in the access token it
+ * saw when it decided the token was stale (null when it read none), and inside the lock a stored
+ * token that differs from that — including any stored token when the caller observed none — means
+ * a refresh already happened, and the caller gets the stored one.
  *
  * Refusal is decided in exactly one place: a `401` from `/refresh`. On a refusal the two tokens
  * are dropped only if they are still the ones the request carried (compare-and-drop), so a
@@ -58,9 +58,11 @@ class AurisSessionRefresher @Inject constructor(
     suspend fun renew(observedAccessToken: AccessToken?): SessionRenewal = mutex.withLock {
         val account = syncAccountManager.getAccount() ?: return@withLock SessionRenewal.Refused
         val stored = syncAccountManager.peekAccessToken(account)
-        if (stored != null && observedAccessToken != null && stored.value != observedAccessToken.value) {
-            // Someone else refreshed while this caller was queueing: the token it called stale is
-            // gone, and the stored one is what it should have read.
+        if (stored != null && stored.value != observedAccessToken?.value) {
+            // Someone else refreshed while this caller was queueing — or the caller observed no
+            // token at all, which is how the AccountManager authenticator arrives after an
+            // invalidate. Either way the stored token is not the one this caller saw, so it is
+            // fresh relative to the caller: hand it over instead of spending another rotation.
             return@withLock SessionRenewal.Renewed(stored)
         }
         val refreshToken = syncAccountManager.getRefreshToken(account)

@@ -142,7 +142,10 @@ if hook_ok "$DIR/../hooks/pre-command"; then
 else
   check "the repo pre-command hook builds the image for the hosted pipeline" 1
 fi
+# chmod: the mutation must be rejected for the slug, not for a missing execute bit
+# (a fresh file has none).
 sed 's/auris-android-hosted/not-this-pipeline/' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook"
+chmod +x "$WORK/mutated-hook"
 if hook_ok "$WORK/mutated-hook"; then
   check "mutation: a hook gated on another slug is caught" 1
 else

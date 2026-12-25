@@ -228,7 +228,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount(addBearer(token))
+    suspend fun aurisDeleteAccount(): Response<Unit> = accountService.aurisDeleteAccount()
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)
@@ -453,9 +453,14 @@ open class SyncServiceManager @Inject constructor(
         )
     }
 
-    private fun addBearer(token: AccessToken): String {
-        return "Bearer ${token.value}"
-    }
+    /**
+     * The account session's audience is the Auris origins: a Pocket Casts host is never handed
+     * the credential. The header carries nothing and the client strips an empty Authorization
+     * header before the wire, so these endpoints fail exactly as they do with a rejected token —
+     * without leaking it. The sync-surface cutover task owns moving these calls to the Auris
+     * routes or gating them off.
+     */
+    private fun addBearer(token: AccessToken): String = ""
 
     private fun addDeviceFields(fields: MutableMap<String, String>) {
         with(fields) {

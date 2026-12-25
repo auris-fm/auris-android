@@ -80,7 +80,7 @@ class SyncManagerDiscardFlagTest {
             whenever(accounts.getAccessToken()).thenReturn(AccessToken("access-1"))
             whenever(refresher.renew(org.mockito.kotlin.anyOrNull()))
                 .thenReturn(SessionRenewal.Renewed(AccessToken("access-1")))
-            whenever(service.aurisDeleteAccount(AccessToken("access-1")))
+            whenever(service.aurisDeleteAccount())
                 .thenReturn(retrofit2.Response.success(null))
         }
         val manager = syncManager(accounts, refresher = refresher, service = service)

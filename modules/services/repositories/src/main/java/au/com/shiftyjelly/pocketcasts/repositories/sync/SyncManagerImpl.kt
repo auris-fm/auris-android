@@ -151,7 +151,7 @@ class SyncManagerImpl @Inject constructor(
         // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
         // must not surface as "HTTP 401".
         val outcome = getCacheTokenOrLogin { token ->
-            val response = syncServiceManager.aurisDeleteAccount(token)
+            val response = syncServiceManager.aurisDeleteAccount()
             if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
             response
         }

@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.mock
@@ -54,7 +55,12 @@ class SyncServiceManagerWhatsNewTest {
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/user/whats_new/read_state/list", request.path)
-        assertEquals("Bearer token", request.getHeader("Authorization"))
+        // The account session's audience is the Auris origins: a Pocket Casts host is never
+        // handed the credential (review item 9). The sync-surface cutover owns this route's move.
+        assertTrue(
+            "no credential on a Pocket Casts host (an empty value is a refused hand-out)",
+            request.getHeader("Authorization").isNullOrEmpty(),
+        )
         assertEquals(listOf("m1", "m2"), UuidsRequest.parseFrom(request.body.readByteArray()).uuidsList)
         assertEquals(setOf("m1"), read)
     }

@@ -34,5 +34,5 @@ interface AurisAccountService {
     suspend fun aurisRefresh(@Body request: AurisRefreshRequest): AurisSession
 
     @DELETE("/api/v1/account")
-    suspend fun aurisDeleteAccount(@Header("Authorization") authorization: String): Response<Unit>
+    suspend fun aurisDeleteAccount(): Response<Unit>
 }

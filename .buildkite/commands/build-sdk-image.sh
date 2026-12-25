@@ -28,8 +28,8 @@ else
   #   it is loaded into the daemon's local one (932: "No output specified", the step's docker
   #   run then found nothing). A legacy builder rejects --load as an unknown flag, so support
   #   is checked up front and the flag omitted there.
-  # grep -q can exit before the producer finishes, and under pipefail the pipe's
-  # failure would be read as "no --load". Capture first, then match.
+  # grep -c reads all its input (no early exit to trip pipefail); || true keeps
+  # "0 matches" from failing the script.
   LOAD_FLAG=""
   if [ "$(docker build --help 2>/dev/null | grep -c -- --load || true)" -gt 0 ]; then
     LOAD_FLAG="--load"

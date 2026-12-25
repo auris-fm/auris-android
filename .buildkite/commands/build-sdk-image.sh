@@ -29,14 +29,16 @@ else
   # store unless loaded into the daemon's local store (932: "No output specified", the
   # step's docker run then found nothing). A legacy builder rejects --load, so retry
   # without it; BUILDKIT=1 is set for both paths (779's arm64 FROM resolution).
+  # Progress streams live (tee); the copy is only for the fallback's flag check — buildx
+  # writes its progress to stderr, and capturing it outright would leave a 12-minute
+  # first build silent.
   if ! DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 --load \
-       -f docker/android-sdk.Dockerfile -t "$TAG" . 2>"$WORK_BUILD_LOG"; then
+       -f docker/android-sdk.Dockerfile -t "$TAG" . 2> >(tee "$WORK_BUILD_LOG" >&2); then
     if grep -q "unknown flag: --load\|unknown shorthand flag" "$WORK_BUILD_LOG"; then
       echo "builder rejected --load; building without it"
       DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 \
         -f docker/android-sdk.Dockerfile -t "$TAG" .
     else
-      cat "$WORK_BUILD_LOG"
       exit 1
     fi
   fi

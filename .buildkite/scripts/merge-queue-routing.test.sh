@@ -129,12 +129,25 @@ fi
 # HOOK: every containerised step depends on the host-side image build, and nothing else
 # checks it. The repo pre-command hook must exist, be executable, be gated on the hosted
 # pipeline's slug, and call the image-build script.
-HOOK="$DIR/../hooks/pre-command"
-[ -f "$HOOK" ] || abort "the repo pre-command hook is missing (.buildkite/hooks/pre-command)"
-[ -x "$HOOK" ] || abort ".buildkite/hooks/pre-command is not executable"
-grep -q 'auris-android-hosted' "$HOOK" || abort ".buildkite/hooks/pre-command is not gated on the auris-android-hosted slug"
-grep -q 'build-sdk-image.sh' "$HOOK" || abort ".buildkite/hooks/pre-command does not call build-sdk-image.sh"
-check "the repo pre-command hook builds the image for the hosted pipeline" 0
+# The hook assertions run in bash (abort is check.rb's, not available here), so they
+# report through `check`, and a mutation proves they can fail: a copy of the hook with
+# the slug gate removed must fail the same assertions.
+hook_ok() {
+  [ -f "$1" ] && [ -x "$1" ] \
+    && grep -q 'auris-android-hosted' "$1" \
+    && grep -q 'build-sdk-image.sh' "$1"
+}
+if hook_ok "$DIR/../hooks/pre-command"; then
+  check "the repo pre-command hook builds the image for the hosted pipeline" 0
+else
+  check "the repo pre-command hook builds the image for the hosted pipeline" 1
+fi
+sed 's/auris-android-hosted/not-this-pipeline/' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook"
+if hook_ok "$WORK/mutated-hook"; then
+  check "mutation: a hook gated on another slug is caught" 1
+else
+  check "mutation: a hook gated on another slug is caught" 0
+fi
 
 # MUTATION 2: point the shared image at a tag that is not derived from the Dockerfile -- the
 # shape a stale hand-written tag takes -- and require the image check to fail on it. If it

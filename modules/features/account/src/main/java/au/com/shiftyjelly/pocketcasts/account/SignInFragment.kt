@@ -90,19 +90,11 @@ class SignInFragment : BaseFragment() {
         viewModel.clearValues()
 
         viewModel.signInState.observe(viewLifecycleOwner) {
+            form = applySignInState(form, it)
+
             when (it) {
-                is SignInState.Empty -> {
-                    updateForm(invalidEmail = false, invalidCode = false, loading = false)
-                }
-
                 is SignInState.Failure -> {
-                    form = form.copy(isProgressVisible = false)
-
-                    val invalidEmail = it.errors.contains(SignInError.INVALID_EMAIL)
-                    val invalidCode = it.errors.contains(SignInError.INVALID_CODE)
                     val serverFail = it.errors.contains(SignInError.SERVER)
-
-                    updateForm(invalidEmail, invalidCode, loading = false)
 
                     if (serverFail) {
                         val error = it.message ?: "Check your connection and try again"
@@ -111,14 +103,10 @@ class SignInFragment : BaseFragment() {
                     }
                 }
 
-                is SignInState.Loading -> {
-                    form = form.copy(errorText = form.errorText?.let { "" }, isProgressVisible = true)
-
-                    updateForm(invalidEmail = false, invalidCode = false, loading = true)
-                }
+                is SignInState.Empty -> Unit
+                is SignInState.Loading -> Unit
 
                 is SignInState.Success -> {
-                    form = form.copy(isProgressVisible = false)
                     if (findNavController().graph.startDestinationId == R.id.promoCodeFragment) {
                         findNavController().popBackStack(R.id.promoCodeFragment, false)
                     } else {
@@ -155,7 +143,37 @@ class SignInFragment : BaseFragment() {
     }
 }
 
-private data class SignInForm(
+/**
+ * The sign-in form's fields for each sign-in state, so a state the screen re-visits (Empty after
+ * a sent code) leaves no spinner behind: every terminal state clears the progress indicator.
+ */
+internal fun applySignInState(form: SignInForm, state: SignInState): SignInForm = when (state) {
+    is SignInState.Empty -> form.copy(
+        isEmailInvalid = false,
+        isCodeInvalid = false,
+        isLoading = false,
+        isProgressVisible = false,
+    )
+
+    is SignInState.Failure -> form.copy(
+        isEmailInvalid = state.errors.contains(SignInError.INVALID_EMAIL),
+        isCodeInvalid = state.errors.contains(SignInError.INVALID_CODE),
+        isLoading = false,
+        isProgressVisible = false,
+    )
+
+    is SignInState.Loading -> form.copy(
+        errorText = form.errorText?.let { "" },
+        isEmailInvalid = false,
+        isCodeInvalid = false,
+        isLoading = true,
+        isProgressVisible = true,
+    )
+
+    is SignInState.Success -> form.copy(isProgressVisible = false)
+}
+
+internal data class SignInForm(
     val isEmailInvalid: Boolean = false,
     val isCodeInvalid: Boolean = false,
     val isLoading: Boolean = false,

@@ -74,8 +74,48 @@ class VoiceSharingUnauthorizedCommitTest {
 
         assertEquals("the refresh is a failure, not an application", false, applied)
         assertEquals("no silent retry after the rejection", 1, server.requestCount)
-        assertEquals("a rejection of the current token is a credential event", 1, credentialInvalidations.get())
+        // The renewal here answers nothing (the token stays), which is an outage, not a refusal:
+        // the user still holds the session, so nothing permanent may follow.
+        assertEquals("an unanswered renewal is not a dead credential", 0, credentialInvalidations.get())
         assertEquals("and the caller is asked to renew it", 1, refreshRequests.get())
+    }
+
+    @Test
+    fun `an outage during renewal does not invalidate the credential`() = runBlocking {
+        // The renewal endpoint answers nothing: offline, timeout, 5xx, 429. The tokens stay, so
+        // the user still holds a working session; only a refusal that CLEARS the tokens may
+        // count as a dead credential.
+        server.enqueue(MockResponse().setResponseCode(401))
+        operations.refreshProjection()
+
+        assertEquals("the outage keeps the credential", 0, credentialInvalidations.get())
+    }
+
+    @Test
+    fun `a refusal that clears the session invalidates the credential once`() = runBlocking {
+        // The renewal is answered with a refusal: the refresh function drops the tokens, exactly
+        // what the real refresher does on a refused refresh token. THAT is a dead credential.
+        val token = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
+            var value: String? = "current-token"
+            override suspend fun currentToken(): String? = value
+            override suspend fun currentTokenForFence(): String? = value
+            override suspend fun refreshToken() {
+                value = null // the refresher cleared the session's credentials
+            }
+        }
+        val operations = VoiceSharingAccountOperations(
+            api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
+            state = VoiceSharingAccountState(),
+            currentAccountName = { owner.accountName },
+            aurisToken = token,
+            onCredentialInvalid = { credentialInvalidations.incrementAndGet() },
+            // Production wiring: the refusal goes through the provider, which drops the tokens.
+            onAurisCredentialRefused = { refreshRequests.incrementAndGet(); token.refreshToken() },
+        )
+        server.enqueue(MockResponse().setResponseCode(401))
+        operations.refreshProjection()
+
+        assertEquals("a cleared session is a dead credential", 1, credentialInvalidations.get())
     }
 
     @Test
@@ -130,11 +170,11 @@ class VoiceSharingUnauthorizedCommitTest {
             override suspend fun currentTokenForFence(): String? = value
 
             // The production wiring is `onAurisCredentialRefused = { aurisToken.refreshToken() }`,
-            // so the renewal lands here rather than in a callback the test could count. The token
-            // moving is what proves it happened, and it is also what the fence then reads.
-            // A renewal the session could not perform: the token stays put.
+            // so the renewal lands here rather than in a callback the test could count. A refusal
+            // is answered: the refresher clears the session's credentials.
             override suspend fun refreshToken() {
                 renewals++
+                value = null
             }
         }
         val operations = VoiceSharingAccountOperations(
@@ -164,10 +204,15 @@ class VoiceSharingUnauthorizedCommitTest {
         var renewals = 0
         var cleared = 0
         val token = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
-            val value: String? = "token-a" // the renewal is refused: this token never changes
+            var value: String? = "token-a"
             override suspend fun currentToken(): String? = value
             override suspend fun currentTokenForFence(): String? = value
-            override suspend fun refreshToken() { renewals++ }
+
+            // The renewal is REFUSED, and the refresher drops the credentials.
+            override suspend fun refreshToken() {
+                renewals++
+                value = null
+            }
         }
         val operations = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),

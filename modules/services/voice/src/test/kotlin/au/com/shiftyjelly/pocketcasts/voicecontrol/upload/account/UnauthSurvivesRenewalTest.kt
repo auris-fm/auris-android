@@ -56,7 +56,10 @@ class UnauthSurvivesRenewalTest {
         override suspend fun currentTokenForFence(): String? = value
         override suspend fun refreshToken() {
             renewals.incrementAndGet()
-            renew?.invoke()?.let { value = it }
+            // A refusal is answered: the refresher clears the session's credentials. An outage
+            // (no answer at all) would throw and leave the token in place.
+            val next = renew?.invoke()
+            value = next
         }
     }
 
@@ -117,7 +120,7 @@ class UnauthSurvivesRenewalTest {
 
     @Test
     fun `a 401 on a session that cannot renew discards consent and local data`() = runBlocking {
-        val session = Session(renew = null) // the renewal is refused
+        val session = Session(renew = { null }) // the renewal is refused: the tokens are cleared
 
         server.enqueue(MockResponse().setResponseCode(401))
         operations(session).refreshProjection()

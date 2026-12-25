@@ -416,10 +416,16 @@ class VoiceSharingAccountOperations(
         val replaced = renewed != null && "Bearer " + renewed != frozenBearer
         if (replaced) return
 
-        // The renewal did not produce a different token, so the credential is genuinely dead: the
-        // account state it authorized has to go, once, or the user is left looking at sharing that
-        // is on for a session that cannot work.
-        onCredentialInvalid()
+        // Only a REFUSAL kills the credential: the refresher answered with a rejection and
+        // cleared the session's tokens, so nothing is left to authorize with. An outage during
+        // the renewal — offline, timeout, 5xx, 429 — leaves the tokens in place, and the user
+        // still holds a working session; treating that as dead would discard their sharing
+        // standing over a network failure.
+        if (renewed == null) {
+            // The account state the credential authorized has to go, once, or the user is left
+            // looking at sharing that is on for a session that cannot work.
+            onCredentialInvalid()
+        }
     }
 
     private fun writeBody(projection: VoiceSharingAccountProjection?, route: Route, disclosureVersion: String?, enrolled: Boolean = false): okhttp3.RequestBody {

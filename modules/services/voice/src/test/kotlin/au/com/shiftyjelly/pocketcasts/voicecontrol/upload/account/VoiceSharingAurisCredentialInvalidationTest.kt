@@ -67,7 +67,7 @@ class VoiceSharingAurisCredentialInvalidationTest {
             currentAccountName = { owner.accountName },
             aurisToken = auris,
             onCredentialInvalid = { aurisScopeMirrorClears += Unit },
-            onAurisCredentialRefused = { aurisRefusals += Unit },
+            onAurisCredentialRefused = { aurisRefusals += Unit; auris.refreshToken() }, // production wiring: the refusal clears the tokens
         )
     }
 

@@ -26,7 +26,7 @@ object SlotRepair {
         // without an amount, because executing now ignores the condition; a hedge on a
         // single amount is that amount.
         val resolved = applyAmountRules(utterance)
-        if (CONDITION_CLAUSE_REGEX.containsMatchIn(utterance)) return null
+        if (isCondition(utterance, tool, action)) return null
         val hedged = HEDGE_REGEX.replace(resolved, " ")
         // Core parity (extract_call): spoken quantities must pass their slot constraints at
         // the boundary — a fractional minute or an out-of-bound value is a slot FAILURE,
@@ -740,10 +740,50 @@ object SlotRepair {
     // "when this ends, rewind ten seconds": an amount with a condition on when to act —
     // executing now ignores the condition. Sleep end-of-episode/end-of-chapter settings are
     // their own actions (cloud-owned), not conditions.
-    private val CONDITION_CLAUSE_REGEX = Regex(
-        """\b(?:when|once|after|if|until|as soon as)\b[^.!?]*,\s*""",
+    // The condition rule (shared rules, #core-condition): acting NOW ignores a WHEN trigger,
+    // so the call defers. A trigger is a "when <clause>" that names WHEN to act, a stated
+    // delay ("in ten minutes", "after the ads") on an action whose amount is not that delay,
+    // or "after this <episode/chapter/...>" outside the queue, where the placement is the
+    // slot. Not conditions: politeness phrases ("if you can", "when you get a chance", ...),
+    // seek targets ("to when they talk about ..."), "where", and repetition ("once more").
+    private val POLITENESS_REGEX = Regex(
+        """\b(?:if you can|if possible|if you don'?t mind|if that'?s okay|when you get a chance)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private val SEEK_TARGET_REGEX = Regex(
+        """\b(?:jump|go|skip|rewind|fast\s+forward)?\s*(?:back\s+)?to\s+when\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val WHEN_TRIGGER_REGEX = Regex("""\bwhen\b""", RegexOption.IGNORE_CASE)
+    private val DELAY_REGEX = Regex(
+        """\b(?:in|after)\s+(?:(?:a\s+)?(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty\s+five|fifty|sixty|ninety|couple\s+of|couple|half\s+an?|an?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)?|a\s+bit|a\s+while)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val AFTER_THIS_REGEX = Regex("""\bafter\s+this\b""", RegexOption.IGNORE_CASE)
+
+    // Actions whose stated delay IS the slot, not a trigger: the sleep timer and "add time"
+    // read "in ten minutes" as the value.
+    private val DELAY_IS_SLOT = setOf("sleep" to "set", "sleep" to "add_time", "sleep" to "set_by_time")
+    // Queue placement: "after this one" names the position in the queue.
+    private val QUEUE_PLACEMENT = setOf("queue" to "add_top", "queue" to "add_bottom", "queue" to "add", "queue" to "move")
+
+    private fun isCondition(utterance: String, tool: String, action: String): Boolean {
+        if (tool == "queries" || tool == "cloud_route") return false
+        val text = POLITENESS_REGEX.replace(utterance, " ")
+        if (DELAY_IS_SLOT.contains(tool to action)) {
+            // The delay is the value; only a "when"/"after this" trigger defers.
+            if (WHEN_TRIGGER_REGEX.containsMatchIn(text) && SEEK_TARGET_REGEX.containsMatchIn(text).not()) return true
+            return AFTER_THIS_REGEX.containsMatchIn(text)
+        }
+        if (QUEUE_PLACEMENT.contains(tool to action)) {
+            // "after this one" is placement here; "when ..." still defers.
+            if (SEEK_TARGET_REGEX.containsMatchIn(text)) return false
+            return WHEN_TRIGGER_REGEX.containsMatchIn(text) || DELAY_REGEX.containsMatchIn(text)
+        }
+        if (WHEN_TRIGGER_REGEX.containsMatchIn(text) && !SEEK_TARGET_REGEX.containsMatchIn(text)) return true
+        if (AFTER_THIS_REGEX.containsMatchIn(text)) return true
+        return DELAY_REGEX.containsMatchIn(text)
+    }
 
     // "ten or so seconds" / "about ten seconds": a hedge keeps the amount.
     private val HEDGE_REGEX = Regex(

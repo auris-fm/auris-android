@@ -1,33 +1,33 @@
 package au.com.shiftyjelly.pocketcasts.account.viewmodel
 
+import android.os.Looper
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.servers.model.AuthResultModel
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.CodeRequestResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.servers.model.AuthResultModel
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import java.net.UnknownHostException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.junit.MockitoJUnitRunner
-import android.os.Looper
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows
-import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
 
 /**
  * The two-step email flow.
@@ -79,13 +79,6 @@ class SignInViewModelTest {
             assertEquals("never reached step", expected, vm.step.value)
         }
 
-        /**
-         * Wait for a specific outcome.
-         *
-         * Waiting for "not Loading" is wrong in both directions: before the coroutine runs the value
-         * is still the previous `Empty`, and a `postValue` can coalesce so `Loading` is never
-         * observed at all. Name the state that is being waited for.
-         */
         /**
          * Forget the last value before an action, so a state left over from a previous step cannot
          * be mistaken for that action's outcome. `postValue` coalesces, so the intermediate

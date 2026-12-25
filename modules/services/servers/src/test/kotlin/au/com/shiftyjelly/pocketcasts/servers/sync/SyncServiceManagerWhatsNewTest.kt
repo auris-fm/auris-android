@@ -32,7 +32,11 @@ class SyncServiceManagerWhatsNewTest {
             .addConverterFactory(ProtoConverterFactory.create())
             .build()
             .create<SyncService>()
-        manager = SyncServiceManager(service, mock(), Lazy { mock() }, AppPlatform.Phone)
+        val accountService = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .build()
+            .create<au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService>()
+        manager = SyncServiceManager(service, accountService, mock(), Lazy { mock() }, AppPlatform.Phone)
     }
 
     @After

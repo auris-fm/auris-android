@@ -66,27 +66,6 @@ import retrofit2.http.Url
 import com.pocketcasts.service.api.UpNextSyncRequest as UpNextSyncRequestProtobuf
 
 interface SyncService {
-    // Auris account routes (docs/specs/accounts.md#routes). Signing in and signing up are one call;
-    // the session they return is the one sync, the cloud assistant and voice sharing all use.
-    @POST("/api/v1/account/email-code")
-    suspend fun aurisEmailCode(@Body request: AurisEmailCodeRequest): Response<Unit>
-
-    @POST("/api/v1/account/email")
-    suspend fun aurisEmailSignIn(@Body request: AurisEmailSignInRequest): AurisSession
-
-    /** The same call with the status kept, so a wrong code's `401 invalid_code` can be branched on. */
-    @POST("/api/v1/account/email")
-    suspend fun aurisEmailSignInBlocking(@Body request: AurisEmailSignInRequest): Response<AurisSession>
-
-    @POST("/api/v1/account/google")
-    suspend fun aurisGoogleSignIn(@Body request: AurisGoogleSignInRequest): AurisSession
-
-    @POST("/api/v1/account/refresh")
-    suspend fun aurisRefresh(@Body request: AurisRefreshRequest): AurisSession
-
-    @DELETE("/api/v1/account")
-    suspend fun aurisDeleteAccount(@Header("Authorization") authorization: String): Response<Unit>
-
     @POST("/user/login_pocket_casts")
     suspend fun loginPocketCasts(@Body request: LoginPocketCastsRequest): LoginTokenResponse
 

@@ -55,24 +55,15 @@ internal abstract class CloudPrefetchModule {
         ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens)
 
         /**
-         * The credential every cloud call presents.
-         *
-         * Config-gated *per call*: with no configured cutover the static
-         * identity token is used exactly as before, and the moment an Auris
-         * environment is configured the Auris-issued token takes over — no
-         * restart, and no legacy bearer reaching the edge.
+         * The credential every cloud call presents: the account session, with no legacy
+         * branch. A blank cloud config means NO bearer — callers fail closed — never the
+         * trust-on-first-use `user_<uuid>` the Auris routes cannot verify.
          */
         @Provides
         @Singleton
         fun provideCloudTokenProviding(
-            cloudConfig: CloudConfig,
-            staticIdentity: CloudStaticIdentityTokenProvider,
             accountSession: AurisAccountSessionTokenProvider,
-        ): CloudTokenProviding = RoutingCloudTokenProviding(
-            isAurisActive = { cloudConfig.baseUrl().isNotBlank() },
-            auris = accountSession,
-            legacy = staticIdentity,
-        )
+        ): CloudTokenProviding = accountSession
 
         @Provides
         @Singleton

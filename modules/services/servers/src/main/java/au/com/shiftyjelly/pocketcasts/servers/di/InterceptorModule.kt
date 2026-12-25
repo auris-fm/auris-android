@@ -123,8 +123,17 @@ object InterceptorModule {
     @TokenInterceptor
     fun provideTokenInterceptor(
         tokenHandler: TokenHandler,
+    ): Interceptor = buildTokenInterceptor(
+        tokenHandler,
+        // The shipped origin list only: no test origin is baked into any build's config.
+        BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim).filter(String::isNotEmpty),
+    )
+
+    /** Test seam: the same interceptor, against origins the test owns. */
+    internal fun buildTokenInterceptor(
+        tokenHandler: TokenHandler,
+        aurisOrigins: List<String>,
     ): Interceptor {
-        val aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim).filter(String::isNotEmpty)
         val unauthenticatedEndpoints = setOf("security") // Don't attach a token to these methods because they get the token
 
         fun buildRequestWithToken(original: Request, token: AccessToken?): Request {

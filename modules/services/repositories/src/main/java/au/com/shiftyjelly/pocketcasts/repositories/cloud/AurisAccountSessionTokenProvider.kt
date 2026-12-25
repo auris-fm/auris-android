@@ -87,12 +87,9 @@ class SyncAccountTokenProviding @Inject constructor(
 }
 
 /**
- * The bearer every cloud call presents: the account session's own access token.
- *
- * Before this, cloud calls carried a token *exchanged* from the session's refresh token
- * (`POST /api/v1/auth/token`), which meant two credentials for one user and a second thing to keep
- * fresh. The account session is the only sign-in the app has (docs/specs/accounts.md), so it is the
- * only bearer there is.
+ * The bearer every cloud call presents: the account session's own access token. The account
+ * session is the only sign-in the app has (docs/specs/accounts.md), so it is the only bearer
+ * there is.
  *
  * Two rules, both pinned by tests:
  * - **No session, no bearer.** A null or blank token is returned as null so the caller fails closed;

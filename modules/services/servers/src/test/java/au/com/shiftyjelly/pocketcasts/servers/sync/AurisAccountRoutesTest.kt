@@ -2,6 +2,8 @@ package au.com.shiftyjelly.pocketcasts.servers.sync
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
@@ -29,7 +31,7 @@ import retrofit2.converter.moshi.MoshiConverterFactory
  */
 class AurisAccountRoutesTest {
     private lateinit var server: MockWebServer
-    private lateinit var service: SyncService
+    private lateinit var service: AurisAccountService
 
     @Before
     fun setUp() {
@@ -46,7 +48,7 @@ class AurisAccountRoutesTest {
             .callFactory(OkHttpClient())
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
-            .create(SyncService::class.java)
+            .create(AurisAccountService::class.java)
     }
 
     @After
@@ -149,5 +151,19 @@ class AurisAccountRoutesTest {
         assertEquals(401, response.code())
         val error = response.errorBody()?.string().orEmpty()
         assertTrue("the error is {\"error\":\"code\"}: $error", error.contains("\"invalid_code\""))
+    }
+
+    @Test
+    fun `the provided account base is the Auris host this build's origins carry`() {
+        // The DI provider resolves BuildConfig.AURIS_ACCOUNT_BASE_URL; the bearer attaches only
+        // if the token interceptor's origin list carries that host. Resolved here from the REAL
+        // generated fields, so the build-type wiring itself is under test.
+        val base = BuildConfig.AURIS_ACCOUNT_BASE_URL.trimEnd('/')
+        assertTrue("the account base must be https: $base", base.startsWith("https://"))
+        val origins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim)
+        assertTrue(
+            "the token interceptor must cover the account base: $base vs $origins",
+            origins.contains(base),
+        )
     }
 }

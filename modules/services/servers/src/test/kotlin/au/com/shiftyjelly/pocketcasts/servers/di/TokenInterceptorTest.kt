@@ -39,8 +39,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class TokenInterceptorTest {
-    // Bound to the origin the debug build lists, so these tests exercise the shipped host decision.
-    private val mockOrigin = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").first { it.startsWith("http://127.0.0.1:") }
+    private val mockOrigin = "http://127.0.0.1:${System.getProperty("aurisTokenTestPort") ?: "38999"}"
 
     @get:Rule
     val server = MockWebServer().apply {
@@ -233,7 +232,7 @@ class TokenInterceptorTest {
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
         // The test build lists the mock server's origin, so requests to it are Auris API requests.
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler))
+            .addInterceptor(InterceptorModule.buildTokenInterceptor(tokenHandler, listOf(mockOrigin)))
             .build()
     }
 

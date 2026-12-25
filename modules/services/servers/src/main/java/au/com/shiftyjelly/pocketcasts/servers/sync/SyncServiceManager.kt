@@ -81,6 +81,7 @@ import retrofit2.Response
 @Singleton
 open class SyncServiceManager @Inject constructor(
     private val service: SyncService,
+    private val accountService: au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
     appPlatform: AppPlatform,
@@ -144,7 +145,7 @@ open class SyncServiceManager @Inject constructor(
      * Pocket Casts account call and goes away with the rest of Task 1.
      */
     suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
-        service.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
+        accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
 
     /**
      * Ask the account service to email a sign-in code (`POST /api/v1/account/email-code`).
@@ -154,7 +155,7 @@ open class SyncServiceManager @Inject constructor(
      * registered. That is why the answer carries nothing to branch on.
      */
     suspend fun aurisEmailCode(email: String) {
-        service.aurisEmailCode(AurisEmailCodeRequest(email = email))
+        accountService.aurisEmailCode(AurisEmailCodeRequest(email = email))
     }
 
     /**
@@ -172,10 +173,10 @@ open class SyncServiceManager @Inject constructor(
      * as the audience; a token minted for another app is rejected there, not here.
      */
     suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
-        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
 
     suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
-        val response = service.aurisEmailSignInBlocking(
+        val response = accountService.aurisEmailSignInBlocking(
             AurisEmailSignInRequest(email = email, code = code),
         )
         if (!response.isSuccessful) {
@@ -224,7 +225,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = service.aurisDeleteAccount(addBearer(token))
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount(addBearer(token))
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)

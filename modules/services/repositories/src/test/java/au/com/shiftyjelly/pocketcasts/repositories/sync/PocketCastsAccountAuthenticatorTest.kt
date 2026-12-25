@@ -73,7 +73,7 @@ class PocketCastsAccountAuthenticatorTest {
         }
         val tokenErrorNotification = mock<TokenErrorNotification>()
         val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager)
-        val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+        val syncServiceManager = SyncServiceManager(retrofit.create(), retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
 
         val syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),

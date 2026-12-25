@@ -415,19 +415,34 @@ subprojects {
     val aurisTokenOrigins = listOf("https://api.auris.fm")
     val debugAurisTokenOrigins = aurisTokenOrigins + "https://api-staging.auris.fm"
 
-    // A plain http origin, never shipped: the token-scope tests bind MockWebServer to it, so the
-    // positive case exercises the shipped decision instead of a test-only branch. Port collisions
-    // surface as a test failure, not as a silent pass.
-    val testAurisTokenOrigin = "http://127.0.0.1:${providers.gradleProperty("aurisTokenTestPort").orNull ?: "38999"}"
+    // The Auris account API base, per build type (docs/specs/accounts.md#routes): staging for
+    // debug-family builds, production for anything that ships or talks to production.
+    val debugAurisAccountBase = "https://api-staging.auris.fm"
+    val prodAurisAccountBase = "https://api.auris.fm"
 
     plugins.withType<LibraryPlugin>().configureEach {
         configure<LibraryExtension> {
+            defaultConfig {
+                // Every build type must define both fields: the token interceptor and the account
+                // routes read them, so a missing type is a compile failure, not a silent host.
+                buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$debugAurisAccountBase\"")
+                buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${debugAurisTokenOrigins.joinToString(",")}\"")
+            }
             buildTypes {
                 debug {
-                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${(debugAurisTokenOrigins + testAurisTokenOrigin).joinToString(",")}\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${debugAurisTokenOrigins.joinToString(",")}\"")
                 }
                 named("release") {
                     isMinifyEnabled = false
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
+                }
+                maybeCreate("debugProd").apply {
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
+                    buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
+                }
+                maybeCreate("prototype").apply {
+                    buildConfigField("String", "AURIS_ACCOUNT_BASE_URL", "\"$prodAurisAccountBase\"")
                     buildConfigField("String", "AURIS_TOKEN_ORIGINS", "\"${aurisTokenOrigins.joinToString(",")}\"")
                 }
             }

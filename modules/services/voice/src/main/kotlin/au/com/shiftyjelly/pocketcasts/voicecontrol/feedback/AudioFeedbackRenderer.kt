@@ -30,6 +30,15 @@ class AudioFeedbackRenderer(
      * acceptance. Null in tests that do not exercise the hold contract.
      */
     private val gracePeriodSignal: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal? = null,
+    /**
+     * Where the heartbeat and the earcon coverage run.
+     *
+     * Main by default, because this renderer is driven from the service's lifecycle and the gate's
+     * state is read on Main. A test may inject a dispatcher it controls, which is the only way to
+     * observe a heartbeat deterministically -- real time plus a real dispatcher makes the assertion
+     * depend on scheduling rather than on the code.
+     */
+    private val scopeDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
     private val _hasEmittedAudio = MutableStateFlow(false)
     private val _lastEmittedAtMs = MutableStateFlow(SystemClock.elapsedRealtime())
@@ -76,19 +85,9 @@ class AudioFeedbackRenderer(
         _lastEmittedAtMs.value = SystemClock.elapsedRealtime()
     }
 
-    /**
-     * Where the heartbeat and the earcon coverage run.
-     *
-     * Main by default, because this renderer is driven from the service's lifecycle and the gate's
-     * state is read on Main. A test may substitute a dispatcher it controls, which is the only way to
-     * observe a heartbeat deterministically -- real time plus a real dispatcher makes the assertion
-     * depend on scheduling rather than on the code.
-     */
-    var scopeDispatcherForTest: kotlinx.coroutines.CoroutineDispatcher? = null
-
     /** The renderer's scope, created once so coverage is not orphaned by a later cancellation. */
     private val scope: CoroutineScope by lazy {
-        CoroutineScope(SupervisorJob() + (scopeDispatcherForTest ?: Dispatchers.Main.immediate))
+        CoroutineScope(SupervisorJob() + scopeDispatcher)
     }
     private var currentJob: Job? = null
 

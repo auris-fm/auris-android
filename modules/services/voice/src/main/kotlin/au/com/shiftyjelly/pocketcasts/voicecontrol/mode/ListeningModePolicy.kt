@@ -37,6 +37,11 @@ import kotlinx.coroutines.flow.stateIn
  * cannot see it, and guessing "background" would produce the audible noise this exists to avoid.
  * Silence is not evidence — the same rule this codebase applies to a check.
  *
+ * A capture that RESUMES automatically never plays the cue (`voice-intents.md:66/88`: the
+ * cue marks a listening session the user started; "never on automatic resume"). The caller
+ * passes [CaptureResumption.suppressesCue] — one place answers whether this start is a
+ * resumption, and it is unit-tested (`CaptureResumption.kt`).
+ *
  * Coverage: the cases above are tested here. The *use* of this function is not — it is called from
  * `VoiceControlService`'s start path, which no test drives — so reverting that call site would still
  * leave the suite green. That gap is accepted rather than closed; closing it needs a service-level
@@ -45,7 +50,11 @@ import kotlinx.coroutines.flow.stateIn
 internal fun shouldPlayListeningStartCue(
     mode: ListeningMode,
     rules: Map<String, VoiceControlRuleState>,
-): Boolean = mode == ListeningMode.WakeWord && rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
+    automaticResume: Boolean,
+): Boolean =
+    !automaticResume &&
+        mode == ListeningMode.WakeWord &&
+        rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
 
 @Singleton
 class ListeningModePolicy @Inject constructor(

@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.analytics
 
 import android.os.Bundle
+import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import com.automattic.eventhorizon.BannerAdImpressionEvent
 import com.automattic.eventhorizon.BannerAdReportEvent
@@ -21,12 +22,32 @@ import com.automattic.eventhorizon.PodcastSubscribedEvent
 import com.automattic.eventhorizon.PurchaseSuccessfulEvent
 import com.automattic.eventhorizon.Trackable
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 class FirebaseAnalyticsTracker @Inject constructor(
     private val firebaseAnalytics: FirebaseAnalyticsWrapper,
     private val settings: Settings,
+    @ApplicationScope private val trackerScope: CoroutineScope,
 ) : AnalyticsTracker {
     override val id get() = ID
+
+    init {
+        // Usage analytics is opt-in and the manifest turns Firebase's automatic collection
+        // off, so the SDK only collects once this collector has handed it a value. Every
+        // change goes through here — the one-time consent reset at startup, the settings
+        // toggle, and a value restored from storage alike — so no path can leave the SDK
+        // collecting on a consent the user has since withdrawn.
+        trackerScope.launch {
+            settings.collectAnalytics.flow.collect { enabled ->
+                firebaseAnalytics.setCollectionEnabled(enabled)
+            }
+        }
+    }
+
+    // The collection flag follows the setting's flow, so there is nothing to push here.
+    // Kept because the controller refreshes every tracker's metadata as one step.
+    override fun refreshMetadata() = Unit
 
     override fun track(event: Trackable): TrackedEvent? {
         if (!settings.collectAnalytics.value || event::class.java !in EVENTS) {
@@ -45,8 +66,6 @@ class FirebaseAnalyticsTracker @Inject constructor(
             properties = event.analyticsProperties,
         )
     }
-
-    override fun refreshMetadata() = Unit
 
     override fun flush() = Unit
 

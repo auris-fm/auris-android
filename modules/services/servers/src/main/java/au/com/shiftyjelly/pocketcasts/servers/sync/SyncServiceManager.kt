@@ -9,7 +9,6 @@ import au.com.shiftyjelly.pocketcasts.models.to.StatsBundle
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
@@ -84,7 +83,6 @@ open class SyncServiceManager @Inject constructor(
     private val service: SyncService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
-    private val gatewayUrlProvider: GatewayUrlProvider,
     appPlatform: AppPlatform,
 ) {
 
@@ -348,9 +346,7 @@ open class SyncServiceManager @Inject constructor(
 
     suspend fun deleteFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteFile(addBearer(token), episode.uuid)
 
-    // Upstream 8.26 moved to path-token playback URLs; our gateway override
-    // still decides the host (gatewayUrlProvider wraps Settings.SERVER_API_URL).
-    fun getPlaybackUrl(episode: UserEpisode): String = "${gatewayUrlProvider.serverApiUrl()}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
+    fun getPlaybackUrl(episode: UserEpisode): String = "${Settings.SERVER_API_URL}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
 
     suspend fun getSignedPlaybackUrl(episode: UserEpisode, token: AccessToken): String = service.getFilePlaybackUrl(addBearer(token), episode.uuid).url
 

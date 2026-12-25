@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The FRAGMENT BINDING's copy mapping (reviewer 578bb62a: VM-only controls cannot prove the
+ * The FRAGMENT BINDING's copy mapping (the copy-mapping rule: VM-only controls cannot prove the
  * fragment's mapping). The mapping is extracted as a pure function and pinned here.
  */
 class VoiceSharingSettingsRowCopyTest {
@@ -69,12 +69,15 @@ class VoiceSharingSettingsRowCopyTest {
     }
 
     @Test
-    fun `deletion states map honestly and none claim deleted`() {
+    fun `the off is the switch - there is no separate delete row state`() {
+        // the Voice Sharing spec: turning sharing off IS the delete. The switch's own pending / failed copy
+        // is the only place the off is described, so a failed off can never claim the data is gone.
         val s = resolver()
-        val requested = VoiceSharingSettingsRowCopy.deleteSecondary(state().copy(deletionRequested = true), s)
-        val failed = VoiceSharingSettingsRowCopy.deleteSecondary(state().copy(deletionFailed = true), s)
-        assertEquals("request in flight shows the processing copy", s(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_delete_pending), requested)
-        assertEquals("a failed deletion shows the failed copy, distinct from processing", failed != requested, true)
-        assertEquals("no deletion state means done", "", VoiceSharingSettingsRowCopy.deleteSecondary(state(), s))
+        val offFailed = VoiceSharingSettingsRowCopy.switchSecondary(
+            state().copy(status = SettingsOperationStatus.FAILED, failedOperation = FailedOperation.WITHDRAW),
+            "benefits",
+            s,
+        )
+        assertEquals(s(au.com.shiftyjelly.pocketcasts.localization.R.string.voice_sharing_withdraw_failed), offFailed)
     }
 }

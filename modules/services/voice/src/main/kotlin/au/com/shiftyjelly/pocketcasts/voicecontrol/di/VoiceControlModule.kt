@@ -62,6 +62,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidRouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRouteMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisition
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteAcquisitionPlatform
+import au.com.shiftyjelly.pocketcasts.voicecontrol.route.RoutedOutputPublicationAdapter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.AndroidPlatformTtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.tts.TtsEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
@@ -100,6 +101,8 @@ abstract class VoiceControlModule {
 
     @Binds abstract fun bindCloudRouteAnalytics(impl: TimberCloudRouteAnalytics): CloudRouteAnalytics
 
+    @Binds abstract fun bindSpeakerCheckAnalytics(impl: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.TimberSpeakerCheckAnalytics): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics
+
     @Binds abstract fun bindPlaybackContextProvider(impl: PlaybackManagerPlaybackContextProvider): PlaybackContextProvider
 
     @Binds abstract fun bindVoiceQueueSink(impl: UpNextQueueSink): VoiceQueueSink
@@ -109,6 +112,8 @@ abstract class VoiceControlModule {
     @Binds abstract fun bindVoiceStatsQuerySink(impl: StatsQuerySink): VoiceStatsQuerySink
 
     @Binds abstract fun bindAudioRouteMonitor(impl: AndroidAudioRouteMonitor): AudioRouteMonitor
+
+    @Binds abstract fun bindRoutedOutputPublication(impl: RoutedOutputPublicationAdapter): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds abstract fun bindWakeWordDetector(impl: OpenWakeWordDetector): WakeWordDetector
 
@@ -122,6 +127,14 @@ abstract class VoiceControlModule {
 
         @Provides @Singleton
         fun provideCurrentLocale(): () -> Locale = { Locale.getDefault() }
+
+        /**
+         * The dispatcher recognition runs on: IO, the engine scope's own dispatcher, so the
+         * recognition launch behaves exactly as before while tests can inject their own.
+         * Dagger does not apply Kotlin defaults, so this binding is required.
+         */
+        @Provides
+        fun provideVoiceRecognitionDispatcher(): kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
 
         /**
          * The engine's teardown job list. UNSCOPED on purpose: each engine must own its own list,
@@ -159,10 +172,6 @@ abstract class VoiceControlModule {
         }
 
         /**
-         * The production reader for the utterance the native VAD is still accumulating, over the
-         * capture bridge the rest of the pipeline uses.
-         */
-        /**
          * The current route's reported output latency, for the barge-in onset gate's delay
          * anchor. Values are PROVISIONAL estimates per route class — no measured corpus in this
          * repo — re-read on every window so a route change re-anchors without state.
@@ -178,6 +187,15 @@ abstract class VoiceControlModule {
                 else -> null
             }
         }
+
+        /** The live capture input device id, for the mid-speech input-change discard. */
+        @Provides @Singleton
+        fun provideCaptureInputDeviceId(
+            audioRouteMonitor: au.com.shiftyjelly.pocketcasts.voicecontrol.route.AndroidAudioRouteMonitor,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureInputDeviceId {
+                audioRouteMonitor.captureInputDeviceId()
+            }
 
         /** The RENDERED reference for the barge-in onset gate: what has sounded, never queued PCM. */
         @Provides @Singleton
@@ -200,6 +218,10 @@ abstract class VoiceControlModule {
         ): au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceCaptureInstantMs =
             au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureClockUtteranceInstantMs(captureHardware)
 
+        /**
+         * The production reader for the utterance the native VAD is still accumulating, over the
+         * capture bridge the rest of the pipeline uses.
+         */
         @Provides @Singleton
         fun provideInProgressUtteranceReader(): au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader = au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeInProgressUtteranceReader(
             au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeCaptureHardware(),
@@ -376,6 +398,32 @@ abstract class VoiceControlModule {
          */
         @Provides
         fun provideEnumeratedDeviceTypes(): (() -> AndroidAudioRouteMonitor.EnumeratedDevices)? = null
+
+        /**
+         * The same-speaker check during the follow-up window (recognition-pipeline.md,
+         * "Same-speaker check during grace"). DEBUG BUILDS ONLY: [SpeakerCheckFlag.enabled]
+         * is false in release, so a shipped app supplies null and the engine's null default
+         * is what runs — no check, no behaviour change. Without this binding Hilt would
+         * build a controller for every build (an @Inject constructor injects everywhere),
+         * which would turn an unvalidated threshold loose in release.
+         *
+         * Collaborators arrive on the constructor: the embedder and the model load are the
+         * download slice's seam (until that lands the embedder answers null, so every
+         * check reads Error and proceeds), and the counts go to [SpeakerCheckAnalytics].
+         */
+        @Provides
+        fun provideSpeakerCheck(
+            speakerCheckAnalytics: au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics,
+        ): au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController? =
+            if (au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckFlag.enabled) {
+                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController(
+                    embed = { null },
+                    loadModel = {},
+                    analytics = speakerCheckAnalytics,
+                )
+            } else {
+                null
+            }
 
         /**
          * The live capture route, read from the capture stream's own device id. Provided rather than

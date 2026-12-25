@@ -64,6 +64,9 @@ interface RouteAcquisitionPlatform {
     /** The Android device type for [deviceId], or null when the id does not resolve. */
     fun deviceType(deviceId: Int): Int?
 
+    /** Whether a USB headset (or adapter) output is present; the USB adapter's microphone needs one. */
+    fun hasUsbOutput(): Boolean
+
     /** Opens the input stream without starting it; returns the selected device id. */
     fun openInputStream(): Int
 
@@ -298,7 +301,7 @@ class RouteAcquisition(
         openedDeviceId = deviceId
         openedGeneration = if (deviceId >= 0) platform.openStreamGeneration() else null
         streamHandedOff = false
-        if (deviceId < 0 || !isConfirmedExternalMicrophone(platform.deviceType(deviceId))) {
+        if (deviceId < 0 || !isConfirmedExternalMicrophone(platform.deviceType(deviceId), platform.hasUsbOutput())) {
             Timber.w(
                 "[RouteAcquisition] capture_start_refused: selected device=%d type=%s",
                 deviceId,
@@ -341,9 +344,11 @@ class RouteAcquisition(
         private const val DEFAULT_POLL_MS = 50L
 
         /**
-         * Only a wired, BLE, or classic `SCO` headset microphone confirms acquisition.
-         * `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every other type are unconfirmed.
+         * Only an external microphone [ExternalMicrophoneRule] keeps confirms acquisition — the one
+         * decision, not a private copy. `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every
+         * other type are unconfirmed.
          */
-        internal fun isConfirmedExternalMicrophone(deviceType: Int?): Boolean = deviceType?.isExternalMicrophone() == true
+        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean): Boolean =
+            deviceType != null && ExternalMicrophoneRule.isExternalMicrophone(deviceType, hasUsbOutput)
     }
 }

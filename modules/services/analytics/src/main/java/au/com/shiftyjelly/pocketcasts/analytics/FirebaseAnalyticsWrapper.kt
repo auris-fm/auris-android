@@ -10,4 +10,12 @@ open class FirebaseAnalyticsWrapper(private val firebaseAnalytics: FirebaseAnaly
     open fun logEvent(name: String, params: Bundle?) {
         firebaseAnalytics.logEvent(name, params)
     }
+
+    /**
+     * Firebase collects its own events whenever collection is on, independent of our
+     * tracker, so the preference has to be pushed to the SDK itself.
+     */
+    open fun setCollectionEnabled(enabled: Boolean) {
+        firebaseAnalytics.setAnalyticsCollectionEnabled(enabled)
+    }
 }

@@ -91,26 +91,53 @@ class FingerprintTimingManagerPlaybackTest {
     }
 
     @Test
-    fun `free user does not fetch the reference on playback`() {
+    fun `the upstream transcript flag does not gate playback preparation`() {
+        // The cloud assistant answers about "this moment" from the episode's fingerprint, and the
+        // trigger is "on playback start" (cloud-ingestion.md) — not Pocket Casts' transcript screen.
+        // Ridding our path of Feature.SYNCED_TRANSCRIPTS is what this pins: with the flag OFF, a
+        // debug or release build must still prepare the episode, which is what upstream builds did
+        // before the flag existed. Registration used to die here, so staging ingestion stopped the
+        // day the flag resolved false.
+        FeatureFlag.setEnabled(Feature.SYNCED_TRANSCRIPTS, false)
+        referenceRetriever = mock {
+            on { loadCachedReference(any()) } doReturn null
+            on { fetchReferenceData(any(), any(), any(), any()) } doReturn FingerprintReferenceRetriever.FetchResult.NotFound
+        }
+        createManager(GeneratedChaptersFixture(initialSubscription = testSubscription(SubscriptionTier.Plus)))
+
+        play(generatedChapters)
+
+        verifyFetch()
+    }
+
+    @Test
+    fun `a free user's playback still registers the episode for the assistant`() {
+        // The assistant answers "where am I" for every listener, not only Plus subscribers
+        // (spec ruling). Upstream's generated-chapters gate stays as it is; our own playback
+        // trigger registers the episode regardless of subscription or chapters.
         createManager(GeneratedChaptersFixture(initialSubscription = null))
 
-        play(generatedChapters)
+        play(Chapters())
 
-        verifyNoFetch()
+        verifyFetch()
     }
 
     @Test
-    fun `Plus user who hides generated chapters does not fetch the reference on playback`() {
-        createManager(GeneratedChaptersFixture(initialShowGeneratedChapters = false))
+    fun `an episode without generated chapters still registers for the assistant`() {
+        createManager(GeneratedChaptersFixture(initialSubscription = testSubscription(SubscriptionTier.Plus)))
 
-        play(generatedChapters)
+        play(Chapters())
 
-        verifyNoFetch()
+        verifyFetch()
     }
 
     @Test
-    fun `Plus user without generated chapters does not fetch the reference on playback`() {
-        createManager(GeneratedChaptersFixture())
+    fun `a metered network the listener asked to be warned about still blocks registration`() {
+        // The one guard that survives from upstream's playback gate: a metered network the user
+        // asked to be warned about must not be used for this.
+        warnOnMeteredNetwork.value = true
+        isActiveNetworkMetered.value = true
+        createManager(GeneratedChaptersFixture(initialSubscription = null))
 
         play(Chapters())
 
@@ -121,17 +148,6 @@ class FingerprintTimingManagerPlaybackTest {
     fun `Plus user who shows generated chapters fetches the reference on playback`() {
         createManager(GeneratedChaptersFixture(initialSubscription = testSubscription(SubscriptionTier.Plus)))
 
-        play(generatedChapters)
-
-        verifyFetch()
-    }
-
-    @Test
-    fun `fetches the reference once generated chapters load mid-episode`() {
-        createManager(GeneratedChaptersFixture())
-
-        play(Chapters())
-        verifyNoFetch()
         play(generatedChapters)
 
         verifyFetch()
@@ -159,25 +175,19 @@ class FingerprintTimingManagerPlaybackTest {
     }
 
     @Test
-    fun `open transcript fetches the reference for a free user`() {
+    fun `open transcript asks again for a free user when nothing is preparing`() {
+        // Playback start now registers for everyone, so the transcript view's own ask only shows
+        // up when playback has not prepared (a metered network the listener asked to be warned
+        // about). That keeps upstream's transcript-view trigger working unchanged.
+        warnOnMeteredNetwork.value = true
+        isActiveNetworkMetered.value = true
         val manager = createManager(GeneratedChaptersFixture(initialSubscription = null))
         play(generatedChapters)
+        verifyNoFetch()
 
         manager.onTranscriptShown(episode.uuid)
 
         verifyFetch(GeneratedChaptersDownloadTriggerType.TranscriptView)
-    }
-
-    @Test
-    fun `hiding generated chapters mid-episode stops the playback preparation`() {
-        val manager = createManager(GeneratedChaptersFixture())
-        play(generatedChapters)
-        awaitState(manager) { it is FingerprintTimingManager.State.Unavailable }
-
-        fixture.showGeneratedChaptersFlow.value = false
-        play(generatedChapters)
-
-        awaitState(manager) { it is FingerprintTimingManager.State.Idle }
     }
 
     @Test
@@ -193,18 +203,6 @@ class FingerprintTimingManagerPlaybackTest {
         Thread.sleep(NO_FETCH_WAIT_MS)
 
         assertTrue(manager.state is FingerprintTimingManager.State.Unavailable)
-    }
-
-    @Test
-    fun `closing the transcript stops its preparation when generated chapters are hidden`() {
-        val manager = createManager(GeneratedChaptersFixture(initialShowGeneratedChapters = false))
-        play(generatedChapters)
-        manager.onTranscriptShown(episode.uuid)
-        awaitState(manager) { it is FingerprintTimingManager.State.Unavailable }
-
-        manager.onTranscriptDismissed(episode.uuid)
-
-        awaitState(manager) { it is FingerprintTimingManager.State.Idle }
     }
 
     @Test

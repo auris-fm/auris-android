@@ -131,6 +131,8 @@ import kotlinx.coroutines.SupervisorJob
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
+    @dagger.BindsOptionalOf
+    abstract fun optionalRoutedOutputPublication(): au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication
 
     @Binds
     @Singleton

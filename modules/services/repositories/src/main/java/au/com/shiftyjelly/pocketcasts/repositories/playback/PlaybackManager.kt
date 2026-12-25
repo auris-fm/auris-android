@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.widget.Toast
@@ -111,6 +112,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.util.Date
+import java.util.Optional
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -163,6 +165,9 @@ open class PlaybackManager @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val userEpisodeManager: UserEpisodeManager,
     private val eventHorizon: EventHorizon,
+    private val routedOutputPublication: Optional<RoutedOutputPublication>,
+    private val playbackConfigRegistrar: PlaybackConfigRegistrar,
+    private val routedOutputQuery: RoutedOutputQuery,
     private val syncManager: SyncManager,
     private val bookmarkManager: BookmarkManager,
     private val showNotesManager: ShowNotesManager,
@@ -500,6 +505,54 @@ open class PlaybackManager @Inject constructor(
 
     fun isPlaying(): Boolean {
         return playbackStateRelay.blockingFirst().isPlaying
+    }
+
+    /**
+     * The platform's announcement that some playback's configuration changed (device,
+     * active state). This is the restoring event the route fix needs: a SCO teardown
+     * reroutes the playing episode back to A2DP and fires this, where the device list
+     * and audio-device callbacks stay silent. Registered unconditionally; the body is
+     * a no-op while we are not the ones playing.
+     */
+    private val playbackConfigListener = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
+            onPlaybackConfigChanged()
+        }
+    }
+
+    init {
+        playbackConfigRegistrar.register(playbackConfigListener)
+    }
+
+    /**
+     * The routing event: while our episode is playing, re-read and re-publish the routed
+     * output so the voice route monitor settles its route. Gated on our own playback —
+     * another app's media changing device must not publish into our slot.
+     */
+    internal fun onPlaybackConfigChanged() {
+        if (!isPlaying()) return
+        publishRoutedOutput()
+    }
+
+    /**
+     * The routed output type of the playing stream, for the voice route monitor's
+     * [RoutedOutputPublication]. Asked from the platform at publish time (playback start),
+     * not cached: a reroute between sessions must not leak a stale answer. Delegates to
+     * [RoutedOutputQuery] — the public `getAudioDevicesForAttributes`, available at this
+     * repo's minSdk — and is null when the platform reports no device; the monitor then
+     * keeps its callback-driven answer.
+     */
+    internal fun routedOutputType(): Int? = routedOutputQuery.routedOutputType()
+
+    /**
+     * Publishes the playing stream's routed output for the voice route monitor. A Cast player
+     * withdraws the slot instead: Cast audio leaves the phone, so the phone's local route is
+     * not what is being listened to. Returning without publishing would leave the last local
+     * route in place while the audio is on the Cast device.
+     */
+    private fun publishRoutedOutput() {
+        val routedType = if (player is CastPlayer) null else routedOutputType()
+        routedOutputPublication.ifPresent { it.publish(routedType) }
     }
 
     private suspend fun applyStreamOverride(episode: BaseEpisode) {
@@ -1270,6 +1323,7 @@ open class PlaybackManager @Inject constructor(
             // Shutdown abandons focus permanently; release the third-party DUCK cause on the
             // player's thread (see pause).
             episodeVolumeArbiter.release(CAUSE_THIRD_PARTY_DUCK)
+            routedOutputPublication.ifPresent { it.publish(null) }
             playbackStateRelay.accept(PlaybackState(state = PlaybackState.State.EMPTY, lastChangeFrom = LastChangeFrom.OnShutdown.value))
         }
         castManager.endSession()
@@ -2105,6 +2159,7 @@ open class PlaybackManager @Inject constructor(
     @OptIn(UnstableApi::class)
     suspend fun onPlayerError(event: PlayerEvent.PlayerError) {
         mediaSessionManager.isSwitchingPlayer = false
+        routedOutputPublication.ifPresent { it.publish(null) }
         settings.recordErrorSession()
         val episode = getCurrentEpisode()
 
@@ -2289,6 +2344,7 @@ open class PlaybackManager @Inject constructor(
         }
 
         episodeManager.updatePlayingStatusBlocking(episode, EpisodePlayingStatus.IN_PROGRESS)
+        publishRoutedOutput()
 
         setupUpdateTimer()
         setupBufferUpdateTimer(episode)
@@ -2297,6 +2353,7 @@ open class PlaybackManager @Inject constructor(
     }
 
     suspend fun onPlayerPaused() {
+        routedOutputPublication.ifPresent { it.publish(null) }
         mediaSessionManager.isSwitchingPlayer = false
         withContext(Dispatchers.Main) {
             playbackStateRelay.blockingFirst().let { playbackState ->

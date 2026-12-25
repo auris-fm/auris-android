@@ -19,6 +19,61 @@ import org.robolectric.annotation.Config
 class AndroidAudioRouteMonitorTest {
 
     @Test
+    fun `a USB headset is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
+    fun `a USB adapter with a mic and a USB output is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
+    fun `a standalone USB microphone with playback on the speaker stays a speaker`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+        )
+        assertEquals(AudioRoute.Speaker, route)
+    }
+
+    @Test
+    fun `an observed USB headset capture is a headset with a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_HEADSET),
+            bluetoothScoActive = false,
+            bleCommunicationDeviceSelected = false,
+            captureInputType = AudioDeviceInfo.TYPE_USB_HEADSET,
+            outputIsObserved = true,
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = true), route)
+    }
+
+    @Test
+    fun `three-point-five mm headphones plus a standalone USB mic is not a headset with a microphone`() {
+        val observed = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES),
+            inputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            captureInputType = AudioDeviceInfo.TYPE_USB_DEVICE,
+            outputIsObserved = true,
+        )
+        assertEquals(
+            "no USB output on the device, so the standalone USB mic is not a headset mic",
+            AudioRoute.Headset(hasMicrophone = false),
+            observed,
+        )
+    }
+
+    @Test
     fun `wired headset with mic`() {
         val route = AndroidAudioRouteMonitor.classifyRoute(
             outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET),
@@ -131,10 +186,19 @@ class AndroidAudioRouteMonitorTest {
     @Test
     fun `unknown devices`() {
         val route = AndroidAudioRouteMonitor.classifyRoute(
-            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            outputDeviceTypes = listOf(-1),
             inputDeviceTypes = emptyList(),
         )
         assertEquals(AudioRoute.Unknown, route)
+    }
+
+    @Test
+    fun `a USB output with no input is a headset candidate without a microphone`() {
+        val route = AndroidAudioRouteMonitor.classifyRoute(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_USB_DEVICE),
+            inputDeviceTypes = emptyList(),
+        )
+        assertEquals(AudioRoute.Headset(hasMicrophone = false), route)
     }
 
     @Test
@@ -199,6 +263,152 @@ class AndroidAudioRouteMonitorTest {
     // restate main's classification rules; main's own tests above are the authority for those.
 
     @Test
+    fun `a playback observation refresh does not close the conversation grace window`() {
+        // A spoken "pause" clears the publication inside its own 30-second grace window;
+        // the re-read must update the route without marking the window privacy-closed.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        val claim = observer.observe()
+        // First observation: the route reads BluetoothA2dpOnly for the first time. The window
+        // was opened before the route was known — this is a real change from Unknown.
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "the route itself must re-read",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
+        )
+
+        // Second observation: the route does NOT change (same A2DP) — this is the pause
+        // inside a spoken command's window. It must not close grace.
+        signal.onWakeWordDetected()
+        assertTrue("the wake must open the window", signal.isActive.value)
+        val closuresBefore = signal.privacyClosureCount()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "a playback observation that leaves the route unchanged must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open", signal.isActive.value)
+
+        // Third observation: a real route change (our playback moved to the speaker) closes
+        // grace exactly like any other route change.
+        claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(
+            "a real route change revealed by a playback observation closes grace",
+            closuresBefore + 1,
+            signal.privacyClosureCount(),
+        )
+        assertFalse("a privacy closure ends the window", signal.isActive.value)
+    }
+
+    @Test
+    fun `a pause and a resume inside the grace window keep it open`() {
+        // A pause withdraws the observation (known -> Unknown) and a resume restores it
+        // (Unknown -> known). Losing or regaining the evidence is not a route change.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+
+        signal.onWakeWordDetected()
+        val closuresBefore = signal.privacyClosureCount()
+
+        // Pause: publish null -> route reads Unknown.
+        claim.publishType(null)
+        assertEquals(AudioRoute.Unknown, monitor.route.value)
+        assertEquals(
+            "a pause's known -> Unknown must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open after a pause", signal.isActive.value)
+
+        // Resume: publish A2DP again -> Unknown -> known.
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(AudioRoute.BluetoothA2dpOnly, monitor.route.value)
+        assertEquals(
+            "a resume's Unknown -> known must not close grace",
+            closuresBefore,
+            signal.privacyClosureCount(),
+        )
+        assertTrue("the window must stay open after a resume", signal.isActive.value)
+    }
+
+    @Test
+    fun `two concurrent refreshes end on the later observation, not a stale read`() {
+        // A slow, stale read must not overwrite a fresher one: the route read and write are
+        // serialized, so the read that runs second is also the one that wins. The injected
+        // enumeration blocks thread 1's read AFTER readRoute() has captured current()==A2DP,
+        // while thread 2 publishes Speaker. Without the lock the stale A2DP read lands last;
+        // with the lock thread 2 waits, re-reads, and Speaker wins.
+        val signal = GracePeriodSignal(timeoutMs = 60_000L)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val readEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseFirstRead = java.util.concurrent.CountDownLatch(1)
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val blockedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+            enumeratedDeviceTypes = {
+                if (armed.get() && blockedOnce.compareAndSet(false, true)) {
+                    readEntered.countDown()
+                    releaseFirstRead.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                AndroidAudioRouteMonitor.EnumeratedDevices(
+                    outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                    inputs = emptyList(),
+                )
+            },
+        )
+        val claim = observer.observe()
+        // Start from a different value so thread 1's A2DP is a real change.
+        claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        assertEquals(AudioRoute.Speaker, monitor.route.value)
+
+        armed.set(true)
+        val first = Thread { claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) }
+        first.start()
+        assertTrue(readEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val second = Thread { claim.publishType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) }
+        second.start()
+        // Wait until thread 2 has reached the contested point before releasing thread 1:
+        // with the lock it is BLOCKED on routeLock; without it it has already written Speaker.
+        // Releasing earlier would let thread 1 write first and thread 2 last, going green on
+        // scheduling luck alone.
+        val waitDeadline = System.nanoTime() + 5_000_000_000L
+        while (second.state != Thread.State.BLOCKED && monitor.route.value != AudioRoute.Speaker) {
+            assertTrue("thread 2 never reached the contested point", System.nanoTime() < waitDeadline)
+            Thread.onSpinWait()
+        }
+        releaseFirstRead.countDown()
+        first.join(5_000)
+        second.join(5_000)
+
+        assertEquals(
+            "the later observation's read must win over the slow stale one",
+            AudioRoute.Speaker,
+            monitor.route.value,
+        )
+    }
+
+    @Test
     fun `a live stream's routed output outranks enumeration`() {
         val signal = GracePeriodSignal()
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -253,6 +463,60 @@ class AndroidAudioRouteMonitorTest {
             "the event closes grace exactly once, not once per debounce",
             closuresBefore + 1,
             signal.privacyClosureCount(),
+        )
+    }
+
+    @Test
+    fun `a playback routing published after the read re-publishes the route`() = runBlocking {
+        // The Pixel incident: a SCO teardown read the route as Unknown, and the
+        // settled fact — the playing stream's routing — came back later with no
+        // platform event to announce it. The monitor must re-read the route the
+        // moment the observation returns, not wait for a device callback.
+        val signal = GracePeriodSignal()
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val observer = RoutedOutputObserver()
+        val monitor = AndroidAudioRouteMonitor(
+            context = ctx,
+            gracePeriodSignal = signal,
+            routedOutputObserver = observer,
+        )
+        assertTrue(
+            "no observation reads as Unknown (got=${monitor.route.value})",
+            monitor.route.value is AudioRoute.Unknown,
+        )
+
+        // The incident sequence: podcast playing over A2DP; the wake word acquisition
+        // opens SCO (Headset(true)); a call takes the SCO link; its teardown reads the
+        // route Unknown; the device list has not changed, so no platform callback fires.
+        val claim = observer.observe()
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "playing over A2DP reads BluetoothA2dpOnly",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
+        )
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        assertEquals(
+            "the SCO acquisition reads Headset(true)",
+            AudioRoute.Headset(hasMicrophone = true),
+            monitor.route.value,
+        )
+        // SCO teardown: the publication clears (the stream stops reporting; the claim
+        // stays held, as a pause does) so the stale SCO fact must not survive.
+        claim.publishType(null)
+        assertEquals(
+            "the SCO teardown must not leave a phantom Headset",
+            AudioRoute.Unknown,
+            monitor.route.value,
+        )
+
+        // The settled fact arrives with no platform event: the track's routed output
+        // (still the A2DP headset) is published, and the monitor re-reads the route.
+        claim.publishType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        assertEquals(
+            "the observation's return must re-read the route off Unknown",
+            AudioRoute.BluetoothA2dpOnly,
+            monitor.route.value,
         )
     }
 

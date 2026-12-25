@@ -50,6 +50,12 @@
     <meta-data android:name="com.google.android.gms.car.application"
                    android:resource="@xml/automotive_app_desc"/>
 
+        <!-- Usage analytics is opt-in, so Firebase's automatic events stay off until the
+             user turns it on; the app enables collection after reading the preference. -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false"/>
+
         <meta-data android:name="com.google.android.wearable.media.theme"
                    android:resource="@style/WearMediaTheme"/>
 

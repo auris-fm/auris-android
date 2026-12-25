@@ -80,6 +80,7 @@ class StartupOrdinaryChoiceAcquisitionTest {
                 override suspend fun refreshToken() = Unit
             },
             savedSharingChoice = store,
+            hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
     }
 

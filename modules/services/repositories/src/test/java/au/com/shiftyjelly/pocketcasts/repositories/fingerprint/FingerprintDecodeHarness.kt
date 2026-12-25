@@ -263,7 +263,7 @@ class FingerprintDecodeHarness(
                 podcastUuid: String,
                 cachedEtag: String?,
             ): CloudFingerprintReferenceFetcher.Fetch = if (data == null) {
-                CloudFingerprintReferenceFetcher.Fetch.Unavailable
+                CloudFingerprintReferenceFetcher.Fetch.Unavailable("decode")
             } else {
                 CloudFingerprintReferenceFetcher.Fetch.Fresh(data, "etag")
             }

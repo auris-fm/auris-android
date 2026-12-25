@@ -26,6 +26,14 @@ WORK="$(mktemp -d)"
 mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
+# HOME IS NEVER THE REAL ONE. The seed links $HOME/.m2/repository to its cache, and this suite runs
+# it dozens of times. With the real HOME that would fail every case on a machine that has a normal
+# ~/.m2, and on one that doesn't it would replace ~/.m2/repository with a link into $WORK and leave
+# it dangling when the trap fires. Exported once, before any case runs.
+HOME="$WORK/home"
+export HOME
+mkdir -p "$HOME"
+
 # The coordinate the repo's own pins select, computed independently of the script under test.
 RV="$(sed -n 's/^robolectric = "org\.robolectric:robolectric:\([0-9.]*\)".*/\1/p' "$DIR/gradle/libs.versions.toml")"
 SDK="$(sed -n 's/^sdk=\([0-9][0-9]*\).*/\1/p' "$DIR/modules/services/voice/src/test/resources/robolectric.properties")"
@@ -577,7 +585,9 @@ sed 's/^/    /' "$WORK/scope.out"
 fakebin() { # fakebin <dest> [tool...]; excludes shasum unless named
   local d="$1"; shift; mkdir -p "$d"
   local t src
-  for t in bash curl tr awk sed find wc sort head tail grep unzip mkdir rm cp mv sleep cat openssl shasum sha512sum dirname basename uname mktemp readlink javap java "$@"; do
+  # ln is here because the seed links $HOME/.m2/repository to its cache: a harness that omits it
+  # is asserting the seed works without a tool it now needs, which is not the case being tested.
+  for t in bash curl tr awk sed find wc sort head tail grep unzip mkdir rm cp mv sleep cat openssl shasum sha512sum dirname basename uname mktemp readlink ln javap java "$@"; do
     src="$(command -v "$t" 2>/dev/null)" || continue
     ln -sf "$src" "$d/$t"
   done

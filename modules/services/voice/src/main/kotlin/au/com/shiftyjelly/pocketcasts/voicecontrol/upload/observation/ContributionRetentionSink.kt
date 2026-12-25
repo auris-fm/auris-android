@@ -114,12 +114,16 @@ class RetainedCandidate internal constructor(
      * The allowance metadata bound FROZEN at admission: copied from THIS capture's own admission
      * token/prefix under the same lock that transfers prefix ownership. NULL = never
      * allowance-admitted (or no-prefix completion): publication refuses fail-closed - missing
-     * metadata authority never means unconstrained (reviewer fde5349e / be120bf2).
+     * metadata authority never means unconstrained (the frozen-metadata-binding rule).
      */
     val allowanceMetadataCap: Int? = null,
 ) {
     var pcm: ShortArray? = null
     var sampleRateHz: Int = 16000
+    /** The frozen speech-onset index within [pcm] (see [SealedCapture.speechOnsetSample]). */
+    var speechOnsetSample: Int = 0
+    /** The selected capture input changed while this segment was spoken (see noteCaptureInputChanged). */
+    var routeInputChanged: Boolean = false
     var wakeState: SegmentObservation.WakeState = SegmentObservation.WakeState.NotDetected
     var wakeMeasurement: SegmentObservation.WakeMeasurement? = null
     var outcome: CollectionOutcome? = null
@@ -365,7 +369,7 @@ open class ContributionRetentionSink(
     // THIS capture with exactly one terminal and releases everything it owned. ---
 
     /**
-     * Outstanding reservation leases (reviewer 8273382e b4): each lease is the budget charge for
+     * Outstanding reservation leases (the lease charge rule): each lease is the budget charge for
      * an array the PRODUCER currently holds between reserve and commit/release. A revocation may
      * MARK a lease cancelled, but MUST NOT release its charge while the producer still holds the
      * allocated array — inflight live bytes stay charged until the producer's finally-path calls
@@ -405,7 +409,7 @@ open class ContributionRetentionSink(
             val live = tokens[token.id] ?: return@synchronized false
             // Stale-commit guard: a lease marked cancelled by revocation may NOT transfer into
             // retained ownership. The producer still holds the array; its charge leaves ONLY via
-            // releaseDelta when the producer drops it (reviewer 8273382e b4).
+            // releaseDelta when the producer drops it (the lease charge rule).
             val cancelled = leases[context.captureId]?.any { it.tokenId == token.id && it.cancelled } == true
             val prefix = openPrefix?.takeIf { it.context == context && !cancelled } ?: return@synchronized false
             // VALIDATE FIRST (reviewer b81c61df b2): the valid range must fit the array, and the
@@ -422,9 +426,9 @@ open class ContributionRetentionSink(
                 return@synchronized false
             }
             // ADOPT the ORIGINAL array and its valid range — no second array, ONE charge for the
-            // WHOLE capacity (reviewer 79b2b5c9 b1): the array stays fully charged while live;
+            // WHOLE capacity: the array stays fully charged while live;
             // "unused" tail bytes are pinned memory, not free budget. Valid audio length is
-            // stored separately so readers never see zero padding (b3).
+            // stored separately so readers never see zero padding.
             prefix.buffer.add(drained)
             prefix.validLengths[drained] = copied
             live.bytes = capacityBytes
@@ -513,11 +517,18 @@ open class ContributionRetentionSink(
                 return false
             }
             val completedAtMs = nowMs() // REAL completion time: frozen under this lock
-            val candidate = RetainedCandidate(observation.context, allowanceMetadataCap = completionCap).apply {
+            val candidate = RetainedCandidate(
+                observation.context,
+                allowanceMetadataCap = completionCap,
+            ).apply {
+                // The pending mid-speech fact becomes this candidate's own flag, so retention
+                // no longer depends on the set entry staying around.
+                if (midSpeechInputChanges.remove(observation.context.captureId)) routeInputChanged = true
                 pcm = owned
                 sampleRateHz = observation.sampleRateHz
                 wakeState = observation.wakeState
                 wakeMeasurement = observation.wakeMeasurement
+                speechOnsetSample = observation.speechOnsetSample
                 bytesCharged = fullBytes
                 incrementalSamplesAccounted = fullSamples.toLong()
             }
@@ -535,10 +546,12 @@ open class ContributionRetentionSink(
         // No-prefix completion: NO frozen authority exists for this capture - the candidate
         // carries none and publication refuses fail-closed. No global "current cap" is consulted.
         val candidate = RetainedCandidate(observation.context).apply {
+            if (midSpeechInputChanges.remove(observation.context.captureId)) routeInputChanged = true
             pcm = owned
             sampleRateHz = observation.sampleRateHz
             wakeState = observation.wakeState
             wakeMeasurement = observation.wakeMeasurement
+            speechOnsetSample = observation.speechOnsetSample
             bytesCharged = fullBytes
         }
         val completedAtMs = nowMs() // REAL completion time: frozen under this lock
@@ -566,7 +579,7 @@ open class ContributionRetentionSink(
         val prefix = synchronized(lock) { openPrefix?.takeIf { it.context == observation.context } }
         if (prefix != null) {
             // Producer-held lease bytes stay charged until the producer drops them; everything
-            // else in the prefix releases now (reviewer 8273382e b4). Lease charges live in
+            // else in the prefix releases now (the lease charge rule). Lease charges live in
             // pendingDeltaBytes, NOT in prefix.chargedBytes (commit transfers them), so the whole
             // finished-prefix charge is releasable immediately.
             releasePrefix(prefix)
@@ -586,7 +599,7 @@ open class ContributionRetentionSink(
                 openPrefix = null
             }
             // Finished/retained buffers purge immediately; OUTSTANDING leases stay charged until
-            // the producer's finally path releases them (reviewer 8273382e b4). Mark them so any
+            // the producer's finally path releases them (the lease charge rule). Mark them so any
             // later commit is refused as cancelled.
             leases.values.flatten().forEach { it.cancelled = true }
             while (candidates.isNotEmpty()) {
@@ -677,11 +690,12 @@ open class ContributionRetentionSink(
      *  state. The candidate is never dispatched; async publication reads this only. */
     private fun snapshot(candidate: RetainedCandidate, cause: String): SealedCapture = SealedCapture(
         captureId = candidate.context.captureId,
-        context = candidate.context,
+        context = if (candidate.routeInputChanged) candidate.context.copy(routeShareable = false) else candidate.context,
         pcm = candidate.pcm ?: ShortArray(0),
         sampleRateHz = candidate.sampleRateHz,
         wakeState = candidate.wakeState,
         wakeMeasurement = candidate.wakeMeasurement,
+        speechOnsetSample = candidate.speechOnsetSample,
         outcome = candidate.outcome,
         stageHistory = candidate.stageOutcomes.toList(),
         translation = candidate.translation,
@@ -762,10 +776,11 @@ open class ContributionRetentionSink(
         synchronized(lock) {
             val removed = candidates.firstOrNull { it.context.captureId == captureId } ?: return false
             candidates.remove(removed)
+            midSpeechInputChanges.remove(captureId)
             removed.bytesCharged = 0L
             removed.pcm = null
         }
-        // BATCH B: retention ended — the finalizer cancels this capture's deadline.
+        // Retention ended: the finalizer cancels this capture's deadline.
         onCaptureReleased?.invoke(captureId)
         return true
     }
@@ -773,7 +788,7 @@ open class ContributionRetentionSink(
     fun retainedCount(): Int = synchronized(lock) { candidates.size }
 
     /**
-     * Records the ACTUAL translation provenance observed for a capture (reviewer 8288ac15).
+     * Records the ACTUAL translation provenance observed for a capture.
      * The sink is the owner of retained state, so the observation is stored beside the candidate
      * rather than mutating an already-issued context identity.
      */
@@ -790,6 +805,39 @@ open class ContributionRetentionSink(
      * [noteTranslation]; refused after sealing. A backend replaced between the SpeechStarted
      * selection and this call cannot misattribute: THIS value is what the record claims.
      */
+    /**
+     * Flags the OPEN capture whose selected input changed while it was spoken. The publication
+     * snapshot then reads the sharing route stage as discarded, whatever the identification said
+     * at segment start; a sealed capture is refused like any late observation.
+     */
+    open fun noteCaptureInputChanged(captureId: UUID): Boolean = synchronized(lock) {
+        val candidate = candidates.firstOrNull { it.context.captureId == captureId }
+        if (candidate != null) {
+            if (candidate.sealed) return false
+            candidate.routeInputChanged = true
+        } else {
+            // The capture is still being collected: no candidate exists until its completion
+            // hands the frames over. Remember the fact; the completion's candidate picks it up.
+            midSpeechInputChanges += captureId
+        }
+        true
+    }
+
+    /**
+     * Captures whose selected input changed mid-speech, before their completion created the
+     * candidate. Written by [noteCaptureInputChanged] and consumed exactly once: by the
+     * candidate the completion creates, or by the observer's close when the capture ends without
+     * one, so it never outlives a capture.
+     */
+    private val midSpeechInputChanges = mutableSetOf<UUID>()
+
+    /**
+     * Drops a capture's pending mid-speech fact. Called by the observer's close, so the set never
+     * holds a capture that is no longer open — the only way it could grow without bound.
+     */
+    internal fun forgetCapture(captureId: UUID): Boolean = synchronized(lock) { midSpeechInputChanges.remove(captureId) }
+
+
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false
         if (candidate.sealed) return false

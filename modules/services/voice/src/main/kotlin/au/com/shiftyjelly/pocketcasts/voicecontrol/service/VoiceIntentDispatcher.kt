@@ -63,6 +63,9 @@ class VoiceIntentDispatcher @Inject constructor() {
                 engine.reportExecutionResult(it, ExecutionOutcome.Refused)
                 engine.settleInvocation(it)
             }
+            // THE CLAIM SETTLES BY ITS OWN ID at the same boundary —
+            // with sharing off there is no token here, but the hold claim still exists.
+            engine.settleHandoverClaim(timingRequestId)
             // A debounced dispatch never reaches the executor, whose finally would finish the
             // record — finish it here, or the registry keeps one live entry per dropped turn.
             if (timingRequestId != null) {
@@ -71,6 +74,9 @@ class VoiceIntentDispatcher @Inject constructor() {
                     cancelled = false,
                     failed = true,
                 )
+                // The app refused to run the command, which settles the no-queue slot for this
+                // utterance as much as an execution would.
+                engine.noteExecutionSettled(timingRequestId)
             }
             return null
         }
@@ -96,13 +102,26 @@ class VoiceIntentDispatcher @Inject constructor() {
                         // between there and this call has an owner in name only, and the record stays
                         // live. From this point the executor's finally runs on every exit.
                         executorOwnsRecord.set(true)
-                        executor.execute(intent, outcome = turnOutcome, onOutcome = onOutcome, timingRequestId = timingRequestId)
+                        executor.execute(
+                            intent,
+                            outcome = turnOutcome,
+                            onOutcome = onOutcome,
+                            timingRequestId = timingRequestId,
+                            // THE HANDOVER'S CAPTURE (voice-intents.md): the engine token knows
+                            // which capture this dispatch answers for, so a claimed hold binds to
+                            // ITS OWN turn at registration.
+                            captureId = token?.captureId,
+                        )
                     } catch (t: kotlinx.coroutines.CancellationException) {
                         // Cancellation is NOT "the user cancelled" and NOT "the action did not
                         // happen": work may already have run. No fact is invented; the settle
                         // boundary records the explicit unknown unless a sink reported one.
                         throw t
                     }
+                    // The call has EXECUTED (the try above returned): release the engine's
+                    // no-queue slot for this utterance here, BEFORE any spoken response renders,
+                    // so speech during the response is not dropped (NO QUEUE, recognition-pipeline).
+                    engine.noteExecutionSettled(timingRequestId)
                     render(intent, response)
                     if (executor.capabilityOf(intent, turnOutcome).allowsRecognition) onCommandRecognized(intent)
                 } catch (t: Throwable) {
@@ -115,7 +134,11 @@ class VoiceIntentDispatcher @Inject constructor() {
                 // ALL-EXIT OWNERSHIP CLEANUP: invokeOnCompletion runs even when the coroutine is
                 // cancelled BEFORE its body first runs (a launch finally does not).
                 job.invokeOnCompletion { _ ->
+                    // Any exit that did not reach the post-execute release above (cancellation
+                    // before or during the call) still settles the no-queue slot for this utterance.
+                    engine.noteExecutionSettled(timingRequestId)
                     if (token != null) engine.settleInvocation(token)
+                    engine.settleHandoverClaim(timingRequestId)
                     // A dispatch that never reached the executor has no other owner for its record:
                     // the executor's finally is what finishes it on every exit once the call begins.
                     // Until then -- cancelled before the body ran, or between the body's start and
@@ -135,7 +158,11 @@ class VoiceIntentDispatcher @Inject constructor() {
             }
         } catch (t: Throwable) {
             // The launch itself failed before a Job existed: this call site is the only observer.
+            // The engine already holds this utterance's no-queue slot on our ownership, so the
+            // launch failure must release it too — every dispatcher exit settles the signal.
             if (token != null) engine.settleInvocation(token)
+            engine.settleHandoverClaim(timingRequestId)
+            engine.noteExecutionSettled(timingRequestId)
             null
         }
     }

@@ -59,7 +59,6 @@ class SettingsSwitchEffectiveConsentTest {
         enrollmentController = EnrollmentController(
             enrollOperation = { _, _ -> VoiceSharingMutationResult.Failure },
             withdrawOperation = { _, _, _ -> VoiceSharingMutationResult.Failure },
-            deleteOperation = { false },
             clearLocalPending = {},
             ownerSession = { 1L },
         ),

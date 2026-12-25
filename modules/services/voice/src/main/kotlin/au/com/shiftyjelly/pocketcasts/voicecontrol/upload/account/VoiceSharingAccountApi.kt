@@ -31,11 +31,6 @@ interface VoiceSharingAccountApi {
         @Body body: okhttp3.RequestBody,
     ): Response<ResponseBody>
 
-    @DELETE("/api/v1/account/voice-sharing/data")
-    suspend fun deleteData(
-        @Header("Authorization") bearer: String?,
-    ): Response<ResponseBody>
-
     companion object {
         fun create(builder: Retrofit.Builder, client: OkHttpClient): VoiceSharingAccountApi = builder.client(client).build().create(VoiceSharingAccountApi::class.java)
 
@@ -47,6 +42,13 @@ sealed interface VoiceSharingMutationResult {
     data class Applied(
         val projection: VoiceSharingAccountProjection,
     ) : VoiceSharingMutationResult
+
+    /**
+     * The off's `2xx` body is parsed only to fail closed on a malformed answer; it is never
+     * published as membership state — the durable withdrawn choice and the cleared pending-off
+     * marker are the record.
+     */
+    data object OffApplied : VoiceSharingMutationResult
 
     data object Failure : VoiceSharingMutationResult
 }
@@ -82,7 +84,7 @@ class VoiceSharingAccountOperations(
                         status = when (outcome) {
                             is Outcome.Rejected -> 401
                             is Outcome.Unavailable -> outcome.status
-                            is Outcome.Body, is Outcome.Done -> 200
+                            is Outcome.Body -> 200
                         },
                         bodyBytes = null,
                         requestIds = outcome.requestIds,
@@ -105,24 +107,28 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult {
         if (enrolled && acceptedDisclosureVersion.isNullOrBlank()) return VoiceSharingMutationResult.Failure
-        // A stale admission is refused at the boundary, before anything goes on the wire.
-        if (admittedAccount != null && currentAccountName() != admittedAccount) {
+        // A stale admission is refused at the boundary, before anything goes on the wire. The ONE
+        // exception is the sign-out send (the sign-out rule): the account has already left the device
+        // (currentAccountName() is null) but this is the departure itself, and the Auris bearer is
+        // the leaving account's own. If anyone else had signed in, currentAccountName() would be
+        // non-null and different — refused, per the account-binding rule.
+        if (admittedAccount != null && currentAccountName()?.takeIf { it != admittedAccount } != null) {
             return VoiceSharingMutationResult.Failure
         }
         val request = issue(Route.SWITCH, if (enrolled) acceptedDisclosureVersion else null, admittedAccount, admittedSession)
             ?: return VoiceSharingMutationResult.Failure
         return when (val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }) {
             is Outcome.Body -> appliedOrFailure(outcome.json, request.issued, applyUnderGuard, admittedAccount)
-            is Outcome.Done, is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
+            is Outcome.Rejected, is Outcome.Unavailable -> VoiceSharingMutationResult.Failure
         }
     }
 
     /**
-     * [applyUnderGuard] is the calling surface's supersession fence (Reviewer, integrated control):
+     * [applyUnderGuard] is the calling surface's supersession fence (the supersession fence):
      * a withdrawal deliberately does not queue behind an in-flight enrollment, so a superseded
      * enrollment's PUT answer can land AFTER the withdrawal applied. The CALLER'S effects (publish +
      * persist) are handed THROUGH this guard, which runs them under the fence's own lock together
-     * with the currency decision (Reviewer on `561d3c5b6e`: no check-then-write gap) — not a bare
+     * with the currency decision (the no-check-then-write-gap rule: no check-then-write gap) — not a bare
      * boolean probe followed by unlocked effects.
      */
     suspend fun enroll(
@@ -136,11 +142,34 @@ class VoiceSharingAccountOperations(
      * issue time and checked again at apply time, so an account switch after the tap can never send
      * or persist a withdrawal for the replacement account.
      */
+    /**
+     * Turning sharing OFF is ONE desired-state `PUT /api/v1/account/voice-sharing` with
+     * `{"enrolled": false}` (Voice Sharing, Account operations): the same request withdraws
+     * membership and marks every recording of the account deleted server-side, in one
+     * transaction. There is no separate deletion route. On the `2xx` the durable effects are the
+     * saved-choice write (withdrawn, pending-off cleared) run under the caller's guard.
+     */
     suspend fun withdraw(
         applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
         admittedAccount: String? = null,
         admittedSession: Long? = null,
-    ): VoiceSharingMutationResult = setVoiceSharing(enrolled = false, acceptedDisclosureVersion = null, applyUnderGuard = applyUnderGuard, admittedAccount = admittedAccount, admittedSession = admittedSession)
+    ): VoiceSharingMutationResult {
+        // The account binding is REFUSED, not rebased (the account-binding rule): a resend launched for one
+        // account must never put another account's credential on the wire — withdrawing their
+        // sharing on their behalf.
+        val request = issue(Route.SWITCH, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }
+        // The answer is the server's new state; an unparsable body fails closed without applying.
+        if (outcome !is Outcome.Body || state.parseProjection(outcome.json) == null) return VoiceSharingMutationResult.Failure
+        // On the sign-out send the device account can already be gone, so the issued snapshot is
+        // null; the request still belongs to `admittedAccount` (the departing identity it was
+        // bound to).
+        val account = request.issued.accountName ?: admittedAccount
+        if (account.isNullOrBlank()) return VoiceSharingMutationResult.Failure
+        val store = savedSharingChoice ?: return VoiceSharingMutationResult.Failure
+        val applied = applyUnderGuard { store.recordWithdrawn(account, clearPendingOff = true) }
+        return if (applied == true) VoiceSharingMutationResult.OffApplied else VoiceSharingMutationResult.Failure
+    }
 
     private fun appliedOrFailure(
         json: String,
@@ -188,7 +217,7 @@ class VoiceSharingAccountOperations(
         if (admittedAccount != null && currentAccountName() != admittedAccount) {
             return false // the tap's account no longer owns the session: never apply onto it
         }
-        // ONE account read for the whole decision (bot review 5f2dd8e55b): a second read could
+        // ONE account read for the whole decision : a second read could
         // land after an account switch and persist the old account's answer under the new one.
         val account = currentAccountName()
         if (account != issued.accountName) {
@@ -210,7 +239,7 @@ class VoiceSharingAccountOperations(
         ) {
             return false
         }
-        // THE MUTATION EFFECTS RUN INSIDE THE GUARD (Reviewer on `561d3c5b6e`): publish and persist
+        // THE MUTATION EFFECTS RUN INSIDE THE GUARD (the no-check-then-write-gap rule): publish and persist
         // are handed to [applyUnderGuard], which for controller-driven mutations is the fence's
         // applyIfCurrent — decision and effects in ONE critical section, so a supersession cannot
         // land between validation and publication. A refresh (fence-free) applies directly.
@@ -236,18 +265,24 @@ class VoiceSharingAccountOperations(
             else -> store.recordNotEnrolled(account)
         }
         if (persisted == false) {
-            // Logged ONCE here (reviewer nit ddf08a2cc7-c): the persistence itself no longer logs
+            // Logged ONCE here : the persistence itself no longer logs
             // a failed commit. Prefs keep the new value in memory even on a failed commit, so
             // there is no latch to diagnose: this is observability only.
             android.util.Log.w("VoiceSharingChoice", "voice-sharing choice persist: commit failed; in-memory value stands")
         }
     }
 
-    suspend fun deleteData(): Boolean {
-        val request = issue(Route.DELETION, null) ?: return false
-        val outcome = execute(request.op, expectedStatus = 204) { b, _ -> api.deleteData(b) }
-        return outcome is Outcome.Done
-    }
+    /**
+     * Sends [account]'s OFF (`PUT {"enrolled": false}`) and, on the `2xx`, applies the same durable effects as the
+     * tap: the withdrawn record, so the pending-off flag is cleared (the resend-completes-the-off rule). This is the ONE
+     * path a resend uses — a Boolean-only send would leave the flag set forever and lock the
+     * account out of turning sharing back on.
+     */
+    suspend fun resendOff(
+        account: String,
+        applyUnderGuard: ((() -> Boolean) -> Boolean) = { it() },
+        admittedSession: Long? = null,
+    ): VoiceSharingMutationResult = withdraw(applyUnderGuard, admittedAccount = account, admittedSession = admittedSession)
 
     private suspend fun aurisBearer(): String? = aurisToken.currentToken()?.takeIf { it.isNotBlank() }
 
@@ -266,8 +301,11 @@ class VoiceSharingAccountOperations(
         // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
         // live after the acquisition suspension — otherwise a switch in the gap would put another
         // account's credential on the wire for this account's request.
+        // `admittedAccount` with a NULL device account is the sign-out send (the sign-out rule): the
+        // account has already left the device and this is the departure itself. Any NON-NULL and
+        // different device account is another identity — refused (the account-binding rule).
         fun stale(snapshotAccount: String?): Boolean =
-            (admittedAccount != null && snapshotAccount != admittedAccount) ||
+            (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
                 (admittedSession != null && admittedSession != currentSession())
 
         val accountName = currentAccountName()
@@ -282,14 +320,12 @@ class VoiceSharingAccountOperations(
 
     private class IssuedRequest(val op: FrozenOperation, val issued: Issued)
 
-    private enum class Route { GET, SWITCH, DELETION }
+    private enum class Route { GET, SWITCH }
 
     private sealed interface Outcome {
         val requestIds: List<String>
 
         data class Body(val json: String, override val requestIds: List<String> = emptyList()) : Outcome
-        data class Done(override val requestIds: List<String> = emptyList()) : Outcome
-
         data class Rejected(override val requestIds: List<String> = emptyList()) : Outcome
         data class Unavailable(val status: Int?, override val requestIds: List<String> = emptyList()) : Outcome
     }
@@ -299,7 +335,6 @@ class VoiceSharingAccountOperations(
         logTokenKeyId(aurisBearer)
         val body = when (route) {
             Route.GET -> EMPTY_BODY
-            Route.DELETION -> EMPTY_BODY
             else -> writeBody(enrolled = disclosureVersion != null, projection = projection, route = route, disclosureVersion = disclosureVersion)
         }
         return FrozenOperation(bearer, body, route)
@@ -307,7 +342,6 @@ class VoiceSharingAccountOperations(
 
     private suspend fun execute(
         op: FrozenOperation,
-        expectedStatus: Int = 200,
         call: suspend (String?, okhttp3.RequestBody) -> Response<ResponseBody>,
     ): Outcome {
         var attempt = 0
@@ -324,12 +358,10 @@ class VoiceSharingAccountOperations(
                         return Outcome.Rejected(requestIds.toList())
                     }
 
-                    response.code() == expectedStatus ->
-                        return if (expectedStatus == 204) {
-                            Outcome.Done(requestIds.toList())
-                        } else {
-                            Outcome.Body(response.body()!!.string(), requestIds.toList())
-                        }
+                    // The off's own confirmed answer is a 200 whose body parses as the server's
+                    // new state; anything else (a bare 204 included) leaves the pending off set.
+                    response.code() == 200 ->
+                        return Outcome.Body(response.body()!!.string(), requestIds.toList())
 
                     response.code() in 500..599 && attempt < MAX_ATTEMPTS -> {
                         lastStatus = response.code()
@@ -347,7 +379,7 @@ class VoiceSharingAccountOperations(
                         return Outcome.Rejected(requestIds.toList())
                     }
 
-                    e.code() == 409 && expectedStatus == 200 -> return Outcome.Rejected(requestIds.toList())
+                    e.code() == 409 -> return Outcome.Rejected(requestIds.toList())
 
                     e.code() in 500..599 && attempt < MAX_ATTEMPTS -> {
                         lastStatus = e.code()
@@ -402,7 +434,7 @@ class VoiceSharingAccountOperations(
                 if (enrolled) writer.name("disclosure_version").value(disclosureVersion)
             }
 
-            else -> Unit // GET sends nothing; deletion carries ONLY the request_id
+            else -> Unit // GET sends nothing
         }
         writer.endObject()
         writer.close()

@@ -13,6 +13,12 @@ data class CaptureContext(
     val captureSession: Long,
     val routeClass: String,
     /**
+     * THE SHARING ROUTE IDENTIFICATION FROZEN AT SEGMENT START (the Voice Sharing spec): true only when the
+     * platform positively identified the capture input as headphones or a headset. Fail-closed
+     * default: a context that never carried the identification is never kept for sharing.
+     */
+    val routeShareable: Boolean = false,
+    /**
      * Authority FROZEN at start (account/session/credential + enrollment epoch/disclosure).
      * The completion handoff revalidates THIS value inside the owner transaction; nothing here
      * is ever refreshed from a newer projection or a later account.
@@ -29,7 +35,7 @@ data class CaptureContext(
     val asrModel: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef =
         au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef.None,
     /**
-     * The TRANSLATION provenance OBSERVED for this capture (reviewer 8288ac15): null when no
+     * The TRANSLATION provenance OBSERVED for this capture : null when no
      * translation ran or its identity was not observed. Never claimed when unobserved.
      */
     val translation: TranslationProvenance? = null,
@@ -80,19 +86,19 @@ sealed interface SegmentObservation {
         override val context: CaptureContext,
         val producerSamples: Int,
         /**
-         * The SELECTED prepaid metadata bound, FROZEN at admission (reviewer fde5349e): it travels
+         * The SELECTED prepaid metadata bound, FROZEN at admission (the frozen-metadata-binding rule): it travels
          * with the capture into the retained candidate, so persistence reads immutable frozen
          * state. NULL refuses publication fail-closed - missing metadata authority never means
          * unconstrained. Positive fixtures pass an explicit bound.
          */
         val allowanceMetadataCapBytes: Int?,
-        // NOTE ON THE NAME (core c74d7e30): the allowance no longer exists, but this field still
+        // NOTE ON THE NAME (the sharing-admission rules): the allowance no longer exists, but this field still
         // carries a REAL constraint — the per-clip metadata ceiling (ContributionCeilings
         // .MAX_METADATA_BYTES), which the contract keeps. It is renamed nowhere because the value
         // and its null-means-refuse check are unchanged; only its source moved from a provisioned
         // batch to a compiled constant. Retained deliberately rather than silently renamed, so this
         // diff does not touch the persistence path beyond removing the allowance.
-        // NOTE ON THE NAME (core c74d7e30): the allowance no longer exists, but this field still
+        // NOTE ON THE NAME (the sharing-admission rules): the allowance no longer exists, but this field still
         // carries a REAL constraint — the per-clip metadata ceiling (ContributionCeilings
         // MAX_METADATA_BYTES), which the contract keeps. It is renamed nowhere because the value
         // and its null-means-refuse check are unchanged; only its source moved from a provisioned
@@ -104,7 +110,7 @@ sealed interface SegmentObservation {
         override val context: CaptureContext,
         /** The production first-chunk array; the sink ADOPTS it (no upload-side copy). Its
          * CAPACITY may exceed the drained VALID range — the whole allocation stays charged until
-         * the buffer is dropped (reviewer 79b2b5c9 b1/b3); audio readers must slice to
+         * the buffer is dropped ; audio readers must slice to
          * [validSamples]. */
         val firstChunk: ShortArray,
         /** Samples actually drained into [firstChunk] (distinctive-partial-copy proof). */
@@ -202,7 +208,7 @@ interface SegmentSink {
     /**
      * Pre-allocation admission: reserve EXACTLY [SegmentObservation.Admission.producerSamples]'s
      * bytes against the aggregate budget BEFORE the producer copies anything out, and register a
-     * PER-ALLOCATION reservation token carrying that capacity (reviewer 23cae70e b3/b4). The
+     * PER-ALLOCATION reservation token carrying that capacity (the whole-array charge rule). The
      * token — not any global counter — is what commit/release consume. Null = refused.
      */
     fun admit(observation: SegmentObservation.Admission): ReservationToken? = null
@@ -249,7 +255,7 @@ interface SegmentSink {
 }
 
 /**
- * Per-allocation reservation handle (reviewer 23cae70e b3): identifies ONE reserved capacity
+ * Per-allocation reservation handle (the whole-array charge rule): identifies ONE reserved capacity
  * window. Commit/release operations address THIS token; charges can never cross captures or
  * allocations through a shared counter.
  */

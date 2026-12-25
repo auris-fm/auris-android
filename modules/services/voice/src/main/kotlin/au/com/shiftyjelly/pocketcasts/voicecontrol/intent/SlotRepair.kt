@@ -725,8 +725,10 @@ object SlotRepair {
         """\b(?:no|rather|instead|actually|sorry|make\s+that|no\s+wait|I\s+mean)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b\s*)?(?:,\s*)?or\b\s*""")
-    private val UNIT_ONLY_BETWEEN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)?\s*""")
+    // An alternative may ride its unit word between the two amounts ("40 percent or 50
+    // percent", "ten seconds or 20") — the last amount stated is the one acted on.
+    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b\s*)?(?:,\s*)?or\b\s*""")
+    private val UNIT_ONLY_BETWEEN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b)?\s*""")
 
     /** One parsed amount: the number words plus the duration unit attached right after them. */
     private class AmountSpan(
@@ -851,6 +853,9 @@ object SlotRepair {
             if (SEEK_TARGET_REGEX.containsMatchIn(text)) return false
             return WHEN_TRIGGER_REGEX.containsMatchIn(text) || DELAY_REGEX.containsMatchIn(text)
         }
+        // A hedge between the preposition and the amount ("in about ten minutes", "in half an
+        // hour") does not make a stated delay any less a condition.
+        if (HEDGE_REGEX.containsMatchIn(text) && Regex("""\b(?:in|after)\s+(?:about|around|roughly)\s+""").containsMatchIn(text)) return true
         if (WHEN_TRIGGER_REGEX.containsMatchIn(text) && !SEEK_TARGET_REGEX.containsMatchIn(text)) return true
         if (ONCE_TRIGGER_REGEX.containsMatchIn(text)) return true
         if (AFTER_THIS_REGEX.containsMatchIn(text)) return true
@@ -1253,7 +1258,7 @@ object SlotRepair {
     )
 
     private val QUEUE_TITLE_REGEX = Regex(
-        """^(?:play|add|move|queue)\s+([A-Za-z0-9'’ &.-]+?)\s+(?:to\s+the\s+queue\s+)?(?:after\s+(?:this|the)\s+(?:one|current\s+one|episode)|to\s+the\s+queue|before\s+this)\s*$""",
+        """^(?:play|add|move|queue)\s+([A-Za-z0-9'’ &.-]+?)\s+(?:to\s+the\s+queue\s+)?(?:after\s+(?:this|the)\s+(?:one|current\s+one|current\s+episode|episode)|to\s+the\s+queue|before\s+this)\s*$""",
         RegexOption.IGNORE_CASE,
     )
 

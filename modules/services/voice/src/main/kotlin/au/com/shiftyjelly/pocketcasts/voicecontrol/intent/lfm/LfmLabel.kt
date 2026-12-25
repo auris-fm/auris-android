@@ -1,19 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm
 
-object LfmCallPrefill {
-    private const val TOOL_CALL_START = "<|tool_call_start|>"
-    private const val TOOL_CALL_END = "<|tool_call_end|>"
-
-    fun render(tool: String, action: String): String {
-        val escapedAction = action.replace("'", "\\'")
-        val inner = "$tool(action='$escapedAction')"
-        val full = "$TOOL_CALL_START[$inner)]$TOOL_CALL_END"
-        val suffix = ")]$TOOL_CALL_END"
-        require(full.endsWith(suffix)) { "unexpected tool-call suffix" }
-        return full.removeSuffix(suffix)
-    }
-}
-
 object LfmLabel {
     fun parse(label: String): Pair<String, String> {
         val separator = label.indexOf(':')

@@ -1,40 +1,82 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 
 object SlotRepair {
-    fun repair(
-        raw: String,
+    /**
+     * THE extract-from-transcript entry point (core plan Task 6, "classify-then-extract"):
+     * from the classified `(tool, action)` and the user transcript alone, return the call the
+     * phones execute — or null when extraction fails. Every value comes from what the utterance
+     * states or from a documented default; nothing is read from a model-produced tool call,
+     * because on-device generation was removed (the decode produced padding on every request,
+     * and every executed slot already came from this deterministic step). Null is a slot
+     * FAILURE: the caller defers to the cloud, it is never `no_match` and never a guessed
+     * local execution. Matches training `_slot_repair.extract_call` (the shared fixture pins
+     * the parity).
+     */
+    fun extract(
+        tool: String,
+        action: String,
+        utterance: String,
+    ): ToolCall? {
+        if (tool.isEmpty() || tool == "no_match") return null
+        // Shared slot-extraction rules (recognition-pipeline.md, PR 405): a stated amount or
+        // direction that extraction cannot read is a slot FAILURE, never a direction-only
+        // seek or a default step; an alternative or a self-correction between amounts is a
+        // slot failure (choosing one is a guess); an amount stated with a condition on WHEN
+        // to act is a slot failure (executing now ignores the condition); a hedge on a
+        // single amount is that amount.
+        if (ALTERNATIVE_AMOUNT_REGEX.containsMatchIn(utterance)) return null
+        if (SELF_CORRECTION_REGEX.containsMatchIn(utterance)) return null
+        if (CONDITION_CLAUSE_REGEX.containsMatchIn(utterance)) return null
+        val hedged = HEDGE_REGEX.replace(utterance, " ")
+        // Core parity (extract_call): spoken quantities must pass their slot constraints at
+        // the boundary — a fractional minute or an out-of-bound value is a slot FAILURE,
+        // never a silently narrowed or dropped amount.
+        val spokenSlots = extractNumericSlots(tool, action, hedged)
+        if (!numericSlotsSupported(tool, spokenSlots)) return null
+        // Empty start: with generation gone there are no produced values — the spoken slots
+        // enter only through the constrained repair loop (core repair_predicted_call(predicted={}))
+        // passes the extraction as its `extracted` argument, not as the params seed).
+        val call = repairParams(mutableMapOf(), hedged, tool, action) ?: return null
+        // A call still missing a required slot is a slot failure (the caller defers), never
+        // an execution and never a default the user did not state.
+        if (!hasRequiredParams(tool, action, call.params)) return null
+        return call
+    }
+
+    private fun repairParams(
+        params: Map<String, Any?>,
         utterance: String,
         tool: String,
         action: String,
     ): ToolCall? {
-        if (tool.isEmpty()) return null
-        if (tool == "no_match") {
-            return ToolCall("no_match", action, emptyMap())
+        var current: Map<String, Any?> = params
+        current = sanitizeParams(tool, action, current).toMutableMap()
+        current = dropNoneLike(current).toMutableMap()
+        val numericallyRepaired = repairNumericParams(tool, action, current, utterance) ?: return null
+        current = numericallyRepaired.toMutableMap()
+        current = repairStringParams(tool, action, current, utterance).toMutableMap()
+        if (tool == "cloud_route" && action == "route") {
+            // The routed request is the transcript: a missing or garbled request slot is
+            // repaired from what the user actually said, never left model-authored.
+            val request = current["request"] as? String
+            if (request == null || looksGarbled(request)) current = current + ("request" to utterance)
         }
-
-        val parsed = LfmToolCallParser.parse(raw)
-        var params = parsed?.params?.toMutableMap() ?: mutableMapOf()
-        params = sanitizeParams(tool, action, params).toMutableMap()
-        params = dropNoneLike(params).toMutableMap()
-        val numericallyRepaired = repairNumericParams(tool, action, params, utterance) ?: return null
-        params = numericallyRepaired.toMutableMap()
-        params = repairStringParams(tool, action, params, utterance).toMutableMap()
-        params = sanitizeParams(tool, action, params).toMutableMap()
-        params = dropNoneLike(params).toMutableMap()
+        current = sanitizeParams(tool, action, current).toMutableMap()
+        current = dropNoneLike(current).toMutableMap()
         // Drop stated-zero delta: zero is not a real amount, so keep direction but drop the zero.
-        params = dropStatedZero(tool, action, params).toMutableMap()
-        params = fillSeekRelativeDefault(tool, action, params, utterance).toMutableMap()
+        current = dropStatedZero(tool, action, current).toMutableMap()
+        current = fillSeekRelativeDefault(tool, action, current, utterance).toMutableMap()
 
         // An unsupported spoken amount must not clamp or default — no repaired call at all.
         if (tool == "playback" && action == "seek_relative") {
-            val delta = params["delta_seconds"] as? Number
+            val delta = current["delta_seconds"] as? Number
             if (delta != null) {
                 val absDelta = kotlin.math.abs(delta.toDouble())
                 if (absDelta > MAX_REPAIR_SECONDS) return null
             }
         }
 
-        return ToolCall(tool, action, params)
+        return ToolCall(tool, action, current)
     }
 
     /** Maximum repaired relative delta (1 hour). Larger amounts return null (no repaired call). */
@@ -245,62 +287,35 @@ object SlotRepair {
         }
         for ((key, rawValue) in extracted) {
             if (key !in allowed) continue
+            // A value outside the slot's bound is skipped, never narrowed or clamped:
+            // the call then fails its required-slot check and defers.
+            if (!inConstraint(key, rawValue, tool)) continue
+            var value: Any = when {
+                tool == "volume" && key == "delta" -> (rawValue as Number).toDouble().toInt()
+                paramType(key) == "int" -> (rawValue as Number).toDouble().toInt()
+                paramType(key) == "float" -> (rawValue as Number).toDouble()
+                else -> rawValue as Any
+            }
             val existing = out[key]
             when (key) {
-                "delta_seconds" -> {
-                    // Preserve the sign the call produced; repair may correct a
-                    // magnitude (0, a wrong unit count) but must never turn a
-                    // negative into a positive or the reverse.
-                    // A zero has no sign to preserve — fill from utterance.
-                    val existingSign = when (existing) {
-                        is Int -> existing.compareTo(0)
-
-                        // 1, 0, -1
-                        is Long -> existing.compareTo(0)
-
-                        else -> 0
-                    }
-                    val extractedValue = when (rawValue) {
-                        is Int -> rawValue
-                        is Long -> rawValue.toInt()
-                        else -> 0
-                    }
-                    out[key] = when {
-                        existingSign == 0 -> extractedValue
-
-                        // fill absent / zero from utterance
-                        existingSign != 0 -> {
-                            // Keep existing sign, apply extracted magnitude
-                            val magnitude = kotlin.math.abs(extractedValue)
-                            existingSign * magnitude
-                        }
-
-                        else -> extractedValue
-                    }
-                }
-
-                "delta" -> {
-                    // The adjust rule: delta carries the direction, so a produced NON-ZERO sign
-                    // is authoritative (repair corrects magnitude, never flips sign). A stated
-                    // signed amount must pass range validation BEFORE conversion or assignment
-                    // ("Turn it up by 500" is refused, leaving the produced value or the
-                    // refusal); a directed fractional volume amount is refused, not truncated.
+                "delta_seconds", "delta", "position_seconds" -> {
+                    // Preserve a non-zero produced sign; repair may correct a magnitude but
+                    // must never flip sign. An absent or zero value fills from the utterance.
                     val existingNumber = existing as? Number
-                    val extractedNumber = rawValue as? Number
-                    val extractedValid = extractedNumber != null &&
-                        inDeltaBound(tool, extractedNumber.toDouble()) &&
-                        (tool != "volume" || extractedNumber.toDouble() == kotlin.math.floor(extractedNumber.toDouble()))
-                    if (existingNumber == null || existingNumber.toDouble() == 0.0) {
-                        if (extractedValid) out[key] = extractedNumber
-                    } else if (extractedValid) {
-                        val magnitude = kotlin.math.abs(extractedNumber.toDouble())
-                        out[key] = if (existingNumber.toDouble() < 0) -magnitude else magnitude
+                    val extractedNumber = (value as Number).toDouble()
+                    out[key] = when {
+                        existingNumber == null || existingNumber.toDouble() == 0.0 -> value
+                        else -> {
+                            val magnitude = kotlin.math.abs(extractedNumber)
+                            if (existingNumber.toDouble() < 0) -magnitude else magnitude
+                        }
                     }
                 }
 
                 else -> {
-                    // For other numeric params, overwrite as before.
-                    out[key] = rawValue
+                    // Other numeric slots carry no produced value to preserve: the
+                    // constrained extraction value (already int/float coerced) binds.
+                    out[key] = value
                 }
             }
         }
@@ -315,7 +330,10 @@ object SlotRepair {
                 val corrected = if (current.toDouble() < 0) -amount else amount
                 val inRange = corrected != 0.0 && inDeltaBound(tool, corrected)
                 val integral = tool != "volume" || corrected == kotlin.math.floor(corrected)
-                if (inRange && integral) out["delta"] = corrected
+                if (inRange && integral) {
+                    // Volume delta is an integer slot even though the shared range is float.
+                    out["delta"] = if (tool == "volume") corrected.toInt() else corrected
+                }
             }
         }
         if ("delta" in allowed && "delta" !in out) {
@@ -331,14 +349,214 @@ object SlotRepair {
     private fun extractNumericSlots(tool: String, action: String, utterance: String): Map<String, Any?> {
         val allowed = allowedParams(tool, action)
         val out = mutableMapOf<String, Any?>()
+        if ("position_seconds" in allowed) {
+            extractPositionSeconds(utterance)?.let { out["position_seconds"] = it }
+        }
         if ("delta_seconds" in allowed) {
             extractDeltaSeconds(utterance)?.let { out["delta_seconds"] = it }
+        }
+        if ("minutes" in allowed) {
+            extractMinutes(utterance)?.let { out["minutes"] = it }
+        }
+        if ("speed" in allowed) {
+            extractSpeed(utterance)?.let { out["speed"] = it }
+        }
+        if ("volume" in allowed) {
+            extractVolume(utterance)?.let { out["volume"] = it }
         }
         if ("delta" in allowed) {
             extractNamedDelta(tool, utterance)?.let { out["delta"] = it }
         }
+        if ("index" in allowed) {
+            extractChapterIndex(utterance)?.let { out["index"] = it }
+        }
         return out
     }
+
+    // ---- Slot value constraints (core PARAM_VALUE_CONSTRAINTS) ----
+
+    private fun paramType(key: String): String? = PARAM_TYPES[key]
+
+    private val PARAM_TYPES = mapOf(
+        "speed" to "float",
+        "delta" to "float",
+        "volume" to "int",
+        "delta_seconds" to "int",
+        "position_seconds" to "int",
+        "minutes" to "int",
+        "index" to "int",
+    )
+
+    private val PARAM_BOUNDS = mapOf(
+        "speed" to Pair(0.5, 5.0),
+        "delta" to Pair(-100.0, 100.0),
+        "volume" to Pair(0.0, 100.0),
+        "delta_seconds" to Pair(-3600.0, 3600.0),
+        "position_seconds" to Pair(-3600.0, 43200.0),
+        "minutes" to Pair(1.0, 1440.0),
+        "index" to Pair(0.0, 1000.0),
+    )
+
+    /** The adjust bounds on top of the shared delta range: ≤100 volume, ≤4.5 speed. */
+    private fun adjustBound(tool: String): Double? =
+        when (tool) {
+            "volume" -> 100.0
+            "effects" -> 4.5
+            else -> null
+        }
+
+    private fun inConstraint(key: String, value: Any?, tool: String?): Boolean {
+        val type = paramType(key) ?: return true
+        val number = value as? Number ?: return false
+        if (!number.toDouble().isFinite()) return false
+        PARAM_BOUNDS[key]?.let { bound ->
+            val v = number.toDouble()
+            if (v < bound.first || v > bound.second) return false
+        }
+        if (key == "delta") {
+            tool?.let { t -> adjustBound(t)?.let { if (kotlin.math.abs(number.toDouble()) > it) return false } }
+        }
+        return true
+    }
+
+    /** Spoken quantities must pass their slot constraints at the extraction boundary. */
+    private fun numericSlotsSupported(tool: String, slots: Map<String, Any?>): Boolean {
+        for ((key, value) in slots) {
+            val integer = paramType(key) == "int" || (tool == "volume" && key == "delta")
+            if (integer) {
+                val number = value as? Number ?: return false
+                if (number.toDouble() != kotlin.math.floor(number.toDouble())) return false
+            }
+            if (!inConstraint(key, value, tool)) return false
+        }
+        return true
+    }
+
+    // ---- Required slots (core tool_contracts has_required_params) ----
+
+    private val OPTIONAL_PARAM_ACTIONS = setOf(
+        "playback" to "seek_relative",
+        "sleep" to "add_time",
+        "chapter" to "open_link",
+        "bookmark" to "add",
+        "stats_query" to "listening_time",
+        "stats_query" to "top_podcasts",
+        "stats_query" to "episodes_finished",
+        "stats_query" to "new_episodes",
+    )
+
+    private fun hasRequiredParams(tool: String, action: String, params: Map<String, Any?>): Boolean {
+        val allowed = allowedParams(tool, action)
+        val required = if ((tool to action) in OPTIONAL_PARAM_ACTIONS) emptySet() else allowed
+        for (key in required) {
+            val value = params[key]
+            if (value == null || value == "") return false
+        }
+        return true
+    }
+
+    // ---- Transcript-only numeric extractors (parity with core _slot_repair) ----
+
+    private fun extractMinutes(utterance: String): Double? {
+        val pairs = durationPairs(utterance)
+        if (pairs.isEmpty()) return null
+        var total = 0.0
+        for ((value, unit) in pairs) total += toMinutes(value, unit)
+        return if (total == 0.0) null else total
+    }
+
+    private fun toMinutes(value: Number, unit: String): Double =
+        when {
+            unit.startsWith("hour") || unit in setOf("hr", "hrs") -> value.toDouble() * 60
+            unit.startsWith("sec") -> value.toDouble() / 60
+            else -> value.toDouble()
+        }
+
+    private fun extractSpeed(utterance: String): Double? {
+        val lower = utterance.lowercase()
+        ATTACHED_X_REGEX.find(lower)?.let { return it.groupValues[1].toDouble() }
+        for (match in iterNumbers(utterance)) {
+            if (quantityContextAt(utterance, match.range.last + 1) in setOf("duration", "level")) continue
+            val value = parseNumberPhrase(match.value)?.toDouble() ?: continue
+            val after = lower.substring((match.range.last + 1).coerceAtMost(lower.length)).trimStart()
+            if (after.startsWith("x") || after.startsWith("times")) return value
+            if (value in 0.5..5.0 && (value != kotlin.math.floor(value) || lower.contains("speed"))) return value
+        }
+        if (MAX_SPEED_REGEX.containsMatchIn(lower)) return 5.0
+        if (NORMAL_SPEED_REGEX.containsMatchIn(lower)) return 1.0
+        return null
+    }
+
+    private fun extractVolume(utterance: String): Double? {
+        for (match in iterNumbers(utterance)) {
+            if (quantityContextAt(utterance, match.range.last + 1) in setOf("duration", "rate")) continue
+            val value = parseNumberPhrase(match.value)?.toDouble() ?: continue
+            if (value in 0.0..100.0) return value
+        }
+        return null
+    }
+
+    private fun extractPositionSeconds(utterance: String): Double? {
+        val lower = utterance.lowercase()
+        if (RESTART_REGEX.containsMatchIn(lower)) return 0.0
+        val seconds = secondsFromPairs(durationPairs(utterance)) ?: return null
+        if (FROM_END_REGEX.containsMatchIn(lower)) return -seconds
+        return seconds
+    }
+
+    private fun extractChapterIndex(utterance: String): Int? {
+        for (chapter in CHAPTER_WORD_REGEX.findAll(utterance)) {
+            val number = NUMBER_REGEX.matchAt(utterance, chapter.range.last + 1)
+            if (number != null) return parseNumberPhrase(number.value)?.toDouble()?.toInt()
+            val rest = utterance.substring(chapter.range.last + 1)
+            ORDINAL_REGEX.matchAt(rest, 0)?.let { return ORDINALS[it.value.lowercase()] }
+        }
+        ORDINAL_CHAPTER_REGEX.find(utterance)?.let { return ORDINALS[it.groupValues[1].lowercase()] }
+        return null
+    }
+
+    private val ATTACHED_X_REGEX = Regex("""(\d+(?:\.\d+)?)\s*x\b""")
+    private val MAX_SPEED_REGEX = Regex("""\b(maximum|max(?:imum)? speed)\b""")
+    private val NORMAL_SPEED_REGEX = Regex("""\bnormal speed\b""")
+    private val RESTART_REGEX = Regex("""\b(restart|beginning|start of)\b""")
+    private val FROM_END_REGEX = Regex("""\b((before|from)\s+(the\s+)?(end|last)|from the end)\b""")
+    private val CHAPTER_WORD_REGEX = Regex("""\bchapter\s+""", RegexOption.IGNORE_CASE)
+    private val ORDINAL_REGEX = Regex("""(?i)(?:twelfth|eleventh|tenth|ninth|eighth|seventh|sixth|fifth|fourth|third|second|first)\b""")
+    private val ORDINAL_CHAPTER_REGEX = Regex(
+        """(?i)\b(?:the\s+)?(twelfth|eleventh|tenth|ninth|eighth|seventh|sixth|fifth|fourth|third|second|first)\s+chapter\b""",
+    )
+    // "skip ten or twenty seconds": two amounts for one slot — a guess, never executed.
+    private val ALTERNATIVE_AMOUNT_REGEX = Regex(
+        """\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a|an|couple|half|quarter))\s+or\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a|an|couple|half|quarter))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // "skip ten, no, twenty seconds" / "rather than": a rejection may target the whole
+    // command; a transcript-only extractor cannot tell which — defer.
+    private val SELF_CORRECTION_REGEX = Regex(
+        """\b(?:no|rather than|instead of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // "when this ends, rewind ten seconds": an amount with a condition on when to act —
+    // executing now ignores the condition. Sleep end-of-episode/end-of-chapter settings are
+    // their own actions (cloud-owned), not conditions.
+    private val CONDITION_CLAUSE_REGEX = Regex(
+        """\b(?:when|once|after|if|until|as soon as)\b[^.!?]*,\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // "ten or so seconds" / "about ten seconds": a hedge keeps the amount.
+    private val HEDGE_REGEX = Regex(
+        """\b(?:about|around|roughly|or so|or thereabouts|or something)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ORDINALS = mapOf(
+        "first" to 1, "second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5,
+        "sixth" to 6, "seventh" to 7, "eighth" to 8, "ninth" to 9, "tenth" to 10,
+        "eleventh" to 11, "twelfth" to 12,
+    )
 
     /**
      * The signed adjust step the utterance states, if any. `delta` carries the direction, so the
@@ -428,15 +646,27 @@ object SlotRepair {
 
     private fun iterNumbers(utterance: String): List<MatchResult> =
         NUMBER_REGEX.findAll(utterance).filter { m ->
-            val v = parseNumberPhrase(m.value) ?: return@filter false
-            val lower = utterance.lowercase()
+            parseNumberPhrase(m.value) ?: return@filter false
             val isFractionWord = m.value.lowercase() in FRACTION_WORDS
-            !(isFractionWord && QUANTITY_CONTEXT_REGEX.find(utterance, m.range.last + 1) == null)
+            !(isFractionWord && quantityContextAt(utterance, m.range.last + 1) == null)
         }.toList()
 
     private val FRACTION_WORDS = setOf("half", "quarter", "halves", "quarters", "thirds", "couple")
+
+    /** The unit context a quantity rides in: "duration", "rate" or "level" (core _QUANTITY_CONTEXT_RE). */
+    private fun quantityContextAt(utterance: String, start: Int): String? {
+        val match = QUANTITY_CONTEXT_REGEX.matchAt(utterance, start) ?: return null
+        return when {
+            match.groups["duration"] != null -> "duration"
+            match.groups["rate"] != null -> "rate"
+            match.groups["level"] != null -> "level"
+            else -> null
+        }
+    }
+
     private val QUANTITY_CONTEXT_REGEX = Regex(
-        """(?i)(?:(?:times|speed|x)|(?:percent|percentage|points?|levels?|steps?))\b"""
+        """\s*(?:of\s+)?(?:an?\s+)?(?:more\s+)?((?<duration>seconds?|secs?|minutes?|mins?|hours?|hrs?)|(?<rate>times|speed|x)|(?<level>percent|percentage|points?|levels?|steps?))\b""",
+        RegexOption.IGNORE_CASE,
     )
     private val NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer)\b""")
     private val POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up)\b""")
@@ -453,16 +683,23 @@ object SlotRepair {
     private val DEFAULT_NEGATIVE_DELTA_REGEX = Regex("""\b(down|drop|quieter|lower|slower|decrease|reduce|softer|too loud)\b""")
     private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up|too quiet|too soft)\b""")
 
-    private fun extractDeltaSeconds(utterance: String): Int? {
+    private fun extractDeltaSeconds(utterance: String): Double? {
         val lower = utterance.lowercase()
         val pairs = durationPairs(utterance)
         val seconds = if (pairs.isEmpty() && A_MINUTE_REGEX.containsMatchIn(lower)) {
-            60
+            60.0
         } else {
             secondsFromPairs(pairs)
         } ?: return null
-        return if (BACK_REGEX.containsMatchIn(lower)) -seconds else seconds
+        return if (seekDirection(lower) == "backward") -seconds else seconds
     }
+
+    private fun seekDirection(text: String): String? =
+        when {
+            BACK_REGEX.containsMatchIn(text) -> "backward"
+            FORWARD_REGEX.containsMatchIn(text) -> "forward"
+            else -> null
+        }
 
     /**
      * When the model's call is incomplete for seek_relative, fill what is missing from the utterance.
@@ -533,22 +770,50 @@ object SlotRepair {
     private val FORWARD_REGEX = Regex("""\b(forward|ahead)\b""")
 
     private fun durationPairs(utterance: String): List<Pair<Number, String>> {
+        // Normalize compound durations first ("two minutes and a half" -> "2.5 minutes",
+        // "a minute and a half" -> "1.5 minutes"): a trailing fraction belongs to the
+        // preceding unit, not a second duration (core _duration_pairs mixed_unit).
+        val normalized = MIXED_DURATION_REGEX.replace(utterance) { m ->
+            val whole = when (m.groupValues[1].lowercase()) {
+                "a", "an" -> 1.0
+                else -> parseNumberPhrase(m.groupValues[1])?.toDouble() ?: 0.0
+            }
+            val fraction = if (m.groupValues[3].lowercase() == "half") 0.5 else 0.25
+            "${whole + fraction} ${m.groupValues[2]}"
+        }
+        // A bare article immediately before its unit is a quantity of one ("an hour",
+        // "a minute" — core _duration_pairs); articles elsewhere never match.
         val pairs = mutableListOf<Pair<Number, String>>()
-        for (match in NUMBER_REGEX.findAll(utterance)) {
+        for (match in NUMBER_REGEX.findAll(normalized)) {
             val value = parseNumberPhrase(match.value) ?: continue
-            val unitMatch = UNIT_REGEX.matchAt(utterance, match.range.last + 1) ?: continue
+            val unitMatch = UNIT_REGEX.matchAt(normalized, match.range.last + 1) ?: continue
             pairs.add(value to unitMatch.groupValues[1].lowercase())
+        }
+        if (pairs.isEmpty()) {
+            for (match in ARTICLE_UNIT_REGEX.findAll(normalized)) {
+                pairs.add(1 to match.groupValues[1].lowercase())
+            }
         }
         return pairs
     }
 
-    private fun secondsFromPairs(pairs: List<Pair<Number, String>>): Int? {
+    private val ARTICLE_UNIT_REGEX = Regex(
+        """(?<![A-Za-z])(?:an?)\s+(?:of\s+)?(?:more\s+)?(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val MIXED_DURATION_REGEX = Regex(
+        """(?<![A-Za-z])(\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh)|an?)\s+(seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+and\s+(?:a\s+)?(half|quarter)\b(?!\s+(?:(?:of\s+)?an?\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun secondsFromPairs(pairs: List<Pair<Number, String>>): Double? {
         if (pairs.isEmpty()) return null
         var total = 0.0
         for ((value, unit) in pairs) {
             total += toSeconds(value, unit)
         }
-        return total.toInt()
+        return total
     }
 
     private fun toSeconds(value: Number, unit: String): Double {
@@ -559,26 +824,75 @@ object SlotRepair {
         }
     }
 
-    // Simple number regex: matches digits or number words (no lookbehind/lookahead)
+    // Number regex: digits, fraction/compound quantities, and number words. The fraction
+    // branch comes BEFORE the plain word branch so "five halves" is not parsed as "five";
+    // digits ride an attached unit ("10minutes"); number words stay word-bounded so
+    // "listen" never matches "ten" (core _NUMBER_RE quantity alternatives).
+    private val NUMBER_WORDS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|oh)"
+    private val DIGITS = "(?:one|two|three|four|five|six|seven|eight|nine|zero|oh)"
+
     private val NUMBER_REGEX = Regex(
-        // Digits ride an attached unit ("10minutes"); number words stay word-bounded so
-        // "listen" never matches "ten".
-        """(?<![.\w])(?:\d+(?:\.\d+)?)|\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
+        // Order matters: compound quantities (plural fractions, "X and a half", "X point Y")
+        // must match before their plain-word prefixes. Digits ride an attached unit
+        // ("10minutes"); number words stay word-bounded so "listen" never matches "ten".
+        """(?<![.\w])(?:\d+(?:\.\d+)?)|\b(?:(?:(?:$NUMBER_WORDS|\d+)(?:\s+(?:halves|quarters|thirds))|(?:(?:$NUMBER_WORDS|\d+)|an?)(?:\s+and\s+(?:a\s+)?(?:half|quarter))|(?:a\s+)?(?:half|quarter)|(?:couple)|(?:$NUMBER_WORDS(?:[-\s](?:$DIGITS))?(?:\s+point(?:\s+$DIGITS)+))|point(?:\s+$DIGITS)+)|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s](?:one|two|three|four|five|six|seven|eight|nine))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh))\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val UNIT_REGEX = Regex("""\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""", RegexOption.IGNORE_CASE)
+    private val UNIT_REGEX = Regex(
+        """\s*(?:of\s+)?(?:an?\s+)?(?:more\s+)?(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun parseNumberPhrase(text: String): Number? {
         val raw = text.trim().lowercase().replace("-", " ")
         raw.toIntOrNull()?.let { return it }
         raw.toDoubleOrNull()?.let { return it }
+        if (raw == "couple" || raw == "a couple") return 2
+        PLURAL_FRACTION_REGEX.matchEntire(raw)?.let { m ->
+            val numerator = parseNumberPhrase(m.groupValues[1]) ?: return null
+            return when (m.groupValues[2]) {
+                "halves" -> numerator.toDouble() / 2
+                "quarters" -> numerator.toDouble() / 4
+                else -> numerator.toDouble() / 3
+            }
+        }
+        COMPOUND_FRACTION_REGEX.matchEntire(raw)?.let { m ->
+            val whole = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { parseNumberPhrase(it) } ?: 0
+            return whole.toDouble() + if (m.groupValues[2] == "half") 0.5 else 0.25
+        }
         val parts = raw.split(Regex("\\s+"))
+        if ("point" in parts) {
+            val idx = parts.indexOf("point")
+            val left = if (idx > 0) parseWholeWords(parts.subList(0, idx)) ?: return null else 0
+            if (idx + 1 >= parts.size) return null
+            // Assemble the digit sequence positionally, not arithmetically.
+            var fracValue = 0.0
+            var scale = 1.0
+            for (part in parts.subList(idx + 1, parts.size)) {
+                val digit = ONES_1_9[part] ?: if (part == "zero" || part == "oh") 0 else return null
+                fracValue += digit / (10 * scale)
+                scale *= 10
+            }
+            val value = left + fracValue
+            return if (value == value.toInt().toDouble()) value.toInt() else value
+        }
+        parseWholeWords(parts)?.let { return it }
+        return null
+    }
+
+    /** Whole spelled words ("twenty", "twenty five") or null. */
+    private fun parseWholeWords(parts: List<String>): Int? {
         if (parts.size == 2 && parts[0] in TENS && parts[1] in ONES_1_9) {
             return TENS.getValue(parts[0]) + ONES_1_9.getValue(parts[1])
         }
-        val single = parts.singleOrNull() ?: return null
-        return ONES[single] ?: TENS[single]
+        if (parts.size == 1) {
+            return ONES[parts[0]] ?: TENS[parts[0]]
+        }
+        return null
     }
+
+    private val PLURAL_FRACTION_REGEX = Regex("""(.+) (halves|quarters|thirds)""")
+    private val COMPOUND_FRACTION_REGEX = Regex("""(?:(.+) and )?(?:a )?(half|quarter)""")
 
     private val ONES = mapOf(
         "zero" to 0, "oh" to 0, "one" to 1, "two" to 2, "three" to 3, "four" to 4,
@@ -614,6 +928,15 @@ object SlotRepair {
             if (key !in STRING_KEYS) continue
             val value = out[key] as? String ?: continue
             repairOneString(key, value, utterance, quotes)?.let { out[key] = it }
+        }
+        // Missing string slots fill from what the utterance states (core _fill_missing_string):
+        // the bare quoted name, no quote characters — a search on "'The Daily'" would miss it.
+        for (key in allowed) {
+            if (key !in STRING_KEYS || key in out || key == "request") continue
+            when {
+                key == "query" && quotes.isNotEmpty() -> out[key] = quotes.last()
+                key in setOf("episode", "podcast") && quotes.isNotEmpty() -> out[key] = quotes[0]
+            }
         }
         return out
     }

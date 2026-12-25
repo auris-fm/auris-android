@@ -211,42 +211,28 @@ class LfmIntentRouter internal constructor(
                     )
                 }
 
-                val prefill = LfmCallPrefill.render(tool, action)
-                val generated = base.timed(RouterStageDiagnostic.STAGE_GENERATE) {
-                    inference.generate(prefill)
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_GENERATE,
-                        reason = RouterStageDiagnostic.REASON_GENERATE_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
-                val repaired = base.timed(RouterStageDiagnostic.STAGE_PARSE_REPAIR) {
-                    SlotRepair.repair(
-                        raw = generated,
-                        utterance = routerText,
-                        tool = tool,
-                        action = action,
+                val extracted = base.timed(RouterStageDiagnostic.STAGE_EXTRACT) {
+                    // Classify-then-extract (core plan Task 6): no sampler, no decode loop.
+                    // Slot values come from the transcript alone. Null is a slot FAILURE: the
+                    // contract defers it to the cloud with the preserved source transcript --
+                    // never no_match, never a defaulted local execution.
+                    SlotRepair.extract(tool = tool, action = action, utterance = routerText)
+                } ?: run {
+                    Timber.i("[LfmRouter] slot extraction failed for %s; deferring to cloud", label)
+                    return@withContext finish(
+                        base.success(
+                            intent = VoiceIntent.CloudRoute(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                tier = VoiceIntent.CloudTier.Unknown,
+                                origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                            ),
+                            classifierLabel = label,
+                        ),
                     )
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_PARSE_REPAIR,
-                        reason = RouterStageDiagnostic.REASON_PARSE_OR_REPAIR_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
+                }
 
                 val intent: VoiceIntent? = base.timed(RouterStageDiagnostic.STAGE_MAPPER_DIALOG) {
-                    if (repaired.name == "dialog_control") {
-                        dialogManager.resolve(
-                            transcript = routerText,
-                            generated = generated,
-                            call = repaired,
-                            admittedId = logicalRequestId,
-                        )
-                    } else {
-                        dialogManager.resolve(repaired, admittedId = logicalRequestId)
-                    }
+                    dialogManager.resolve(extracted, admittedId = logicalRequestId)
                 }
                 if (intent == null) {
                     return@withContext finish(

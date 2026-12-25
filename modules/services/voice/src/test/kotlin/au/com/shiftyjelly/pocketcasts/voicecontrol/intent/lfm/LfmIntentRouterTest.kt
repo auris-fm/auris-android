@@ -83,21 +83,6 @@ class LfmIntentRouterTest {
     }
 
     @Test
-    fun decodeFailure_returnsNullWithoutGuessingTool() = runTest {
-        val inference = FakeLfmInference().apply {
-            classifyLabel = "playback:pause"
-            generateResult = null
-        }
-        val diagnostics = mutableListOf<RouterStageDiagnostic>()
-        val router = createRouter(inference).also { it.diagnosticSink = { diagnostics += it } }
-
-        router.ensureReady().getOrThrow()
-        assertNull(router.recognize(english("pause"), RECOGNITION_CONTEXT, admittedId).intent)
-        assertEquals(RouterStageDiagnostic.STAGE_GENERATE, diagnostics.single().failedStage)
-        assertEquals("playback:pause", diagnostics.single().classifierLabel)
-    }
-
-    @Test
     fun blankTranscript_emitsBlankStageDiagnostic() = runTest {
         val inference = FakeLfmInference()
         val diagnostics = mutableListOf<RouterStageDiagnostic>()
@@ -146,8 +131,6 @@ class LfmIntentRouterTest {
     fun englishV1_promptUsesRouterTranscriptOnly() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:pause"
-            generateResult =
-                "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         }
         val diagnostics = mutableListOf<RouterStageDiagnostic>()
         val router = createRouter(inference).also { it.diagnosticSink = { diagnostics += it } }
@@ -179,8 +162,6 @@ class LfmIntentRouterTest {
     fun diagnosticSinkThrows_emitsExactlyOneDiagnosticAndKeepsOutcome() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:pause"
-            generateResult =
-                "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         }
         val diagnostics = mutableListOf<RouterStageDiagnostic>()
         val router = createRouter(inference).also {
@@ -204,8 +185,6 @@ class LfmIntentRouterTest {
     fun resetThrows_preservesRoutingResultAndSingleDiagnostic() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:pause"
-            generateResult =
-                "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
             resetThrows = IllegalStateException("reset boom")
         }
         val diagnostics = mutableListOf<RouterStageDiagnostic>()
@@ -222,28 +201,10 @@ class LfmIntentRouterTest {
     }
 
     @Test
-    fun postClassifyException_retainsClassifierLabel() = runTest {
-        val inference = FakeLfmInference().apply {
-            classifyLabel = "playback:pause"
-            generateThrows = IllegalStateException("generate boom")
-        }
-        val diagnostics = mutableListOf<RouterStageDiagnostic>()
-        val router = createRouter(inference).also { it.diagnosticSink = { diagnostics += it } }
-
-        router.ensureReady().getOrThrow()
-        assertNull(router.recognize(english("pause"), RECOGNITION_CONTEXT, admittedId).intent)
-        val diagnostic = diagnostics.single()
-        assertEquals(RouterStageDiagnostic.STAGE_EXCEPTION, diagnostic.failedStage)
-        assertEquals("playback:pause", diagnostic.classifierLabel)
-    }
-
-    @Test
     fun successPath_recordsDeterministicPerStageAndTotalLatency() = runTest {
         var now = 1_000L
         val inference = FakeLfmInference(onStep = { now += it }).apply {
             classifyLabel = "playback:pause"
-            generateResult =
-                "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         }
         val diagnostics = mutableListOf<RouterStageDiagnostic>()
         val router = createRouter(inference, monoMs = { now }).also {
@@ -261,14 +222,13 @@ class LfmIntentRouterTest {
             mapOf(
                 RouterStageDiagnostic.STAGE_TOKENIZE to 20L, // two tokenize calls @10
                 RouterStageDiagnostic.STAGE_CLASSIFY to 5L,
-                RouterStageDiagnostic.STAGE_GENERATE to 7L,
-                RouterStageDiagnostic.STAGE_PARSE_REPAIR to 0L,
+                RouterStageDiagnostic.STAGE_EXTRACT to 0L,
                 RouterStageDiagnostic.STAGE_MAPPER_DIALOG to 0L,
             ),
             diagnostic.stageLatencyMs,
         )
         assertTrue(diagnostic.stageLatencyMs.keys.all { it in RouterStageDiagnostic.STAGE_LATENCY_KEYS })
-        assertEquals(32L, diagnostic.totalLatencyMs)
+        assertEquals(25L, diagnostic.totalLatencyMs)
     }
 
     @Test
@@ -300,8 +260,6 @@ class LfmIntentRouterTest {
     fun pauseCommand_mapsToPlaybackPause() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:pause"
-            generateResult =
-                "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
 
@@ -316,8 +274,6 @@ class LfmIntentRouterTest {
     fun seekRelative_mapsDeltaSecondsThroughSlotRepair() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:seek_relative"
-            generateResult =
-                "<|tool_call_start|>[playback(action='seek_relative', minutes=1)]<|tool_call_end|>"
         }
         val router = createRouter(inference)
 
@@ -328,6 +284,86 @@ class LfmIntentRouterTest {
             VoiceIntent.Playback.SeekRelative(-60),
             router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId).intent,
         )
+    }
+
+    @Test
+    fun confidentLocalAction_neverCallsTheSamplerOrDecodeLoop() = runTest {
+        // Task 6 red test: classify-then-extract. The router classifies (tool, action) and
+        // samples NO token: slot values come from the transcript alone, so generation must run
+        // ZERO times on a confident, locally selectable action.
+        val inference = FakeLfmInference().apply {
+            classifyLabel = "playback:seek_relative"
+        }
+        val diagnostics = mutableListOf<RouterStageDiagnostic>()
+        val router = createRouter(inference).also { it.diagnosticSink = { diagnostics += it } }
+
+        router.ensureReady().getOrThrow()
+        assertEquals(
+            VoiceIntent.Playback.SeekRelative(-60),
+            router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId).intent,
+        )
+        assertEquals("exactly one classify, no decode loop", 1, inference.classifyCount)
+    }
+
+    @Test
+    fun slotValues_comeFromTheTranscriptAlone() = runTest {
+        // The frozen-set fact: every slot the product executes comes from the deterministic
+        // transcript step; the classified label only names the tool and action.
+        val inference = FakeLfmInference().apply {
+            classifyLabel = "playback:seek_relative"
+        }
+        val router = createRouter(inference)
+
+        router.ensureReady().getOrThrow()
+        assertEquals(
+            "the stated transcript amount wins over anything the decode produced",
+            VoiceIntent.Playback.SeekRelative(-60),
+            router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId).intent,
+        )
+    }
+
+    @Test
+    fun slotFailure_defersToCloudNeverNoMatch() = runTest {
+        // A stated amount that cannot become a valid slot ("two hours" past the 1 h bound) is a
+        // slot FAILURE: the router defers to the cloud with the preserved source transcript.
+        // It is never no_match and never a silently defaulted local execution.
+        val inference = FakeLfmInference().apply {
+            classifyLabel = "playback:seek_relative"
+        }
+        val router = createRouter(inference)
+        val input = IntentRoutingInput(
+            sourceTranscript = "rewind two hours",
+            sourceLanguage = "en",
+            routerTranscript = "rewind two hours",
+            translationKind = TranslationKind.NONE,
+        )
+
+        router.ensureReady().getOrThrow()
+        val intent = router.recognize(input, RECOGNITION_CONTEXT, admittedId).intent
+        assertTrue("expected a CloudRoute defer on slot failure, got $intent", intent is VoiceIntent.CloudRoute)
+        assertEquals("the defer carries the preserved transcript", "rewind two hours", (intent as VoiceIntent.CloudRoute).request)
+        assertEquals(VoiceIntent.CloudRouteOrigin.RoutingFailure, intent.origin)
+    }
+
+    @Test
+    fun laterPrompts_carryNothingTheRouterProduced() = runTest {
+        // Nothing the router generates enters a later prompt or dialog history: the second
+        // request's prompt contains the dialog state only, never any tool-call text from the
+        // first turn.
+        val inference = FakeLfmInference().apply {
+            classifyLabel = "playback:seek_relative"
+        }
+        val router = createRouter(inference)
+
+        router.ensureReady().getOrThrow()
+        router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId)
+        router.recognize(english("pause"), RECOGNITION_CONTEXT, admittedId)
+        val secondPrompt = inference.tokenizedTexts.last()
+        assertFalse(
+            "a later prompt must not carry router output",
+            secondPrompt.contains("tool_call"),
+        )
+        assertFalse(secondPrompt.contains("minutes=1"))
     }
 
     @Test
@@ -430,7 +466,6 @@ class LfmIntentRouterTest {
         // the router seam converts it to a cloud defer, preserving the request text.
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback_query:current_podcast"
-            generateResult = "<|tool_call_start|>[playback_query(action='current_podcast', title='MODEL AUTHORED')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
 
@@ -450,7 +485,6 @@ class LfmIntentRouterTest {
         // never a model-authored parameter.
         val inference = FakeLfmInference().apply {
             classifyLabel = "stats_query:not_a_real_action"
-            generateResult = "<|tool_call_start|>[stats_query(action='not_a_real_action', request='MODEL AUTHORED')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
         val input = IntentRoutingInput(
@@ -477,7 +511,6 @@ class LfmIntentRouterTest {
         // dialog branch for in-policy labels is unchanged.
         val inference = FakeLfmInference().apply {
             classifyLabel = "dialog_control:begin"
-            generateResult = "<|tool_call_start|>[dialog_control(action='begin', target_tool='bookmark', target_action='rename')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
 
@@ -491,20 +524,17 @@ class LfmIntentRouterTest {
     fun outOfPolicyLabel_neverReachesGenerationOrLocalExecution() = runTest {
         // Observation, not just outcome: an out-of-policy label must invoke generation ZERO
         // times — generation is the gate to slot repair, mapping, dialog resolution and local
-        // execution, so generateCount == 0 with classifyCount == 1 proves the label was
-        // rejected at the seam and nothing downstream of classification ran. generateResult
-        // containing invented params alone would not prove that.
+        // execution: classifyCount == 1 proves the label was rejected at the seam before
+        // extraction, mapping, dialog resolution and local execution ran.
         val inference = FakeLfmInference().apply {
             classifyLabel = "sleep:end_of_episode"
-            generateResult = "<|tool_call_start|>[sleep(action='end_of_episode')]<|tool_call_end|>"
         }
         val router = createRouter(inference)
 
         router.ensureReady().getOrThrow()
         val intent = router.recognize(english("pause"), RECOGNITION_CONTEXT, admittedId).intent
         assertTrue("expected a CloudRoute defer, got $intent", intent is VoiceIntent.CloudRoute)
-        assertEquals("exactly one classify at the seam", 1, inference.classifyCount)
-        assertEquals("generation must never run for an out-of-policy label", 0, inference.generateCount)
+        assertEquals("exactly one classify at the seam, nothing downstream of it", 1, inference.classifyCount)
     }
 
     @Test
@@ -556,13 +586,9 @@ internal class FakeLfmInference(
     var loadResult = true
     var lastErrorMessage = ""
     var classifyLabel: String? = "playback:pause"
-    var generateResult: String? =
-        "<|tool_call_start|>[playback(action='pause')]<|tool_call_end|>"
     var tokenizeThrows: Throwable? = null
-    var generateThrows: Throwable? = null
     var resetThrows: Throwable? = null
     var classifyCount = 0
-    var generateCount = 0
     var resetCount = 0
     val tokenizedTexts = mutableListOf<String>()
 
@@ -591,13 +617,6 @@ internal class FakeLfmInference(
         onStep(5)
         classifyCount++
         return classifyLabel
-    }
-
-    override fun generate(prefill: String, nPredict: Int): String? {
-        onStep(7)
-        generateCount++
-        generateThrows?.let { throw it }
-        return generateResult
     }
 
     override fun reset() {

@@ -12,8 +12,7 @@ interface LfmInference {
 
     fun classify(promptTokenIds: IntArray, poolStart: Int, poolEnd: Int): String?
 
-    fun generate(prefill: String, nPredict: Int = 64): String?
-
+    /** Classify-only seam: the sampler/decode loop was removed (core plan Task 6). */
     fun tokenize(text: String, addBos: Boolean = false): IntArray?
 
     fun reset()
@@ -32,8 +31,6 @@ internal object LfmNativeInference : LfmInference {
     ): Boolean = LfmNative.load(modelPath, classifierPath, labelMapPath, nCtx)
 
     override fun classify(promptTokenIds: IntArray, poolStart: Int, poolEnd: Int): String? = LfmNative.classify(promptTokenIds, poolStart, poolEnd)
-
-    override fun generate(prefill: String, nPredict: Int): String? = LfmNative.generate(prefill, nPredict)
 
     override fun tokenize(text: String, addBos: Boolean): IntArray? = LfmNative.tokenize(text, addBos)
 

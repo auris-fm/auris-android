@@ -36,33 +36,6 @@ class VoiceDialogManager @Inject constructor(
      * a new dialog begin inherits it instead of minting a fresh UUID, so the
      * dialog-to-wire identity matches the original request.
      */
-    fun resolve(
-        transcript: String,
-        generated: String,
-        call: ToolCall,
-        admittedId: String? = null,
-    ): VoiceIntent? {
-        val previous = pending
-        val result = resolve(call, admittedId)
-        val previousHistory = if (call.isReplacementBegin(previous)) {
-            emptyList()
-        } else {
-            previous?.promptHistory.orEmpty()
-        }
-        pending = pending?.copy(
-            promptHistory = (
-                previousHistory +
-                    DialogPromptTurn("user", transcript) +
-                    DialogPromptTurn("assistant", generated)
-                ).takeLast(MAX_PROMPT_TURNS),
-        )
-        return result
-    }
-
-    private fun ToolCall.isReplacementBegin(previous: PendingVoiceDialog?): Boolean {
-        return name == "dialog_control" && action == "begin" && pending !== previous
-    }
-
     /**
      * Process a raw tool call before intent mapping. Consumes `dialog_control` tool calls
      * for multi-turn flows. Returns a [VoiceIntent] only when the dialog is complete; returns

@@ -141,23 +141,6 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeClas
     }
 }
 
-JNIEXPORT jstring JNICALL
-Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeGenerate(
-    JNIEnv* env,
-    jclass,
-    jstring prefill,
-    jint nPredict) {
-    try {
-        g_lastError.clear();
-        return stringToJstring(
-            env,
-            LfmRuntimeHolder::instance().generate(jstringToString(env, prefill), static_cast<int>(nPredict)));
-    } catch (const std::exception& error) {
-        setLastError(error);
-        return nullptr;
-    }
-}
-
 JNIEXPORT jintArray JNICALL
 Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeTokenize(
     JNIEnv* env,

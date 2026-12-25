@@ -5478,8 +5478,6 @@ class CloudRouteSinkTest {
         )
         assertNull(
             dialogManager.resolve(
-                "Ask about weather.",
-                "<start_function_call>call:dialog_control{action:<escape>begin<escape>}<end_function_call>",
                 au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                     name = "dialog_control",
                     action = "begin",
@@ -5492,8 +5490,6 @@ class CloudRouteSinkTest {
 
         // Complete the dialog with utterance B.
         val completedIntent = dialogManager.resolve(
-            "What is the weather tomorrow?",
-            "<start_function_call>call:dialog_control{action:<escape>provide_slot<escape>}<end_function_call>",
             au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                 name = "dialog_control",
                 action = "provide_slot",

@@ -35,8 +35,6 @@ struct LfmRuntime {
 
     std::string classify(const std::vector<int>& promptTokenIds, int poolStart, int poolEnd);
 
-    std::string generate(const std::string& prefill, int nPredict);
-
     std::string classifyEmbedding(const std::vector<float>& embedding) const;
 };
 
@@ -54,7 +52,6 @@ public:
         const std::string& labelMapPath,
         int nCtx);
     std::string classify(const std::vector<int>& promptTokenIds, int poolStart, int poolEnd);
-    std::string generate(const std::string& prefill, int nPredict);
     std::vector<int> tokenize(const std::string& text, bool addBos);
     void reset();
     void release();

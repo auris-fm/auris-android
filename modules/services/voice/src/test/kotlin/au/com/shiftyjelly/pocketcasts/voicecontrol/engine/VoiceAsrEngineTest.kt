@@ -1863,7 +1863,7 @@ class VoiceAsrEngineTest {
             assertTrue(
                 "Expected source-first log, got: $asrLog",
                 asrLog.matches(
-                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.'"""),
+                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.' \((\d+)ms\)"""),
                 ),
             )
             assertTrue(recognizer.calls.contains("recognize:Play."))
@@ -2545,8 +2545,6 @@ class VoiceAsrEngineTest {
         )
         assertNull(
             dialogManager.resolve(
-                "Ask about weather.",
-                "<start_function_call>call:dialog_control{action:<escape>begin<escape>}<end_function_call>",
                 au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                     name = "dialog_control",
                     action = "begin",
@@ -2571,8 +2569,6 @@ class VoiceAsrEngineTest {
                 engineAdmittedId = logicalRequestId
                 // Complete the real dialog with this utterance (B).
                 val completedIntent = dialogManager.resolve(
-                    "What is the weather?",
-                    "<start_function_call>call:dialog_control{action:<escape>provide_slot<escape>}<end_function_call>",
                     au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                         name = "dialog_control",
                         action = "provide_slot",

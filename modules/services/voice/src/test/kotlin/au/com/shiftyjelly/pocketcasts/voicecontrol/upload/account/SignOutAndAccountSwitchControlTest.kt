@@ -91,7 +91,8 @@ class SignOutAndAccountSwitchControlTest {
             },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+                override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
         )
@@ -137,8 +138,10 @@ class SignOutAndAccountSwitchControlTest {
                 override suspend fun currentToken(): String? =
                     if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T =
-                    block(if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null)
+                override suspend fun currentTokenForFence(): String? =
+                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
             hooks = reverseHook,
@@ -317,7 +320,8 @@ class SignOutAndAccountSwitchControlTest {
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+                override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
             hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),

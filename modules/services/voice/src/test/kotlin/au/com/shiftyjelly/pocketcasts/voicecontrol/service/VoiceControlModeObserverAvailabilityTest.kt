@@ -1344,6 +1344,72 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * THE BROADCAST-FIRST ORDER, FORCED: the SCO state broadcast arrives while the acquisition
+     * attempt that started the link is still waiting for selection. The route reads Headset, so
+     * the observer starts capture; its stream cannot open yet (the link is not up) and the start
+     * is REFUSED with the attempt still in flight.
+     *
+     * The refused start owns no routing. Its release must leave the routing the in-flight attempt
+     * acquired alone: stopping SCO there flips availability back to BluetoothA2dpOnly -- the
+     * surface the attempt started against -- and the attempt's still-set in-flight flag then
+     * swallows the re-trigger that flip produces, so the capture stays off until the attempt
+     * times out and records a failed attempt for a surface that is still a candidate. When the
+     * link does come up, the attempt completes and the capture comes up on the stream it opened,
+     * with no new trigger.
+     */
+    @Test
+    fun `a start refused while an acquisition is in flight leaves the attempt's routing alone`() = runBlocking {
+        val refusedLogs = intArrayOf(0)
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                if (message.contains("engine not started: selected device is not an external microphone")) {
+                    refusedLogs[0]++
+                }
+            }
+        }
+        timber.log.Timber.plant(tree)
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        // The SCO link never comes up on its own: the first acquisition attempt stays in flight,
+        // waiting for selection, until the test brings the link up.
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
+        try {
+            harness.awaitObserverInstalled()
+            settleUntil("acquisition started", probe = { harness.wedgeState() }) {
+                harness.scoPlatform.scoStarts >= 1
+            }
+            // The broadcast arrives first: route Headset, the observer starts capture against it,
+            // and the start is refused because the link is still down.
+            harness.scoPlatform.deliverScoUpBroadcast()
+            settleUntil("the start refused with the link still down", probe = { harness.wedgeState() }) {
+                refusedLogs[0] >= 1
+            }
+            assertEquals(
+                "the refused start must not undo the routing the in-flight attempt acquired",
+                0,
+                harness.scoPlatform.scoStops,
+            )
+            // The link comes up for real (what the platform does after the broadcast): the
+            // attempt observes selection, opens the stream and the capture comes up on it.
+            harness.scoPlatform.bringScoUp()
+            testScheduler.advanceTimeBy(50.milliseconds)
+            settleUntil("capture up on the attempt's stream", probe = { harness.wedgeState() }) {
+                harness.hardware.attachCount >= 1
+            }
+            assertEquals(
+                "the capture came up on the attempt's own acquisition, no second attempt",
+                1,
+                harness.scoPlatform.scoStarts,
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+            harness.stop()
+        }
+    }
+
     private fun Harness.wedgeState(): String {
         val b = getField(service, "captureRestartBudget")!!
         val avail = b.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }.get(b)
@@ -1389,11 +1455,21 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
-     * Deterministic wedge: hold the acquisition's SCO selection down, start capture through the
-     * broadcast-only route, and self-end. The dying capture's stream is an acquisition's stream
-     * that was NEVER confirmed, so its owed restart's decision lands on the un-confirmed gate and
-     * waits — and nothing releases it until the test decides. No `awaitState` after the hold:
-     * every await pumps virtual time, which would expire exactly the bound under test.
+     * Deterministic wedge: a self-ended acquisition capture whose owed restart waits on the
+     * acquisition. Capture first comes up on the acquisition-selected route (the SCO link is
+     * UP, so the acquisition completes and the capture is an acquisition's capture). Then the
+     * link is HELD DOWN: the restart's own acquisition starts SCO but never observes selection,
+     * and the restart's decision lands on the un-confirmed gate and waits — nothing releases it
+     * until the test decides. No `awaitState` after the hold: every await pumps virtual time,
+     * which would expire exactly the bound under test.
+     *
+     * THE ORDER IS FORCED, NOT RACED. The hold used to be set before the first acquisition, and
+     * whether the acquisition or the hold won was a race: when the hold landed first the
+     * broadcast-only route could not bring capture up at all (the fake's openInputCapture needs
+     * scoLinkUp, which the broadcast deliberately leaves down), so a red run on a loaded host
+     * was the hold-first order and a green run was the one where the wedge never staged.
+     * The broadcast-first order is its own deterministic case, forced by [scoEstablishes] in
+     * `a start refused while an acquisition is in flight leaves the attempt's routing alone`.
      */
     private suspend fun heldWedge(
         modelsReady: ModelsReadyCondition,
@@ -1407,17 +1483,11 @@ class VoiceControlModeObserverAvailabilityTest {
         // service from a failed setup would pollute the next test class.
         try {
             harness.awaitObserverInstalled()
-            // The acquisition starts but selection never completes while the link is held down.
-            harness.scoPlatform.holdScoDown = true
-            settleUntil("acquisition started", probe = { harness.wedgeState() }) {
-                harness.scoPlatform.scoStarts >= 1
-            }
-            // The SCO state broadcast arrives first: the route reads Headset and the observer starts
-            // the stream itself, before the acquisition has observed selection. Held here.
-            harness.scoPlatform.deliverScoUpBroadcast()
-            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
-            // time can expire the wedge's timed guards behind the subject's real work.
-            settleUntil("capture up mid-acquisition", probe = { harness.wedgeState() }) {
+            // THE CAPTURE COMES UP ON ITS OWN ACQUISITION, with the link up: the acquisition
+            // selects, opens the stream and the observer starts capture on it. No hold is set
+            // while this runs, so it completes deterministically instead of depending on
+            // whether the test thread or the subject reached the link first.
+            settleUntil("capture up", probe = { harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the
@@ -1426,12 +1496,6 @@ class VoiceControlModeObserverAvailabilityTest {
             // loaded host those runs lag the capture by whole seconds, so without this settle the
             // staged pending flag could be consumed before the bound test ever observes it (the
             // captured wedgeState: pending=false timer=null with the capture already attached).
-            // CRITICAL: these waits use settleUntil, NOT awaitState -- awaitState advances the
-            // shared scheduler, and inside the wedge the SCO link is held DOWN, so granted
-            // virtual time can expire the acquisition's own timeout and change the very shape
-            // the wedge stages (the heldWedge contract: no virtual time past the staging).
-            // Wait until the observer has recorded every trigger the wedge produced so far and
-            // no acquisition attempt is in flight, mirroring stagePendingRestart's hygiene.
             settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }) {
                 (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
             }
@@ -1446,15 +1510,13 @@ class VoiceControlModeObserverAvailabilityTest {
             settleUntil("capture committed", probe = { "engineStarted=${harness.engineStarted()} " + harness.wedgeState() }) {
                 harness.engineStarted()
             }
-            // ASSERT THE ACQUISITION ABSENCE AFTER THE COMMIT: absence is the invariant once the
-            // broadcast capture has committed (the observer's route run resolved the held attempt
-            // before the clock freeze), so this asserts rather than waits -- a wait could only
-            // stall on a future poll. After healing (bringScoUp), the restart/fallback start
-            // comes from the observer's route TRIGGERS, never from this attempt completing.
-            org.junit.Assert.assertTrue(
-                "staged shape: no acquisition attempt may be in flight once the capture committed (state: " + harness.wedgeState() + ")",
-                getField(harness.service, "acquisitionJob") == null,
-            )
+            // THE LINK IS HELD FROM HERE ON: the restart's acquisition starts SCO but never
+            // observes selection. NO SIMULATED TIME WHILE THE LINK IS HELD: granted time can
+            // expire the wedge's timed guards behind the subject's real work.
+            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }) {
+                getField(harness.service, "acquisitionJob") == null
+            }
+            harness.scoPlatform.holdScoDown = true
             // That capture self-ends; its owed restart waits on the never-confirmed acquisition.
             endCaptureByFault(harness)
             settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }) {

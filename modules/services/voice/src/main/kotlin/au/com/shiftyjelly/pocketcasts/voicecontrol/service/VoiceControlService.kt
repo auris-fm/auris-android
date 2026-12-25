@@ -142,6 +142,15 @@ class VoiceControlService : Service() {
     private var acquisitionJob: Job? = null
 
     /**
+     * A capture start was refused (`confirmCaptureStream` could not open a stream) while an
+     * acquisition attempt was in flight. The refusal is not final: the attempt keeps the
+     * routing it acquired, and when its selection completes the confirmed publish may carry an
+     * UNCHANGED route (the SCO broadcast already fixed it), which StateFlow drops — so without
+     * this the observer would never be re-run and the refused start never get its turn.
+     */
+    private var startRefusedWhileAcquiring = false
+
+    /**
      * The one watcher of the offered surface, for this instance's whole life. Android delivers every
      * later start request as another `onStartCommand` to the SAME live instance, so a watcher launched
      * per command would add a collector each time and keep it until the scope dies.
@@ -746,6 +755,9 @@ class VoiceControlService : Service() {
                             if (!gate.state.value.allowed) {
                                 failedAttemptAvailability = null
                                 failedAttemptSkipLogged = false
+                                // A refusal recorded while the gate was open describes no
+                                // longer: the blocker clearing is the new trigger.
+                                startRefusedWhileAcquiring = false
                             }
                             // An availability change itself is a new trigger: the failed attempt
                             // was recorded against the OLD availability, so a different answer
@@ -1117,6 +1129,12 @@ class VoiceControlService : Service() {
         // stream is the authority. Fails closed.
         if (!routeAcquisition.confirmCaptureStream()) {
             Timber.e("[VoicePipeline] engine not started: selected device is not an external microphone")
+            // A refusal while an acquisition attempt is in flight is not final: the attempt's
+            // routing stays (the refused start owns none of it -- see RouteAcquisition.release),
+            // and its completion is what makes the stream openable. The observer is not re-run
+            // by the confirm's publish when the route already read Headset (the broadcast that
+            // brought the mode here), so remember the refusal for the confirmation to re-drive.
+            if (acquisitionJob != null) startRefusedWhileAcquiring = true
             logWithheldIfRestart(session)
             return null
         }
@@ -1450,10 +1468,17 @@ class VoiceControlService : Service() {
                         // fixed the route while this attempt was still waiting for selection),
                         // and StateFlow then drops it: without this the observer never re-runs,
                         // and a restart owed on the just-confirmed surface waits in silence
-                        // even though the confirmation arrived. Nudged only when a restart is
-                        // actually owed -- every acquisition already ran the decision at its own
-                        // completion, so an unconditional nudge would double-run it.
-                        if (pendingAutomaticRestart) nudgeCaptureRestart()
+                        // even though the confirmation arrived. A start REFUSED off that same
+                        // broadcast route is the other reader: the observer asked for capture
+                        // against this surface, the confirm could not open a stream yet (the
+                        // link was not up), and the observer is not re-run by the dropped
+                        // publish -- so the confirmation that makes the stream openable must
+                        // bring the decision back. Nudged only when one of those two is owed:
+                        // every other acquisition already brought the observer its emission.
+                        if (pendingAutomaticRestart || startRefusedWhileAcquiring) {
+                            startRefusedWhileAcquiring = false
+                            nudgeCaptureRestart()
+                        }
                         // The gate can block between acquisition's own check and this point. The
                         // stream is still ours until the engine takes it, so release it rather than
                         // leave it live with no consumer.

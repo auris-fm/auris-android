@@ -120,6 +120,13 @@ class RouteAcquisition(
     /** True when this attempt opened an input stream that it has not handed off yet. */
     private var openedStream = false
 
+    /**
+     * True while an attempt is inside [performAcquisition] (waiting for selection, then opening
+     * its stream). Routing the attempt acquired belongs to it until it ends: a release from
+     * another owner while this is set cannot undo it (see [release]).
+     */
+    private var attemptInFlight = false
+
     /** Device id reported by the stream this attempt opened, reused when capture already started it. */
     private var openedDeviceId: Int = -1
 
@@ -149,15 +156,21 @@ class RouteAcquisition(
     }
 
     suspend fun acquire(candidate: BluetoothCandidate, gateAllows: () -> Boolean): AcquisitionResult {
+        attemptInFlight = true
         return try {
             performAcquisition(candidate, gateAllows)
         } catch (e: CancellationException) {
-            release()
+            // The attempt ended: its own release is unconditional (see [releaseOwned]).
+            attemptInFlight = false
+            releaseOwned()
             throw e
         } catch (e: Exception) {
+            attemptInFlight = false
             Timber.w(e, "[RouteAcquisition] route_acquisition_failed: %s", e.message)
-            release()
+            releaseOwned()
             AcquisitionResult.Failed(REASON_FAILED)
+        } finally {
+            attemptInFlight = false
         }
     }
 
@@ -167,7 +180,7 @@ class RouteAcquisition(
     ): AcquisitionResult {
         if (candidate.transport == BluetoothTransport.LeAudio) {
             if (!platform.setCommunicationDevice(candidate.deviceId)) {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Failed(REASON_FAILED)
             }
             routingAcquired = true
@@ -201,12 +214,12 @@ class RouteAcquisition(
 
         when (selection) {
             Selection.GATE_LOST -> {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Cancelled
             }
 
             Selection.TIMEOUT -> {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Failed(REASON_TIMEOUT)
             }
 
@@ -228,16 +241,20 @@ class RouteAcquisition(
             return AcquisitionResult.Acquired(openedDeviceId)
         }
 
-        if (openConfirmedStream() < 0) return AcquisitionResult.Failed(REASON_FAILED)
+        if (openConfirmedStream() < 0) {
+            // The attempt's own terminal path: its routing is released unconditionally.
+            releaseOwned()
+            return AcquisitionResult.Failed(REASON_FAILED)
+        }
 
         // A gate question may have blocked while the stream was opening; do not start capture then.
         if (!gateAllows()) {
-            release()
+            releaseOwned()
             return AcquisitionResult.Cancelled
         }
 
         if (!platform.startInputStream()) {
-            release()
+            releaseOwned()
             return AcquisitionResult.Failed(REASON_FAILED)
         }
 
@@ -275,7 +292,12 @@ class RouteAcquisition(
         // not wait on an acquisition that will never happen. performAcquisition sets it back
         // to true once its selection completes, before either of its Acquired returns.
         acquiredForCapture = false
-        if (openConfirmedStream() < 0) return false
+        if (openConfirmedStream() < 0) {
+            // The start opened no confirmed stream: release what it opened (if anything) and
+            // only routing it owns -- an in-flight attempt's routing stays (see [release]).
+            release()
+            return false
+        }
         if (!platform.startInputStream()) {
             release()
             return false
@@ -307,7 +329,6 @@ class RouteAcquisition(
                 deviceId,
                 platform.deviceType(deviceId),
             )
-            release()
             return -1
         }
         return deviceId
@@ -320,6 +341,29 @@ class RouteAcquisition(
      * would delete the engine's live capture. Idempotent.
      */
     fun release() {
+        if (attemptInFlight && !openedStream) {
+            // ROUTING AN IN-FLIGHT ATTEMPT ACQUIRED IS THE ATTEMPT'S TO UNDO. A capture start
+            // refused before any capture existed (confirmCaptureStream's failed open, and the
+            // owner's releaseRouting after the refusal) releases "the routing of a start";
+            // while an attempt is still waiting for selection nobody else owns that routing.
+            // Stopping SCO there flips availability back to BluetoothA2dpOnly -- the surface
+            // the attempt started against -- and leaves the attempt polling a link that was
+            // just switched off, with its still-set in-flight flag swallowing the very
+            // re-trigger that flip produces. The attempt ends and releases its own routing
+            // on every terminal path (failure, timeout, gate loss, cancellation: see
+            // [releaseOwned]).
+            return
+        }
+        releaseOwned()
+    }
+
+    /**
+     * Releases the routing this acquisition actually acquired and closes the input stream
+     * while this component still owns it, with no ownership guard: the attempt's own terminal
+     * path (its failure, timeout, gate loss or cancellation), and any release at a moment no
+     * attempt is in flight.
+     */
+    private fun releaseOwned() {
         if (openedStream && !streamHandedOff) {
             runCatching { platform.closeInputStream(openedGeneration) }
         }

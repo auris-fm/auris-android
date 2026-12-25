@@ -20,14 +20,14 @@ object SlotRepair {
         if (tool.isEmpty() || tool == "no_match") return null
         // Shared slot-extraction rules (recognition-pipeline.md, PR 405): a stated amount or
         // direction that extraction cannot read is a slot FAILURE, never a direction-only
-        // seek or a default step; an alternative or a self-correction between amounts is a
-        // slot failure (choosing one is a guess); an amount stated with a condition on WHEN
-        // to act is a slot failure (executing now ignores the condition); a hedge on a
+        // seek or a default step; alternatives and self-corrections take the LAST stated
+        // amount (acting on the last amount said is faster than a cloud round trip and easy
+        // to redo); a command with a condition on WHEN to act is a slot failure, with or
+        // without an amount, because executing now ignores the condition; a hedge on a
         // single amount is that amount.
-        if (ALTERNATIVE_AMOUNT_REGEX.containsMatchIn(utterance)) return null
-        if (SELF_CORRECTION_REGEX.containsMatchIn(utterance)) return null
+        val resolved = resolveAlternatives(correctedNumericRequest(utterance))
         if (CONDITION_CLAUSE_REGEX.containsMatchIn(utterance)) return null
-        val hedged = HEDGE_REGEX.replace(utterance, " ")
+        val hedged = HEDGE_REGEX.replace(resolved, " ")
         // Core parity (extract_call): spoken quantities must pass their slot constraints at
         // the boundary — a fractional minute or an out-of-bound value is a slot FAILURE,
         // never a silently narrowed or dropped amount.
@@ -525,18 +525,84 @@ object SlotRepair {
     private val ORDINAL_CHAPTER_REGEX = Regex(
         """(?i)\b(?:the\s+)?(twelfth|eleventh|tenth|ninth|eighth|seventh|sixth|fifth|fourth|third|second|first)\s+chapter\b""",
     )
-    // "skip ten or twenty seconds": two amounts for one slot — a guess, never executed.
-    private val ALTERNATIVE_AMOUNT_REGEX = Regex(
-        """\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a|an|couple|half|quarter))\s+or\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a|an|couple|half|quarter))\b""",
+    // Quantity for the alternatives/correction rules: the amount words only; the unit
+    // stays where it is spoken so repeated-unit alternatives keep their last unit.
+    private const val QTY = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|couple|half|quarter)"
+    private val QTY_UNIT_CONTEXT = Regex(
+        """\s*(?:of\s+)?(?:more\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%|speed|volume|chapters?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val QTY_REGEX = Regex(QTY, RegexOption.IGNORE_CASE)
+
+    // "skip ten or twenty seconds" (and "ten seconds or twenty seconds"): alternatives
+    // take the LAST stated amount — the earlier amount phrase drops whole, the rest of
+    // the sentence is untouched.
+    private val ALTERNATIVE_JOIN_REGEX = Regex(
+        """\b($QTY)(?:\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))?\s+or\s+($QTY)\b""",
         RegexOption.IGNORE_CASE,
     )
 
-    // "skip ten, no, twenty seconds" / "rather than": a rejection may target the whole
-    // command; a transcript-only extractor cannot tell which — defer.
-    private val SELF_CORRECTION_REGEX = Regex(
-        """\b(?:no|rather than|instead of)\b""",
+    // Contrast phrasing names REJECTED values, not replacement requests: "twenty rather
+    // than ten" is +20; the rejected quantity phrase goes.
+    private val CONTRAST_REGEX = Regex(
+        """\b(?:rather\s+than|instead\s+of)\s+(?:$QTY|an?)\b(?:$QTY_UNIT_CONTEXT.pattern)?""",
         RegexOption.IGNORE_CASE,
     )
+
+    // Core _corrected_numeric_request: keep the command prefix and the last corrected
+    // value. A bare numeric restatement ("skip ten, no, twenty seconds") re-attaches the
+    // unit stated in the abandoned phrase; filler words do not change quantity ownership.
+    private fun correctedNumericRequest(utterance: String): String {
+        val stripped = CONTRAST_REGEX.replace(utterance, " ")
+        for (marker in Regex("""\b(?:no|rather|instead)\b""", RegexOption.IGNORE_CASE)
+            .findAll(stripped).toList().reversed()
+        ) {
+            val prefix = stripped.substring(0, marker.range.first)
+            var replacement = stripped.substring(marker.range.last + 1)
+            if (replacement.length > 40) continue
+            if (Regex("""\s*(?:of|than)\b""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(replacement.take(8))
+            ) continue
+            val previous = QTY_REGEX.find(prefix) ?: continue
+            val trailingPrefix = prefix.substring(previous.range.last + 1)
+            val trimmed = replacement.trim(' ', '\t', '\r', '\n', ',', '.', '!', '?')
+            val restated = QTY_REGEX.matches(trimmed)
+            if (restated) {
+                // A bare numeric restatement retains the explicitly stated unit.
+                QTY_UNIT_CONTEXT.find(trailingPrefix)?.let { unit ->
+                    replacement = trimmed + " " + unit.value.trim()
+                }
+            } else if (!hasReplacementQuantity(trimmed, trailingPrefix)) {
+                continue
+            }
+            return prefix.substring(0, previous.range.first) + replacement
+        }
+        return stripped
+    }
+
+    // Replacement-side quantity (core first_quantity(replacement=True)): a quantity with
+    // its unit context, one before "chapter", or a bare quantity that is the whole rest.
+    private fun hasReplacementQuantity(rest: String, trailingPrefix: String): Boolean {
+        if (QTY_UNIT_CONTEXT.containsMatchIn(rest)) return true
+        if (QTY_REGEX.containsMatchIn(rest)) {
+            if (Regex("""\bchapter\s*$""", RegexOption.IGNORE_CASE).containsMatchIn(trailingPrefix)) return true
+            val trimmed = rest.trim(' ', '\t', '\r', '\n', ',', '.', '!', '?')
+            if (QTY_REGEX.matches(trimmed) && QTY_UNIT_CONTEXT.find(trailingPrefix) != null) return true
+        }
+        return false
+    }
+
+    private fun resolveAlternatives(utterance: String): String {
+        var text = utterance
+        while (true) {
+            val match = ALTERNATIVE_JOIN_REGEX.find(text) ?: break
+            // Take the last stated amount; drop the earlier amount phrase whole.
+            val unit = QTY_UNIT_CONTEXT.find(text.substring(match.range.last + 1))?.value ?: ""
+            text = text.substring(0, match.range.first) + match.groupValues[2] + unit +
+                text.substring(match.range.last + 1)
+        }
+        return text
+    }
 
     // "when this ends, rewind ten seconds": an amount with a condition on when to act —
     // executing now ignores the condition. Sleep end-of-episode/end-of-chapter settings are

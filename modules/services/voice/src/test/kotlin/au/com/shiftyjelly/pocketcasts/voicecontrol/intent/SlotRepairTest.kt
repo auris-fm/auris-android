@@ -251,4 +251,41 @@ class SlotRepairTest {
             }
         }
     }
+
+    @Test
+    fun extract_alternatives_takeTheLastStatedAmount() {
+        // Shared rule (recognition-pipeline.md, plan PR 405): acting on the last amount
+        // said is faster than a cloud round trip and easy to redo.
+        for (utterance in listOf(
+            "skip ten or twenty seconds",
+            "skip ten seconds or twenty seconds",
+        )) {
+            val call = SlotRepair.extract("playback", "seek_relative", utterance)
+            assertEquals("[$utterance]", 20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        }
+    }
+
+    @Test
+    fun extract_selfCorrection_takesTheCorrectedAmount() {
+        val call = SlotRepair.extract("playback", "seek_relative", "skip ten, no, twenty seconds")
+        assertEquals(20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+    }
+
+    @Test
+    fun extract_whenToActCondition_isASlotFailure_withOrWithoutAnAmount() {
+        // Executing now ignores the condition; a plausible addressed command is never
+        // answered with no_match — extract fails, the caller defers to the cloud.
+        assertNull(SlotRepair.extract("playback", "seek_relative", "when this ends, rewind ten seconds"))
+        assertNull(SlotRepair.extract("playback", "seek_relative", "when this ends, rewind"))
+    }
+
+    @Test
+    fun extract_hedgeKeepsTheStatedAmount_andCompoundDurations() {
+        val hedged = SlotRepair.extract("playback", "seek_relative", "skip ten or so seconds")
+        assertEquals(10.0, (hedged!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        val descending = SlotRepair.extract("playback", "seek_relative", "go back one minute thirty seconds")
+        assertEquals(-90.0, (descending!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        val fraction = SlotRepair.extract("playback", "seek_relative", "skip a minute and a half")
+        assertEquals(90.0, (fraction!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+    }
 }

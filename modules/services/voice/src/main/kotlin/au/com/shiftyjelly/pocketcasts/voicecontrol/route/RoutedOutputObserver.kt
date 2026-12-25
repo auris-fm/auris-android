@@ -4,6 +4,7 @@ import android.media.AudioDeviceInfo
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * The bridge between a live stream's routed output and the route monitor.
@@ -47,8 +48,10 @@ class RoutedOutputObserver @Inject constructor() {
     private fun notifyChanged() {
         try {
             onChange?.invoke()
-        } catch (_: Exception) {
-            // A listener failure must not break the publication path.
+        } catch (e: Exception) {
+            // A listener failure must not break the publication path, but it must not
+            // vanish either: log it so it is visible in the field.
+            Timber.w(e, "[RoutedOutputObserver] route change listener failed")
         }
     }
 

@@ -14,7 +14,8 @@ import org.robolectric.RobolectricTestRunner
  * training — the phones execute what the fixture freezes, or the build fails. The file is
  * pinned byte-for-byte by `slot_extraction_fixture_sha256` in the release manifest; the
  * second test proves the pinned sha matches the bundled fixture, so a stale pin or an
- * edited fixture fails loudly.
+ * edited fixture fails loudly. Vendored from core main `e8be9768c0` (slot_extraction.json,
+ * 109 cases).
  */
 @RunWith(RobolectricTestRunner::class)
 class SlotExtractionParityTest {

@@ -348,19 +348,24 @@ class RouteAcquisition(
      * would delete the engine's live capture. Idempotent.
      */
     fun release() {
-        if (attemptInFlight) {
-            // ROUTING AN IN-FLIGHT ATTEMPT ACQUIRED IS THE ATTEMPT'S TO UNDO. A capture start
-            // refused before any capture existed (confirmCaptureStream's failed open, and the
-            // owner's releaseRouting after the refusal) releases "the routing of a start";
-            // while an attempt is still running nobody else owns its routing or its stream --
-            // including the window after the attempt opened its stream but before it handed
-            // it off: the attempt releases both on every terminal path. Stopping SCO there
-            // flips availability back to BluetoothA2dpOnly -- the surface
-            // the attempt started against -- and leaves the attempt polling a link that was
-            // just switched off, with its still-set in-flight flag swallowing the very
-            // re-trigger that flip produces. The attempt ends and releases its own routing
-            // on every terminal path (failure, timeout, gate loss, cancellation: see
-            // [releaseOwned]).
+        if (attemptInFlight && !openedStream) {
+            // ROUTING AN IN-FLIGHT ATTEMPT ACQUIRED IS THE ATTEMPT'S TO UNDO -- but only while
+            // it has opened no stream. A capture start refused before any capture existed
+            // (confirmCaptureStream's failed open, and the owner's releaseRouting after the
+            // refusal) releases "the routing of a start"; while an attempt is waiting for
+            // selection nobody else owns that routing. Stopping SCO there flips availability
+            // back to BluetoothA2dpOnly -- the surface the attempt started against -- and
+            // leaves the attempt polling a link that was just switched off, with its
+            // still-set in-flight flag swallowing the very re-trigger that flip produces.
+            // The attempt ends and releases its own routing on every terminal path (failure,
+            // timeout, gate loss, cancellation: see [releaseOwned]).
+            //
+            // Once the attempt HAS opened its stream, a foreign release must still run: the
+            // stop path reaches [release] while an attempt is in its handed-off tail --
+            // applyLiveStop -> release, clearCaptureState -> release and the owner's
+            // releaseRouting all fired with attemptInFlight still true and the stream already
+            // handed off (observed in the pinned restart cycle, where skipping them left the
+            // restart without its routing and the second attach never came).
             return
         }
         releaseOwned()

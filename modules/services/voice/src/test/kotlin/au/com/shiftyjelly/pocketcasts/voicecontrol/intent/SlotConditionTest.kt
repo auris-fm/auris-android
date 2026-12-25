@@ -146,4 +146,21 @@ class SlotConditionTest {
         val plain = extract("volume", "set_volume", "set the volume to 40")
         assertEquals(40.0, (plain!!.params["volume"] as Number).toDouble(), 0.0)
     }
+
+    // A number that counts things states no seek amount: "rewind two chapters" and "skip
+    // ahead two episodes" stay direction-only seeks, not ±2 seconds.
+    @Test
+    fun countingNounsAreNotSeekAmounts() {
+        val back = extract("playback", "seek_relative", "rewind two chapters")
+        assertNotNull(back)
+        assertEquals("backward", back!!.params["direction"])
+        assertNull(back.params["delta_seconds"])
+        val ahead = extract("playback", "seek_relative", "skip ahead two episodes")
+        assertEquals("forward", ahead!!.params["direction"])
+        assertNull(ahead.params["delta_seconds"])
+        val plain = extract("playback", "seek_relative", "skip ten or fifteen")
+        assertEquals(15.0, (plain!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        val minutes = extract("playback", "seek_relative", "rewind two minutes")
+        assertEquals(-120.0, (minutes!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+    }
 }

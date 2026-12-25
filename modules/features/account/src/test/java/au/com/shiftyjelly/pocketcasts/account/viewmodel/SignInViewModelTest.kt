@@ -1,5 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.viewmodel
 
+import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.servers.model.AuthResultModel
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.CodeRequestResult
@@ -172,7 +174,7 @@ class SignInViewModelTest {
     @Test
     fun `a six digit code signs in`() = runTest {
         whenever(syncManager.aurisSignInWithEmailCode(any(), any(), any()))
-            .thenReturn(LoginResult.Success(mock()))
+            .thenReturn(LoginResult.Success(AuthResultModel(token = AccessToken("token"), uuid = "account-uuid", isNewAccount = false)))
         val vm = viewModel()
         val seen = observed(vm)
 

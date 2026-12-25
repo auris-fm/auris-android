@@ -891,5 +891,23 @@
     "params": {
       "volume": 50
     }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two chapters",
+    "params": {
+      "direction": "backward"
+    }
+  },
+  {
+    "rule": "bare number on a seek is seconds",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead two episodes",
+    "params": {
+      "direction": "forward"
+    }
   }
 ]

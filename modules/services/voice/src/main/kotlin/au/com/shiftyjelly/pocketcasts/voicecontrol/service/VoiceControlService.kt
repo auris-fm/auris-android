@@ -1554,6 +1554,12 @@ class VoiceControlService : Service() {
                 // recorded start availability makes the skip fire, so this cannot loop; if the
                 // devices changed or a blocker cleared, it is exactly the coalesced attempt.
                 gateBlockedDuringAttempt = false
+                if (!superseded && attemptResult == null) {
+                    // The attempt never completed (cancelled before acquire returned), so its
+                    // completion can never re-drive the observer for a refusal this attempt was
+                    // remembered to re-drive: the memory would outlive its only reader.
+                    startRefusedWhileAcquiring = false
+                }
                 if (!superseded &&
                     (attemptResult is AcquisitionResult.Failed || attemptResult is AcquisitionResult.Cancelled)
                 ) {

@@ -611,7 +611,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val playbackBufferRecorder = PlaybackBufferRecorder(FingerprintPcmTap())
         // The monitor's debounce runs on ITS scope; give it the monitor's own test scheduler so
         // the route read is driven by simulated time — pumped deterministically, not left to
-        // Dispatchers.Default threads a loaded host can starve (the #60 wedge: the SCO broadcast
+        // Dispatchers.Default threads a loaded host can starve (the observed wedge: the SCO broadcast
         // landed but the debounced route run never published, so attach never started).
         val monitorScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(monitorScheduler))
         val monitor = if (deviceSet != null) {

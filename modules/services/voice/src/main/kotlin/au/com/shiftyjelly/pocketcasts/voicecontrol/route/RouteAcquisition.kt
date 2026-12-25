@@ -122,14 +122,22 @@ class RouteAcquisition(
     private var openedStream = false
 
     /**
+     * WHO opened [openedStream]: the acquisition attempt, or a capture start that slipped in
+     * while the attempt was in flight. The refusal of a start releases only what the START
+     * opened and, while an attempt is in flight, never the routing — the routing the attempt
+     * acquired is the attempt's to undo (see [release]).
+     */
+    private var openedByCaptureStart = false
+
+    /**
      * True while an attempt is inside [performAcquisition] (waiting for selection, then opening
      * its stream). Routing the attempt acquired belongs to it until it ends: a release from
      * another owner while this is set cannot undo it (see [release]).
      *
-     * Threads: the acquisition coroutine runs on the service's Main scope; [release] is read
-     * both there and on the capture-start path, which [VoiceControlService] runs inside its
-     * `Dispatchers.IO` start job. Every mutable field of this class is read and written only
-     * inside [lock], so the two threads share one consistent view; the guard in [release] is
+     * Threads: the acquisition coroutine and the capture-start path (which reads [release]
+     * through [confirmCaptureStream]) both run on the service's Main scope. Every mutable field
+     * of this class is read and written only inside [lock], so the callers share one consistent
+     * view; the guard in [release] is
      * still a check-then-act, but the lock makes the three flags it reads and the cleanup it
      * then runs one atomic step relative to the attempt's own terminal paths.
      *
@@ -308,6 +316,9 @@ class RouteAcquisition(
      *
      * Reuses the stream an [Acquired] acquisition already opened and started.
      */
+    /** Set around a capture-start open so ownership records WHO opened the stream. */
+    private var openingFromCaptureStart = false
+
     fun confirmCaptureStream(): Boolean {
         synchronized(lock) {
             if (openedStream) return true
@@ -316,17 +327,23 @@ class RouteAcquisition(
             // not wait on an acquisition that will never happen. performAcquisition sets it back
             // to true once its selection completes, before either of its Acquired returns.
             acquiredForCapture = false
-            if (openConfirmedStream() < 0) {
-                // The start opened no confirmed stream: release what it opened (if anything) and
-                // only routing it owns -- an in-flight attempt's routing stays (see [release]).
-                release()
-                return false
+            openingFromCaptureStart = true
+            try {
+                if (openConfirmedStream() < 0) {
+                    // The start opened no confirmed stream: undo only what THE START did. Its
+                    // unconfirmed stream is closed; the routing an in-flight attempt acquired
+                    // stays the attempt's, and the attempt undoes it on its own terminal path.
+                    releaseCaptureStartOwned()
+                    return false
+                }
+                if (!platform.startInputStream()) {
+                    releaseCaptureStartOwned()
+                    return false
+                }
+                return true
+            } finally {
+                openingFromCaptureStart = false
             }
-            if (!platform.startInputStream()) {
-                release()
-                return false
-            }
-            return true
         }
     }
 
@@ -345,6 +362,7 @@ class RouteAcquisition(
         // including one the engine is running. An open that SUCCEEDED on the wrong device type is
         // still a real stream this attempt owns, so it stays owned and release() closes it.
         openedStream = deviceId >= 0
+        openedByCaptureStart = this@RouteAcquisition.openingFromCaptureStart
         openedDeviceId = deviceId
         openedGeneration = if (deviceId >= 0) platform.openStreamGeneration() else null
         streamHandedOff = false
@@ -397,6 +415,29 @@ class RouteAcquisition(
      * path (its failure, timeout, gate loss or cancellation), and any release at a moment no
      * attempt is in flight.
      */
+    /**
+     * Undoes what a REFUSED CAPTURE START did: closes the stream the start opened (if it still
+     * owns it) and, when no attempt is in flight, the routing of the start. While an attempt IS
+     * in flight, the routing is the attempt's — stopping SCO here flips availability back to the
+     * surface the attempt started against and swallows the link-up re-trigger that would have
+     * completed it. The attempt releases its own routing on every terminal path.
+     */
+    private fun releaseCaptureStartOwned() = synchronized(lock) {
+        if (openedStream && openedByCaptureStart && !streamHandedOff) {
+            runCatching { platform.closeInputStream(openedGeneration) }
+        }
+        openedStream = false
+        openedByCaptureStart = false
+        streamHandedOff = false
+        openedDeviceId = -1
+        openedGeneration = null
+        if (!attemptInFlight && routingAcquired) {
+            routingAcquired = false
+            runCatching { platform.stopBluetoothSco() }
+            runCatching { platform.clearCommunicationDevice() }
+        }
+    }
+
     private fun releaseOwned() = synchronized(lock) {
         if (openedStream && !streamHandedOff) {
             runCatching { platform.closeInputStream(openedGeneration) }

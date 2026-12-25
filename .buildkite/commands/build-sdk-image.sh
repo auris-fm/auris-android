@@ -4,15 +4,17 @@
 # has not built it fails every step at `docker run` (859: pull access denied, all jobs exit
 # 125 in ~11 s).
 set -euo pipefail
-# The step runs on the HOST as the agent user (no docker plugin: a step cannot run inside the
-# image it builds). It is the one step without the docker plugin; the routing control exempts
-# exactly this key.
+# Runs on the HOST as the agent user, from the repo hook .buildkite/hooks/pre-command (a
+# container cannot build the image it runs in, and a host must build its own copy of an
+# image that is never pushed). The hook gates this on the hosted pipeline's slug; this
+# script is agnostic to who calls it.
 # DOCKER_HOST must come from the host's agent environment hook (it names the docker daemon
 # this host's jobs run against). No default: guessing a socket would point one host's build
 # at another host's daemon.
 # The tag is derived, not hard-coded: the same sha256 the pipeline header and the routing
 # control compute. A Dockerfile edit changes the tag and this step builds THAT tag.
-TAG="auris-android-sdk:$(shasum -a 256 docker/android-sdk.Dockerfile | cut -c1-12)"
+# sha256sum first (Linux hosts); shasum -a 256 as the macOS fallback (perl Digest::SHA).
+TAG="auris-android-sdk:$({ command -v sha256sum >/dev/null && sha256sum || shasum -a 256; } < docker/android-sdk.Dockerfile | cut -c1-12)"
 echo "image tag: $TAG"
 if docker image inspect "$TAG" > /dev/null 2>&1; then
   echo "image exists; skipping the build"

@@ -126,6 +126,16 @@ else
   check "mutation: a step with its own agents: queue: is rejected (for the right reason)" $?
 fi
 
+# HOOK: every containerised step depends on the host-side image build, and nothing else
+# checks it. The repo pre-command hook must exist, be executable, be gated on the hosted
+# pipeline's slug, and call the image-build script.
+HOOK="$DIR/../hooks/pre-command"
+[ -f "$HOOK" ] || abort "the repo pre-command hook is missing (.buildkite/hooks/pre-command)"
+[ -x "$HOOK" ] || abort ".buildkite/hooks/pre-command is not executable"
+grep -q 'auris-android-hosted' "$HOOK" || abort ".buildkite/hooks/pre-command is not gated on the auris-android-hosted slug"
+grep -q 'build-sdk-image.sh' "$HOOK" || abort ".buildkite/hooks/pre-command does not call build-sdk-image.sh"
+check "the repo pre-command hook builds the image for the hosted pipeline" 0
+
 # MUTATION 2: point the shared image at a tag that is not derived from the Dockerfile -- the
 # shape a stale hand-written tag takes -- and require the image check to fail on it. If it
 # passes, the derived-tag check is not looking at the Dockerfile.

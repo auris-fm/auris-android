@@ -132,6 +132,16 @@ class RouteAcquisition(
      * inside [lock], so the two threads share one consistent view; the guard in [release] is
      * still a check-then-act, but the lock makes the three flags it reads and the cleanup it
      * then runs one atomic step relative to the attempt's own terminal paths.
+     *
+     * LOCK CONSTRAINT: the synchronized sections call platform methods (stream open/start/
+     * close, SCO stop). That is safe only because none of them waits on a callback that could
+     * re-enter this class: the Oboe data/error callbacks run inside the capture engine and
+     * never touch [RouteAcquisition], and the SCO state broadcast reaches only the route
+     * monitor. The Main thread CAN briefly wait here for an IO-thread open or start (the
+     * observer's start re-entering while an IO start holds the lock) — a cycle would need the
+     * lock holder to wait on Main in turn, which none of the current platform calls do. A
+     * future platform call that dispatches to Main (or to any thread that touches this class)
+     * and waits for it must NOT be added inside the lock.
      */
     private val lock = Any()
     private var attemptInFlight = false

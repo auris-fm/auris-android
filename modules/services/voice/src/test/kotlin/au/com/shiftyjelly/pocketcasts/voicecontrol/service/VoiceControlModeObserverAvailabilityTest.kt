@@ -1448,7 +1448,7 @@ class VoiceControlModeObserverAvailabilityTest {
             false,
             routeAcquisition.acquiredForCapture,
         )
-        assertEquals(false, harness.scoPlatform.scoLinkUp)
+        assertEquals("the shadow SCO link is down after the stop", false, harness.scoPlatform.scoLinkUp)
     }
 
     private fun Harness.wedgeState(): String {

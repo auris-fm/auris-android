@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.servers.di
 
-import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 
 import android.content.Context
 import androidx.core.os.ConfigurationCompat
@@ -36,6 +35,7 @@ import au.com.shiftyjelly.pocketcasts.servers.search.AutoCompleteResult
 import au.com.shiftyjelly.pocketcasts.servers.search.AutoCompleteSearchService
 import au.com.shiftyjelly.pocketcasts.servers.search.CombinedResult
 import au.com.shiftyjelly.pocketcasts.servers.server.ListWebService
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncService
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
@@ -530,7 +530,7 @@ annotation class SyncServiceRetrofit
 
 /** Marks the Retrofit instance base-pointed at the Auris account API host. */
 @Qualifier
-@Retention(AnnotationRetention.RUNTIME)
+@Retention(AnnotationRetention.BINARY)
 annotation class AurisAccountRetrofit
 
 @Qualifier

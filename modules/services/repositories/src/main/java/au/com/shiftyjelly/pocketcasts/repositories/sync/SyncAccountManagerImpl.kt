@@ -121,6 +121,24 @@ open class SyncAccountManagerImpl @Inject constructor(
         accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, accessToken.value)
     }
 
+    override fun invalidateAccessToken(token: AccessToken) {
+        val account = getAccount() ?: return
+        // Compare-and-drop: only the token that got the 401 goes. A refresh that raced this call
+        // has already replaced the stored one, and dropping that would discard a live credential.
+        if (peekAccessToken(account)?.value != token.value) return
+        accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, token.value)
+    }
+
+    override fun invalidateSessionIfCurrent(refreshToken: RefreshToken) {
+        val account = getAccount() ?: return
+        val stored = getRefreshToken(account) ?: return
+        if (stored.value != refreshToken.value) return // already rotated away: keep the live session
+        peekAccessToken(account)?.let {
+            accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, it.value)
+        }
+        accountManager.setPassword(account, null)
+    }
+
     override fun getSignInType(account: Account): AccountConstants.SignInType {
         return AccountConstants.SignInType.fromString(accountManager.getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY))
     }

@@ -54,6 +54,7 @@ class AurisEmailCodeSignInTest {
                 settings = settings,
                 syncAccountManager = accounts,
                 syncServiceManager = service,
+                sessionRefresher = mock(),
                 moshi = Moshi.Builder().build(),
                 notificationManager = mock(),
             )

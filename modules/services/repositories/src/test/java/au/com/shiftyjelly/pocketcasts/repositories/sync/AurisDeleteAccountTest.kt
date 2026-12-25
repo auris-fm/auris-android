@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -41,12 +42,15 @@ class AurisDeleteAccountTest {
         accountManager: SyncAccountManager = mock(),
     ): SyncManagerImpl {
         runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
+        val refresher = mock<AurisSessionRefresher>()
+        runBlocking { whenever(refresher.renew(anyOrNull())).thenReturn(SessionRenewal.Renewed(token)) }
         return SyncManagerImpl(
             eventHorizon = mock(),
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             settings = mock<Settings>(),
             syncAccountManager = accountManager,
             syncServiceManager = service,
+            sessionRefresher = refresher,
             moshi = Moshi.Builder().build(),
             notificationManager = mock(),
         )

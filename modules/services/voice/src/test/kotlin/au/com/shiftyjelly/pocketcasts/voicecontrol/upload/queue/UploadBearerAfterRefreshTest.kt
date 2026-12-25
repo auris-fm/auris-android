@@ -40,15 +40,15 @@ class UploadBearerAfterRefreshTest {
 
         override suspend fun accessToken(): String = access
 
+        override fun peekAccessToken(): String = access
+
         override fun refreshToken(): String? = "refresh"
 
-        override suspend fun refreshAccessToken(): String? {
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
             refreshes++
             access = "access-" + (refreshes + 1)
             return access
         }
-
-        override suspend fun invalidate() = Unit
     }
 
     @Before
@@ -98,7 +98,7 @@ class UploadBearerAfterRefreshTest {
 
         // The session renews (a 401 on a cloud call, a renewal timer): the next upload must not
         // present the token that was just replaced.
-        session.refreshAccessToken()
+        session.refreshAccessToken(session.access)
         uploader.send(recording("second"))
         assertEquals(
             "an upload after a refresh must carry the replacement token, not the one it replaced",

@@ -101,6 +101,7 @@ class SyncManagerImpl @Inject constructor(
     private val settings: Settings,
     private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
+    private val sessionRefresher: AurisSessionRefresher,
     private val moshi: Moshi,
     private val notificationManager: NotificationManager,
 ) : NamedSettingsCaller,
@@ -181,24 +182,16 @@ class SyncManagerImpl @Inject constructor(
     override fun getRefreshToken(): RefreshToken? = syncAccountManager.getRefreshToken()
 
     private suspend fun fetchAccessToken(account: Account): AccessToken {
-        val refreshToken = syncAccountManager.getRefreshToken(account) ?: throw RefreshTokenExpiredException()
-        return try {
-            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refreshing the account session")
-            // The Auris account service issues the session (docs/specs/accounts.md#tokens). This is a
-            // rotation: the new refresh token replaces the one just used, or the next refresh replays
-            // a spent token and the server revokes the chain.
-            val session = syncServiceManager.aurisRefresh(refreshToken)
-
-            syncAccountManager.setRefreshToken(session.refreshToken)
-
-            syncAccountManager.setAccessToken(session.accessToken)
-            session.accessToken
-        } catch (ex: Exception) {
-            LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, ex, "Unable to fetch access token.")
-            if (isHttpClientError(ex)) {
-                throw RefreshTokenExpiredException()
-            } else {
-                throw ex
+        // The single refresher owns the /refresh: the lock, the raced-refresh early return and the
+        // one refusal decision (401 on /refresh) all live there (docs/specs/accounts.md#tokens).
+        LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refreshing the account session")
+        return when (val outcome = sessionRefresher.renew(syncAccountManager.peekAccessToken(account))) {
+            is SessionRenewal.Renewed -> outcome.accessToken
+            is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+            is SessionRenewal.Unavailable -> {
+                val cause = outcome.cause ?: Exception("The account service did not answer the refresh")
+                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, cause, "Unable to fetch access token.")
+                throw cause
             }
         }
     }
@@ -819,23 +812,37 @@ class SyncManagerImpl @Inject constructor(
 
     override suspend fun <T> getCacheTokenOrLogin(serverCall: suspend (token: AccessToken) -> T): T {
         if (isLoggedIn()) {
+            val token = syncAccountManager.getAccessToken() ?: renewSession(null)
             return try {
-                val token = syncAccountManager.getAccessToken() ?: refreshTokenSuspend()
                 serverCall(token)
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
-                // refresh invalid
+                // The stored token was refused. One retry through the refresher: if another path
+                // already rotated, the refresher hands back the fresh token without a second call.
                 if (isHttpUnauthorized(ex)) {
-                    val token = refreshTokenSuspend()
-                    serverCall(token)
+                    serverCall(renewSession(token))
                 } else {
                     throw ex
                 }
             }
         } else {
-            val token = refreshTokenSuspend()
-            return serverCall(token)
+            return serverCall(renewSession(null))
         }
     }
+
+    /**
+     * The one renew every retry path goes through, so a sync call and a cloud call that both hit a
+     * `401` queue on the refresher instead of each spending the stored refresh token (whose
+     * rotation makes the second spender a replay the service answers by revoking the chain).
+     */
+    private suspend fun renewSession(observedAccessToken: AccessToken?): AccessToken =
+        when (val outcome = sessionRefresher.renew(observedAccessToken)) {
+            is SessionRenewal.Renewed -> outcome.accessToken
+            is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+            is SessionRenewal.Unavailable -> throw outcome.cause
+                ?: Exception("The account service did not answer the refresh")
+        }
 
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {
@@ -871,11 +878,6 @@ class SyncManagerImpl @Inject constructor(
         }.doOnError {
             LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, it, "Refresh token threw an error.")
         }
-    }
-
-    private suspend fun refreshTokenSuspend(): AccessToken {
-        syncAccountManager.invalidateAccessToken()
-        return syncAccountManager.getAccessToken() ?: throw Exception("Failed to get access token")
     }
 
     private fun isHttpUnauthorized(throwable: Throwable?): Boolean {

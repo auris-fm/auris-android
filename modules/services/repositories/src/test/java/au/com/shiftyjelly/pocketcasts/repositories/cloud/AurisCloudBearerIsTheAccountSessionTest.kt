@@ -13,16 +13,12 @@ import org.junit.Test
 class AurisCloudBearerIsTheAccountSessionTest {
     private class FakeAccountTokens(private val access: String?, private val refresh: String? = "refresh-1") : AurisAccountTokenProviding {
         var refreshCalls = 0
-        var forces = 0
         override suspend fun accessToken(): String? = access
+        override fun peekAccessToken(): String? = access
         override fun refreshToken(): String? = refresh
-        override suspend fun refreshAccessToken(): String? {
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
             refreshCalls++
             return access
-        }
-
-        override suspend fun invalidate() {
-            forces++
         }
     }
 

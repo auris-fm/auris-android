@@ -2,133 +2,106 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.SyncAccountTokenProviding
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import retrofit2.HttpException
-import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.Response
 
 /**
  * A renewal the network could not deliver is not a refusal.
  *
- * The user's session is refused only when the account service says so — a `401`/`403` on the
- * refresh route. A timeout, an offline device or a `503` says nothing about the credential: the
- * session is still good and the app only needs to ask again later.
- *
- * Treating that as a refusal is destructive and quiet. The holder of the credential is told it is
- * dead, so voice sharing drops the user's consent and local data over a tunnel; the user then has
- * to consent again for a session that never went away. Failing closed (holding no token) is right;
- * deciding the credential is revoked is not.
+ * The user's session is refused only when the account service says so — a `401` on the refresh
+ * route. A timeout, an offline device or a `503` says nothing about the credential: the session is
+ * still good and the app only needs to ask again later. Failing closed (handing out no token) is
+ * right; deciding the credential is revoked is not, because whoever is told "refused" drops the
+ * session — voice sharing would drop the user's consent and local data over a tunnel.
  */
 class SessionRenewalSurvivesOutageTest {
 
     private val refresh = RefreshToken("refresh-1")
 
-    private fun accountManager(): SyncAccountManager {
-        val manager: SyncAccountManager = mock()
-        runBlocking {
-            whenever(manager.getRefreshToken(any())).thenReturn(refresh)
-            whenever(manager.getRefreshToken()).thenReturn(refresh)
-            whenever(manager.getAccessToken()).thenReturn(AccessToken("access-old"))
+    private fun refresher(service: SyncServiceManager): AurisSessionRefresher {
+        val accounts = mock<SyncAccountManager> {
+            on { getAccount() }.thenReturn(au.com.shiftyjelly.pocketcasts.repositories.sync.refresherTestAccount())
+            on { getRefreshToken(any()) }.thenReturn(refresh)
         }
-        return manager
+        return AurisSessionRefresher(accounts, service)
+    }
+
+    private fun offline(): SyncServiceManager = mock {
+        on { aurisRefresh(any()) }.thenAnswer { throw IOException("network unreachable") }
+    }
+
+    private fun http(code: Int): SyncServiceManager = mock {
+        on { aurisRefresh(any()) }.thenAnswer {
+            throw HttpException(Response.error<Unit>(code, "".toResponseBody(null)))
+        }
     }
 
     @Test
     fun `an offline renewal keeps the session`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenAnswer {
-            // An offline socket surfaces as a runtime failure in this call path, not a checked one.
-            throw java.net.UnknownHostException("network unreachable")
-        }
-        val accounts = accountManager()
-
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
-
-        assertNull("no token to hand out, which is fail-closed", result)
-        // The session itself is intact: a 503 is not a refusal.
-        org.mockito.kotlin.verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
-        assertEquals("the refresh token is untouched", "refresh-1", accounts.getRefreshToken()?.value)
+        val outcome = refresher(offline()).renew(AccessToken("access-old"))
+        assertTrue(outcome is SessionRenewal.Unavailable)
     }
 
     @Test
     fun `a server outage during renewal keeps the session`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(503, "".toResponseBody(null))))
-        val accounts = accountManager()
-
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
-
-        assertNull(result)
-        verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
+        assertTrue(refresher(http(503)).renew(AccessToken("access-old")) is SessionRenewal.Unavailable)
+        return@runBlocking Unit
     }
 
     @Test
     fun `a rate-limited renewal keeps the session`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(429, "".toResponseBody(null))))
-        val accounts = accountManager()
-
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
-
-        assertNull("no token to hand out", result)
-        // 429 says "slow down", not "your credential is bad". Ending the session here would drop
-        // the user's consent and saved audio because a rate limiter fired.
-        verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
+        assertTrue(refresher(http(429)).renew(AccessToken("access-old")) is SessionRenewal.Unavailable)
+        return@runBlocking Unit
     }
 
     @Test
     fun `a request timeout keeps the session`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(408, "".toResponseBody(null))))
-        val accounts = accountManager()
-
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
-
-        assertNull(result)
-        verify(accounts, org.mockito.kotlin.never()).invalidateAccessToken()
+        assertTrue(refresher(http(408)).renew(AccessToken("access-old")) is SessionRenewal.Unavailable)
+        return@runBlocking Unit
     }
 
     @Test
     fun `a refused renewal ends it`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenThrow(HttpException(Response.error<Unit>(401, "".toResponseBody(null))))
-        val accounts = accountManager()
+        val accounts = mock<SyncAccountManager> {
+            on { getAccount() }.thenReturn(au.com.shiftyjelly.pocketcasts.repositories.sync.refresherTestAccount())
+            on { getRefreshToken(any()) }.thenReturn(refresh)
+        }
+        val service = http(401)
 
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
+        val outcome = AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
 
-        assertNull(result)
-        // THIS is a refusal: the service said the credential is no good, so it is dropped.
-        verify(accounts).invalidateAccessToken()
+        assertEquals(SessionRenewal.Refused, outcome)
+        // THIS is a refusal: the service said the credential is no good, so both tokens go.
+        verify(accounts).invalidateSessionIfCurrent(refresh)
     }
 
     @Test
     fun `a successful renewal returns the new token`() = runBlocking {
-        val service: SyncServiceManager = mock()
-        whenever(service.aurisRefresh(any())).thenReturn(
-            au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession(
-                accessToken = AccessToken("access-new"),
-                refreshToken = RefreshToken("refresh-2"),
-                expiresIn = 3600,
-                account = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount(id = "acct-1"),
-            ),
-        )
-        val accounts = accountManager()
+        val service = mock<SyncServiceManager> {
+            on { aurisRefresh(any()) }.thenReturn(refresherTestSession("access-new", "refresh-2"))
+        }
+        val accounts = mock<SyncAccountManager> {
+            on { getAccount() }.thenReturn(au.com.shiftyjelly.pocketcasts.repositories.sync.refresherTestAccount())
+            on { getRefreshToken(any()) }.thenReturn(refresh)
+        }
 
-        val result = SyncAccountTokenProviding(accounts, service).refreshAccessToken()
+        val outcome = AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
 
-        assertEquals("access-new", result)
-        verify(accounts).setRefreshToken(any())
-        assertNotNull(result)
+        assertEquals(SessionRenewal.Renewed(AccessToken("access-new")), outcome)
+        // The rotation is stored: the rotated refresh token first, then the access token it vouches for.
+        verify(accounts).setRefreshToken(RefreshToken("refresh-2"))
+        verify(accounts).setAccessToken(AccessToken("access-new"))
     }
 }

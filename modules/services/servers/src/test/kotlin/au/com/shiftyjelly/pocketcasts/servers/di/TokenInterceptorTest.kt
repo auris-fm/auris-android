@@ -232,7 +232,7 @@ class TokenInterceptorTest {
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
         // The test build lists the mock server's origin, so requests to it are Auris API requests.
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.buildTokenInterceptor(tokenHandler, listOf(mockOrigin)))
+            .addInterceptor(au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor(tokenHandler, listOf(mockOrigin)))
             .build()
     }
 

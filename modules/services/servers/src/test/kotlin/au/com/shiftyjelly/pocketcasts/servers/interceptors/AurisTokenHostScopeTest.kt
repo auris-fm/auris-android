@@ -120,7 +120,7 @@ class AurisTokenHostScopeTest {
 
     private fun newClient(): OkHttpClient {
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.buildTokenInterceptor(tokenHandler, listOf(aurisOrigin)))
+            .addInterceptor(AurisTokenInterceptor(tokenHandler, listOf(aurisOrigin)))
             .build()
     }
 

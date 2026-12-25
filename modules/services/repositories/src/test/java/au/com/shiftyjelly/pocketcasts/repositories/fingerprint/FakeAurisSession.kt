@@ -11,20 +11,16 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProvid
 class FakeAurisSession(var access: String?) : AurisAccountTokenProviding {
     var refreshes = 0
         private set
-    var invalidations = 0
-        private set
 
     override suspend fun accessToken(): String? = access
 
+    override fun peekAccessToken(): String? = access
+
     override fun refreshToken(): String? = "refresh"
 
-    override suspend fun refreshAccessToken(): String? {
+    override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
         refreshes++
         return access
-    }
-
-    override suspend fun invalidate() {
-        invalidations++
     }
 
     fun asTokenProvider(): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(this)

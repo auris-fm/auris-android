@@ -6,22 +6,27 @@ import org.junit.Test
 
 /**
  * The exchanged-token endpoint is gone from the server, and the legacy credential cannot reach
- * it: a source file that names it is a path back to the removed route. This walks this module's
- * production sources (the working directory is the module dir under Gradle's unit-test runner).
+ * it: a source file that names it is a path back to the removed route. This walks every module's
+ * production sources from the repo root, so the endpoint cannot reappear in any module.
  */
 class NoExchangedTokenEndpointTest {
 
     @Test
     fun `no production source names the removed auth-token exchange`() {
-        val moduleDir = File(requireNotNull(System.getProperty("user.dir")))
-        assertTrue("expected to run in the module dir: $moduleDir", File(moduleDir, "src/main").exists())
-        val offenders = moduleDir.resolve("src/main").walkTopDown()
-            .filter { it.isFile && (it.extension == "kt" || it.extension == "kts" || it.extension == "java" || it.extension == "xml") }
+        // The working directory is the running module's dir; the repo root is three levels up.
+        val repoRoot = File(requireNotNull(System.getProperty("user.dir")))
+            .resolve("../../..")
+            .canonicalFile
+        assertTrue("expected to run inside the repo: $repoRoot", File(repoRoot, "settings.gradle.kts").exists())
+        val offenders = repoRoot.walkTopDown()
+            .onEnter { dir -> dir.name != "build" && dir.name != ".git" }
+            .filter { it.isFile && it.path.contains("/src/main/") }
+            .filter { it.extension == "kt" || it.extension == "kts" || it.extension == "java" || it.extension == "xml" }
             .filter { it.readText().contains("/api/v1/auth/token") }
-            .map { it.relativeTo(moduleDir).path }
+            .map { it.relativeTo(repoRoot).path }
             .toList()
         assertTrue(
-            "the removed exchange endpoint must not reappear in src/main: $offenders",
+            "the removed exchange endpoint must not reappear in any src/main: $offenders",
             offenders.isEmpty(),
         )
     }

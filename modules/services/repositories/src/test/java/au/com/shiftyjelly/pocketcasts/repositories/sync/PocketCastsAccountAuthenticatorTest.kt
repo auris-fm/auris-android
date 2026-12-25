@@ -74,6 +74,7 @@ class PocketCastsAccountAuthenticatorTest {
         val tokenErrorNotification = mock<TokenErrorNotification>()
         val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager)
         val syncServiceManager = SyncServiceManager(retrofit.create(), retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+        val sessionRefresher = AurisSessionRefresher(syncAccountManager, syncServiceManager)
 
         val syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),
@@ -81,6 +82,7 @@ class PocketCastsAccountAuthenticatorTest {
             settings = mock(),
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = sessionRefresher,
             moshi = moshi,
             notificationManager = mock(),
         )
@@ -140,9 +142,9 @@ class PocketCastsAccountAuthenticatorTest {
      */
     @Test
     fun getAuthTokenExpiredRefreshToken() {
-        // Return the same response the server would with an expired refresh token
+        // The refusal the account service sends for a refresh token it does not know: 401
         val response = MockResponse()
-            .setResponseCode(HttpURLConnection.HTTP_BAD_REQUEST) // 400 - Bad request
+            .setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED)
             .setBody(
                 """
                 {

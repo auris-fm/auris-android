@@ -43,14 +43,22 @@ class SyncAccountSessionRefreshTest {
     private lateinit var syncManager: SyncManagerImpl
     private val account = Account("person@example.com", "au.com.shiftyjelly.pocketcasts")
 
+    // The real refresher over the mocked store and service: the wiring under test is the
+    // refresher's, not a stub of it. Lazy: the mocks exist only once the runner has set them.
+    private val refresher: AurisSessionRefresher by lazy {
+        AurisSessionRefresher(syncAccountManager, syncServiceManager)
+    }
+
     @Before
     fun setUp() {
+        whenever(syncAccountManager.getAccount()).thenReturn(account)
         syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink()),
             context = context,
             settings = settings,
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = refresher,
             moshi = moshi,
             notificationManager = notificationManager,
         )
@@ -100,7 +108,7 @@ class SyncAccountSessionRefreshTest {
     }
 
     @Test
-    fun `a 4xx from refresh means the session is gone`() = runTest {
+    fun `a 401 from refresh means the session is gone`() = runTest {
         whenever(syncAccountManager.peekAccessToken(account)).thenReturn(null)
         whenever(syncAccountManager.getRefreshToken(account)).thenReturn(RefreshToken("refresh-old"))
         whenever(syncServiceManager.aurisRefresh(any())).thenThrow(
@@ -112,9 +120,31 @@ class SyncAccountSessionRefreshTest {
             ),
         )
 
-        var failed = false
-        runCatching { syncManager.getAccessToken(account) }.onFailure { failed = it is RefreshTokenExpiredException || it is retrofit2.HttpException }
-        assertTrue("a 401 must not be retried as a server fault", failed)
+        val outcome = runCatching { syncManager.getAccessToken(account) }
+        assertTrue(
+            "a refusal on the refresh route is the one thing that ends the session",
+            outcome.exceptionOrNull() is RefreshTokenExpiredException,
+        )
+        verify(syncAccountManager).invalidateSessionIfCurrent(RefreshToken("refresh-old"))
+    }
+
+    @Test
+    fun `a rate limit or outage is not a refusal`() = runTest {
+        whenever(syncAccountManager.peekAccessToken(account)).thenReturn(null)
+        whenever(syncAccountManager.getRefreshToken(account)).thenReturn(RefreshToken("refresh-old"))
+        whenever(syncServiceManager.aurisRefresh(any())).thenThrow(
+            retrofit2.HttpException(
+                retrofit2.Response.error<Any>(
+                    429,
+                    errorBody("""{"error":"slow_down"}"""),
+                ),
+            ),
+        )
+
+        val outcome = runCatching { syncManager.getAccessToken(account) }
+        // A 429 says "ask again later": the HttpException surfaces, and the session's tokens stand.
+        assertTrue(outcome.exceptionOrNull() is retrofit2.HttpException)
+        verify(syncAccountManager, never()).invalidateSessionIfCurrent(any())
     }
 
     private fun errorBody(body: String) = body.toResponseBody("application/json".toMediaType())

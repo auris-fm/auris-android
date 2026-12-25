@@ -35,15 +35,14 @@ class CloudFingerprintReferenceFetcherTest {
 
         override suspend fun accessToken(): String? = access
 
+        override fun peekAccessToken(): String? = access
+
         override fun refreshToken(): String? = "refresh"
 
-        override suspend fun refreshAccessToken(): String? {
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
             refreshes++
-            return access
-        }
-
-        override suspend fun invalidate() {
             invalidations++
+            return access
         }
     }
 
@@ -63,15 +62,15 @@ class CloudFingerprintReferenceFetcherTest {
 
         override suspend fun accessToken(): String = if (rotated) "fresh-token" else "stale-token"
 
+        override fun peekAccessToken(): String = if (rotated) "fresh-token" else "stale-token"
+
         override fun refreshToken(): String? = "session"
 
-        override suspend fun refreshAccessToken(): String? {
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
             refreshes++
             rotated = true
             return "fresh-token"
         }
-
-        override suspend fun invalidate() = Unit
 
         fun asTokenProvider(): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider =
             au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(this)
@@ -86,14 +85,15 @@ class CloudFingerprintReferenceFetcherTest {
             override suspend fun accessToken(): String =
                 if (minted.get() == 0) "stale-token" else "fresh-token"
 
+            override fun peekAccessToken(): String =
+                if (minted.get() == 0) "stale-token" else "fresh-token"
+
             override fun refreshToken(): String? = "session"
 
-            override suspend fun refreshAccessToken(): String? {
+            override suspend fun refreshAccessToken(observedAccessToken: String?): String? {
                 minted.incrementAndGet()
                 return "fresh-token"
             }
-
-            override suspend fun invalidate() = Unit
         }
         return au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(session)
     }

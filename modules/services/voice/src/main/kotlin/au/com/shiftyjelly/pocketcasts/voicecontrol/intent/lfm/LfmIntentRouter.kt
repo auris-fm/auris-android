@@ -149,10 +149,7 @@ class LfmIntentRouter internal constructor(
             val routerText = input.routerTranscript
             var classifierLabel: String? = null
             try {
-                val prompt = LfmPrompt.render(
-                    transcript = routerText,
-                    history = dialogManager.promptHistory(),
-                )
+                val prompt = LfmPrompt.render(transcript = routerText)
                 val tokenized = base.timed(RouterStageDiagnostic.STAGE_TOKENIZE) {
                     val promptIds = inference.tokenize(prompt, addBos = false)
                         ?: return@timed null

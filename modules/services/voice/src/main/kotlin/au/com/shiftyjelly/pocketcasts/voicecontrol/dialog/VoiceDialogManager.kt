@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.dialog
 
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.DialogPromptTurn
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -27,8 +26,6 @@ class VoiceDialogManager @Inject constructor(
 
     val isInProgress: Boolean get() = pending != null
     val pendingDialog: PendingVoiceDialog? get() = pending
-
-    fun promptHistory(): List<DialogPromptTurn> = pending?.promptHistory.orEmpty()
 
     /**
      * Resolve a tool call that arrived as part of a multi-turn dialog flow.

@@ -345,26 +345,6 @@ class LfmIntentRouterTest {
         assertEquals(VoiceIntent.CloudRouteOrigin.RoutingFailure, intent.origin)
     }
 
-    @Test
-    fun laterPrompts_carryNothingTheRouterProduced() = runTest {
-        // Nothing the router generates enters a later prompt or dialog history: the second
-        // request's prompt contains the dialog state only, never any tool-call text from the
-        // first turn.
-        val inference = FakeLfmInference().apply {
-            classifyLabel = "playback:seek_relative"
-        }
-        val router = createRouter(inference)
-
-        router.ensureReady().getOrThrow()
-        router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId)
-        router.recognize(english("pause"), RECOGNITION_CONTEXT, admittedId)
-        val secondPrompt = inference.tokenizedTexts.last()
-        assertFalse(
-            "a later prompt must not carry router output",
-            secondPrompt.contains("tool_call"),
-        )
-        assertFalse(secondPrompt.contains("minutes=1"))
-    }
 
     @Test
     fun routingRecord_isWrittenToTheShareableLogBufferWithTranscriptAndOutcome() = runTest {

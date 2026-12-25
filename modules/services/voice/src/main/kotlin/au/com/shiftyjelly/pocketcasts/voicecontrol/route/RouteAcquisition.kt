@@ -137,8 +137,8 @@ class RouteAcquisition(
      * its stream). Routing the attempt acquired belongs to it until it ends: a release from
      * another owner while this is set cannot undo it (see [release]).
      *
-     * Threads: the acquisition coroutine and the capture-start path (which reads [release]
-     * through [confirmCaptureStream]) both run on the service's Main scope. Every mutable field
+     * Threads: the acquisition coroutine and the capture-start path (whose refusal undoes its
+     * own stream through [releaseCaptureStartOwned]) both run on the service's Main scope. Every mutable field
      * of this class is read and written only inside [lock], so the callers share one consistent
      * view; the guard in [release] is still a check-then-act, but the lock makes the three
      * flags it reads and the cleanup it then runs one atomic step relative to the attempt's own

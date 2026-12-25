@@ -41,8 +41,17 @@ set -euo pipefail
 # otherwise satisfy a step with the previous run's JUnit XML, which is the evidence the steps judge.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-exec ./gradlew --no-daemon --build-cache --max-workers=2 \
+# Per-host sizing. The defaults below are the budget above (la-ci's 8 GB); a smaller host
+# sets these in its agent environment hook, and the step's docker environment passes the
+# names through, so one pipeline file serves both hosts. Command-line -D/-P beats every
+# gradle.properties. EXTRA_GRADLE_PROPS is space-separated extra -P/-D flags, deliberately
+# unquoted so the shell splits them into separate arguments.
+GRADLE_DAEMON_JVMARGS="${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}"
+KOTLIN_DAEMON_JVMARGS="${KOTLIN_DAEMON_JVMARGS:--Xmx1500m -XX:MaxMetaspaceSize=512m}"
+EXTRA_GRADLE_PROPS="${EXTRA_GRADLE_PROPS:-}"
+GRADLE_MAX_WORKERS="${GRADLE_MAX_WORKERS:-2}"
+exec ./gradlew --no-daemon --build-cache --max-workers="$GRADLE_MAX_WORKERS" \
   --init-script "$SCRIPT_DIR/hosted-mirror-init.gradle" \
   --init-script "$SCRIPT_DIR/hosted-tests-always-run-init.gradle" \
-  '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC' \
-  '-Pkotlin.daemon.jvmargs=-Xmx1500m -XX:MaxMetaspaceSize=512m' "$@"
+  "-Dorg.gradle.jvmargs=$GRADLE_DAEMON_JVMARGS" \
+  "-Pkotlin.daemon.jvmargs=$KOTLIN_DAEMON_JVMARGS" $EXTRA_GRADLE_PROPS "$@"

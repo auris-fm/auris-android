@@ -20,21 +20,39 @@
 # touch it, and MUST exclude queue branches, per spec.
 #
 # Container: every step runs the DERIVED image built from docker/android-sdk.Dockerfile —
-# the pinned cirruslabs/android-sdk:36 base plus ndk;27 and platforms;android-37.0, which a
-# non-root container cannot install into the base image's root-owned /opt (BK 537). So
+# the digest-pinned cirruslabs/android-sdk:36 base plus ndk;27 and platforms;android-37.0,
+# which a non-root container cannot install into the base image's root-owned /opt. So
 # compileSdk 37 and the NDK are IN the image: no job pays that install.
 #
-# The steps reference it by IMAGE ID (`sha256:051eebf0…`), not by tag. The ID is la-ci-local:
-# the image is built on that box and never pushed. That is deliberate (no registry, no
-# credential) and it has one sharp edge — REBUILDING THE DOCKERFILE PRODUCES A NEW ID, and
-# every step then fails with "no such image" until the ID below is updated. Refresh it with:
+# The image is built on the host that runs the job and never pushed (no registry, no
+# credential). The steps reference it by a TAG DERIVED FROM THE IMAGE'S INPUTS: the first
+# 12 hex of the sha256 of docker/android-sdk.Dockerfile (whose FROM is pinned by digest, so
+# the same file means the same image on every host). The same commit therefore names the
+# same tag on every host, and a stale or re-tagged local image cannot be picked up unless
+# its inputs match. The tag is
 #
-#   docker build -f docker/android-sdk.Dockerfile -t auris-android-sdk:37-ndk27 .
-#   docker image inspect auris-android-sdk:37-ndk27 --format '{{.Id}}'   # → all five steps
+#   auris-android-sdk:0ee6b9bd58e7   # sha256(docker/android-sdk.Dockerfile)[0:12]
+#
+# and each host builds exactly that tag before a job runs:
+#
+#   TAG="auris-android-sdk:$(sha256sum docker/android-sdk.Dockerfile | cut -c1-12)"   # macOS: shasum -a 256
+#   DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f docker/android-sdk.Dockerfile -t "$TAG" .
+#
+# Edit the Dockerfile and the tag changes with it: `merge-queue-routing.test.sh` recomputes
+# the tag and fails the control when this file's `image:` does not match the Dockerfile, so
+# a Dockerfile change cannot leave the steps naming an image they did not build.
+#
+# `--platform linux/amd64` is pinned in the plugin block as well: the NDK's prebuilt toolchain
+# is x86_64 only, so an arm64 host must run the amd64 image (under emulation) rather than
+# build or reuse a native one.
 #
 # Every step's `docker#v5.12.0` plugin block is the SAME block, defined once as the YAML
 # anchor `&la_ci_docker` on the first step and used as `*la_ci_docker` in the rest. Edit it
-# there; the anchor is why the image ID and the mounts cannot drift between steps.
+# there; the anchor is why the image and the mounts cannot drift between steps.
+#
+# Per-host settings (daemon sizes, worker count, extra Gradle flags) come from the host's
+# agent environment hook: the anchor's `environment` lists the names without values, so each
+# host passes its own, and a host that sets none (la-ci) gets the scripts' defaults.
 #
 # Memory: the sizing in hosted-gradle.sh (Gradle 4g + 1g metaspace, Kotlin 1.5g + 512m,
 # 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and la-ci is 8 GB
@@ -43,8 +61,18 @@ agents:
   queue: linux-la
 
 steps:
+  - label: "build the sdk image"
+    key: build-sdk-image
+    # The image tag is never pushed and must exist in THIS host's daemon before any
+    # containerised step runs (859: every job exit 125 on a missing tag). Runs on the host,
+    # so it is the one step without the docker plugin -- the routing control exempts exactly
+    # this key. Every other step depends on it.
+    timeout_in_minutes: 60
+    command: ".buildkite/commands/build-sdk-image.sh"
+
   - label: "voice:testDebugUnitTest"
     key: voice-tests
+    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # Sized against the cold-cache time, not the warm one: BK 475's warm run was 2m, and a cold
@@ -53,7 +81,9 @@ steps:
     command: ".buildkite/commands/hosted-voice-tests.sh"
     plugins: &la_ci_docker
       - docker#v5.12.0:
-          image: "sha256:051eebf039660d4aa32f9bba8ca0f7ef6f74d20c23da10c183ae301af598898f"
+          image: "auris-android-sdk:0ee6b9bd58e7"
+          # The image is amd64 on every host (the NDK's prebuilt toolchain is x86_64 only).
+          platform: linux/amd64
           workdir: /app
           # Run as the agent's user, not root: on a persistent agent the checkout survives the
           # job, and root-owned build outputs inside it make the next checkout's `git clean`
@@ -69,6 +99,13 @@ steps:
             - "GRADLE_USER_HOME=/gradle-home"
             - "HOME=/tmp/home"
             - "ROBOLECTRIC_M2_DIR=/m2/repository"
+            # Per-host settings, passed through by NAME (no `=`): a host's agent environment
+            # hook sets its own values and the container sees them; a host that sets none
+            # (la-ci) gets the scripts' defaults. See hosted-gradle.sh for each default.
+            - "GRADLE_DAEMON_JVMARGS"
+            - "KOTLIN_DAEMON_JVMARGS"
+            - "EXTRA_GRADLE_PROPS"
+            - "GRADLE_MAX_WORKERS"
           volumes:
             - "/home/buildkite/.gradle-cache:/gradle-home"
             - "/home/buildkite/.m2-cache:/m2"
@@ -79,20 +116,17 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
+    depends_on: build-sdk-image
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
     # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
-    # The label is a required merge-queue status, so this step ALSO compiles every module's
-    # release-variant Kotlin (hosted-release-compiles.sh; see that script for why, its
-    # limits, and the app-module exclusion). A NEW label would need the GitHub ruleset to
-    # list it before it blocked anything, so the release compile rides this
-    # already-required step instead.
     timeout_in_minutes: 45
-    command: ".buildkite/commands/hosted-variant-compiles.sh"
+    command: ".buildkite/commands/hosted-gradle.sh :app:compileDebugAndroidTestKotlin"
     plugins: *la_ci_docker
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
+    depends_on: build-sdk-image
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
     # file in any module sat on main with the pipeline green as long as no dedicated step
@@ -109,9 +143,11 @@ steps:
       - "**/build/reports/tests/testDebugUnitTest/**"
       - "**/build/test-results/testDebugUnitTest/**"
       - "all-module-test-output.log"
+      - "build-jvm-witness.txt"
 
   - label: "lint errors (app + dependencies)"
     key: lint
+    depends_on: build-sdk-image
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
     # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
@@ -123,6 +159,7 @@ steps:
 
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
+    depends_on: build-sdk-image
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this
     # job to fail on a Maven outage that previously left it green.

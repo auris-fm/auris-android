@@ -1435,6 +1435,20 @@ class VoiceControlModeObserverAvailabilityTest {
         settleUntil("the cancelled attempt released its routing", probe = { harness.wedgeState() }) {
             harness.scoPlatform.scoStops >= 1
         }
+        // And the routing state, not just the SCO stop: the acquisition component owns no
+        // stream and no confirmed-selection flag afterward, and the shadow SCO link is down.
+        val routeAcquisition = getField(harness.service, "routeAcquisition") as RouteAcquisition
+        assertEquals(
+            "the acquisition owns no stream after the stop",
+            false,
+            routeAcquisition.hasConfirmedStream,
+        )
+        assertEquals(
+            "no confirmed acquisition is left on the component",
+            false,
+            routeAcquisition.acquiredForCapture,
+        )
+        assertEquals(false, harness.scoPlatform.scoLinkUp)
     }
 
     private fun Harness.wedgeState(): String {

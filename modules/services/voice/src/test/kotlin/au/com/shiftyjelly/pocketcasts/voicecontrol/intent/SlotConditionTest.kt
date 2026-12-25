@@ -176,4 +176,12 @@ class SlotConditionTest {
         assertEquals("Intro", rename!!.params["ref"])
         assertEquals("Key point", rename.params["title"])
     }
+
+    @Test
+    fun correctionsAfterCompoundDurations() {
+        val a = extract("playback", "seek_relative", "skip a minute and a half, no, thirty seconds")
+        assertEquals(30.0, (a!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        val b = extract("playback", "seek_relative", "go back a minute and a half, sorry, two minutes")
+        assertEquals(-120.0, (b!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+    }
 }

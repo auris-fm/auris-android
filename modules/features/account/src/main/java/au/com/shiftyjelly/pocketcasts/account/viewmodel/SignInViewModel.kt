@@ -34,8 +34,8 @@ class SignInViewModel
     /** Which step the screen is showing. Starts at the email. */
     val step = MutableLiveData<Step>().apply { value = Step.Email }
 
-    // Values the actions read back synchronously use `value =`; only values the screen observes
-    // from another thread are posted.
+    // Both of the above are set with `value =` and read back synchronously by the actions;
+    // postValue would queue the delivery and leave the value unset on the reading thread.
 
     private fun errorUpdate(error: SignInError, add: Boolean) {
         val errors = mutableSetOf<SignInError>()
@@ -128,8 +128,8 @@ class SignInViewModel
                 }
 
                 is LoginResult.Failed -> {
-                    // A used or expired code cannot be retried; go back to the email step so the
-                    // user can request a fresh one rather than retyping into a dead screen.
+                    // Stay on the code step: the service allows several attempts, and a typo or
+                    // an expired code needs only a fresh code, not a new request.
                     val errors = mutableSetOf(SignInError.SERVER)
                     signInState.postValue(SignInState.Failure(errors, result.message))
                 }

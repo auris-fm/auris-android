@@ -214,4 +214,22 @@ class AurisEmailCodeSignInTest {
                 !message.contains("registered", ignoreCase = true),
         )
     }
+
+    @Test
+    fun `a rate-limited code request does not advance to the code step`() = runBlocking {
+        val harness = Harness()
+        runBlocking {
+            whenever(harness.service.aurisEmailCode(org.mockito.kotlin.any()))
+                .thenThrow(retrofit2.HttpException(retrofit2.Response.error<Unit>(429, "".toResponseBody(null))))
+        }
+
+        val result = harness.manager.aurisRequestEmailCode("user@example.com")
+
+        assertTrue("a 429 sent nothing; the screen must stay on the email step", result is CodeRequestResult.Failed)
+        assertTrue(
+            "the message is the fixed wording, not transport vocabulary",
+            (result as CodeRequestResult.Failed).message.startsWith("Could not send the code"),
+        )
+    }
+
 }

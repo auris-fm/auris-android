@@ -107,7 +107,18 @@ class SyncManagerImpl @Inject constructor(
 ) : NamedSettingsCaller,
     SyncManager {
 
-    override fun discardLegacySession(): Int = syncAccountManager.discardLegacySession()
+    override fun discardLegacySession(): Int {
+        val removed = syncAccountManager.discardLegacySession()
+        if (removed > 0) {
+            // The observable was seeded during injection — before this ran — so it still says
+            // signed-in. The removed accounts were legacy Pocket Casts sessions, not the Auris
+            // session, but the account list they left made isLoggedIn() true; say signed-out and
+            // run the local sign-out cleanup so nothing keeps acting on the stale flag.
+            syncAccountManager.signOut()
+            isLoggedInObservable.accept(false)
+        }
+        return removed
+    }
 
     private companion object {
         /** The account service's error code for a wrong or expired emailed code. */
@@ -136,9 +147,13 @@ class SyncManagerImpl @Inject constructor(
     override suspend fun deleteAccount(): UserChangeResponse {
         // The Auris account service owns this account: /user/delete would ask Pocket Casts to
         // delete an account it does not have, leaving the real one alive. The route answers 204,
-        // so the outcome is the status code and not a body.
+        // so the outcome is the status code and not a body. A refusal status is thrown as an
+        // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
+        // must not surface as "HTTP 401".
         val outcome = getCacheTokenOrLogin { token ->
-            syncServiceManager.aurisDeleteAccount(token)
+            val response = syncServiceManager.aurisDeleteAccount(token)
+            if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
+            response
         }
         val result = UserChangeResponse(
             success = outcome.isSuccessful,
@@ -146,12 +161,13 @@ class SyncManagerImpl @Inject constructor(
         )
         if (result.success == true) {
             eventHorizon.track(UserAccountDeletedEvent)
-            // The account no longer exists on the server, so nothing local may keep claiming it is
-            // signed in. Signing out is also what ends the voice-sharing session for this account:
-            // its consent and local data go with it, through the same session-end path a switch or
-            // a manual sign-out takes. A refusal deliberately does NOT reach here — signing out on
-            // a failed deletion would destroy a session without having deleted anything.
-            syncAccountManager.signOut()
+            // The account no longer exists on the server, so the app must go through the whole
+            // sign-out path — not only the AccountManager removal — whatever screen is in front:
+            // the session-end path also tears down the voice-sharing consent and local data for
+            // this account, the same way a switch or a manual sign-out does. A refusal deliberately
+            // does NOT reach here — signing out on a failed deletion would destroy a session
+            // without having deleted anything.
+            signOut(action = {})
         }
         return result
     }
@@ -228,9 +244,9 @@ class SyncManagerImpl @Inject constructor(
         throw e
     } catch (e: Exception) {
         Timber.e(e, "Failed to request an Auris sign-in code")
-        CodeRequestResult.Failed(
-            e.message?.takeIf { it.isNotBlank() } ?: "Could not send the code. Check your connection and try again.",
-        )
+        // A raw exception message is transport vocabulary ("Unable to resolve host…"); the user
+        // gets the fixed wording.
+        CodeRequestResult.Failed("Could not send the code. Check your connection and try again.")
     }
 
     /**
@@ -260,6 +276,8 @@ class SyncManagerImpl @Inject constructor(
                 AuthResultModel(
                     token = session.accessToken,
                     uuid = session.account.id,
+                    // Sign-in and sign-up are one call and the answer does not say which
+                    // happened, so nothing downstream may treat this as a known-account fact.
                     isNewAccount = false,
                 ),
             )
@@ -268,8 +286,6 @@ class SyncManagerImpl @Inject constructor(
         } catch (e: HttpException) {
             Timber.e(e, "The Auris account service refused the emailed code")
             LoginResult.Failed(message = aurisSignInFailureMessage(e), messageId = null)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Timber.e(e, "Failed to sign in to the Auris account with an email code")
             LoginResult.Failed(message = "Could not sign in. Check your connection and try again.", messageId = null)
@@ -291,7 +307,9 @@ class SyncManagerImpl @Inject constructor(
         val loginResult = try {
             val session = syncServiceManager.aurisGoogleSignIn(idToken)
             syncAccountManager.addAccount(
-                email = session.account.email.orEmpty(),
+                // The spec leaves email optional on a Google sign-in; Account("") throws, so the
+                // account is named by its id when no email came with the session.
+                email = session.account.email ?: session.account.id,
                 uuid = session.account.id,
                 refreshToken = session.refreshToken,
                 accessToken = session.accessToken,

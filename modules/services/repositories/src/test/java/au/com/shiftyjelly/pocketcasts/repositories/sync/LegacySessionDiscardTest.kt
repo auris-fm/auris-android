@@ -17,10 +17,10 @@ import org.robolectric.RobolectricTestRunner
 /**
  * A Pocket Casts session left on the device is not a signed-in user of this app.
  *
- * Before the switch, every account is a Pocket Casts account: its tokens come from the Server's
- * token route, which no longer exists for us, and its session cannot be renewed. Treating it as
- * signed in puts the app in a state where every sync, cloud and voice call fails with a 401 that
- * nothing can fix — the user has to find sign-out themselves.
+ * A Pocket Casts session's tokens come from the Server's token route, which does not exist for
+ * this app, and its session cannot be renewed. Treating it as signed in puts the app in a state
+ * where every sync, cloud and voice call fails with a 401 that nothing can fix — the user has to
+ * find sign-out themselves.
  *
  * So on start the app discards it and shows the signed-out state. What must NOT happen is local
  * data going with it: podcasts, progress and downloads belong to the device, and the user's first

@@ -8,6 +8,7 @@ import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.mockito.kotlin.any
@@ -37,13 +38,16 @@ class AurisDeleteAccountTest {
 
     private val token = AccessToken("access-1")
 
+    private val renewedToken = AccessToken("access-renewed")
+
     private fun managerWith(
         service: SyncServiceManager,
         accountManager: SyncAccountManager = mock(),
+        refresher: AurisSessionRefresher = mock<AurisSessionRefresher>().also { r ->
+            runBlocking { whenever(r.renew(anyOrNull())).thenReturn(SessionRenewal.Renewed(token)) }
+        },
     ): SyncManagerImpl {
         runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
-        val refresher = mock<AurisSessionRefresher>()
-        runBlocking { whenever(refresher.renew(anyOrNull())).thenReturn(SessionRenewal.Renewed(token)) }
         return SyncManagerImpl(
             eventHorizon = mock(),
             context = org.robolectric.RuntimeEnvironment.getApplication(),
@@ -112,4 +116,30 @@ class AurisDeleteAccountTest {
 
         assertFalse("a refused deletion is not a success", result.success == true)
     }
+
+    @Test
+    fun `a 401 on deletion retries through the refresher instead of surfacing`(): Unit = runBlocking {
+        val service: SyncServiceManager = mock()
+        // First attempt carries an expired token; the retry carries the renewed one.
+        runBlocking {
+            whenever(service.aurisDeleteAccount(token))
+                .thenReturn(Response.error(401, "".toResponseBody(null)))
+            whenever(service.aurisDeleteAccount(renewedToken))
+                .thenReturn(Response.success(null))
+        }
+        val accountManager: SyncAccountManager = mock()
+        runBlocking { whenever(accountManager.getAccessToken()).thenReturn(token) }
+        val refresher = mock<AurisSessionRefresher>()
+        runBlocking {
+            whenever(refresher.renew(org.mockito.kotlin.anyOrNull()))
+                .thenReturn(SessionRenewal.Renewed(renewedToken))
+        }
+        val manager = managerWith(service, accountManager, refresher)
+
+        val result = manager.deleteAccount()
+
+        assertTrue("the renewed attempt is the outcome", result.success == true)
+        verify(service).aurisDeleteAccount(renewedToken)
+    }
+
 }

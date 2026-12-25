@@ -41,9 +41,8 @@ interface CloudReferenceSource {
  */
 @Singleton
 class CloudFingerprintReferenceFetcher(
-    // THE account session DIRECTLY, as the Voice Sharing callers inject it: the routing provider's
-    // legacy branch would still send the TOFU user_<uuid> when no cutover is configured, and this
-    // route's verifier cannot accept that. No config flag may swap this bearer.
+    // THE account session DIRECTLY, as the Voice Sharing callers inject it: this route's verifier
+    // accepts only an account session. No config flag may swap this bearer.
     private val tokenProvider: AurisAccountSessionTokenProvider,
     // Constructor-injected; Hilt builds the production instance through the @Inject constructor
     // below with exactly these values. The fingerprint endpoint sends NOTHING until the

@@ -141,8 +141,7 @@ open class SyncServiceManager @Inject constructor(
      * docs/specs/accounts.md#tokens). The answer carries a rotated refresh token: store it, because
      * replaying the old one revokes the whole chain.
      *
-     * This replaces [loginToken]'s `/user/token` for every issuer-side refresh; `/user/token` is a
-     * Pocket Casts account call and goes away with the rest of Task 1.
+     * The only refresh the app issues; the legacy `/user/token` route has no caller left.
      */
     suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
         accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
@@ -155,17 +154,13 @@ open class SyncServiceManager @Inject constructor(
      * registered. That is why the answer carries nothing to branch on.
      */
     suspend fun aurisEmailCode(email: String) {
-        accountService.aurisEmailCode(AurisEmailCodeRequest(email = email))
+        val response = accountService.aurisEmailCode(AurisEmailCodeRequest(email = email))
+        if (!response.isSuccessful) {
+            // A 429 or 5xx must not advance the user to the code step: nothing was sent.
+            throw HttpException(response)
+        }
     }
 
-    /**
-     * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
-     * up are the same call: a new address gets an account.
-     *
-     * The blocking form is used so a wrong or expired code — `401 invalid_code` — can be told apart
-     * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
-     * reliably separate from a network failure at the call site.
-     */
     /**
      * Exchange a Google ID token for a session (`POST /api/v1/account/google`).
      *
@@ -175,6 +170,14 @@ open class SyncServiceManager @Inject constructor(
     suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
         accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
 
+    /**
+     * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
+     * up are the same call: a new address gets an account.
+     *
+     * The blocking form is used so a wrong or expired code — `401 invalid_code` — can be told apart
+     * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
+     * reliably separate from a network failure at the call site.
+     */
     suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
         val response = accountService.aurisEmailSignInBlocking(
             AurisEmailSignInRequest(email = email, code = code),

@@ -77,14 +77,7 @@ interface SyncManager : NamedSettingsCaller {
         signInSource: SignInSource,
         flow: OnboardingFlowType = OnboardingFlowType.Unknown,
     ): LoginResult
-    /**
-     * Ask the account service to email a sign-in code to [email].
-     *
-     * Returns normally for any answer the service gives for a valid request. The service answers
-     * `202` even when a send limit stopped it mailing anything, so a `202` means "accepted", not
-     * "delivered"; there is no failure result for an address, only for a request that did not reach
-     * the service.
-     */
+
     /**
      * Exchange a Google ID token from Credential Manager for a session.
      *
@@ -95,6 +88,16 @@ interface SyncManager : NamedSettingsCaller {
         signInSource: SignInSource,
         flow: OnboardingFlowType = OnboardingFlowType.Unknown,
     ): LoginResult
+
+/**
+     * Ask the account service to email a sign-in code to [email].
+     *
+     * Returns normally only when the request reached the service: a rate limit or a fault throws,
+     * so a caller never advances the user to the code step on an answer that sent nothing. The
+     * service answers `202` even when a send limit stopped it mailing anything, so a `202` means
+     * "accepted", not "delivered"; there is no failure result for an address, only for a request
+     * that did not reach the service.
+     */
 
     suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
 

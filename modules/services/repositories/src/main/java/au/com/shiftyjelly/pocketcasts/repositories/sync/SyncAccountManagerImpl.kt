@@ -158,11 +158,17 @@ open class SyncAccountManagerImpl @Inject constructor(
         val accountAdded = accountManager.addAccountExplicitly(account, refreshToken.value, userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
 
-        // When the account was already added, set the sign in type to Tokens because the account
-        // does not seem to get updated with this from the userData in the addAccountExplicitly call
+        // When the account was already added, addAccountExplicitly kept the OLD password (the
+        // previous refresh token) and userdata. Writing only the sign-in type left a stale token
+        // in use and — worse — an account without the Auris mark, which the next launch's legacy
+        // discard would delete: a live account gone. Write everything a fresh account gets.
         if (!accountAdded) {
-            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Account already added, setting sign in type to Tokens")
+            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Account already added, rewriting its credentials and marks")
+            accountManager.setPassword(account, refreshToken.value)
+            accountManager.setUserData(account, AccountConstants.UUID, uuid)
             accountManager.setUserData(account, AccountConstants.SIGN_IN_TYPE_KEY, AccountConstants.SignInType.Tokens.value)
+            accountManager.setUserData(account, AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
+            accountManager.setUserData(account, AccountConstants.AURIS_SESSION_KEY, "1")
         }
     }
 

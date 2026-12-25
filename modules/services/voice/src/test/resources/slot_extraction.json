@@ -882,5 +882,14 @@
     "params": {
       "episode": "the daily"
     }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "volume 40% or 50%",
+    "params": {
+      "volume": 50
+    }
   }
 ]

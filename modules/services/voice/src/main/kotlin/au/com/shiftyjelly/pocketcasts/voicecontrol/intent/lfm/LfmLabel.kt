@@ -24,13 +24,10 @@ object LfmTokenSpan {
                 }
             }
         }
-        if (start >= 0) {
-            return start to start + userTokenIds.size - 1
-        }
-        // BPE can merge across the user/transcript boundary. Prefer a trailing
-        // window sized to the utterance so dialog history does not dominate.
-        val window = maxOf(userTokenIds.size, 32).coerceAtMost(promptTokenIds.size)
-        val fallbackStart = promptTokenIds.size - window
-        return fallbackStart to promptTokenIds.lastIndex
+        // No span when the prompt does not contain the utterance's tokens: Python's
+        // last_user_token_span raises and training never sees such a sample, so the
+        // router defers rather than pooling over a window nobody trained on.
+        require(start >= 0) { "user utterance tokens not found in the prompt" }
+        return start to start + userTokenIds.size - 1
     }
 }

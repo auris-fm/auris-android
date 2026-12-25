@@ -537,6 +537,24 @@
     }
   },
   {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip a minute and a half, no, thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back a minute and a half, sorry, two minutes",
+    "params": {
+      "delta_seconds": -120
+    }
+  },
+  {
     "rule": "hedges read as the stated amount",
     "tool": "playback",
     "action": "seek_relative",
@@ -909,5 +927,350 @@
     "params": {
       "direction": "forward"
     }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind ten seconds, rather twenty seconds",
+    "params": {
+      "delta_seconds": -20
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds instead of twenty seconds",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds, I mean twenty seconds",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten, no wait, twenty seconds",
+    "params": {
+      "delta_seconds": 20
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind twenty rather than ten seconds",
+    "params": {
+      "delta_seconds": -20
+    }
+  },
+  {
+    "rule": "names: quoted span per slot, in order",
+    "tool": "bookmark",
+    "action": "rename",
+    "utterance": "rename 'Intro' to 'Key point'",
+    "params": {
+      "ref": "Intro",
+      "title": "Key point"
+    }
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "as soon as this ends, skip ahead",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "until this ends, skip ahead",
+    "params": null
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "if this ends, skip ahead",
+    "params": null
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "if possible, skip ahead",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "if you don't mind, skip ahead",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "condition negatives: politeness and seek targets",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "jump to the part after the intro",
+    "params": {}
+  },
+  {
+    "rule": "once more/again are not conditions",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead once again",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "once more/again are not conditions",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind once again",
+    "params": {
+      "direction": "backward"
+    }
+  },
+  {
+    "rule": "once more/again are not conditions",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead once twice",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "delay is the slot (sleep.set)",
+    "tool": "sleep",
+    "action": "add_time",
+    "utterance": "add time in ten minutes",
+    "params": {
+      "minutes": 10
+    }
+  },
+  {
+    "rule": "condition exemption: queries",
+    "tool": "playback_query",
+    "action": "whats_playing",
+    "utterance": "what's playing when the chapter ends",
+    "params": {}
+  },
+  {
+    "rule": "condition exemption: queries",
+    "tool": "stats_query",
+    "action": "listening_time",
+    "utterance": "how much did I listen this week",
+    "params": {
+      "period": "this week"
+    }
+  },
+  {
+    "rule": "condition exemption: cloud_route",
+    "tool": "cloud_route",
+    "action": "route",
+    "utterance": "what's the weather when it rains",
+    "params": {
+      "request": "what's the weather when it rains"
+    }
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "play the daily next",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "effects",
+    "action": "set_trim_mode",
+    "utterance": "turn on trim silence",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "effects",
+    "action": "set_volume_boost",
+    "utterance": "turn on volume boost",
+    "params": null
+  },
+  {
+    "rule": "required set: defaults kept",
+    "tool": "chapter",
+    "action": "open_link",
+    "utterance": "open chapter link",
+    "params": {}
+  },
+  {
+    "rule": "names: pronouns are not names",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "play this after this one",
+    "params": null
+  },
+  {
+    "rule": "names: pronouns are not names",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "play it after this episode",
+    "params": null
+  },
+  {
+    "rule": "names: pronouns are not names",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "next play the daily after this one",
+    "params": null
+  },
+  {
+    "rule": "names: pronouns are not names",
+    "tool": "queue",
+    "action": "add_top",
+    "utterance": "can you play the daily after this one",
+    "params": null
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to minute one oh five",
+    "params": {
+      "position_seconds": 65
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "the ten minutes thirty seconds mark",
+    "params": {
+      "position_seconds": 630
+    }
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go back to the 2-minute mark",
+    "params": {
+      "position_seconds": 120
+    }
+  },
+  {
+    "rule": "hygiene: fractional chapter index",
+    "tool": "bookmark",
+    "action": "add",
+    "utterance": "bookmark this at chapter 3.5",
+    "params": {}
+  },
+  {
+    "rule": "conditions defer",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "in a quarter of an hour skip ahead",
+    "params": null
+  },
+  {
+    "rule": "minute-N positions",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to the one hour ten minute mark",
+    "params": {
+      "position_seconds": 4200
+    }
+  },
+  {
+    "rule": "names: one quoted span fills ref only",
+    "tool": "bookmark",
+    "action": "rename",
+    "utterance": "rename 'Intro'",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "playback",
+    "action": "seek_to",
+    "utterance": "go to",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "effects",
+    "action": "set_speed",
+    "utterance": "set the speed",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "set the volume",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "chapter",
+    "action": "by_index",
+    "utterance": "open chapter",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "chapter",
+    "action": "by_title",
+    "utterance": "open the chapter",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "bookmark",
+    "action": "delete",
+    "utterance": "delete bookmark",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "queue",
+    "action": "remove",
+    "utterance": "remove from the queue",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "queue",
+    "action": "query_is_queued",
+    "utterance": "is this queued",
+    "params": null
+  },
+  {
+    "rule": "required set: refusals",
+    "tool": "queue",
+    "action": "remove_by_podcast",
+    "utterance": "remove the podcast from the queue",
+    "params": null
   }
 ]

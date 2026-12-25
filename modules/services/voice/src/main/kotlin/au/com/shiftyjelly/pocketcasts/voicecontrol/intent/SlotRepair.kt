@@ -202,7 +202,7 @@ object SlotRepair {
         "stats_query" to "download_stats" to emptySet(),
         "stats_query" to "new_episodes" to setOf("timeframe"),
         "stats_query" to "time_since_last_listen" to emptySet(),
-        "cloud_route" to "route" to setOf("request", "tier"),
+        "cloud_route" to "route" to setOf("request"),
         "dialog_control" to "begin" to setOf("target_tool", "target_action"),
         "dialog_control" to "provide_slot" to setOf("target_tool", "target_action", "slot", "value"),
         "dialog_control" to "confirm" to emptySet(),
@@ -475,6 +475,22 @@ object SlotRepair {
 
     // ---- Transcript-only numeric extractors (parity with core _slot_repair) ----
 
+    // The period a stats query asks about (core _PERIOD_PATTERNS, first match wins).
+    private val PERIOD_PATTERNS = listOf(
+        Regex("""\bthis (?:current\s+)?week\b""", RegexOption.IGNORE_CASE) to "this week",
+        Regex("""\bthis (?:current\s+)?month\b""", RegexOption.IGNORE_CASE) to "this month",
+        Regex("""\btoday\b""", RegexOption.IGNORE_CASE) to "today",
+        Regex("""\ball time\b""", RegexOption.IGNORE_CASE) to "all time",
+        Regex("""\boverall\b""", RegexOption.IGNORE_CASE) to "all time",
+        Regex("""\bever\b""", RegexOption.IGNORE_CASE) to "all time",
+        Regex("""\bin total\b""", RegexOption.IGNORE_CASE) to "all time",
+        Regex("""\bacross all\b""", RegexOption.IGNORE_CASE) to "all time",
+        Regex("""\btotal[.?!]?$""", RegexOption.IGNORE_CASE) to "all time",
+    )
+
+    private fun matchedPeriod(utterance: String): String? =
+        PERIOD_PATTERNS.firstOrNull { (pattern, _) -> pattern.containsMatchIn(utterance) }?.second
+
     private fun extractMinutes(utterance: String): Double? {
         val pairs = durationPairs(utterance)
         if (pairs.isEmpty()) return null
@@ -519,16 +535,24 @@ object SlotRepair {
 
     // An absolute position stated as a count of minutes ("go to minute ten", "go to minute
     // ten thirty", "go to minute 1.5"): minutes and an optional sub-unit of seconds.
-    private val NUM_FOR_POSITIONS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|forty\\s+five|fifty|sixty|ninety|\\d+(?:\\.\\d+)?)"
+    // One spelled number for a minute position: tens ("thirty"), a tens+ones pair
+    // ("thirty five"), a small word, or a digit sequence spoken one at a time ("one oh five").
+    private val NUM_FOR_POSITIONS = "(?:" +
+        "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine))?" +
+        "|\\d+(?:\\.\\d+)?" +
+        "|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|oh" +
+        ")"
     private val MINUTE_N_REGEX = Regex(
-        """\bminutes?\s+($NUM_FOR_POSITIONS)(?:\s+($NUM_FOR_POSITIONS))?\b""",
+        // "minute one oh five" reads the "oh" as the zero of the seconds part: 1 m 5 s.
+        """\bminutes?\s+($NUM_FOR_POSITIONS)(?:\s+(?:oh|zero)\s+(one|two|three|four|five|six|seven|eight|nine)|\s+($NUM_FOR_POSITIONS))?\b""",
         RegexOption.IGNORE_CASE,
     )
 
     private fun minuteNPosition(utterance: String): Double? {
         val m = MINUTE_N_REGEX.find(utterance) ?: return null
         val minutes = parseNumberPhrase(m.groupValues[1])?.toDouble() ?: return null
-        val sub = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { parseNumberPhrase(it)?.toDouble() } ?: 0.0
+        val subText = m.groupValues[2].takeIf { it.isNotEmpty() } ?: m.groupValues[3]
+        val sub = subText.takeIf { it.isNotEmpty() }?.let { parseNumberPhrase(it)?.toDouble() } ?: 0.0
         // A minute-N count is only an absolute position when a preposition introduces it
         // ("go to minute ten"); "the ten minute thirty mark" is handled by the unit reading
         // below and would otherwise be counted twice.
@@ -538,6 +562,8 @@ object SlotRepair {
     }
 
     private fun extractPositionSeconds(utterance: String): Double? {
+        // "the 2-minute mark" is a hyphenated unit; the duration pairs read words only.
+        val utterance = utterance.replace(Regex("""\b(\d+)\s*-\s*(minute|minutes|second|seconds|hour|hours)\b""", RegexOption.IGNORE_CASE), "$1 $2")
         val lower = utterance.lowercase()
         if (RESTART_REGEX.containsMatchIn(lower)) return 0.0
         minuteNPosition(utterance)?.let { seconds ->
@@ -825,7 +851,7 @@ object SlotRepair {
         """\b(?:jump|go|skip|rewind|fast\s+forward)?\s*(?:back\s+)?to\s+when\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val WHEN_TRIGGER_REGEX = Regex("""\bwhen\b""", RegexOption.IGNORE_CASE)
+    private val WHEN_TRIGGER_REGEX = Regex("""\b(when|as\s+soon\s+as|until|if)\b""", RegexOption.IGNORE_CASE)
     private val ONCE_TRIGGER_REGEX = Regex("""\bonce\b(?!\s*(?:more|again|twice))""", RegexOption.IGNORE_CASE)
     private val DELAY_REGEX = Regex(
         """\b(?:in|after)\s+(?:(?:a\s+)?(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty\s+five|fifty|sixty|ninety|couple\s+of|couple|half\s+an?|an?)\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)?|a\s+bit|a\s+while)\b""",
@@ -840,7 +866,7 @@ object SlotRepair {
     private val QUEUE_PLACEMENT = setOf("queue" to "add_top", "queue" to "add_bottom", "queue" to "add", "queue" to "move")
 
     private fun isCondition(utterance: String, tool: String, action: String): Boolean {
-        if (tool == "queries" || tool == "cloud_route") return false
+        if (tool == "queries" || tool == "cloud_route" || tool == "playback_query") return false
         // A read-only empty-call action has nothing a timing could spoil: "what comes after
         // this chapter" (playback query_next) answers with an empty call, not a refusal.
         // A slotless pause with a stated delay still defers.
@@ -1245,6 +1271,15 @@ object SlotRepair {
         if (parts.size == 1) {
             return ONES[parts[0]] ?: TENS[parts[0]]
         }
+        // A digit sequence spoken one at a time ("one oh five" → 105, "two five" → 25).
+        if (parts.size >= 2 && parts.all { it == "oh" || it in ONES_1_9 }) {
+            var value = 0
+            for (part in parts) {
+                val digit = if (part == "oh") 0 else ONES_1_9.getValue(part)
+                value = value * 10 + digit
+            }
+            return value
+        }
         return null
     }
 
@@ -1298,6 +1333,8 @@ object SlotRepair {
             when {
                 key == "query" && quotes.isNotEmpty() -> out[key] = quotes.last()
                 key in setOf("episode", "podcast") && quotes.isNotEmpty() -> out[key] = quotes[0]
+                // A stats query's period is a phrase from the utterance ("this week").
+                key == "period" -> matchedPeriod(utterance)?.let { out[key] = it }
                 // Bookmark rename states its two quoted spans in order: "rename 'Intro' to
                 // 'Key point'" → ref Intro, title Key point.
                 key in setOf("ref", "title") && tool == "bookmark" && quotes.isNotEmpty() -> {

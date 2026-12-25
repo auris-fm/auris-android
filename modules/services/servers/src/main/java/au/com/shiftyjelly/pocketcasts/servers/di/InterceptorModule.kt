@@ -117,7 +117,6 @@ object InterceptorModule {
 
     private val basicAuthInterceptor = BasicAuthInterceptor().toClientInterceptor()
 
-
     private val httpStatusUrlLoggingInterceptor = HttpStatusUrlLoggingInterceptor().toClientInterceptor()
 
     @Provides

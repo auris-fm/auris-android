@@ -84,7 +84,8 @@ open class SyncServiceManager @Inject constructor(
     private val accountService: au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
-    appPlatform: AppPlatform) {
+    appPlatform: AppPlatform,
+) {
 
     companion object {
         const val SCOPE_MOBILE = "mobile"
@@ -214,7 +215,8 @@ open class SyncServiceManager @Inject constructor(
         val request = EmailChangeRequest(
             newEmail,
             password,
-            scope)
+            scope,
+        )
         return service.emailChange(request)
     }
 
@@ -318,7 +320,8 @@ open class SyncServiceManager @Inject constructor(
 
     suspend fun subscriptionPurchase(
         request: SubscriptionPurchaseRequest,
-        token: AccessToken): SubscriptionStatusResponse = service.subscriptionPurchase(request)
+        token: AccessToken,
+    ): SubscriptionStatusResponse = service.subscriptionPurchase(request)
 
     suspend fun getFiles(token: AccessToken): Response<FilesResponse> = service.getFiles()
 
@@ -448,7 +451,8 @@ open class SyncServiceManager @Inject constructor(
     private fun buildBasicRequest(): BasicRequest {
         return BasicRequest(
             model = Settings.SYNC_API_MODEL,
-            version = Settings.SYNC_API_VERSION)
+            version = Settings.SYNC_API_VERSION,
+        )
     }
 
     /**

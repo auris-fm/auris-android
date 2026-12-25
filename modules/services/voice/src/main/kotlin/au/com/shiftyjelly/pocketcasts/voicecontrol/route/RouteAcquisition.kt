@@ -129,6 +129,9 @@ class RouteAcquisition(
      */
     private var openedByCaptureStart = false
 
+    /** Set around a capture-start open so ownership records WHO opened the stream. */
+    private var openingFromCaptureStart = false
+
     /**
      * True while an attempt is inside [performAcquisition] (waiting for selection, then opening
      * its stream). Routing the attempt acquired belongs to it until it ends: a release from
@@ -137,9 +140,9 @@ class RouteAcquisition(
      * Threads: the acquisition coroutine and the capture-start path (which reads [release]
      * through [confirmCaptureStream]) both run on the service's Main scope. Every mutable field
      * of this class is read and written only inside [lock], so the callers share one consistent
-     * view; the guard in [release] is
-     * still a check-then-act, but the lock makes the three flags it reads and the cleanup it
-     * then runs one atomic step relative to the attempt's own terminal paths.
+     * view; the guard in [release] is still a check-then-act, but the lock makes the three
+     * flags it reads and the cleanup it then runs one atomic step relative to the attempt's own
+     * terminal paths.
      *
      * LOCK CONSTRAINT: the synchronized sections call platform methods (stream open/start/
      * close, SCO stop). That is safe only because none of them waits on a callback that could
@@ -316,9 +319,6 @@ class RouteAcquisition(
      *
      * Reuses the stream an [Acquired] acquisition already opened and started.
      */
-    /** Set around a capture-start open so ownership records WHO opened the stream. */
-    private var openingFromCaptureStart = false
-
     fun confirmCaptureStream(): Boolean {
         synchronized(lock) {
             if (openedStream) return true
@@ -410,12 +410,6 @@ class RouteAcquisition(
     }
 
     /**
-     * Releases the routing this acquisition actually acquired and closes the input stream
-     * while this component still owns it, with no ownership guard: the attempt's own terminal
-     * path (its failure, timeout, gate loss or cancellation), and any release at a moment no
-     * attempt is in flight.
-     */
-    /**
      * Undoes what a REFUSED CAPTURE START did: closes the stream the start opened (if it still
      * owns it) and, when no attempt is in flight, the routing of the start. While an attempt IS
      * in flight, the routing is the attempt's — stopping SCO here flips availability back to the
@@ -438,6 +432,12 @@ class RouteAcquisition(
         }
     }
 
+    /**
+     * Releases the routing this acquisition actually acquired and closes the input stream
+     * while this component still owns it, with no ownership guard: the attempt's own terminal
+     * path (its failure, timeout, gate loss or cancellation), and any release at a moment no
+     * attempt is in flight.
+     */
     private fun releaseOwned() = synchronized(lock) {
         if (openedStream && !streamHandedOff) {
             runCatching { platform.closeInputStream(openedGeneration) }

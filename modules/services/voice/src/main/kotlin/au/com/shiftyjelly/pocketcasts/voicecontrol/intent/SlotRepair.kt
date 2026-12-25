@@ -506,12 +506,15 @@ object SlotRepair {
     }
 
     private fun extractVolume(utterance: String): Double? {
+        var found: Double? = null
         for (match in iterNumbers(utterance)) {
             if (quantityContextAt(utterance, match.range.last + 1) in setOf("duration", "rate")) continue
             val value = parseNumberPhrase(match.value)?.toDouble() ?: continue
-            if (value in 0.0..100.0) return value
+            if (value in 0.0..100.0) found = value
         }
-        return null
+        // An alternative run takes its LAST amount ("volume 40% or 50%" → 50); without one,
+        // the first stated magnitude is the volume.
+        return found
     }
 
     // An absolute position stated as a count of minutes ("go to minute ten", "go to minute

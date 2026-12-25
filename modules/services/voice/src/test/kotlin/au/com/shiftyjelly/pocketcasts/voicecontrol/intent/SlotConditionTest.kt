@@ -137,4 +137,13 @@ class SlotConditionTest {
         assertNotNull(r)
         assertEquals(630.0, (r!!.params["position_seconds"] as Number).toDouble(), 0.0)
     }
+
+    @Test
+    fun percentSignAlternativeTakesTheLast() {
+        val r = extract("volume", "set_volume", "volume 40% or 50%")
+        assertNotNull(r)
+        assertEquals(50.0, (r!!.params["volume"] as Number).toDouble(), 0.0)
+        val plain = extract("volume", "set_volume", "set the volume to 40")
+        assertEquals(40.0, (plain!!.params["volume"] as Number).toDouble(), 0.0)
+    }
 }

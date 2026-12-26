@@ -1247,11 +1247,12 @@ class VoiceControlModeObserverAvailabilityTest {
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
         // THE ORDER IS FORCED, NOT RACED: the default acquisition timeout runs on the very
-        // simulated time the wait pumps, so a slow host can expire the attempt before the
-        // observer's attach — the attempt vanishes (inFlight=false, attach=0) and the wait
-        // starves on a probe nothing moves any more. This test needs the attempt HELD until
-        // the broadcast-driven attach, so its timeout is kept out of the pump's reach; the
-        // attempt is released only by the test bringing the link up.
+        // BK 975's failing wait starved here with the attempt already gone (inFlight=false,
+        // attach=0) while the link was held — its root cause is still open (see the PR body's
+        // honest attribution). This test only needs the attempt alive until the
+        // broadcast-driven attach, which holds under the default timeout because the wait
+        // pumps grant monitor time only for queued work and never move the attempt's own
+        // clock; the attempt is released only by the test bringing the link up.
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
         try {
             harness.awaitObserverInstalled()
@@ -1627,15 +1628,13 @@ class VoiceControlModeObserverAvailabilityTest {
         modelsReady: ModelsReadyCondition,
         otherAppRule: FakeRule,
         foregroundRule: FakeRule,
-        setupMonitorBudgetMs: Long = DEFAULT_MONITOR_BUDGET_MS,
     ): Harness {
         setAirPodsConnected()
-        // Same exposure as the mid-acquisition capture test: its waits pump monitor-scheduler
-        // time, and the default 6 s acquisition timeout is within reach of that pile-up on a
-        // slow host — the attempt can expire before the observer's attach, starving the wait
-        // on a probe nothing moves (BK 971's failing probe). None of the wedge tests here
-        // exercise the acquisition timeout, so the attempt is held out of the pump's reach;
-        // it completes by selection, and the link hold after capture-up is what tests waits.
+        // None of the wedge tests exercise the acquisition timeout: the attempt completes by
+        // selection, and the link hold after capture-up is what tests waits. BK 971's failing
+        // probe (attempt gone while the link was held) has an open root cause — see the PR
+        // body's honest attribution; the pump hygiene here (work-driven monitor drain, stall
+        // bound) is what this PR pins.
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
         // SETUP RUNS UNDER THE SAME CLEANUP AS THE CALLER'S BODY: if any setup step wedges, the
         // service must not outlive this helper — @After only resets Dispatchers.Main, so a leaked
@@ -1646,7 +1645,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // selects, opens the stream and the observer starts capture on it. No hold is set
             // while this runs, so it completes deterministically instead of depending on
             // whether the test thread or the subject reached the link first.
-            settleUntil("capture up", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
+            settleUntil("capture up", probe = { harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the
@@ -1655,10 +1654,10 @@ class VoiceControlModeObserverAvailabilityTest {
             // loaded host those runs lag the capture by whole seconds, so without this settle the
             // staged pending flag could be consumed before the bound test ever observes it (the
             // captured wedgeState: pending=false timer=null with the capture already attached).
-            settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
+            settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }) {
                 (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
             }
-            settleUntil("observer has seen the final device identity", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
+            settleUntil("observer has seen the final device identity", probe = { harness.wedgeState() }) {
                 (getField(harness.service, "lastConnectedInputIdentity") as? String) == "0"
             }
             // PIN THE ENGINE AS STARTED BEFORE THE CAPTURE DIES: onPipelineTerminated early-returns
@@ -1669,20 +1668,19 @@ class VoiceControlModeObserverAvailabilityTest {
             settleUntil(
                 "capture committed",
                 probe = { "engineStarted=${harness.engineStarted()} " + harness.wedgeState() },
-                monitorBudgetMs = setupMonitorBudgetMs,
             ) {
                 harness.engineStarted()
             }
             // THE LINK IS HELD FROM HERE ON: the restart's acquisition starts SCO but never
             // observes selection. NO SIMULATED TIME WHILE THE LINK IS HELD: granted time can
             // expire the wedge's timed guards behind the subject's real work.
-            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
+            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }) {
                 getField(harness.service, "acquisitionJob") == null
             }
             harness.scoPlatform.holdScoDown = true
             // That capture self-ends; its owed restart waits on the never-confirmed acquisition.
             endCaptureByFault(harness)
-            settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
+            settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }) {
                 getField(harness.service, "pendingAutomaticRestart") == true &&
                     (getField(harness.service, "reconfirmationTimer") as? kotlinx.coroutines.Job)?.isActive == true
             }

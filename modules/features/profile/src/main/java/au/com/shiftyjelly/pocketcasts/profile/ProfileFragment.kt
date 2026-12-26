@@ -90,9 +90,6 @@ class ProfileFragment :
             state = state,
             themeType = theme.activeTheme,
             listState = listState,
-            onSendReferralsClick = {
-                fragmentHostListener.showBottomSheet(ReferralsGuestPassFragment.newInstance(ReferralsPageType.Send))
-            },
             onSettingsClick = {
                 profileViewModel.onSettingsClick()
                 fragmentHostListener.addFragment(SettingsFragment())
@@ -134,20 +131,6 @@ class ProfileFragment :
             onPlayback2026Click = {
                 profileViewModel.onPlayback2026BannerClick()
                 (activity as? FragmentHostListener)?.showPlayback2026OrAccount(Playback2026.Source.Profile.name)
-            },
-            onClaimReferralsClick = {
-                fragmentHostListener.showBottomSheet(ReferralsGuestPassFragment.newInstance(ReferralsPageType.Claim))
-            },
-            onHideReferralsCardClick = {
-                referralsViewModel.onHideBannerClick()
-            },
-            onReferralsCardShow = {
-                referralsViewModel.onBannerShown()
-            },
-            onReferralsSheetShow = {
-                requireActivity().supportFragmentManager
-                    .findFragmentByTag(ReferralsGuestPassFragment::class.java.name)
-                    ?.let { fragmentHostListener.showBottomSheet(it) }
             },
             onSectionClick = { section ->
                 goToSection(section)

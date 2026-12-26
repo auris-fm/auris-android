@@ -146,7 +146,6 @@ internal fun PodcastHeader(
     useBlurredArtwork: Boolean,
     onClickCategory: () -> Unit,
     onClickNetwork: () -> Unit,
-    onClickRating: () -> Unit,
     onClickFollow: () -> Unit,
     onClickUnfollow: () -> Unit,
     onClickFolder: () -> Unit,
@@ -208,7 +207,6 @@ internal fun PodcastHeader(
                 explicit = explicit,
                 linkColor = linkColor,
                 rating = rating,
-                onClickRating = onClickRating,
                 isFollowed = isFollowed,
                 areNotificationsEnabled = areNotificationsEnabled,
                 isFundingUrlAvailable = isFundingUrlAvailable,
@@ -260,7 +258,6 @@ private fun PodcastControls(
     onClickTitle: () -> Unit,
     onClickCategory: () -> Unit,
     onClickNetwork: () -> Unit,
-    onClickRating: () -> Unit,
     onClickFollow: () -> Unit,
     onClickUnfollow: () -> Unit,
     onClickFolder: () -> Unit,
@@ -318,10 +315,9 @@ private fun PodcastControls(
                     onClick = onClickTitle,
                 ),
         )
-        PodcastRatingOrSpacing(
-            rating = rating,
-            onClickRating = onClickRating,
-        )
+        // Podcast ratings are a Pocket Casts account feature: stars are stored against the Pocket
+        // Casts account and pulled from its API. The account service has no rating store, so the
+        // row is not offered -- tapping it could only fail.
         PodcastActions(
             isFollowed = isFollowed,
             areNotificationsEnabled = areNotificationsEnabled,
@@ -415,50 +411,6 @@ private fun PodcastCategoriesLabel(
         },
         modifier = Modifier.padding(bottom = 12.dp),
     )
-}
-
-@Composable
-private fun PodcastRatingOrSpacing(
-    rating: RatingState,
-    onClickRating: () -> Unit,
-) {
-    SubcomposeLayout { constraints ->
-        val anyRating = RatingState.Loaded(
-            ratings = PodcastRatings(
-                podcastUuid = "",
-                average = null,
-                total = null,
-            ),
-        )
-        val dummyRating = subcompose("dummyRating") {
-            PodcastRating(
-                state = anyRating,
-                onClick = {},
-                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
-            )
-        }[0].measure(constraints)
-
-        val width = dummyRating.width.toDp()
-        val height = dummyRating.height.toDp()
-
-        val ratingUi = subcompose("rating") {
-            when (rating) {
-                is RatingState.Loaded -> PodcastRating(
-                    state = rating,
-                    onClick = onClickRating,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
-                )
-
-                is RatingState.Error, is RatingState.Loading -> Spacer(
-                    modifier = Modifier.size(width, height),
-                )
-            }
-        }[0].measure(constraints)
-
-        layout(ratingUi.width, ratingUi.height) {
-            ratingUi.place(0, 0)
-        }
-    }
 }
 
 @Composable
@@ -1049,7 +1001,6 @@ private fun PodcastHeaderPreview(
                 useBlurredArtwork = false,
                 onClickCategory = {},
                 onClickNetwork = {},
-                onClickRating = {},
                 onClickFollow = { isFollowed = true },
                 onClickUnfollow = { isFollowed = false },
                 onClickFolder = {},

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.servers.di
 
 import android.accounts.AuthenticatorException
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException
 import au.com.shiftyjelly.pocketcasts.servers.sync.getAccessTokenBlocking
@@ -11,6 +12,7 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.util.ArrayDeque
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -19,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -36,8 +39,14 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class TokenInterceptorTest {
+    private val mockOrigin = "http://127.0.0.1:${System.getProperty("aurisTokenTestPort") ?: "38999"}"
+
     @get:Rule
-    val server = MockWebServer()
+    val server = MockWebServer().apply {
+        start(InetAddress.getByName("127.0.0.1"), mockOrigin.substringAfterLast(':').toInt())
+    }
+
+    private fun url(path: String) = ("http://127.0.0.1:${server.port}$path").toHttpUrl()
 
     @get:Rule
     val featureFlagRule = InMemoryFeatureFlagRule()
@@ -48,7 +57,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -62,7 +71,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/security/token")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/security/token")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -79,7 +88,7 @@ class TokenInterceptorTest {
         server.enqueue(MockResponse())
 
         val exception = assertThrows(IOException::class.java) {
-            client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute()
+            client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute()
         }
         assertTrue(exception.cause is RefreshTokenExpiredException)
         assertEquals(1, tokenHandler.getAccessTokenCalls)
@@ -92,7 +101,7 @@ class TokenInterceptorTest {
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
             assertEquals(HttpURLConnection.HTTP_OK, response.code)
         }
 
@@ -112,7 +121,7 @@ class TokenInterceptorTest {
         server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
 
         val exception = assertThrows(IOException::class.java) {
-            client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute()
+            client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute()
         }
         assertTrue(exception.cause is RefreshTokenExpiredException)
 
@@ -123,7 +132,7 @@ class TokenInterceptorTest {
     }
 
     @Test
-    fun `continues without authorization when refreshed token has expired and fallback is enabled`() {
+    fun `hands back the refusal when the refresh produced nothing new`() {
         FeatureFlag.setEnabled(Feature.INTERCEPTOR_REFRESH_TOKEN_FALLBACK, true)
         val tokenHandler = FakeTokenHandler(
             TokenResult.Token(AccessToken("expired-access-token")),
@@ -131,18 +140,39 @@ class TokenInterceptorTest {
         )
         val client = newClient(tokenHandler)
         server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
-        server.enqueue(MockResponse())
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).execute().use { response ->
-            assertEquals(HttpURLConnection.HTTP_OK, response.code)
+        // The refresh after the 401 produced no token: re-sending would go out without a bearer,
+        // or with the token the server just refused, so the original 401 is the answer.
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, response.code)
         }
 
         val firstRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
-        val secondRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
         assertEquals("Bearer expired-access-token", firstRequest.getHeader("Authorization"))
-        assertNull(secondRequest.getHeader("Authorization"))
+        assertEquals("one request, not a retry that cannot succeed", 1, server.requestCount)
         assertEquals(2, tokenHandler.getAccessTokenCalls)
         assertTrue(tokenHandler.invalidatedAccessToken)
+    }
+
+    @Test
+    fun `a refresh that returns the refused token itself does not retry`() {
+        FeatureFlag.setEnabled(Feature.INTERCEPTOR_REFRESH_TOKEN_FALLBACK, true)
+        val refused = AccessToken("expired-access-token")
+        // The refresh "succeeded" but handed back the very token the server refused.
+        val tokenHandler = FakeTokenHandler(
+            TokenResult.Token(refused),
+            TokenResult.Token(refused),
+        )
+        val client = newClient(tokenHandler)
+        server.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED))
+
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).execute().use { response ->
+            assertEquals(HttpURLConnection.HTTP_UNAUTHORIZED, response.code)
+        }
+
+        val firstRequest = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        assertEquals("Bearer expired-access-token", firstRequest.getHeader("Authorization"))
+        assertEquals("one request: re-sending the refused token cannot succeed", 1, server.requestCount)
     }
 
     @Test
@@ -200,7 +230,7 @@ class TokenInterceptorTest {
             .build()
         val failure = CompletableFuture<IOException>()
 
-        client.newCall(Request.Builder().url(server.url("/podcasts/search")).build()).enqueue(
+        client.newCall(Request.Builder().url(url("/podcasts/search")).build()).enqueue(
             object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     failure.complete(e)
@@ -221,8 +251,9 @@ class TokenInterceptorTest {
     }
 
     private fun newClient(tokenHandler: TokenHandler): OkHttpClient {
+        // The test build lists the mock server's origin, so requests to it are Auris API requests.
         return OkHttpClient.Builder()
-            .addInterceptor(InterceptorModule.provideTokenInterceptor(tokenHandler))
+            .addInterceptor(au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor(tokenHandler, listOf(mockOrigin)))
             .build()
     }
 

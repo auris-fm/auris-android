@@ -1,6 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintConstants
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -41,10 +41,9 @@ interface CloudReferenceSource {
  */
 @Singleton
 class CloudFingerprintReferenceFetcher(
-    // THE Auris provider DIRECTLY, as the Voice Sharing callers inject it: the routing provider's
-    // legacy branch would still send the TOFU user_<uuid> when no cutover is configured, and this
-    // route's verifier cannot accept that. No config flag may swap this bearer.
-    private val tokenProvider: AurisTokenProvider,
+    // THE account session DIRECTLY, as the Voice Sharing callers inject it: this route's verifier
+    // accepts only an account session. No config flag may swap this bearer.
+    private val tokenProvider: AurisAccountSessionTokenProvider,
     // Constructor-injected; Hilt builds the production instance through the @Inject constructor
     // below with exactly these values. The fingerprint endpoint sends NOTHING until the
     // fingerprint is ready -- on a first play that is ~95 s of decode plus generation -- so OkHttp's
@@ -57,7 +56,7 @@ class CloudFingerprintReferenceFetcher(
     // Dagger cannot use Kotlin default values, so production wiring carries the defaults HERE:
     // the graph needs no OkHttpClient or Long binding.
     @Inject
-    constructor(tokenProvider: AurisTokenProvider) : this(
+    constructor(tokenProvider: AurisAccountSessionTokenProvider) : this(
         tokenProvider = tokenProvider,
         client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)

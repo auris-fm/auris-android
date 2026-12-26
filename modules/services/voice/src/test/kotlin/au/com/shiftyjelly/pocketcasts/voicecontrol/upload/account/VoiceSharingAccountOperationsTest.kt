@@ -68,7 +68,11 @@ internal class TestOwner(
 internal fun ownerToken(owner: TestOwner): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
     override suspend fun currentToken(): String? = owner.token?.value
 
-    override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(owner.token?.value)
+    override suspend fun currentTokenForFence(): String? = owner.token?.value
+
+    // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+    override suspend fun refreshToken() = Unit
 }
 
 /**
@@ -389,7 +393,11 @@ class VoiceSharingAccountOperationsTest {
                 return value // A's bearer, handed over just before B became the owner
             }
 
-            override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(ownerA.token?.value)
+            override suspend fun currentTokenForFence(): String? = ownerA.token?.value
+
+            // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+            override suspend fun refreshToken() = Unit
         }
         val switched = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),

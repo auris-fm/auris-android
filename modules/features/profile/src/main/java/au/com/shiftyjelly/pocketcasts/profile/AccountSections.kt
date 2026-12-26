@@ -183,16 +183,20 @@ internal data class AccountSectionsState(
             if (email == null) {
                 remove(AccountSection.ChangeAvatar)
             }
-            if (!canChangeCredentials) {
-                remove(AccountSection.ChangeEmail)
-                remove(AccountSection.ChangePassword)
-            }
-            if (!canUpgradeAccount) {
-                remove(AccountSection.UpgradeToPatron)
-            }
-            if (!canCancelSubscription) {
-                remove(AccountSection.CancelSubscription)
-            }
+            // Pocket Casts account management is gone: the account service owns the account, and
+            // there is no password, no subscription and no email change to offer. These are not
+            // per-user conditions that a future state might flip back on -- the screens behind
+            // them no longer exist for us -- so they are removed unconditionally rather than
+            // handed a flag that could be passed in wrong.
+            remove(AccountSection.ChangeEmail)
+            remove(AccountSection.ChangePassword)
+            remove(AccountSection.UpgradeToPatron)
+            // Cancelling is retired too, and for a reason worth stating: a Pocket Casts
+            // subscription belongs to the Pocket Casts app's package, so Play's subscription page
+            // cancels it, not this app. And the only account that could have one is a Pocket Casts
+            // session, which the discard at process start removes before any settings render. A row
+            // that can only appear for a state we delete is dead code.
+            remove(AccountSection.CancelSubscription)
         },
     )
 

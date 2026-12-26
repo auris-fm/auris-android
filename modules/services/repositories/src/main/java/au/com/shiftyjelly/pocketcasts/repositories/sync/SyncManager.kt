@@ -69,6 +69,41 @@ interface SyncManager : NamedSettingsCaller {
         signInSource: SignInSource,
         flow: OnboardingFlowType = OnboardingFlowType.Unknown,
     ): LoginResult
+
+    /**
+     * Exchange a Google ID token from Credential Manager for a session.
+     *
+     * The token must have been minted for the Auris web client ID; the server checks the audience.
+     */
+    suspend fun aurisSignInWithGoogle(
+        idToken: String,
+        signInSource: SignInSource,
+        flow: OnboardingFlowType = OnboardingFlowType.Unknown,
+    ): LoginResult
+
+    /**
+     * Ask the account service to email a sign-in code to [email].
+     *
+     * Returns normally only when the request reached the service: a rate limit or a fault throws,
+     * so a caller never advances the user to the code step on an answer that sent nothing. The
+     * service answers `202` even when a send limit stopped it mailing anything, so a `202` means
+     * "accepted", not "delivered"; there is no failure result for an address, only for a request
+     * that did not reach the service.
+     */
+    suspend fun aurisRequestEmailCode(email: String): CodeRequestResult
+
+    /**
+     * Exchange an emailed [code] for a session. Signing in and signing up are one operation: a new
+     * address gets an account.
+     *
+     * On success the session is stored, so the app is signed in when this returns.
+     */
+    suspend fun aurisSignInWithEmailCode(
+        email: String,
+        code: String,
+        signInSource: SignInSource,
+    ): LoginResult
+
     suspend fun loginWithEmailAndPassword(email: String, password: String, signInSource: SignInSource): LoginResult
     suspend fun loginWithToken(token: RefreshToken, loginIdentity: LoginIdentity, signInSource: SignInSource): LoginResult
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse

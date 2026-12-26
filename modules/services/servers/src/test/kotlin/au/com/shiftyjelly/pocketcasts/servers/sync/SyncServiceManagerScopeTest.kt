@@ -15,9 +15,11 @@ import org.mockito.kotlin.verify
 class SyncServiceManagerScopeTest {
 
     private val service = mock<SyncService>()
+    private val accountService = mock<au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService>()
 
     private fun createManager(appPlatform: AppPlatform) = SyncServiceManager(
         service = service,
+        accountService = accountService,
         settings = mock(),
         cache = Lazy { mock() },
         appPlatform = appPlatform,

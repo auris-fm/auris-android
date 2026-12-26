@@ -36,7 +36,7 @@ class VoiceSharingAurisCredentialInvalidationTest {
     private class RecordingAurisToken(var token: String?) : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
         override suspend fun currentToken(): String? = token
 
-        override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(token)
+        override suspend fun currentTokenForFence(): String? = token
 
         override suspend fun refreshToken() {
             token = null // the real provider drops the refused token and re-mints on demand
@@ -67,7 +67,7 @@ class VoiceSharingAurisCredentialInvalidationTest {
             currentAccountName = { owner.accountName },
             aurisToken = auris,
             onCredentialInvalid = { aurisScopeMirrorClears += Unit },
-            onAurisCredentialRefused = { aurisRefusals += Unit },
+            onAurisCredentialRefused = { aurisRefusals += Unit; auris.refreshToken() }, // production wiring: the refusal clears the tokens
         )
     }
 

@@ -137,12 +137,6 @@ class VoiceSharingAccountOperations(
     ): VoiceSharingMutationResult = setVoiceSharing(enrolled = true, acceptedDisclosureVersion = acceptedDisclosureVersion, applyUnderGuard = applyUnderGuard)
 
     /**
-     * [admittedAccount] is the account the user's tap was admitted for. The withdrawal is issued and
-     * applied ONLY while that account still owns the session — the identity is resolved once here at
-     * issue time and checked again at apply time, so an account switch after the tap can never send
-     * or persist a withdrawal for the replacement account.
-     */
-    /**
      * Turning sharing OFF is ONE desired-state `PUT /api/v1/account/voice-sharing` with
      * `{"enrolled": false}` (Voice Sharing, Account operations): the same request withdraws
      * membership and marks every recording of the account deleted server-side, in one
@@ -400,10 +394,32 @@ class VoiceSharingAccountOperations(
         // The 401 staleness fence: a bearer from a superseded mint, a switched account, a different
         // origin, or a cleared cache is NOT current, and a rejection answering it must commit
         // nothing.
-        val committed = aurisToken.withCurrentCachedToken { currentBearer -> "Bearer " + (currentBearer ?: "") == frozenBearer }
+        // Read the session NOW, not from a copy taken when the request was issued: a token that has
+        // been refreshed in the meantime means this 401 is about a credential the user no longer
+        // holds, so it decides nothing.
+        val currentBearer = aurisToken.currentTokenForFence()
+        val committed = "Bearer " + (currentBearer ?: "") == frozenBearer
         if (!committed) return // effects fire ONLY for a rejection that actually committed
+
+        // Ask for a renewal, then look again. A session that CAN renew replaces its token, and the
+        // rejection was then only about a credential that had expired: the user still holds a
+        // working session, so nothing permanent may follow. Clearing here would treat every
+        // ordinary expiry as a revocation and quietly discard the user's sharing consent.
         onAurisCredentialRefused() // force a re-mint from the SAME account
-        onCredentialInvalid()
+        val renewed = aurisToken.currentTokenForFence()
+        val replaced = renewed != null && "Bearer " + renewed != frozenBearer
+        if (replaced) return
+
+        // Only a REFUSAL kills the credential: the refresher answered with a rejection and
+        // cleared the session's tokens, so nothing is left to authorize with. An outage during
+        // the renewal — offline, timeout, 5xx, 429 — leaves the tokens in place, and the user
+        // still holds a working session; treating that as dead would discard their sharing
+        // standing over a network failure.
+        if (renewed == null) {
+            // The account state the credential authorized has to go, once, or the user is left
+            // looking at sharing that is on for a session that cannot work.
+            onCredentialInvalid()
+        }
     }
 
     private fun writeBody(projection: VoiceSharingAccountProjection?, route: Route, disclosureVersion: String?, enrolled: Boolean = false): okhttp3.RequestBody {

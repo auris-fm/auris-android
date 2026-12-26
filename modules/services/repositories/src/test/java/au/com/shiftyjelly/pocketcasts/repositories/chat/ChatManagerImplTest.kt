@@ -4,7 +4,6 @@ import au.com.shiftyjelly.pocketcasts.models.db.dao.EpisodeChatDao
 import au.com.shiftyjelly.pocketcasts.models.entity.EpisodeChat
 import au.com.shiftyjelly.pocketcasts.models.entity.EpisodeChatMessage
 import au.com.shiftyjelly.pocketcasts.models.to.EpisodeChatHistoryItem
-import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.servers.podcast.ConversationMessage
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatQuote
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatRequest
@@ -12,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatResponse
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatStarterQuestionsRequest
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatStarterQuestionsResponse
 import au.com.shiftyjelly.pocketcasts.servers.podcast.PodcastCacheServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import com.squareup.moshi.Moshi
 import java.io.IOException
 import java.util.Date
@@ -43,11 +41,9 @@ import org.mockito.kotlin.whenever
 class ChatManagerImplTest {
     private val episodeChatDao = TestEpisodeChatDao()
     private val podcastCacheServiceManager = mock<PodcastCacheServiceManager>()
-    private val tokenHandler = TestTokenHandler()
     private val manager = ChatManagerImpl(
         episodeChatDao = episodeChatDao,
         podcastCacheServiceManager = podcastCacheServiceManager,
-        tokenHandler = tokenHandler,
         scope = CoroutineScope(UnconfinedTestDispatcher()),
         moshi = Moshi.Builder().build(),
     )
@@ -79,7 +75,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message stores user message and assistant response with quote`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(
                 reply = "Assistant reply",
                 quote = EpisodeChatQuote(
@@ -101,9 +97,8 @@ class ChatManagerImplTest {
         )
 
         val requestCaptor = argumentCaptor<EpisodeChatRequest>()
-        val authorizationCaptor = argumentCaptor<String>()
-        verify(podcastCacheServiceManager).episodeChat(authorizationCaptor.capture(), requestCaptor.capture())
-        assertEquals("Bearer access-token", authorizationCaptor.firstValue)
+        // Pocket Casts serves chat, so the request must leave without the Auris account token.
+        verify(podcastCacheServiceManager).episodeChat(requestCaptor.capture())
         assertEquals(
             EpisodeChatRequest(
                 podcastUuid = PODCAST_UUID,
@@ -136,7 +131,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message marks quotes from the generated transcript`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(
                 reply = "Assistant reply",
                 quote = EpisodeChatQuote(text = "Quoted text", start = "00:00:01", end = "00:00:03"),
@@ -172,7 +167,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message stores the follow-up questions on the answer`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(
                 reply = "Assistant reply",
                 quote = null,
@@ -197,7 +192,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message stores user message after successful response`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(reply = "Assistant reply", quote = null),
         )
 
@@ -216,7 +211,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message keeps the question as failed on our end when the server fails`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenAnswer { throw IllegalStateException() }
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenAnswer { throw IllegalStateException() }
 
         runCatching {
             manager.sendMessage(
@@ -232,7 +227,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `send message keeps the question as not sent when the network fails`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenAnswer { throw IOException() }
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenAnswer { throw IOException() }
 
         val exception = runCatching {
             manager.sendMessage(
@@ -249,7 +244,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `a failed summarize question keeps its input type`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenAnswer { throw IOException() }
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenAnswer { throw IOException() }
         val question = ChatMessage.User(text = "Summarize", inputType = ChatInputType.SummaryPrompt, uuid = "user-uuid")
 
         runCatching { manager.sendMessage(EPISODE_UUID, PODCAST_UUID, question, emptyList()) }
@@ -271,7 +266,7 @@ class ChatManagerImplTest {
     @Test
     fun `send message stores the question before the reply arrives`() = runTest {
         var storedBeforeReply = emptyList<String>()
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenAnswer {
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenAnswer {
             storedBeforeReply = episodeChatDao.messages.map { it.uuid }
             EpisodeChatResponse(reply = "Assistant reply", quote = null)
         }
@@ -288,11 +283,11 @@ class ChatManagerImplTest {
 
     @Test
     fun `resending a failed question clears its failure once answered`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenAnswer { throw IOException() }
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenAnswer { throw IOException() }
         runCatching {
             manager.sendMessage(EPISODE_UUID, PODCAST_UUID, ChatMessage.User(text = "Question", uuid = "user-uuid"), emptyList())
         }
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(reply = "Assistant reply", quote = null),
         )
 
@@ -304,14 +299,13 @@ class ChatManagerImplTest {
 
     @Test
     fun `starter questions are requested for the episode`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())).thenReturn(
             EpisodeChatStarterQuestionsResponse(suggestedQuestions = listOf(" Who is the guest? ", "", "What changed?", "Who is the guest?")),
         )
 
         val questions = manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID)
 
         verify(podcastCacheServiceManager).episodeChatStarterQuestions(
-            "Bearer access-token",
             EpisodeChatStarterQuestionsRequest(podcastUuid = PODCAST_UUID, episodeUuid = EPISODE_UUID),
         )
         assertEquals(listOf("Who is the guest?", "What changed?"), questions)
@@ -319,21 +313,21 @@ class ChatManagerImplTest {
 
     @Test
     fun `starter questions are kept for the episode`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())).thenReturn(
             EpisodeChatStarterQuestionsResponse(suggestedQuestions = listOf("Who is the guest?")),
         )
 
         manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID)
         val questions = manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID)
 
-        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any(), any())
+        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any())
         assertEquals(listOf("Who is the guest?"), questions)
     }
 
     @Test
     fun `starter questions share a request in flight`() = runTest {
         val response = CompletableDeferred<EpisodeChatStarterQuestionsResponse>()
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())) doSuspendableAnswer { response.await() }
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())) doSuspendableAnswer { response.await() }
 
         val first = async { manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID) }
         val reopened = async { manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID) }
@@ -342,13 +336,13 @@ class ChatManagerImplTest {
 
         assertEquals(listOf("Who is the guest?"), first.await())
         assertEquals(listOf("Who is the guest?"), reopened.await())
-        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any(), any())
+        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any())
     }
 
     @Test
     fun `starter questions keep loading when the caller is cancelled`() = runTest {
         val response = CompletableDeferred<EpisodeChatStarterQuestionsResponse>()
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())) doSuspendableAnswer { response.await() }
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())) doSuspendableAnswer { response.await() }
 
         val cancelled = async { manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID) }
         testScheduler.runCurrent()
@@ -356,19 +350,19 @@ class ChatManagerImplTest {
         response.complete(EpisodeChatStarterQuestionsResponse(suggestedQuestions = listOf("Who is the guest?")))
 
         assertEquals(listOf("Who is the guest?"), manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID))
-        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any(), any())
+        verify(podcastCacheServiceManager, times(1)).episodeChatStarterQuestions(any())
     }
 
     @Test
     fun `starter questions are retried when the request fails after the caller is cancelled`() = runTest {
         val response = CompletableDeferred<EpisodeChatStarterQuestionsResponse>()
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())) doSuspendableAnswer { response.await() }
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())) doSuspendableAnswer { response.await() }
 
         val cancelled = async { manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID) }
         testScheduler.runCurrent()
         cancelled.cancel()
         response.completeExceptionally(IOException())
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())).thenReturn(
             EpisodeChatStarterQuestionsResponse(suggestedQuestions = listOf("Who is the guest?")),
         )
 
@@ -377,7 +371,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `starter questions are retried after an empty response`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())).thenReturn(
             EpisodeChatStarterQuestionsResponse(suggestedQuestions = emptyList()),
             EpisodeChatStarterQuestionsResponse(suggestedQuestions = listOf("Who is the guest?")),
         )
@@ -388,12 +382,12 @@ class ChatManagerImplTest {
 
     @Test
     fun `starter questions are empty and retried when the request fails`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any(), any())).thenAnswer { throw IOException() }
+        whenever(podcastCacheServiceManager.episodeChatStarterQuestions(any())).thenAnswer { throw IOException() }
 
         assertEquals(emptyList<String>(), manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID))
         assertEquals(emptyList<String>(), manager.getStarterQuestions(EPISODE_UUID, PODCAST_UUID))
 
-        verify(podcastCacheServiceManager, times(2)).episodeChatStarterQuestions(any(), any())
+        verify(podcastCacheServiceManager, times(2)).episodeChatStarterQuestions(any())
     }
 
     @Test
@@ -434,7 +428,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `stopped questions are left out of the conversation history`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(EpisodeChatResponse(reply = "Reply", quote = null))
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(EpisodeChatResponse(reply = "Reply", quote = null))
 
         manager.sendMessage(
             episodeUuid = EPISODE_UUID,
@@ -448,7 +442,7 @@ class ChatManagerImplTest {
         )
 
         val requestCaptor = argumentCaptor<EpisodeChatRequest>()
-        verify(podcastCacheServiceManager).episodeChat(any(), requestCaptor.capture())
+        verify(podcastCacheServiceManager).episodeChat(requestCaptor.capture())
         assertEquals(
             listOf(
                 ConversationMessage(role = "user", content = "Earlier question"),
@@ -542,7 +536,7 @@ class ChatManagerImplTest {
 
     @Test
     fun `blank quote text is ignored`() = runTest {
-        whenever(podcastCacheServiceManager.episodeChat(any(), any())).thenReturn(
+        whenever(podcastCacheServiceManager.episodeChat(any())).thenReturn(
             EpisodeChatResponse(
                 reply = "Assistant reply",
                 quote = EpisodeChatQuote(text = " ", start = "00:01", end = "00:03"),
@@ -578,12 +572,6 @@ class ChatManagerImplTest {
     private fun userAdapter() = Moshi.Builder().build().adapter(UserMessageMetadata::class.java)
 
     private fun assistantAdapter() = Moshi.Builder().build().adapter(AssistantMessageMetadata::class.java)
-
-    private class TestTokenHandler : TokenHandler {
-        override suspend fun getAccessToken() = AccessToken("access-token")
-
-        override fun invalidateAccessToken() = Unit
-    }
 
     private class TestEpisodeChatDao : EpisodeChatDao() {
         val chats = mutableListOf<EpisodeChat>()

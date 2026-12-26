@@ -87,16 +87,7 @@ class FingerprintTimingManagerEagerCloudTest {
         )
     }
 
-    private fun alwaysMintToken() = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-        clientProvider = {
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(
-                cloud.url("/").toString().trimEnd('/'),
-            )
-        },
-        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-            override fun credential(): String = "session"
-        },
-    )
+    private fun alwaysMintToken() = FakeAurisSession("session").asTokenProvider()
 
     @After
     fun tearDown() {

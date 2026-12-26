@@ -874,7 +874,6 @@ class PodcastAdapter(
                         useBlurredArtwork = useBlurredArtwork,
                         onClickCategory = { onClickCategory(podcast) },
                         onClickNetwork = { onClickNetwork(podcast) },
-                        onClickRating = { onClickRating(podcast) },
                         onClickFollow = onClickFollow,
                         onClickUnfollow = onClickUnfollow,
                         onClickFolder = onClickFolder,

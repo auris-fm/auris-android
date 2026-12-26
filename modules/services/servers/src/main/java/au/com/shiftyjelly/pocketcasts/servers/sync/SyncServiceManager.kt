@@ -10,6 +10,11 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearResponse
@@ -72,10 +77,15 @@ import retrofit2.Response
 /**
  * The only class outside of the server module that should use this class is the
  * repository module's SyncManager class. Consider using that instead of this class.
+ *
+ * Pocket Casts endpoints are sent without the account session credential: its audience is the
+ * Auris origins (docs/specs/accounts.md), and the Auris routes carry it as an explicit parameter
+ * or via the origin-gated interceptor.
  */
 @Singleton
 open class SyncServiceManager @Inject constructor(
     private val service: SyncService,
+    private val accountService: au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
     appPlatform: AppPlatform,
@@ -130,6 +140,58 @@ open class SyncServiceManager @Inject constructor(
         return service.loginToken(request)
     }
 
+    /**
+     * Refresh the Auris account session (`POST /api/v1/account/refresh`,
+     * docs/specs/accounts.md#tokens). The answer carries a rotated refresh token: store it, because
+     * replaying the old one revokes the whole chain.
+     *
+     * The only refresh the app issues; the legacy `/user/token` route has no caller left.
+     */
+    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
+        accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
+
+    /**
+     * Ask the account service to email a sign-in code (`POST /api/v1/account/email-code`).
+     *
+     * The service answers `202` whether or not the address has an account, and whether or not a code
+     * was actually sent, so that the endpoint cannot be used to discover which emails are
+     * registered. That is why the answer carries nothing to branch on.
+     */
+    suspend fun aurisEmailCode(email: String) {
+        val response = accountService.aurisEmailCode(AurisEmailCodeRequest(email = email))
+        if (!response.isSuccessful) {
+            // A 429 or 5xx must not advance the user to the code step: nothing was sent.
+            throw HttpException(response)
+        }
+    }
+
+    /**
+     * Exchange a Google ID token for a session (`POST /api/v1/account/google`).
+     *
+     * The token is one Credential Manager obtained for the Auris client ID, which the server checks
+     * as the audience; a token minted for another app is rejected there, not here.
+     */
+    suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
+        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+
+    /**
+     * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
+     * up are the same call: a new address gets an account.
+     *
+     * The blocking form is used so a wrong or expired code — `401 invalid_code` — can be told apart
+     * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
+     * reliably separate from a network failure at the call site.
+     */
+    suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
+        val response = accountService.aurisEmailSignInBlocking(
+            AurisEmailSignInRequest(email = email, code = code),
+        )
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+        return response.body() ?: throw IllegalStateException("Auris email sign-in answered ${response.code()} with no session")
+    }
+
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse {
         val request = DeviceAuthorizeRequest(scope = scope)
         return service.deviceAuthorize(request)
@@ -142,7 +204,7 @@ open class SyncServiceManager @Inject constructor(
 
     suspend fun deviceApprove(token: AccessToken, userCode: String, approve: Boolean) {
         val request = DeviceApproveRequest(userCode = userCode, deny = !approve)
-        service.deviceApprove(addBearer(token), request)
+        service.deviceApprove(request)
     }
 
     suspend fun forgotPassword(email: String): ForgotPasswordResponse {
@@ -151,7 +213,7 @@ open class SyncServiceManager @Inject constructor(
     }
 
     suspend fun exchangeSonos(token: AccessToken): ExchangeSonosResponse {
-        return service.exchangeSonos(addBearer(token))
+        return service.exchangeSonos()
     }
 
     suspend fun emailChange(newEmail: String, password: String, token: AccessToken): UserChangeResponse {
@@ -160,69 +222,79 @@ open class SyncServiceManager @Inject constructor(
             password,
             scope,
         )
-        return service.emailChange(addBearer(token), request)
+        return service.emailChange(request)
     }
 
-    suspend fun deleteAccount(token: AccessToken): UserChangeResponse = service.deleteAccount(addBearer(token))
+    suspend fun deleteAccount(token: AccessToken): UserChangeResponse = service.deleteAccount()
+
+    /**
+     * Deletes the Auris account (`DELETE /api/v1/account`, docs/specs/accounts.md).
+     *
+     * The route answers `204 No Content`, so there is no body to read: success is the status code.
+     */
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> =
+        // The Auris origin is the session's audience, so the explicit header is allowed here.
+        // The token comes from getCacheTokenOrLogin, the one retry path.
+        accountService.aurisDeleteAccount("Bearer ${token.value}")
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)
-        return service.updatePassword(authorization = addBearer(token), request = request)
+        return service.updatePassword(request = request)
     }
 
     fun redeemPromoCode(code: String, token: AccessToken): Single<PromoCodeResponse> {
         val request = PromoCodeRequest(code)
-        return service.redeemPromoCode(addBearer(token), request)
+        return service.redeemPromoCode(request)
     }
 
     fun validatePromoCode(code: String): Single<PromoCodeResponse> = service.validatePromoCode(PromoCodeRequest(code))
 
-    suspend fun namedSettings(request: NamedSettingsRequest, token: AccessToken): NamedSettingsResponse = service.namedSettings(addBearer(token), request)
+    suspend fun namedSettings(request: NamedSettingsRequest, token: AccessToken): NamedSettingsResponse = service.namedSettings(request)
 
     suspend fun syncUpdateOrThrow(token: AccessToken, request: SyncUpdateRequest): SyncUpdateResponse {
-        return service.syncUpdate(addBearer(token), request)
+        return service.syncUpdate(request)
     }
 
-    suspend fun upNextSync(request: UpNextSyncRequest, token: AccessToken): UpNextSyncResponse = service.upNextSync(addBearer(token), request)
+    suspend fun upNextSync(request: UpNextSyncRequest, token: AccessToken): UpNextSyncResponse = service.upNextSync(request)
 
-    suspend fun upNextSyncProtobuf(request: com.pocketcasts.service.api.UpNextSyncRequest, token: AccessToken): UpNextResponse = service.upNextSyncProtobuf(addBearer(token), request)
+    suspend fun upNextSyncProtobuf(request: com.pocketcasts.service.api.UpNextSyncRequest, token: AccessToken): UpNextResponse = service.upNextSyncProtobuf(request)
 
-    suspend fun getLastSyncAtOrThrow(token: AccessToken): String = service.getLastSyncAt(addBearer(token), buildBasicRequest()).lastSyncAt ?: ""
+    suspend fun getLastSyncAtOrThrow(token: AccessToken): String = service.getLastSyncAt(buildBasicRequest()).lastSyncAt ?: ""
 
-    suspend fun getHomeFolder(token: AccessToken): UserPodcastListResponse = service.getPodcastList(addBearer(token), userPodcastListRequest)
+    suspend fun getHomeFolder(token: AccessToken): UserPodcastListResponse = service.getPodcastList(userPodcastListRequest)
 
     suspend fun getPodcastEpisodes(podcastUuid: String, token: AccessToken): PodcastEpisodesResponse {
         val request = PodcastEpisodesRequest(podcastUuid)
-        return service.getPodcastEpisodes(addBearer(token), request)
+        return service.getPodcastEpisodes(request)
     }
 
     suspend fun getFilters(token: AccessToken): List<PlaylistEntity> {
-        val response = service.getFilterList(addBearer(token), buildBasicRequest())
+        val response = service.getFilterList(buildBasicRequest())
         return response.filters?.mapNotNull { it.toFilter() } ?: emptyList()
     }
 
     suspend fun getPlaylists(token: AccessToken): UserPlaylistListResponse {
-        return service.getPlaylists(addBearer(token), userPlaylistListRequest)
+        return service.getPlaylists(userPlaylistListRequest)
     }
 
     suspend fun getBookmarks(token: AccessToken): BookmarksResponse {
-        return service.getBookmarkList(addBearer(token), bookmarkRequest {})
+        return service.getBookmarkList(bookmarkRequest {})
     }
 
     suspend fun getWhatsNewReadMessageIds(messageIds: Collection<String>, token: AccessToken): Set<String> {
-        return service.getWhatsNewReadState(addBearer(token), uuidsRequest(messageIds)).uuidsList.toSet()
+        return service.getWhatsNewReadState(uuidsRequest(messageIds)).uuidsList.toSet()
     }
 
     suspend fun markWhatsNewAsRead(messageIds: Collection<String>, token: AccessToken) {
-        service.markWhatsNewAsRead(addBearer(token), uuidsRequest(messageIds)).throwUnlessSuccessful()
+        service.markWhatsNewAsRead(uuidsRequest(messageIds)).throwUnlessSuccessful()
     }
 
     suspend fun markWhatsNewAsUnread(messageIds: Collection<String>, token: AccessToken) {
-        service.markWhatsNewAsUnread(addBearer(token), uuidsRequest(messageIds)).throwUnlessSuccessful()
+        service.markWhatsNewAsUnread(uuidsRequest(messageIds)).throwUnlessSuccessful()
     }
 
     suspend fun getPlayback2026Archetype(token: AccessToken): Playback2026Archetype {
-        return service.getPlayback2026Archetype(addBearer(token)).archetype
+        return service.getPlayback2026Archetype().archetype
     }
 
     private fun uuidsRequest(messageIds: Collection<String>) = UuidsRequest.newBuilder().addAllUuids(messageIds).build()
@@ -232,10 +304,10 @@ open class SyncServiceManager @Inject constructor(
     }
 
     suspend fun getEpisodes(request: PodcastsEpisodesRequest, token: AccessToken): EpisodesResponse {
-        return service.getEpisodes(addBearer(token), request)
+        return service.getEpisodes(request)
     }
 
-    suspend fun historySync(request: HistorySyncRequest, token: AccessToken): HistorySyncResponse = service.historySync(addBearer(token), request)
+    suspend fun historySync(request: HistorySyncRequest, token: AccessToken): HistorySyncResponse = service.historySync(request)
 
     /**
      * Retrieve listening history for a year.
@@ -244,30 +316,30 @@ open class SyncServiceManager @Inject constructor(
      */
     suspend fun historyYear(year: Int, count: Boolean, token: AccessToken): HistoryYearResponse {
         val request = HistoryYearSyncRequest(count = count, year = year)
-        return service.historyYear(addBearer(token), request)
+        return service.historyYear(request)
     }
 
-    fun episodeSync(request: EpisodeSyncRequest, token: AccessToken): Completable = service.episodeProgressSync(addBearer(token), request)
+    fun episodeSync(request: EpisodeSyncRequest, token: AccessToken): Completable = service.episodeProgressSync(request)
 
-    suspend fun subscriptionStatus(token: AccessToken): SubscriptionStatusResponse = service.subscriptionStatus(addBearer(token))
+    suspend fun subscriptionStatus(token: AccessToken): SubscriptionStatusResponse = service.subscriptionStatus()
 
     suspend fun subscriptionPurchase(
         request: SubscriptionPurchaseRequest,
         token: AccessToken,
-    ): SubscriptionStatusResponse = service.subscriptionPurchase(addBearer(token), request)
+    ): SubscriptionStatusResponse = service.subscriptionPurchase(request)
 
-    suspend fun getFiles(token: AccessToken): Response<FilesResponse> = service.getFiles(addBearer(token))
+    suspend fun getFiles(token: AccessToken): Response<FilesResponse> = service.getFiles()
 
     suspend fun postFiles(files: List<FilePost>, token: AccessToken): Response<Void> {
         val body = FilePostBody(files)
-        return service.postFiles(addBearer(token), body)
+        return service.postFiles(body)
     }
 
-    suspend fun getFileUploadUrl(file: FileUploadData, token: AccessToken): String = service.getFileUploadUrl(addBearer(token), file).url
+    suspend fun getFileUploadUrl(file: FileUploadData, token: AccessToken): String = service.getFileUploadUrl(file).url
 
-    suspend fun getFileUploadStatus(episodeUuid: String, token: AccessToken): Boolean = service.getFileUploadStatus(addBearer(token), episodeUuid).success
+    suspend fun getFileUploadStatus(episodeUuid: String, token: AccessToken): Boolean = service.getFileUploadStatus(episodeUuid).success
 
-    suspend fun getFileImageUploadUrl(imageData: FileImageUploadData, token: AccessToken): String = service.getFileImageUploadUrl(addBearer(token), imageData).url
+    suspend fun getFileImageUploadUrl(imageData: FileImageUploadData, token: AccessToken): String = service.getFileImageUploadUrl(imageData).url
 
     suspend fun uploadToServer(episode: UserEpisode, url: String, onProgress: (Float) -> Unit) {
         val path = episode.downloadedFilePath ?: throw IllegalStateException("File is not downloaded")
@@ -281,43 +353,43 @@ open class SyncServiceManager @Inject constructor(
         service.uploadFile(url, requestBody)
     }
 
-    suspend fun deleteImageFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteImageFile(addBearer(token), episode.uuid)
+    suspend fun deleteImageFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteImageFile(episode.uuid)
 
-    suspend fun deleteFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteFile(addBearer(token), episode.uuid)
+    suspend fun deleteFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteFile(episode.uuid)
 
     fun getPlaybackUrl(episode: UserEpisode): String = "${Settings.SERVER_API_URL}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
 
-    suspend fun getSignedPlaybackUrl(episode: UserEpisode, token: AccessToken): String = service.getFilePlaybackUrl(addBearer(token), episode.uuid).url
+    suspend fun getSignedPlaybackUrl(episode: UserEpisode, token: AccessToken): String = service.getFilePlaybackUrl(episode.uuid).url
 
-    suspend fun getUserEpisode(uuid: String, token: AccessToken): Response<ServerFile> = service.getFile(addBearer(token), uuid)
+    suspend fun getUserEpisode(uuid: String, token: AccessToken): Response<ServerFile> = service.getFile(uuid)
 
     suspend fun loadStats(token: AccessToken): StatsBundle {
-        val response = service.loadStats(addBearer(token), StatsSummaryRequest(deviceId = settings.getUniqueDeviceId()))
+        val response = service.loadStats(StatsSummaryRequest(deviceId = settings.getUniqueDeviceId()))
         // Convert the strings to a map of longs
         val values = response.filter { (it.value as? String)?.toLongOrNull() != null }.mapValues { (it.value as? String)?.toLong() ?: 0 }
         val startedAt = (response[StatsBundle.SERVER_KEY_STARTED_AT] as? String)?.parseIsoDate()
         return StatsBundle(values, startedAt)
     }
 
-    suspend fun getFileUsage(token: AccessToken): FileAccount = service.getFilesUsage(addBearer(token))
+    suspend fun getFileUsage(token: AccessToken): FileAccount = service.getFilesUsage()
 
     suspend fun addPodcastRating(podcastUuid: String, rate: Int, token: AccessToken): PodcastRatingResponse {
         val request = PodcastRatingAddRequest.newBuilder()
             .setPodcastUuid(podcastUuid)
             .setPodcastRating(rate)
             .build()
-        return service.addPodcastRating(addBearer(token), request)
+        return service.addPodcastRating(request)
     }
 
     suspend fun getPodcastRating(podcastUuid: String, token: AccessToken): PodcastRatingResponse {
         val request = PodcastRatingShowRequest.newBuilder()
             .setPodcastUuid(podcastUuid)
             .build()
-        return service.getPodcastRating(addBearer(token), request)
+        return service.getPodcastRating(request)
     }
 
     suspend fun getPodcastRatings(token: AccessToken): PodcastRatingsResponse? {
-        return service.getPodcastRatings(addBearer(token)).body()
+        return service.getPodcastRatings().body()
     }
 
     suspend fun sendAnonymousFeedback(subject: String, inbox: String, message: String): Response<Void> {
@@ -335,18 +407,18 @@ open class SyncServiceManager @Inject constructor(
             .setInbox(inbox)
             .setMessage(message)
             .build()
-        return service.sendFeedback(addBearer(token), request)
+        return service.sendFeedback(request)
     }
 
     suspend fun getStarredEpisodes(token: AccessToken): StarredEpisodesResponse {
-        return service.getStarredEpisodes(addBearer(token))
+        return service.getStarredEpisodes()
     }
 
     suspend fun createWebFeedPodcast(token: AccessToken, url: String): WebFeedCreateResponse {
         val request = WebFeedCreateRequest.newBuilder()
             .setUrl(url)
             .build()
-        return service.createWebFeedPodcast(addBearer(token), request)
+        return service.createWebFeedPodcast(request)
     }
 
     suspend fun pollWebFeedPodcast(token: AccessToken, pollUuid: String, url: String): WebFeedCreateResponse {
@@ -354,27 +426,27 @@ open class SyncServiceManager @Inject constructor(
             .setPollUuid(StringValue.of(pollUuid))
             .setUrl(url)
             .build()
-        return service.createWebFeedPodcast(addBearer(token), request)
+        return service.createWebFeedPodcast(request)
     }
 
     // Referral
     suspend fun getReferralCode(token: AccessToken): Response<ReferralCodeResponse> {
-        return service.getReferralCode(addBearer(token))
+        return service.getReferralCode()
     }
 
     suspend fun getWinbackOffer(token: AccessToken): Response<WinbackResponse> {
-        return service.getWinbackOffer(addBearer(token))
+        return service.getWinbackOffer()
     }
 
     suspend fun validateReferralCode(token: AccessToken, code: String): Response<ReferralValidationResponse> {
-        return service.validateReferralCode(addBearer(token), code)
+        return service.validateReferralCode(code)
     }
 
     suspend fun redeemReferralCode(token: AccessToken, code: String): Response<ReferralRedemptionResponse> {
         val request = ReferralRedemptionRequest.newBuilder()
             .setCode(code)
             .build()
-        return service.redeemReferralCode(addBearer(token), request)
+        return service.redeemReferralCode(request)
     }
 
     suspend fun signOut() {
@@ -386,10 +458,6 @@ open class SyncServiceManager @Inject constructor(
             model = Settings.SYNC_API_MODEL,
             version = Settings.SYNC_API_VERSION,
         )
-    }
-
-    private fun addBearer(token: AccessToken): String {
-        return "Bearer ${token.value}"
     }
 
     private fun addDeviceFields(fields: MutableMap<String, String>) {

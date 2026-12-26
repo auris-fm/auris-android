@@ -11,8 +11,13 @@ abstract class AccountViewModel :
     ViewModel(),
     CoroutineScope {
 
-    val email = MutableLiveData<String>().apply { postValue("") }
-    val password = MutableLiveData<String>().apply { postValue("") }
+    // `value =`, not `postValue`: these are read synchronously by the actions that use them, and a
+    // posted initial value is not there yet on the thread that reads it.
+    val email = MutableLiveData<String>().apply { value = "" }
+    val password = MutableLiveData<String>().apply { value = "" }
+
+    /** The emailed sign-in code. Unused by the password screens. */
+    val code = MutableLiveData<String>().apply { value = "" }
 
     val confirmationMessages = MutableLiveData<Pair<String, String>>().apply { postValue(Pair("", "")) }
 

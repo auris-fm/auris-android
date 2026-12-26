@@ -70,9 +70,10 @@ steps.each { |s| abort "step without a key: #{s['label']}" unless s["key"] }
 # 5. Every command step carries the same priority VARIABLE (the raw upload file interpolates
 #    it at upload time). The jump-ahead is a whole-pipeline property: a hardcoded per-step
 #    priority would reorder PR steps against each other, and a dropped variable silently
-#    reverts to 0. `wait`/`block` steps carry no command and no priority — excluded.
+#    reverts to 0. Both spellings Buildkite accepts are covered — a `commands:` step skips
+#    a `command`-only check. `wait`/`block` steps carry no command and no priority — excluded.
 expected_priority = "${PIPELINE_STEP_PRIORITY:-0}"
-bad_priority = steps.select { |s| s.key?("command") && s["priority"] != expected_priority }.map { |s| s["label"] }
+bad_priority = steps.select { |s| (s.key?("command") || s.key?("commands")) && s["priority"] != expected_priority }.map { |s| s["label"] }
 abort "command steps without priority: #{bad_priority.join(', ')}" unless bad_priority.empty?
 RB
 ruby "$WORK/check.rb" "$PIPE" "$DIR/../.."
@@ -156,6 +157,28 @@ else
   grep -q "command steps without priority" "$WORK/mut2.out"
   check "mutation: a hardcoded per-step priority is rejected (for the right reason)" $?
 fi
+
+# PRIORITY MAPPING: the branch-to-priority rule lives in `shared-pipeline-vars`, which the
+# upload step sources — no YAML check reads it, so an edit that drops `gh-readonly-queue/*`
+# from the `case` would stay green while queue builds quietly lose their jump-ahead. Source
+# the real file in a subshell and assert all four cases.
+VARS="$DIR/../shared-pipeline-vars"
+prio_for() { ( BUILDKITE_BRANCH="$1"; . "$VARS" >&2 2>/dev/null; echo "${PIPELINE_STEP_PRIORITY:-0}" ); }
+[ "$(prio_for main)" = 100 ] && \
+  [ "$(prio_for gh-readonly-queue/main/pr-1-abc)" = 100 ] && \
+  [ "$(prio_for feature/x)" = 0 ] && \
+  [ "$(prio_for "")" = 0 ]
+check "the branch-to-priority mapping covers main, the queue branches, feature branches and unset" $?
+
+# MUTATION: dropping the queue branch from the `case` must be caught by the mapping check.
+sed 's#gh-readonly-queue/\*|main) export PIPELINE_STEP_PRIORITY=100#main) export PIPELINE_STEP_PRIORITY=100#' "$VARS" > "$WORK/mutated-vars"
+if [ "$( ( BUILDKITE_BRANCH=gh-readonly-queue/main/pr-1-abc; . "$WORK/mutated-vars" >/dev/null 2>&1; echo "${PIPELINE_STEP_PRIORITY:-0}" ) )" = 100 ]; then
+  check "mutation: a vars file without the queue branch is caught" 1
+else
+  check "mutation: a vars file without the queue branch is caught" 0
+fi
+[ "$( ( BUILDKITE_BRANCH=gh-readonly-queue/main/pr-1-abc; . "$WORK/mutated-vars" >/dev/null 2>&1; echo "${PIPELINE_STEP_PRIORITY:-0}" ) )" = 0 ]
+check "mutation: a vars file without the queue branch is caught (for the right reason)" $?
 
 # HOOK: every containerised step depends on the host-side image build, and nothing else
 # checks it. The repo pre-command hook must exist, be executable, be gated on the hosted

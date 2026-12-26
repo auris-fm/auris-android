@@ -13,9 +13,9 @@ import org.mockito.kotlin.whenever
 
 /**
  * A local sink's tag must describe its text: the publish-date line is an English template, so
- * it must be FORMATTED in English too. Formatting
- * with the device locale on a zh phone produced Chinese month names under an "en" tag — the
- * exact text/voice separation this PR exists to remove.
+ * it must be FORMATTED in English too. Formatting with the device locale on a zh phone produced
+ * Chinese month names under an "en" tag — the text/voice mismatch the language tag exists to
+ * prevent.
  */
 class PlaybackQuerySinkTest {
 

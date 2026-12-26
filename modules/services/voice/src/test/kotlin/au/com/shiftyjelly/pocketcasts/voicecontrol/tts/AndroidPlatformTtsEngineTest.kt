@@ -604,8 +604,6 @@ class AndroidPlatformTtsEngineTest {
         // The handler records the failure before the failed child completes, so once the job has
         // joined, [uncaught] is settled -- no timing, no polling.
         runBlocking { job.join() }
-        val deadline = System.currentTimeMillis() + 5_000
-        while (uncaught.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
         val recorded = uncaught.firstOrNull()
         uncaught.clear()
         scope.cancel()

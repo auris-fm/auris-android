@@ -12,8 +12,8 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 /**
- * A local sink's tag must describe its text (spec f02bc647 review, reviewer a253186e): the
- * publish-date line is an English template, so it must be FORMATTED in English too. Formatting
+ * A local sink's tag must describe its text: the publish-date line is an English template, so
+ * it must be FORMATTED in English too. Formatting
  * with the device locale on a zh phone produced Chinese month names under an "en" tag — the
  * exact text/voice separation this PR exists to remove.
  */

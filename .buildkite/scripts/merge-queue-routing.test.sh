@@ -66,6 +66,14 @@ abort "the shared plugin block image is #{got_image.inspect}, expected #{expecte
 # 4. The labels the merge-queue ruleset requires are still the labels (the commit statuses are
 #    derived from them, so a rename silently un-gates the queue).
 steps.each { |s| abort "step without a key: #{s['label']}" unless s["key"] }
+
+# 5. Every command step carries the same priority VARIABLE (the raw upload file interpolates
+#    it at upload time). The jump-ahead is a whole-pipeline property: a hardcoded per-step
+#    priority would reorder PR steps against each other, and a dropped variable silently
+#    reverts to 0. `wait`/`block` steps carry no command and no priority — excluded.
+expected_priority = "${PIPELINE_STEP_PRIORITY:-0}"
+bad_priority = steps.select { |s| s.key?("command") && s["priority"] != expected_priority }.map { |s| s["label"] }
+abort "command steps without priority: #{bad_priority.join(', ')}" unless bad_priority.empty?
 RB
 ruby "$WORK/check.rb" "$PIPE" "$DIR/../.."
 check "the real pipeline: one queue, no per-step agent, one identical container" $?
@@ -124,6 +132,29 @@ if ruby "$WORK/check.rb" "$MUT" "$DIR/../.." >"$WORK/mut.out" 2>&1; then
 else
   grep -q "steps override the agent" "$WORK/mut.out"
   check "mutation: a step with its own agents: queue: is rejected (for the right reason)" $?
+fi
+
+# MUTATION 2. Hardcode one step's priority to 100 -- exactly the shape a per-step priority
+# regression produces -- and require check 5 to fail on it.
+MUT2="$WORK/mutated2.yml"
+python3 - "$PIPE" "$MUT2" <<'PY'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+done = False
+out = []
+for line in open(src).read().splitlines():
+    if not done and "priority: ${PIPELINE_STEP_PRIORITY:-0}" in line:
+        out.append(line.replace("${PIPELINE_STEP_PRIORITY:-0}", "100"))
+        done = True
+    else:
+        out.append(line)
+open(dst, "w").write("\n".join(out) + "\n")
+PY
+if ruby "$WORK/check.rb" "$MUT2" "$DIR/../.." >"$WORK/mut2.out" 2>&1; then
+  check "mutation: a hardcoded per-step priority is rejected" 1
+else
+  grep -q "command steps without priority" "$WORK/mut2.out"
+  check "mutation: a hardcoded per-step priority is rejected (for the right reason)" $?
 fi
 
 # HOOK: every containerised step depends on the host-side image build, and nothing else

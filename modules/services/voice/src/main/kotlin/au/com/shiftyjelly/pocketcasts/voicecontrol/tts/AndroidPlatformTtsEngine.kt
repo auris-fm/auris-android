@@ -189,8 +189,10 @@ class AndroidPlatformTtsEngine @Inject constructor(
             if (result == TextToSpeech.LANG_MISSING_DATA ||
                 result == TextToSpeech.LANG_NOT_SUPPORTED
             ) {
-                Timber.w("TTS language $language not available, falling back to default")
-                engine.language = Locale.getDefault()
+                // The spoken line's fallback contract is English, never the device UI locale:
+                // a zh line whose voice is missing on a zh-CN device must still be voiced en.
+                Timber.w("[TtsEngine] TTS language $language not available; falling back to English")
+                engine.language = localeForLanguageTag("en")
             }
         }
 

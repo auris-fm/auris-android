@@ -1246,13 +1246,12 @@ class VoiceControlModeObserverAvailabilityTest {
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
-        // THE ORDER IS FORCED, NOT RACED: the default acquisition timeout runs on the very
         // BK 975's failing wait starved here with the attempt already gone (inFlight=false,
         // attach=0) while the link was held; root cause still open. This test only needs the
-        // attempt alive until the
-        // broadcast-driven attach, which holds under the default timeout because the wait
-        // pumps grant monitor time only for queued work and never move the attempt's own
-        // clock; the attempt is released only by the test bringing the link up.
+        // attempt alive until the broadcast-driven attach, which holds under the default
+        // timeout because the wait pumps grant monitor time only for queued work and never
+        // move the attempt's own clock; the attempt is released only by the test bringing
+        // the link up.
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
         try {
             harness.awaitObserverInstalled()
@@ -1633,7 +1632,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // None of the wedge tests exercise the acquisition timeout: the attempt completes by
         // selection, and the link hold after capture-up is what tests waits. BK 971's failing
         // probe (the attempt ended while the link was held) has an open root cause; the pump
-        // hygiene here (work-driven monitor drain, stall bound) is what this PR pins.
+        // hygiene here (work-driven monitor drain, stall bound) is what these tests pin.
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
         // SETUP RUNS UNDER THE SAME CLEANUP AS THE CALLER'S BODY: if any setup step wedges, the
         // service must not outlive this helper — @After only resets Dispatchers.Main, so a leaked

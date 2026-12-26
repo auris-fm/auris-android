@@ -709,10 +709,11 @@ object SlotExtractor {
             var replacement = stripped.substring(winnerSpan)
             if (winner.size == 1 && winner.last().unit == null) {
                 // A SINGLE-SPAN unitless winner borrows the unit of the nearest abandoned
-                // amount ("skip ten or twenty seconds" keeps "seconds"); a winner with its
-                // own unit, or a multi-span compound winner, keeps exactly what was spoken —
-                // a compound's unitless tail is its own next-smaller-unit phrase ("one
-                // minute thirty"), not an amount missing a unit (matching core).
+                // amount ("skip ten seconds or twenty" keeps "seconds"); a winner with its
+                // own unit keeps what was spoken, and a multi-span compound winner never
+                // borrows — its tail is kept as spoken ("skip two minutes or one minute
+                // thirty" stays "one minute thirty", which core reads as 60; the planned
+                // core bare-tail rule will make it 90, and this follows it then).
                 val borrowed = run.take(winnerIndex).asReversed()
                     .firstOrNull { compounds[it].last().unit != null }
                     ?.let { compounds[it].last().unit }

@@ -14,7 +14,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.SenseVoiceBackend
-import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Reason
@@ -70,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import timber.log.Timber
+import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 
 @AndroidEntryPoint
 class VoiceControlService : Service() {
@@ -174,19 +174,18 @@ class VoiceControlService : Service() {
     private var teardownSession: VoiceSessionGate.Session? = null
     private var lastIntentType: String? = null
     private var lastCommandTime: Long = 0L
+
     // ONE OWNER of the session lifecycle: start/attached/committed/ended
     // are queued events on a single lane; the state machine is Starting -> Live(job) -> Ended and
     // Live requires an active job. A session's Ended is the only thing the job's completion
     // handler posts; the accounting runs serialized on Main (budget, log, recovery nudge).
     private val engineStart = EngineSessionLifecycle(
         actions = object : EngineSessionLifecycle.Actions {
-            override fun admitStart(session: EngineSessionLifecycle.Session): Job? =
-                this@VoiceControlService.admitStart(session)
+            override fun admitStart(session: EngineSessionLifecycle.Session): Job? = this@VoiceControlService.admitStart(session)
 
-            override fun beginEngine(session: EngineSessionLifecycle.Session, backend: Any): Job? =
-                this@VoiceControlService.beginEngine(session, backend as AsrBackend)
+            override fun beginEngine(session: EngineSessionLifecycle.Session, backend: Any): Job? = this@VoiceControlService.beginEngine(session, backend as AsrBackend)
 
-            override fun publishLive(session: EngineSessionLifecycle.Session): Unit {
+            override fun publishLive(session: EngineSessionLifecycle.Session) {
                 spentRestartSessionId = null
                 publishLiveCapture(session)
             }
@@ -198,7 +197,7 @@ class VoiceControlService : Service() {
                 routeAcquisition.release()
             }
 
-            override fun releaseRouting(): Unit {
+            override fun releaseRouting() {
                 // A spent restart whose attempt never reached Live (the attach failed) is the
                 // restart failing: log it exactly once, at the release the owner runs.
                 if (spentRestartSessionId != null) {
@@ -210,8 +209,7 @@ class VoiceControlService : Service() {
                 routeAcquisition.release()
             }
 
-            override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) =
-                processSessionEnded(session, ranMs)
+            override fun onDeath(session: EngineSessionLifecycle.Session, ranMs: Long) = processSessionEnded(session, ranMs)
 
             override fun applyLiveStop(reason: EngineSessionLifecycle.StopReason) {
                 // The owner's table decided Live; this is the whole effect, in table order.
@@ -222,6 +220,7 @@ class VoiceControlService : Service() {
                 when (reason.kind) {
                     EngineSessionLifecycle.StopReason.Kind.Eligibility ->
                         recordStoppedTraces(Reason.EligibilityOff, Source.ServiceObserver)
+
                     EngineSessionLifecycle.StopReason.Kind.Intentional,
                     EngineSessionLifecycle.StopReason.Kind.Shutdown,
                     -> recordStoppedTraces(Reason.ServiceStopped, Source.ServiceStop)
@@ -345,6 +344,7 @@ class VoiceControlService : Service() {
     // normal side effects of setting SCO up, and a device-set change is already covered by
     // recording the START availability — only a blocker clearing mid-attempt needs this flag.
     @Volatile private var gateBlockedDuringAttempt = false
+
     /** The last observed eligible input set (sorted device IDs) the settle rule compares. */
     private var lastConnectedInputIdentity: String? = null
 
@@ -481,20 +481,13 @@ class VoiceControlService : Service() {
         // Carry the cloud turn's request ID into the renderer for diagnostic join.
         val cloudIntent = intent as? au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute
         val renderRequestId = cloudIntent?.logicalRequestId
-        // THE UTTERANCE'S LANGUAGE drives TTS (spec 54287f13): the reply — including a localized
-        // refusal — is spoken in the language the user spoke, not the device locale. Falls back
-        // to English when the ASR detected nothing this build understands.
-        // The language the feedback was ACTUALLY RESOLVED in (coherent text+voice, spec ruling
-        // 7c7575f6): the sink reports the resolved language for cloud turns; anything unspoken or
-        // local defaults to English, never the raw detected language nor the device locale.
-        val renderLanguage = turnOutcome.feedbackLanguage ?: "en"
         // ACKNOWLEDGED HANDOFF: the renderer accepts ownership of the hold by
         // returning true. If it cannot (disposed, non-spoken, or a throw before acceptance), the
         // service releases the transferred hold here at the actual failure boundary — never leaving
         // it in the map. Cancellation is re-thrown after release so structured concurrency still
         // unwinds; other failures are logged and the hold is released as cancelled.
         try {
-            if (!audioFeedbackRenderer.render(response, language = renderLanguage, requestId = renderRequestId)) {
+            if (!audioFeedbackRenderer.render(response, requestId = renderRequestId)) {
                 gracePeriodSignal.releaseUnhandedOffHold(renderRequestId, cancelled = true)
             }
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
@@ -1157,10 +1150,10 @@ class VoiceControlService : Service() {
                 // nothing can be said) the unpositioned window is the honest fallback: samples
                 // for offset matching, no claimed time.
                 onsetReferenceProvider =
-                    au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
-                        playbackBufferRecorder.renderedReference()
-                            ?: playbackBufferRecorder.window()
-                    },
+                au.com.shiftyjelly.pocketcasts.voicecontrol.engine.OnsetReferenceProvider {
+                    playbackBufferRecorder.renderedReference()
+                        ?: playbackBufferRecorder.window()
+                },
                 micExposureProvider = { audioRouteMonitor.route.value.toMicExposure() },
                 // THE SHARING ROUTE IDENTIFICATION (the Voice Sharing spec), resolved per start from the
                 // live capture input; frozen onto the capture context at segment start.
@@ -1699,7 +1692,7 @@ class VoiceControlService : Service() {
         // CAPTURE THE ROOT NOW, before the cancel below. A child that outlives this call (a job
         // created just before cancellation, or a child of a child) must not be able to make the
         // completion job observe a DIFFERENT root than the one this teardown is cancelling
-        //.
+        // .
         val rootJob = serviceScope.coroutineContext[Job]
 
         // Cancel, stop, join, then release (reviewers 0bba7db5 + dbde4427).
@@ -1754,7 +1747,7 @@ class VoiceControlService : Service() {
                 }
                 // The engine's processing jobs are NOT children of the service scope, so they need
                 // their own join. SNAPSHOT THEM ONLY NOW, AFTER the service children have finished
-                //: the engine's stop() is called from several service children,
+                // : the engine's stop() is called from several service children,
                 // and a child that ran during this teardown may have cancelled a job that did not
                 // exist when the teardown started. Sampling before the join made that job
                 // invisible and let the backend be released under it.
@@ -1909,7 +1902,7 @@ class VoiceControlService : Service() {
                         abnormalFinish = { job -> abnormalEngineFinish(job) },
                         heldJobs = { voiceAsrEngine.get().ownedJobs.toList() },
                         // A hold that is NOT about quiescence cannot be cured by an empty list
-                        //: a failed stop or abnormal finish stays unproven.
+                        // : a failed stop or abnormal finish stays unproven.
                         // ONLY A QUIESCENCE HOLD MAY BE CLEARED BY OBSERVING QUIESCENCE (reviewer
                         // 97ab6e9a). `Residual` with no error is a work-outstanding hold that a
                         // recheck can legitimately resolve. `AmbiguousRelease` is NOT: the release

@@ -20,27 +20,37 @@ class SpokenLineTest {
 
     @Test
     fun `the utterance language gets its line`() {
-        assertEquals("외국어 라인", SpokenLine.forKey("some.line", resolver, "ko"))
+        val resolved = SpokenLine.forKey("some.line", resolver, "ko")
+        assertEquals("외국어 라인", resolved.text)
+        assertEquals("ko", resolved.languageTag)
     }
 
     @Test
     fun `an unsupported language falls back to the default line rather than silence`() {
-        assertEquals("A spoken line", SpokenLine.forKey("some.line", resolver, "fr"))
+        val resolved = SpokenLine.forKey("some.line", resolver, "fr")
+        assertEquals("A spoken line", resolved.text)
+        assertEquals("en", resolved.languageTag)
     }
 
     @Test
     fun `a null language gets the default line`() {
-        assertEquals("A spoken line", SpokenLine.forKey("some.line", resolver, null))
+        val resolved = SpokenLine.forKey("some.line", resolver, null)
+        assertEquals("A spoken line", resolved.text)
+        assertEquals("en", resolved.languageTag)
     }
 
     @Test
     fun `a language tag with region uses its language part`() {
-        assertEquals("中文台词", SpokenLine.forKey("some.line", resolver, "zh-CN"))
+        val resolved = SpokenLine.forKey("some.line", resolver, "zh-CN")
+        assertEquals("中文台词", resolved.text)
+        assertEquals("zh", resolved.languageTag)
     }
 
     @Test
     fun `a key with no template is empty`() {
-        assertEquals("", SpokenLine.forKey("not.a.key", resolver, "ko"))
+        val resolved = SpokenLine.forKey("not.a.key", resolver, "ko")
+        assertEquals("", resolved.text)
+        assertEquals("en", resolved.languageTag)
     }
 }
 

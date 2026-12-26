@@ -42,7 +42,7 @@ class AndroidPlatformTtsEngineTest {
     /**
      * Exceptions that escaped a test's own [CoroutineScope] (via its [CoroutineExceptionHandler]).
      * A failure inside a bare `launch` used to surface as an uncaught exception in whichever test
-     * ran NEXT in the same JVM (BK 980's `UncaughtExceptionsBeforeTest`); with the handler +
+     * ran NEXT in the same JVM (`UncaughtExceptionsBeforeTest`); with the handler +
      * [after], the failure is attributed to the test that caused it.
      */
     private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
@@ -589,7 +589,7 @@ class AndroidPlatformTtsEngineTest {
 
     @Test
     fun `a failing launch in the test scope is reported to this test, not the next`() {
-        // BK 980 mechanism, pinned: a speak() launched in the test's own scope whose playback ends
+        // Mechanism, pinned: a speak() launched in the test's own scope whose playback ends
         // in TtsPlaybackIncompleteException used to escape as an uncaught exception that blames the
         // NEXT test in the fork (UncaughtExceptionsBeforeTest). Through testScope() the failure is
         // recorded and rethrown by @After on THIS test: the assertion is that the handler saw it.

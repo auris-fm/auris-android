@@ -59,7 +59,7 @@
 # 2 workers ≈ worst case 7 GB) is KEPT: it was sized for an 8 GB cap, and la-ci is 8 GB
 # running one job at a time.
 agents:
-  queue: linux-la
+  queue: linux-la-canary
 
 steps:
   - label: "voice:testDebugUnitTest"

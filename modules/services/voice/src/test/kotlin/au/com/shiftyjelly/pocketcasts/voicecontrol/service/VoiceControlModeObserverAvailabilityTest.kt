@@ -1544,9 +1544,16 @@ class VoiceControlModeObserverAvailabilityTest {
         modelsReady: ModelsReadyCondition,
         otherAppRule: FakeRule,
         foregroundRule: FakeRule,
+        acquisitionTimeoutMs: Long = 600_000L,
     ): Harness {
         setAirPodsConnected()
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // Same exposure as the mid-acquisition capture test: its waits pump monitor-scheduler
+        // time, and the default 6 s acquisition timeout is within reach of that pile-up on a
+        // slow host — the attempt can expire before the observer's attach, starving the wait
+        // on a probe nothing moves (BK 971's failing probe). None of the wedge tests here
+        // exercise the acquisition timeout, so the attempt is held out of the pump's reach;
+        // it completes by selection, and the link hold after capture-up is what tests waits.
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = acquisitionTimeoutMs)
         // SETUP RUNS UNDER THE SAME CLEANUP AS THE CALLER'S BODY: if any setup step wedges, the
         // service must not outlive this helper — @After only resets Dispatchers.Main, so a leaked
         // service from a failed setup would pollute the next test class.
@@ -1757,13 +1764,18 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
+        // THIS test does exercise the acquisition timeout: the fallback reports only once the
+        // restart's attempt times out on a surface that never delivers selection, so it pins
+        // the SHORT timeout explicitly — the heldWedge default keeps the attempt out of the
+        // wait pumps' piled monitor-scheduler time, and would starve exactly this expiry.
+        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context), acquisitionTimeoutMs = 6_000L)
         try {
             val opensBefore = harness.hardware.openCount
             val attachBefore = harness.hardware.attachCount
             // The platform never delivers selection: the surface has no microphone. The bound
             // expires and the fallback attempts the start, which must refuse without opening a
-            // stream and must SAY so.
+            // stream and must SAY so. The attempt's 6 s timeout (pinned above) is what makes
+            // the attempt FAIL rather than poll forever on the mic-less surface.
             testScheduler.advanceTimeBy(2_000.milliseconds)
             // Twice the bound, real and virtual time: if the attempt is going to report, it
             // reports within this window.

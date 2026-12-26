@@ -1198,7 +1198,15 @@ class AndroidPlatformTtsEngineTest {
         }
         val scope = testScope()
         val startedAt = System.nanoTime()
-        val old = scope.launch { wired.speak("old", "en") }
+        // Playback ends in TtsPlaybackIncompleteException once the release resumes the write;
+        // cancellation is not a suspension point here, so the launch itself catches, like its
+        // siblings, instead of letting the handler record a failure after the assertions pass.
+        val old = scope.launch {
+            try {
+                wired.speak("old", "en")
+            } catch (_: TtsPlaybackIncompleteException) {
+            }
+        }
         // speak() hops to the main looper before reaching synthesis; pump while waiting for the park.
         assertTrue(
             "old must be parked mid-synthesis",
@@ -1211,7 +1219,12 @@ class AndroidPlatformTtsEngineTest {
 
         // Successor starts while the old is still parked: it claims the generation, synthesizes,
         // and reaches playback.
-        val successor = scope.launch { wired.speak("successor", "en") }
+        val successor = scope.launch {
+            try {
+                wired.speak("successor", "en")
+            } catch (_: TtsPlaybackIncompleteException) {
+            }
+        }
         assertTrue(
             "successor synthesis must queue",
             (0 until 100).any {
@@ -1436,7 +1449,7 @@ class AndroidPlatformTtsEngineTest {
             count
         }
 
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val scope = testScope()
         try {
             val oldJob = scope.launch { runCatching { wired.speak("old reply", "en") } }
             val oldQueued = (0 until 50).any {

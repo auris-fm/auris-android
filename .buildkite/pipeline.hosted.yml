@@ -147,8 +147,9 @@ steps:
     key: lint
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
-    # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 60.
-    timeout_in_minutes: 60
+    # BK 475's warm lint was 5m; cold it re-analyses the whole dependency graph, so 90
+    # (cold lint under load runs 50-70 minutes; two runs were killed at the 60-minute cap).
+    timeout_in_minutes: 90
     command: ".buildkite/commands/hosted-gradle.sh :app:lintDebug --info"
     plugins: *la_ci_docker
     artifact_paths:

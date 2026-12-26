@@ -14,7 +14,7 @@ class VoiceResponseTest {
 
     @Test
     fun `Spoken response carries text`() {
-        val response = VoiceResponse.Spoken("1.5x speed")
+        val response = VoiceResponse.Spoken("1.5x speed", "en")
         assertEquals("1.5x speed", response.text)
     }
 
@@ -25,7 +25,7 @@ class VoiceResponseTest {
 
     @Test
     fun `Combined response carries earcon and spoken text`() {
-        val response = VoiceResponse.Combined(EarconId.SUCCESS, "1.5x speed")
+        val response = VoiceResponse.Combined(EarconId.SUCCESS, "1.5x speed", "en")
         assertEquals(EarconId.SUCCESS, response.earcon)
         assertEquals("1.5x speed", response.spokenText)
     }

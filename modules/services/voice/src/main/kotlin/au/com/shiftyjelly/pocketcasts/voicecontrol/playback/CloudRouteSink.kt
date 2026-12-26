@@ -645,12 +645,12 @@ class CloudRouteSink internal constructor(
             )
         }
         if (resolveBaseUrl().isBlank()) {
-            val soon = localizedTemplate(KEY_CLOUD_COMING_SOON)
+            val soon = templateResolver.resolveLocalized(KEY_CLOUD_COMING_SOON, null)
             return CloudTurnResult(
-                feedback = if (soon.isBlank()) {
+                feedback = if (soon.text.isBlank()) {
                     VoiceResponse.Earcon(EarconId.ERROR)
                 } else {
-                    VoiceResponse.Spoken(soon)
+                    VoiceResponse.Spoken(soon.text, soon.languageTag)
                 },
                 action = CloudRouteActionOutcome.None,
                 succeeded = false,
@@ -754,9 +754,6 @@ class CloudRouteSink internal constructor(
             }
         }
 
-        // The language the spoken feedback is actually resolved in; set at the error/incomplete
-        // arms and reported on the result so TTS always matches the text.
-        var spokenLanguage: String? = null
         // A server Error terminal (or an empty/unanswerable turn) is a REFUSAL: the turn did
         // nothing for the user, so it must not earn recognition downstream.
         var refusedTerminal = false
@@ -1243,8 +1240,7 @@ class CloudRouteSink internal constructor(
                                 // speak base-language prose on a device set to another language.
                                 val resolved = resolveLocalizedLine(KEY_CLOUD_INCOMPLETE_TURN, turn.sourceLanguage)
                                 refusedTerminal = true
-                                spokenLanguage = resolved.languageTag
-                                if (resolved.text.isBlank()) VoiceResponse.Earcon(EarconId.ERROR) else VoiceResponse.Spoken(resolved.text)
+                                if (resolved.text.isBlank()) VoiceResponse.Earcon(EarconId.ERROR) else VoiceResponse.Spoken(resolved.text, resolved.languageTag)
                             }
                         }
                         // Transport boundary: feedback/render decision made for this turn.
@@ -1312,7 +1308,6 @@ class CloudRouteSink internal constructor(
                         val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
                             .takeIf { it.text.isNotBlank() }
                             ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
-                        spokenLanguage = resolvedError.languageTag
                         val spoken = resolvedError.text
                         // Rendered already means the user was told; adding a sound would say it again.
                         // A claim recorded EARLIER for THIS request (the refusal's discard, the
@@ -1322,7 +1317,7 @@ class CloudRouteSink internal constructor(
                         outcome = when {
                             failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
                             spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
-                            else -> VoiceResponse.Spoken(spoken)
+                            else -> VoiceResponse.Spoken(spoken, resolvedError.languageTag)
                         }
                         // Transport boundary: feedback/render decision made for error turn.
                         val errorFeedbackKind = when (outcome) {
@@ -1464,10 +1459,6 @@ class CloudRouteSink internal constructor(
         activeTimingRequestId.compareAndSet(myTimingRequestId, null)
         return CloudTurnResult(
             feedback = finalFeedback,
-            // THE LANGUAGE THE LINE WAS ACTUALLY RESOLVED IN: an utterance-language line carries
-            // that language; any fallback (unknown/unsupported/missing resources) carries "en" so
-            // English text is never paired with another language's voice.
-            feedbackLanguage = spokenLanguage,
             // THE TURN'S OWN ACCUMULATED OUTCOME, not a fresh None. Hardcoding None here DISCARDED
             // everything `noteOutcome` accumulated: the request-owned result reported "no action" for a
             // turn whose action was confirmed, and -- worse -- reported the same for one whose outcome
@@ -1878,9 +1869,6 @@ class CloudRouteSink internal constructor(
             },
         )
     }
-
-    /** A client-owned line for [key], or empty when this locale must not be spoken to: [SpokenLine]. */
-    private fun localizedTemplate(key: String, language: String? = null): String = SpokenLine.forKey(key, templateResolver, language)
 
     /**
      * A line AND the language it was resolved in, so fallbacks stay COHERENT: unknown/unsupported

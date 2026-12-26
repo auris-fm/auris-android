@@ -15,7 +15,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.SenseVoiceBackend
-import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Reason
@@ -70,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import timber.log.Timber
+import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 
 @AndroidEntryPoint
 class VoiceControlService : Service() {
@@ -486,20 +486,13 @@ class VoiceControlService : Service() {
         // Carry the cloud turn's request ID into the renderer for diagnostic join.
         val cloudIntent = intent as? au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute
         val renderRequestId = cloudIntent?.logicalRequestId
-        // THE UTTERANCE'S LANGUAGE drives TTS (spec 54287f13): the reply — including a localized
-        // refusal — is spoken in the language the user spoke, not the device locale. Falls back
-        // to English when the ASR detected nothing this build understands.
-        // The language the feedback was ACTUALLY RESOLVED in (coherent text+voice, spec ruling
-        // 7c7575f6): the sink reports the resolved language for cloud turns; anything unspoken or
-        // local defaults to English, never the raw detected language nor the device locale.
-        val renderLanguage = turnOutcome.feedbackLanguage ?: "en"
         // ACKNOWLEDGED HANDOFF: the renderer accepts ownership of the hold by
         // returning true. If it cannot (disposed, non-spoken, or a throw before acceptance), the
         // service releases the transferred hold here at the actual failure boundary — never leaving
         // it in the map. Cancellation is re-thrown after release so structured concurrency still
         // unwinds; other failures are logged and the hold is released as cancelled.
         try {
-            if (!audioFeedbackRenderer.render(response, language = renderLanguage, requestId = renderRequestId)) {
+            if (!audioFeedbackRenderer.render(response, requestId = renderRequestId)) {
                 gracePeriodSignal.releaseUnhandedOffHold(renderRequestId, cancelled = true)
             }
         } catch (cancellation: kotlinx.coroutines.CancellationException) {

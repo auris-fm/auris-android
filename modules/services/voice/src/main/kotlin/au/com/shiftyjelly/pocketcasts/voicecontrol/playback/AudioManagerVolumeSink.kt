@@ -40,6 +40,6 @@ class AudioManagerVolumeSink @Inject constructor(
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val percent = if (max > 0) current * 100 / max else 0
-        return VoiceResponse.Spoken("Volume $percent percent")
+        return VoiceResponse.Spoken("Volume $percent percent", "en")
     }
 }

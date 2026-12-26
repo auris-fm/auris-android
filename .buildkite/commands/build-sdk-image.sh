@@ -4,7 +4,7 @@
 # has not built it fails every step at `docker run` (859: pull access denied, all jobs exit
 # 125 in ~11 s).
 set -euo pipefail
-# Runs on the HOST as the agent user, from the repo hook .buildkite/hooks/pre-command (a
+# Runs on the HOST as the agent user, from that host's agent-level pre-command hook (a
 # container cannot build the image it runs in, and a host must build its own copy of an
 # image that is never pushed). The hook gates this on the hosted pipeline's slug; this
 # script is agnostic to who calls it.

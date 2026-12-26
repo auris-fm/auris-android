@@ -470,7 +470,7 @@ class VoicePlaybackIntentExecutorTest {
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
         sinks.fakeCloudRoute.firstDispatchResult = CloudTurnResult(
-            feedback = VoiceResponse.Spoken("You have reached your Auris free daily limit."),
+            feedback = VoiceResponse.Spoken("You have reached your Auris free daily limit.", "en"),
             action = CloudRouteActionOutcome.None,
             succeeded = false,
         )
@@ -500,7 +500,7 @@ class VoicePlaybackIntentExecutorTest {
         signal.onWakeWordDetected()
         val window = signal.capturedGeneration()
         sinks.fakeCloudRoute.firstDispatchResult = CloudTurnResult(
-            feedback = VoiceResponse.Spoken("Here is your answer."),
+            feedback = VoiceResponse.Spoken("Here is your answer.", "en"),
             action = CloudRouteActionOutcome.None,
             succeeded = true,
         )
@@ -1359,7 +1359,7 @@ class VoicePlaybackIntentExecutorTest {
 
         val response = executor.execute(VoiceIntent.PlaybackQuery.WhatsPlaying)
 
-        assertEquals(VoiceResponse.Spoken("whats playing"), response)
+        assertEquals(VoiceResponse.Spoken("whats playing", "en"), response)
     }
 
     @Test
@@ -1380,7 +1380,7 @@ class VoicePlaybackIntentExecutorTest {
 
         val response = executor.execute(VoiceIntent.StatsQuery.ListeningStreak)
 
-        assertEquals(VoiceResponse.Spoken("streak"), response)
+        assertEquals(VoiceResponse.Spoken("streak", "en"), response)
     }
 
     // The presentation/outcome separation: identical presentation must
@@ -1691,7 +1691,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "setVolumeBoost:$enabled"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryEffects(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryEffects(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeVolumeSink : VoiceVolumeSink {
@@ -1704,7 +1704,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "adjustVolume:$delta"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeSleepSink : VoiceSleepSink {
@@ -1729,7 +1729,7 @@ class VoicePlaybackIntentExecutorTest {
             calls += "cancel"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun query(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeChapterSink : VoiceChapterSink {
@@ -1750,10 +1750,10 @@ class VoicePlaybackIntentExecutorTest {
             calls += "openLink:$index"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCurrent(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryNext(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCurrent(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryNext(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeBookmarkSink : VoiceBookmarkSink {
@@ -1778,9 +1778,9 @@ class VoicePlaybackIntentExecutorTest {
             calls += "deleteAll"
             return VoiceResponse.Earcon(EarconId.SUCCESS)
         }
-        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
-        override fun queryNearby(): VoiceResponse.Spoken = VoiceResponse.Spoken("query")
+        override fun queryList(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
+        override fun queryNearby(): VoiceResponse.Spoken = VoiceResponse.Spoken("query", "en")
     }
 
     private class FakeCloudRouteSink : VoiceCloudRouteSink {
@@ -2029,44 +2029,44 @@ class VoicePlaybackIntentExecutorTest {
         }
         override fun queryContents(): VoiceResponse.Spoken {
             calls += "queryContents"
-            return VoiceResponse.Spoken("queue query")
+            return VoiceResponse.Spoken("queue query", "en")
         }
         override fun queryNext(): VoiceResponse.Spoken {
             calls += "queryNext"
-            return VoiceResponse.Spoken("queue next")
+            return VoiceResponse.Spoken("queue next", "en")
         }
         override fun queryLength(): VoiceResponse.Spoken {
             calls += "queryLength"
-            return VoiceResponse.Spoken("queue length")
+            return VoiceResponse.Spoken("queue length", "en")
         }
         override suspend fun queryIsQueued(episode: String): VoiceResponse.Spoken {
             calls += "queryIsQueued:$episode"
-            return VoiceResponse.Spoken("queue check")
+            return VoiceResponse.Spoken("queue check", "en")
         }
     }
 
     private class FakePlaybackQuerySink : VoicePlaybackQuerySink {
-        override fun whatsPlaying(): VoiceResponse.Spoken = VoiceResponse.Spoken("whats playing")
-        override fun position(): VoiceResponse.Spoken = VoiceResponse.Spoken("position")
-        override fun timeRemaining(): VoiceResponse.Spoken = VoiceResponse.Spoken("time remaining")
-        override fun currentPodcast(): VoiceResponse.Spoken = VoiceResponse.Spoken("podcast")
-        override fun episodeDuration(): VoiceResponse.Spoken = VoiceResponse.Spoken("duration")
-        override fun publishDate(): VoiceResponse.Spoken = VoiceResponse.Spoken("date")
-        override fun episodeDescription(): VoiceResponse.Spoken = VoiceResponse.Spoken("description")
-        override fun downloadStatus(): VoiceResponse.Spoken = VoiceResponse.Spoken("status")
-        override fun episodeTitle(): VoiceResponse.Spoken = VoiceResponse.Spoken("title")
+        override fun whatsPlaying(): VoiceResponse.Spoken = VoiceResponse.Spoken("whats playing", "en")
+        override fun position(): VoiceResponse.Spoken = VoiceResponse.Spoken("position", "en")
+        override fun timeRemaining(): VoiceResponse.Spoken = VoiceResponse.Spoken("time remaining", "en")
+        override fun currentPodcast(): VoiceResponse.Spoken = VoiceResponse.Spoken("podcast", "en")
+        override fun episodeDuration(): VoiceResponse.Spoken = VoiceResponse.Spoken("duration", "en")
+        override fun publishDate(): VoiceResponse.Spoken = VoiceResponse.Spoken("date", "en")
+        override fun episodeDescription(): VoiceResponse.Spoken = VoiceResponse.Spoken("description", "en")
+        override fun downloadStatus(): VoiceResponse.Spoken = VoiceResponse.Spoken("status", "en")
+        override fun episodeTitle(): VoiceResponse.Spoken = VoiceResponse.Spoken("title", "en")
     }
 
     private class FakeStatsQuerySink : VoiceStatsQuerySink {
-        override fun listeningTime(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("time")
-        override fun topPodcasts(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("top")
-        override fun episodesFinished(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("finished")
-        override fun listeningStreak(): VoiceResponse.Spoken = VoiceResponse.Spoken("streak")
-        override fun subscriptionCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("subs")
-        override fun unplayedTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("unplayed")
-        override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("downloads")
-        override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("new")
-        override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("last")
+        override fun listeningTime(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("time", "en")
+        override fun topPodcasts(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("top", "en")
+        override fun episodesFinished(period: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("finished", "en")
+        override fun listeningStreak(): VoiceResponse.Spoken = VoiceResponse.Spoken("streak", "en")
+        override fun subscriptionCount(): VoiceResponse.Spoken = VoiceResponse.Spoken("subs", "en")
+        override fun unplayedTotal(): VoiceResponse.Spoken = VoiceResponse.Spoken("unplayed", "en")
+        override fun downloadStats(): VoiceResponse.Spoken = VoiceResponse.Spoken("downloads", "en")
+        override fun newEpisodes(timeframe: String?): VoiceResponse.Spoken = VoiceResponse.Spoken("new", "en")
+        override fun timeSinceLastListen(): VoiceResponse.Spoken = VoiceResponse.Spoken("last", "en")
     }
 
     @Test

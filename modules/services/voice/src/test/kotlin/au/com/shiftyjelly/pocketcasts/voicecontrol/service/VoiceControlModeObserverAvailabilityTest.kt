@@ -1192,7 +1192,13 @@ class VoiceControlModeObserverAvailabilityTest {
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // THE ORDER IS FORCED, NOT RACED: the default acquisition timeout runs on the very
+        // simulated time the wait pumps, so a slow host can expire the attempt before the
+        // observer's attach — the attempt vanishes (inFlight=false, attach=0) and the wait
+        // starves on a probe nothing moves any more. This test needs the attempt HELD until
+        // the broadcast-driven attach, so its timeout is kept out of the pump's reach; the
+        // attempt is released only by the test bringing the link up.
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 600_000L)
         try {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.

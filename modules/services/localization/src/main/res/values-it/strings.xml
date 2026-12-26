@@ -2657,4 +2657,40 @@ Language: it
         <item quantity="one">%1$d anno</item>
         <item quantity="other">%1$d anni</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Puoi continuare; la voce finisce di prepararsi in background.</string>
+    <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
+    <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
+    <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>
+    <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
+
+    <string name="onboarding_guided_try_title">Prova la voce</string>
+    <string name="onboarding_voice_channel">Voce</string>
+    <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
+    <string name="onboarding_setup_step_of">Passo %1$d di %2$d</string>
+    <string name="onboarding_setup_slogan">Ascolta mentre la vita accade</string>
+    <string name="onboarding_setup_headset_title">Collega auricolari o una cuffia</string>
+    <string name="onboarding_setup_headset_body">Collega auricolari, una cuffia o un altro microfono esterno.</string>
+    <string name="onboarding_setup_headset_connected">Microfono esterno collegato</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Collegato</string>
+    <string name="onboarding_setup_headset_waiting">In attesa di un microfono esterno…</string>
+    <string name="onboarding_setup_listen_without_voice">Ascolta senza voce</string>
+    <string name="onboarding_setup_continue">Continua</string>
+    <string name="onboarding_setup_microphone_title">Consenti ad Auris di usare il microfono</string>
+    <string name="onboarding_setup_microphone_external">Serve un microfono esterno. Auris usa il microfono collegato. Non ascolta mai dal microfono integrato del telefono.</string>
+    <string name="onboarding_setup_microphone_on_device">Il telefono trasforma il parlato in testo. L\'audio viene elaborato sul dispositivo.</string>
+    <string name="onboarding_setup_microphone_router">Quando fai una domanda, un router locale verifica se il telefono può rispondere. Se serve il cloud, Auris invia il testo e ciò che è in riproduzione.</string>
+    <string name="onboarding_setup_allow_microphone">Consenti accesso al microfono</string>
+    <string name="onboarding_setup_wake_title">Dì «Auris»</string>
+    <string name="onboarding_setup_wake_body">Solo il nome. Guarda l\'onda quando Auris ti sente.</string>
+    <string name="onboarding_setup_listening">In ascolto…</string>
+    <string name="onboarding_setup_heard_you">Ti ho sentito.</string>
+    <string name="onboarding_setup_heard_confirmation">Microfono e parola di attivazione funzionano.</string>
+    <string name="onboarding_setup_wake_hint">Ancora niente? Avvicina il microfono e riprova.</string>
+    <string name="onboarding_setup_say_pause">Dì «Auris, pausa»</string>
+    <string name="onboarding_setup_say_play">Dì «Auris, riproduci»</string>
+    <string name="onboarding_setup_say_skip">Dì «Auris, avanza di 30 secondi»</string>
 </resources>

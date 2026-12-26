@@ -2616,4 +2616,40 @@ Language: zh_CN
     <plurals name="year_with_count">
         <item quantity="other">%1$d 年</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">正在准备语音</string>
+    <string name="onboarding_voice_getting_ready_progress">正在准备语音 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">可以继续，语音会在后台完成准备。</string>
+    <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空间</string>
+    <string name="onboarding_voice_download_failed">语音模型下载失败</string>
+    <string name="onboarding_sign_in_to_ask">登录即可提问</string>
+    <string name="onboarding_language_offer_line">语音不支持你手机的语言。用以下语言之一使用语音吗？</string>
+
+    <string name="onboarding_guided_try_title">试试语音</string>
+    <string name="onboarding_voice_channel">语音</string>
+    <string name="onboarding_guided_try_instruction">戴上耳机，说：“Auris，暂停。”</string>
+    <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_setup_slogan">边生活，边聆听</string>
+    <string name="onboarding_setup_headset_title">连接耳机或耳麦</string>
+    <string name="onboarding_setup_headset_body">连接耳机、耳麦或其他外接麦克风。</string>
+    <string name="onboarding_setup_headset_connected">外接麦克风已连接</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 已连接</string>
+    <string name="onboarding_setup_headset_waiting">正在等待外接麦克风…</string>
+    <string name="onboarding_setup_listen_without_voice">不使用语音收听</string>
+    <string name="onboarding_setup_continue">继续</string>
+    <string name="onboarding_setup_microphone_title">允许 Auris 使用麦克风</string>
+    <string name="onboarding_setup_microphone_external">需要外接麦克风。Auris 使用您连接的麦克风，绝不会通过手机内置麦克风收听。</string>
+    <string name="onboarding_setup_microphone_on_device">手机将语音转换为文本。音频在设备上处理。</string>
+    <string name="onboarding_setup_microphone_router">当您提问时，本地路由器会检查手机能否回答。如果需要云端，Auris 会发送文本和正在播放的内容。</string>
+    <string name="onboarding_setup_allow_microphone">允许访问麦克风</string>
+    <string name="onboarding_setup_wake_title">说“Auris”</string>
+    <string name="onboarding_setup_wake_body">只需说出名字。Auris 听到时会显示声波。</string>
+    <string name="onboarding_setup_listening">正在聆听…</string>
+    <string name="onboarding_setup_heard_you">我听到了。</string>
+    <string name="onboarding_setup_heard_confirmation">麦克风和唤醒词都能用了。</string>
+    <string name="onboarding_setup_wake_hint">还没反应？把麦克风靠近一些再试一次。</string>
+    <string name="onboarding_setup_say_pause">说“Auris，暂停”</string>
+    <string name="onboarding_setup_say_play">说“Auris，播放”</string>
+    <string name="onboarding_setup_say_skip">说“Auris，快进 30 秒”</string>
 </resources>

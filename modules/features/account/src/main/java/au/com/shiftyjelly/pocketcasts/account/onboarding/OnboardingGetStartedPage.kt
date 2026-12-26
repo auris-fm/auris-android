@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,12 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.shiftyjelly.pocketcasts.account.R
@@ -123,6 +126,8 @@ internal fun OnboardingLoginOrSignUpPage(
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
     modifier: Modifier = Modifier,
+    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    onNotNow: (() -> Unit)? = null,
     viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel(),
 ) {
     val pocketCastsTheme = MaterialTheme.theme
@@ -162,6 +167,7 @@ internal fun OnboardingLoginOrSignUpPage(
         },
         onContinueWithGoogleComplete = onContinueWithGoogleComplete,
         onNavigationClick = onNavigationClick,
+        onNotNow = onNotNow,
         modifier = modifier,
     )
 }
@@ -175,6 +181,8 @@ private fun Content(
     onSignUpClick: () -> Unit,
     onLoginClick: () -> Unit,
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
+    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    onNotNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -200,11 +208,23 @@ private fun Content(
                     )
                 }
 
-                HorizontalLogo(
-                    modifier = Modifier
-                        .align(Alignment.CenterVertically)
-                        .height(28.dp),
-                )
+                if (flow is OnboardingFlow.InitialOnboarding) {
+                    // The intro flow shows the Auris wordmark text; the repo has no
+                    // Auris logo asset yet (the shared HorizontalLogo is the Pocket
+                    // Casts mark). Swap in the asset when design supplies it.
+                    Text(
+                        text = "Auris",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.W700,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                } else {
+                    HorizontalLogo(
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .height(28.dp),
+                    )
+                }
 
                 Spacer(Modifier.weight(1f))
             }
@@ -225,23 +245,34 @@ private fun Content(
 
             Spacer(Modifier.weight(1f))
 
-            TextH10(
-                text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
+            if (flow is OnboardingFlow.InitialOnboarding) {
+                // Intro flow step 6: titled "Sign in to ask".
+                TextH10(
+                    text = stringResource(LR.string.onboarding_sign_in_to_ask),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                TextH10(
+                    text = stringResource(LR.string.onboarding_discover_your_next_favorite_podcast),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
 
-            TextH40(
-                text = stringResource(LR.string.onboarding_create_an_account_to),
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
+                TextH40(
+                    text = stringResource(LR.string.onboarding_create_an_account_to),
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            }
 
             Spacer(Modifier.weight(1f))
 
@@ -257,6 +288,14 @@ private fun Content(
 
             SignUpButton(onClick = onSignUpClick)
             LogInButton(onClick = onLoginClick)
+            if (onNotNow != null) {
+                Spacer(Modifier.height(8.dp))
+                RowTextButton(
+                    text = stringResource(LR.string.not_now),
+                    onClick = onNotNow,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
         }
     }

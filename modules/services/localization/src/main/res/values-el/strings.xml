@@ -2630,4 +2630,40 @@ Language: el_GR
         <item quantity="one">%1$d έτος</item>
         <item quantity="other">%1$d έτη</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Προετοιμασία φωνής</string>
+    <string name="onboarding_voice_getting_ready_progress">Προετοιμασία φωνής · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Μπορείς να συνεχίσεις· η φωνή ολοκληρώνει την προετοιμασία στο παρασκήνιο.</string>
+    <string name="onboarding_voice_needs_free_space">Χρειάζονται %1$s ελεύθερου χώρου</string>
+    <string name="onboarding_voice_download_failed">Η λήψη του φωνητικού μοντέλου απέτυχε</string>
+    <string name="onboarding_sign_in_to_ask">Συνδεθείτε για να ρωτήσετε</string>
+    <string name="onboarding_language_offer_line">Η φωνή δεν είναι διαθέσιμη στη γλώσσα του τηλεφώνου σου. Να χρησιμοποιηθεί φωνή σε μία από αυτές τις γλώσσες;</string>
+
+    <string name="onboarding_guided_try_title">Δοκίμασε τη φωνή σου</string>
+    <string name="onboarding_voice_channel">Φωνή</string>
+    <string name="onboarding_guided_try_instruction">Βάλε τα ακουστικά σου και πες: “Auris, παύση.”</string>
+    <string name="onboarding_setup_step_of">Βήμα %1$d από %2$d</string>
+    <string name="onboarding_setup_slogan">Άκου ενώ η ζωή κυλάει</string>
+    <string name="onboarding_setup_headset_title">Συνδέστε ακουστικά ή headset</string>
+    <string name="onboarding_setup_headset_body">Συνδέστε ακουστικά, headset ή άλλο εξωτερικό μικρόφωνο.</string>
+    <string name="onboarding_setup_headset_connected">Συνδέθηκε εξωτερικό μικρόφωνο</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Συνδέθηκε</string>
+    <string name="onboarding_setup_headset_waiting">Αναμονή για εξωτερικό μικρόφωνο…</string>
+    <string name="onboarding_setup_listen_without_voice">Ακρόαση χωρίς φωνή</string>
+    <string name="onboarding_setup_continue">Συνέχεια</string>
+    <string name="onboarding_setup_microphone_title">Να επιτρέπεται στο Auris η χρήση του μικροφώνου</string>
+    <string name="onboarding_setup_microphone_external">Απαιτείται εξωτερικό μικρόφωνο. Το Auris χρησιμοποιεί το συνδεδεμένο μικρόφωνό σας. Δεν ακούει ποτέ από το ενσωματωμένο μικρόφωνο του τηλεφώνου.</string>
+    <string name="onboarding_setup_microphone_on_device">Το τηλέφωνό σας μετατρέπει την ομιλία σε κείμενο. Ο ήχος επεξεργάζεται στη συσκευή.</string>
+    <string name="onboarding_setup_microphone_router">Όταν κάνετε μια ερώτηση, ένας τοπικός δρομολογητής ελέγχει αν το τηλέφωνο μπορεί να απαντήσει. Αν χρειάζεται το cloud, το Auris στέλνει το κείμενο και ό,τι αναπαράγεται.</string>
+    <string name="onboarding_setup_allow_microphone">Να επιτραπεί η πρόσβαση στο μικρόφωνο</string>
+    <string name="onboarding_setup_wake_title">Πείτε «Auris»</string>
+    <string name="onboarding_setup_wake_body">Μόνο το όνομα. Προσέξτε το κύμα όταν το Auris σας ακούσει.</string>
+    <string name="onboarding_setup_listening">Ακούει…</string>
+    <string name="onboarding_setup_heard_you">Σας άκουσα.</string>
+    <string name="onboarding_setup_heard_confirmation">Το μικρόφωνο και η λέξη αφύπνισης λειτουργούν.</string>
+    <string name="onboarding_setup_wake_hint">Τίποτα ακόμη; Φέρτε το μικρόφωνο πιο κοντά και δοκιμάστε ξανά.</string>
+    <string name="onboarding_setup_say_pause">Πείτε «Auris, παύση»</string>
+    <string name="onboarding_setup_say_play">Πείτε «Auris, αναπαραγωγή»</string>
+    <string name="onboarding_setup_say_skip">Πείτε «Auris, προχώρηση 30 δευτερολέπτων»</string>
 </resources>

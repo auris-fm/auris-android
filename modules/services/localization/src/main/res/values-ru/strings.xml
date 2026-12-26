@@ -2700,4 +2700,40 @@ Language: ru
         <item quantity="few">%1$d года</item>
         <item quantity="many">%1$d лет</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Подготовка голоса</string>
+    <string name="onboarding_voice_getting_ready_progress">Подготовка голоса · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Можно продолжать: голос завершит подготовку в фоновом режиме.</string>
+    <string name="onboarding_voice_needs_free_space">Требуется %1$s свободного места</string>
+    <string name="onboarding_voice_download_failed">Не удалось скачать голосовую модель</string>
+    <string name="onboarding_sign_in_to_ask">Войдите, чтобы спросить</string>
+    <string name="onboarding_language_offer_line">Голос недоступен на языке вашего телефона. Использовать голос на одном из этих языков?</string>
+
+    <string name="onboarding_guided_try_title">Попробуйте голос</string>
+    <string name="onboarding_voice_channel">Голос</string>
+    <string name="onboarding_guided_try_instruction">Наденьте наушники и скажите: «Auris, пауза.»</string>
+    <string name="onboarding_setup_step_of">Шаг %1$d из %2$d</string>
+    <string name="onboarding_setup_slogan">Слушайте, пока идёт жизнь</string>
+    <string name="onboarding_setup_headset_title">Подключите наушники или гарнитуру</string>
+    <string name="onboarding_setup_headset_body">Подключите наушники, гарнитуру или другой внешний микрофон.</string>
+    <string name="onboarding_setup_headset_connected">Внешний микрофон подключён</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Подключено</string>
+    <string name="onboarding_setup_headset_waiting">Ожидание внешнего микрофона…</string>
+    <string name="onboarding_setup_listen_without_voice">Слушать без голоса</string>
+    <string name="onboarding_setup_continue">Продолжить</string>
+    <string name="onboarding_setup_microphone_title">Разрешить Auris использовать микрофон</string>
+    <string name="onboarding_setup_microphone_external">Требуется внешний микрофон. Auris использует подключённый микрофон и никогда не слушает через встроенный микрофон телефона.</string>
+    <string name="onboarding_setup_microphone_on_device">Телефон превращает речь в текст. Аудио обрабатывается на устройстве.</string>
+    <string name="onboarding_setup_microphone_router">Когда вы задаёте вопрос, локальный маршрутизатор проверяет, может ли телефон ответить. Если нужен облачный сервис, Auris отправляет текст и то, что воспроизводится.</string>
+    <string name="onboarding_setup_allow_microphone">Разрешить доступ к микрофону</string>
+    <string name="onboarding_setup_wake_title">Скажите «Auris»</string>
+    <string name="onboarding_setup_wake_body">Только имя. Следите за волной, когда Auris вас услышит.</string>
+    <string name="onboarding_setup_listening">Слушаю…</string>
+    <string name="onboarding_setup_heard_you">Я вас услышал.</string>
+    <string name="onboarding_setup_heard_confirmation">Микрофон и ключевое слово работают.</string>
+    <string name="onboarding_setup_wake_hint">Пока ничего? Поднесите микрофон ближе и попробуйте снова.</string>
+    <string name="onboarding_setup_say_pause">Скажите «Auris, пауза»</string>
+    <string name="onboarding_setup_say_play">Скажите «Auris, играть»</string>
+    <string name="onboarding_setup_say_skip">Скажите «Auris, вперёд на 30 секунд»</string>
 </resources>

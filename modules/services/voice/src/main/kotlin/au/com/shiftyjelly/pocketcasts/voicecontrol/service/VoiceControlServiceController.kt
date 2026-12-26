@@ -49,11 +49,11 @@ class VoiceControlServiceController @Inject constructor(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            Timber.w("VoiceControlServiceController: RECORD_AUDIO not granted, requesting")
-            context.startActivity(
-                Intent(context, au.com.shiftyjelly.pocketcasts.voicecontrol.ui.PermissionRequestActivity::class.java)
-                    .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
-            )
+            // Onboarding: the request NEVER happens here. No system prompt appears before the
+            // onboarding flow's step 3, and Settings asks on enable; a listening start without
+            // the permission simply waits — retried on the next foreground, so the user's
+            // grant lands without another start attempt being needed.
+            Timber.i("VoiceControlServiceController: RECORD_AUDIO not granted; not prompting, waiting")
             return
         }
         Timber.i("VoiceControlServiceController: starting service")

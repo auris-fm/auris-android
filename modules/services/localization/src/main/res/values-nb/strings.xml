@@ -1367,4 +1367,40 @@ Language: nb_NO
     <string name="archive">Arkiver</string>
     <string name="add_to_up_next">Legg til i Neste</string>
     <string name="in_progress">Pågår</string>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Gjør talen klar</string>
+    <string name="onboarding_voice_getting_ready_progress">Gjør talen klar · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Du kan fortsette; talen fullfører forberedelsene i bakgrunnen.</string>
+    <string name="onboarding_voice_needs_free_space">Trenger %1$s ledig plass</string>
+    <string name="onboarding_voice_download_failed">Nedlasting av talemodellen mislyktes</string>
+    <string name="onboarding_sign_in_to_ask">Logg inn for å spørre</string>
+    <string name="onboarding_language_offer_line">Stemmen er ikke tilgjengelig på telefonens språk. Bruke stemmen på ett av disse språkene?</string>
+
+    <string name="onboarding_guided_try_title">Prøv stemmen din</string>
+    <string name="onboarding_voice_channel">Tale</string>
+    <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
+    <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
+    <string name="onboarding_setup_slogan">Lytt mens livet skjer</string>
+    <string name="onboarding_setup_headset_title">Koble til ørepropper eller headset</string>
+    <string name="onboarding_setup_headset_body">Koble til ørepropper, et headset eller en annen ekstern mikrofon.</string>
+    <string name="onboarding_setup_headset_connected">Ekstern mikrofon tilkoblet</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Tilkoblet</string>
+    <string name="onboarding_setup_headset_waiting">Venter på en ekstern mikrofon…</string>
+    <string name="onboarding_setup_listen_without_voice">Lytt uten stemme</string>
+    <string name="onboarding_setup_continue">Fortsett</string>
+    <string name="onboarding_setup_microphone_title">La Auris bruke mikrofonen</string>
+    <string name="onboarding_setup_microphone_external">Ekstern mikrofon kreves. Auris bruker den tilkoblede mikrofonen. Den lytter aldri gjennom telefonens innebygde mikrofon.</string>
+    <string name="onboarding_setup_microphone_on_device">Telefonen gjør tale om til tekst. Lyden behandles på enheten.</string>
+    <string name="onboarding_setup_microphone_router">Når du stiller et spørsmål, sjekker en lokal ruter om telefonen kan svare. Hvis den trenger skyen, sender Auris teksten og det som spilles av.</string>
+    <string name="onboarding_setup_allow_microphone">Tillat mikrofontilgang</string>
+    <string name="onboarding_setup_wake_title">Si «Auris»</string>
+    <string name="onboarding_setup_wake_body">Bare navnet. Se etter bølgen når Auris hører deg.</string>
+    <string name="onboarding_setup_listening">Lytter…</string>
+    <string name="onboarding_setup_heard_you">Jeg hørte deg.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofonen og vekkeordet fungerer.</string>
+    <string name="onboarding_setup_wake_hint">Ingenting ennå? Flytt mikrofonen nærmere og prøv igjen.</string>
+    <string name="onboarding_setup_say_pause">Si «Auris, pause»</string>
+    <string name="onboarding_setup_say_play">Si «Auris, spill av»</string>
+    <string name="onboarding_setup_say_skip">Si «Auris, hopp 30 sekunder frem»</string>
 </resources>

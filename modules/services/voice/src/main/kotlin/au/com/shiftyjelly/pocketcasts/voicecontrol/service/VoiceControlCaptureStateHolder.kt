@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
+import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupCaptureStatus
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,10 +16,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * `Starting`/`Idle`/`StartFailed` collapse into "not yet" or "not".
  */
 @Singleton
-class VoiceControlCaptureStateHolder @Inject constructor() {
+class VoiceControlCaptureStateHolder @Inject constructor() : SetupCaptureStatus {
     private val mutableCapturing = MutableStateFlow(false)
 
-    val capturing: StateFlow<Boolean> = mutableCapturing.asStateFlow()
+    override val capturing: StateFlow<Boolean> = mutableCapturing.asStateFlow()
 
     fun update(capturing: Boolean) {
         mutableCapturing.value = capturing

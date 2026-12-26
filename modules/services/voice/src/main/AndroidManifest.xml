@@ -3,16 +3,20 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <application>
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
-        <activity
-            android:name=".ui.PermissionRequestActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".service.VoiceControlService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <!-- First-launch model download job (Onboarding): a user-initiated data-transfer
+             job (minSdk 35) that shows the progress notification while it runs. -->
+        <service
+            android:name=".download.ModelDownloadService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

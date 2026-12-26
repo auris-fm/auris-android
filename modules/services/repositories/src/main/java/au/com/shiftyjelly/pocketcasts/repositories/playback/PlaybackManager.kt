@@ -1691,7 +1691,7 @@ open class PlaybackManager @Inject constructor(
         if (seekTarget.first.episodeUuid != episodeUuid) return false
 
         // THE MUTATION IS GUARDED, NOT AUDITED. A refusal AFTER `seekToTimeMs` returns has already let the
-        // seek happen on whatever the player came to address -- @reviewer's strengthened control observes
+        // seek happen on whatever the player came to address -- the strengthened control observes
         // exactly that, and a returned `false` cannot undo a mutation. Detecting the damage is not
         // preventing it.
         //

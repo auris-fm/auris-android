@@ -58,6 +58,7 @@ interface Settings : RemoteConfigFetchSettings {
         const val GOOGLE_SIGN_IN_SERVER_CLIENT_ID = BuildConfig.GOOGLE_SIGN_IN_SERVER_CLIENT_ID
 
         const val INFO_LEARN_MORE_URL = "https://www.pocketcasts.com/plus/"
+
         // Auris's own legal pages, not the inherited Pocket Casts support articles: those describe
         // another product and another data policy. Every screen that opens these pages reads these
         // two constants; until auris.fm's /terms and /privacy deploy, the links open the homepage.
@@ -463,6 +464,38 @@ interface Settings : RemoteConfigFetchSettings {
     val headphoneControlsPreviousAction: UserSetting<HeadphoneAction>
     val headphoneControlsPlayBookmarkConfirmationSound: UserSetting<Boolean>
     val voiceControlUserDisabled: UserSetting<Boolean>
+
+    /** The user declined the microphone request at least once (a decline that set
+     *  the rationale true). Persisted so it survives screen rebuilds and is shared
+     *  with the intro's step 3. Never set by a Back dismissal (rationale stays false). */
+    val voiceControlMicDeclinedOnce: UserSetting<Boolean>
+
+    /** A voice language the user chose in the intro's offer on a phone whose own
+     *  language has no voice support (an ISO 639-1 base language, empty = none).
+     *  Persisted so the chosen language's models are the ones selected and
+     *  downloaded from then on. */
+    val voiceLanguageOverride: UserSetting<String>
+
+    /** The setup flow's current step (a step name), or empty when the
+     *  flow has not started or is done. Persisted so leaving the app mid-flow
+     *  resumes at the same step on the next launch. */
+    val onboardingSetupStep: UserSetting<String>
+
+    /** Whether the setup flow is finished (the player was reached). */
+    val onboardingSetupDone: UserSetting<Boolean>
+
+    /** Whether the setup opening already played once; it plays only once per install. */
+    val onboardingSetupOpeningPlayed: UserSetting<Boolean>
+
+    /** Whether the guided first try was already offered (Onboarding: it is
+     *  offered once, and can be dismissed). */
+    val onboardingGuidedTryOffered: UserSetting<Boolean>
+
+    /** Whether the "voice is ready" notification already posted. Separate from
+     *  [onboardingGuidedTryOffered]: the notification says only that voice is
+     *  ready — it spends nothing, and the offer is spent only when the sheet
+     *  actually shows at a playback start. */
+    val onboardingGuidedTryVoiceReadyNotified: UserSetting<Boolean>
 
     // Firebase remote config
     fun getPeriodicSaveTimeMs(): Long

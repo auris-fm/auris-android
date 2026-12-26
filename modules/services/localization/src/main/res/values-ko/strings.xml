@@ -2616,4 +2616,40 @@ Language: ko_KR
     <plurals name="year_with_count">
         <item quantity="other">%1$d년</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">음성 준비 중</string>
+    <string name="onboarding_voice_getting_ready_progress">음성 준비 중 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">지금 계속할 수 있습니다. 음성 준비는 백그라운드에서 완료됩니다.</string>
+    <string name="onboarding_voice_needs_free_space">여유 공간 %1$s이(가) 필요합니다</string>
+    <string name="onboarding_voice_download_failed">음성 모델 다운로드 실패</string>
+    <string name="onboarding_sign_in_to_ask">묻으려면 로그인</string>
+    <string name="onboarding_language_offer_line">휴대전화 언어에서는 음성을 사용할 수 없습니다. 다음 언어 중 하나로 음성을 사용할까요?</string>
+
+    <string name="onboarding_guided_try_title">음성을 사용해 보세요</string>
+    <string name="onboarding_voice_channel">음성</string>
+    <string name="onboarding_guided_try_instruction">이어폰을 착용하고 “Auris, 일시정지”라고 말해 보세요.</string>
+    <string name="onboarding_setup_step_of">단계 %1$d / %2$d</string>
+    <string name="onboarding_setup_slogan">일상 속에서 듣는</string>
+    <string name="onboarding_setup_headset_title">이어폰 또는 헤드셋 연결</string>
+    <string name="onboarding_setup_headset_body">이어폰, 헤드셋 또는 다른 외부 마이크를 연결하세요.</string>
+    <string name="onboarding_setup_headset_connected">외부 마이크 연결됨</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 연결됨</string>
+    <string name="onboarding_setup_headset_waiting">외부 마이크를 기다리는 중…</string>
+    <string name="onboarding_setup_listen_without_voice">음성 없이 듣기</string>
+    <string name="onboarding_setup_continue">계속</string>
+    <string name="onboarding_setup_microphone_title">Auris가 마이크를 사용하도록 허용</string>
+    <string name="onboarding_setup_microphone_external">외부 마이크가 필요합니다. Auris는 연결된 마이크를 사용합니다. 휴대전화 내장 마이크로는 절대 듣지 않습니다.</string>
+    <string name="onboarding_setup_microphone_on_device">휴대전화가 음성을 텍스트로 바꿉니다. 오디오는 기기에서 처리됩니다.</string>
+    <string name="onboarding_setup_microphone_router">질문하면 로컬 라우터가 휴대전화에서 답할 수 있는지 확인합니다. 클라우드가 필요하면 Auris가 텍스트와 재생 중인 내용을 보냅니다.</string>
+    <string name="onboarding_setup_allow_microphone">마이크 접근 허용</string>
+    <string name="onboarding_setup_wake_title">“Auris”라고 말하세요</string>
+    <string name="onboarding_setup_wake_body">이름만 말하면 됩니다. Auris가 듣고 있으면 파동이 나타납니다.</string>
+    <string name="onboarding_setup_listening">듣는 중…</string>
+    <string name="onboarding_setup_heard_you">당신의 말을 들었습니다.</string>
+    <string name="onboarding_setup_heard_confirmation">마이크와 호출어가 작동합니다.</string>
+    <string name="onboarding_setup_wake_hint">아직 반응이 없나요? 마이크에 가까이 대고 다시 시도해 보세요.</string>
+    <string name="onboarding_setup_say_pause">“Auris, 일시 정지”라고 말하세요</string>
+    <string name="onboarding_setup_say_play">“Auris, 재생”이라고 말하세요</string>
+    <string name="onboarding_setup_say_skip">“Auris, 30초 앞으로”라고 말하세요</string>
 </resources>

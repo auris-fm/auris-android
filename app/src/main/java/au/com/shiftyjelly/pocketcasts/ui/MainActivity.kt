@@ -69,6 +69,7 @@ import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
+import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupLaunch
 import au.com.shiftyjelly.pocketcasts.account.watchsync.WatchSync
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.appreview.AppReviewDialogFragment
@@ -219,6 +220,8 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
 import com.automattic.eventhorizon.EndOfYearModalDismissedEvent
@@ -277,6 +280,18 @@ class MainActivity :
     CoroutineScope,
     NotificationPermissionChecker {
 
+    private fun Int.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
+
+    /** The one place onboarding is marked finished: the setting, and the
+     *  guided-try in-app offer's completed flag (its flow re-seeds from the
+     *  setting at each collection, but MainActivity can short-circuit the
+     *  step-7 landing where the collector already ran with the flag false and
+     *  the download state never re-emits). */
+    private fun finishInitialOnboarding() {
+        settings.setHasDoneInitialOnboarding()
+        guidedTryInAppOffer.markOnboardingCompleted()
+    }
+
     companion object {
         private const val INITIAL_KEY = "initial"
         private const val SOURCE_KEY = "source"
@@ -305,6 +320,15 @@ class MainActivity :
 
     @Inject
     lateinit var settings: Settings
+
+    @Inject
+    lateinit var guidedTryInAppOffer: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
+
+    @Inject
+    lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
+
+    @Inject
+    lateinit var voiceLanguageSupport: au.com.shiftyjelly.pocketcasts.voicecontrol.download.VoiceLanguageSupport
 
     @Inject
     lateinit var userEpisodeManager: UserEpisodeManager
@@ -387,11 +411,11 @@ class MainActivity :
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
             }
 
             is OnboardingFinish.DoneGoToDiscover -> {
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
             }
 
@@ -400,7 +424,7 @@ class MainActivity :
                     if (!settings.hasCompletedOnboarding()) {
                         openLandingTabAfterOnboarding()
                     }
-                    settings.setHasDoneInitialOnboarding()
+                    finishInitialOnboarding()
                     OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
                 }
             }
@@ -493,10 +517,10 @@ class MainActivity :
 
         playbackManager.setNotificationPermissionChecker(this)
 
-        val hasCompletedOnboarding = settings.hasCompletedOnboarding()
         val isLoggedIn = syncManager.isLoggedIn()
         val isPairingDeepLink = deepLinkFactory.create(intent) is PairDeviceDeepLink
-        val showOnboarding = !hasCompletedOnboarding && !isLoggedIn && !isPairingDeepLink
+        // One rule for when setup opens (first run, or a setup left unfinished).
+        val showOnboarding = SetupLaunch.shouldOpen(settings, isLoggedIn = isLoggedIn, isPairingDeepLink = isPairingDeepLink)
         val needsLoginPromptAfterRestore = settings.getNeedsLoginPromptAfterRestore()
         // Only show if savedInstanceState is null in order to avoid creating onboarding activity twice.
         if (showOnboarding && savedInstanceState == null) {
@@ -518,6 +542,71 @@ class MainActivity :
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // The guided first try's in-app surface (spec onboarding.md, guided
+        // first try): offered at the NEXT PLAYBACK START — a new episode or a
+        // resumed one — as a sheet over the player, only while the player is
+        // on screen and at least a minute of the episode remains. A start
+        // that cannot show the sheet spends nothing: the offer waits for the
+        // next qualifying start. The offer is spent here, at the launch, so
+        // nothing is spent unless the sheet is shown.
+        // The guided first try's playback-start decision (edge, open player,
+        // minute remaining, spend) lives in the view model; the activity only
+        // launches the try when it fires.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.showGuidedTry.collect {
+                    startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                }
+            }
+        }
+
+        // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
+        // after the intro it sits in the app until the models are verified-ready.
+        // Byte-weighted controller state, the same numbers the download
+        // notification uses, so the percentage only ever rises across a file
+        // boundary.
+        val gettingReadyView = android.widget.TextView(this).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
+            visibility = android.view.View.GONE
+        }
+        binding.root.addView(
+            gettingReadyView,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            },
+        )
+        // Below the system status bar, and pushing the app content down while visible.
+        ViewCompat.setOnApplyWindowInsetsListener(gettingReadyView) { view, windowInsets ->
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            }
+            windowInsets
+        }
+        lifecycleScope.launch {
+            modelDownloadController.state.collect { state ->
+                val ui = au.com.shiftyjelly.pocketcasts.voicecontrol.download.GettingReadyLine.update(
+                    state = state,
+                    onboardingDone = settings.hasCompletedOnboarding(),
+                    languageSupported = voiceLanguageSupport.isSupported(),
+                )
+                if (ui.visible) {
+                    gettingReadyView.text = getString(
+                        au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready_progress,
+                        ui.progressPercent ?: 0,
+                    )
+                    gettingReadyView.visibility = android.view.View.VISIBLE
+                    binding.mainFragment.updatePadding(top = gettingReadyView.height.takeIf { it > 0 } ?: gettingReadyView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED).let { gettingReadyView.measuredHeight })
+                } else {
+                    gettingReadyView.visibility = android.view.View.GONE
+                    binding.mainFragment.updatePadding(top = 0)
+                }
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())

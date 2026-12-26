@@ -20,6 +20,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.views.multiselect.MultiSelectBookmarksHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
 import com.automattic.eventhorizon.EventHorizon
 import io.reactivex.Flowable
 import java.util.Date
@@ -42,7 +43,9 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mock
 import org.mockito.junit.MockitoJUnitRunner
+import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -85,6 +88,9 @@ class MainActivityViewModelTest {
     @Mock
     lateinit var whatsNewManager: WhatsNewManager
 
+    @Mock
+    lateinit var guidedTryInAppOffer: GuidedTryInAppOffer
+
     private lateinit var viewModel: MainActivityViewModel
 
     private val episode = UserEpisode(uuid = TEST_EPISODE_UUID, publishedDate = Date())
@@ -93,6 +99,85 @@ class MainActivityViewModelTest {
     fun setup() = runTest {
         whenever(playbackManager.playbackStateFlow).thenReturn(emptyFlow())
         whenever(playbackNoticeManager.playbackNotice).thenReturn(emptyFlow())
+    }
+
+    /* Guided-try playback-start tests */
+
+    private fun buildViewModelWithPlaybackFlow(flow: MutableStateFlow<PlaybackState>) {
+        whenever(playbackManager.playbackStateFlow).thenReturn(flow)
+        whenever(playbackNoticeManager.playbackNotice).thenReturn(emptyFlow())
+        whenever(settings.getWhatsNewVersionCode()).thenReturn(Settings.WHATS_NEW_VERSION_CODE)
+        whenever(settings.getMigratedVersionCode()).thenReturn(1)
+        whenever(userManager.getSignInState()).thenReturn(
+            Flowable.just(SignInState.SignedIn(email = "", subscription = null)),
+        )
+        viewModel = MainActivityViewModel(
+            episodeManager = episodeManager,
+            playbackManager = playbackManager,
+            playbackNoticeManager = playbackNoticeManager,
+            userManager = userManager,
+            settings = settings,
+            endOfYearManager = endOfYearManager,
+            multiSelectBookmarksHelper = multiSelectBookmarksHelper,
+            podcastManager = podcastManager,
+            bookmarkManager = bookmarkManager,
+            eventHorizon = EventHorizon(TestEventSink()),
+            whatsNewManager = whatsNewManager,
+            guidedTryInAppOffer = guidedTryInAppOffer,
+        )
+    }
+
+    private fun playingStart() = PlaybackState(
+        state = PlaybackState.State.PLAYING,
+        durationMs = 600_000,
+        positionMs = 60_000,
+    )
+
+    @Test
+    fun `a playback start with the player closed launches nothing and spends nothing`() = runTest {
+        // The mock mirrors the real offer: it decides only for an OPEN player,
+        // so the test sees exactly what signal the view model passes.
+        whenever(guidedTryInAppOffer.decideAtPlaybackStart(any(), any())).thenAnswer { it.getArgument<Boolean>(0) }
+        val flow = MutableStateFlow(PlaybackState())
+        buildViewModelWithPlaybackFlow(flow)
+        viewModel.isPlayerOpen = false
+        viewModel.showGuidedTry.test {
+            flow.value = playingStart()
+            expectNoEvents()
+        }
+        verify(guidedTryInAppOffer, never()).spend()
+    }
+
+    @Test
+    fun `a playback start with nobody collecting launches nothing and spends nothing`() = runTest {
+        // Deciding would return true with the player open; only the missing
+        // collector (the activity not RESUMED) may stop the spend.
+        org.mockito.Mockito.lenient()
+            .whenever(guidedTryInAppOffer.decideAtPlaybackStart(any(), any()))
+            .thenAnswer { it.getArgument<Boolean>(0) }
+        val flow = MutableStateFlow(PlaybackState())
+        buildViewModelWithPlaybackFlow(flow)
+        viewModel.isPlayerOpen = true
+        // No collector on showGuidedTry: the activity is not RESUMED, so the
+        // sheet cannot be shown and the start must spend nothing.
+        flow.value = playingStart()
+        advanceUntilIdle()
+        verify(guidedTryInAppOffer, never()).spend()
+    }
+
+    @Test
+    fun `a playback start with the player open launches once and spends`() = runTest {
+        whenever(guidedTryInAppOffer.decideAtPlaybackStart(any(), any())).thenAnswer { it.getArgument<Boolean>(0) }
+        whenever(guidedTryInAppOffer.spend()).thenReturn(true)
+        val flow = MutableStateFlow(PlaybackState())
+        buildViewModelWithPlaybackFlow(flow)
+        viewModel.isPlayerOpen = true
+        viewModel.showGuidedTry.test {
+            flow.value = playingStart()
+            awaitItem()
+            expectNoEvents()
+        }
+        verify(guidedTryInAppOffer).spend()
     }
 
     /* What's new tests */
@@ -296,6 +381,7 @@ class MainActivityViewModelTest {
             bookmarkManager = bookmarkManager,
             eventHorizon = EventHorizon(TestEventSink()),
             whatsNewManager = whatsNewManager,
+            guidedTryInAppOffer = guidedTryInAppOffer,
         )
     }
 }

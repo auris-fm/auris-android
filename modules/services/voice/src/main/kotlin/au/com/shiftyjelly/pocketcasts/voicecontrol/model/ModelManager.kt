@@ -84,6 +84,10 @@ class ModelManager @Inject constructor(
         internal const val LFM_CLASSIFIER_FILENAME = "classifier.bin"
         internal const val LFM_LABEL_MAP_FILENAME = "label_map.json"
         private const val LFM_MANIFEST_FILENAME = "manifest.json"
+
+        /** The router model set's byte estimate, charged only while its cached manifest is
+         *  absent; the manifest's real asset sizes take over once downloaded. */
+        internal const val LFM_SET_ESTIMATE_BYTES: Long = 300L * 1000 * 1000
         private const val LFM_LATEST_URL =
             "https://download.auris.fm/function-call/latest.json"
     }
@@ -93,6 +97,37 @@ class ModelManager @Inject constructor(
 
     private val _downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     val downloadState: StateFlow<ModelDownloadState> = _downloadState.asStateFlow()
+
+    /** Byte-weighted progress across every file the job downloads: (bytesDone, bytesTotal)
+     *  summed over the files seen so far. Drives the single overall "· N%" that never
+     *  restarts at 0 between files. */
+    private val progressByLabel = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+    private val _downloadProgressBytes = MutableStateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?>(
+        null,
+    )
+    val downloadProgressBytes: StateFlow<au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress?> =
+        _downloadProgressBytes.asStateFlow()
+
+    /** Live bytes already written for the ASR set (every label that is not the LFM router
+     *  set): the ASR manifests carry no byte counts, so the module's [missing-bytes]
+     *  estimate is charged minus what has actually landed — this is what makes the overall
+     *  "· N%" move during the ASR download instead of sitting at 0 for the whole set. */
+    fun downloadedNonLfmBytes(): Long = progressByLabel.entries
+        .filter { !it.key.startsWith("LFM/") }
+        .sumOf { it.value.first }
+
+    private fun recordProgress(label: String, downloaded: Long, total: Long) {
+        if (total <= 0) return
+        progressByLabel[label] = downloaded to total
+        var done = 0L
+        var totalAll = 0L
+        for ((_, pair) in progressByLabel) {
+            done += pair.first
+            totalAll += pair.second
+        }
+        _downloadProgressBytes.value =
+            au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController.DownloadProgress(done, totalAll)
+    }
 
     // -- LFM router model --------------------------------------------------
 
@@ -127,6 +162,22 @@ class ModelManager @Inject constructor(
     }
 
     fun lfmRouterInputFormat(): RouterInputFormat? = lfmRelease()?.routerInputFormat
+
+    /** Bytes of the router model still to be written, from the cached manifest's real
+     *  per-asset sizes; 0 when everything is present or no cached manifest exists yet. */
+    fun missingLfmBytes(): Long {
+        // Fresh install, no cached manifest yet: charge the set estimate, or the overall
+        // percent would hit 100% the moment the ASR set finishes and stick there through
+        // the whole router download).
+        if (lfmRelease() == null) {
+            return if (isLfmModelReady()) 0L else LFM_SET_ESTIMATE_BYTES
+        }
+        val release = lfmRelease() ?: return 0L
+        return release.requiredAssets.sumOf { asset ->
+            val file = File(lfmDir, asset.name)
+            if (file.isFile && file.length() == asset.bytes) 0L else asset.bytes
+        }
+    }
 
     suspend fun ensureLfmModel(): Result<Unit> = withContext(Dispatchers.IO) {
         if (isLfmModelReady()) {
@@ -260,6 +311,7 @@ class ModelManager @Inject constructor(
             val sizeMatches = expectedBytes < 0 || dest.length() == expectedBytes
             if (sizeMatches && (expectedSha256.isEmpty() || sha256Matches(dest, expectedSha256))) {
                 Timber.i("$label model already downloaded (SHA256 verified)")
+                recordProgress(label, dest.length(), dest.length())
                 return
             }
             Timber.w("$label model file exists but SHA256 mismatch, re-downloading")
@@ -294,6 +346,7 @@ class ModelManager @Inject constructor(
                             output.write(buffer, 0, read)
                             downloaded += read
                             val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else 0
+                            recordProgress(label, downloaded, totalBytes)
                             val lastPct = lastProgressLog[0]
                             if (pct - lastPct >= 10) {
                                 Timber.i("$label download: %d%% (%d/%d MB)", pct, downloaded / 1_000_000, totalBytes / 1_000_000)
@@ -395,4 +448,8 @@ sealed interface ModelDownloadState {
     data class Downloading(val progressPercent: Int, val modelLabel: String = "") : ModelDownloadState
     data object Ready : ModelDownloadState
     data class Failed(val reason: String) : ModelDownloadState
+
+    /** The free-space gate refused to start (Onboarding, "Free space"). [requiredBytes]
+     *  is the total the download needs; Settings shows "Needs <size> free space" + retry. */
+    data class NeedsFreeSpace(val requiredBytes: Long) : ModelDownloadState
 }

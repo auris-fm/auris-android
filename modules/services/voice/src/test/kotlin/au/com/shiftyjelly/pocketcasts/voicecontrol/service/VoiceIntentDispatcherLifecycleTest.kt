@@ -15,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,7 +40,22 @@ import org.mockito.kotlin.verify
  * aggregation semantics have their own dedicated controls
  * ([VoiceAsrEngineAggregationTest]).
  */
+@kotlinx.coroutines.ExperimentalCoroutinesApi
 class VoiceIntentDispatcherLifecycleTest {
+
+    /**
+     * The executor runs on the dispatcher's IO worker while responses render on Main, so these
+     * plain JVM tests install a Main dispatcher for the hop.
+     */
+    @org.junit.Before
+    fun setUpMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+    }
+
+    @org.junit.After
+    fun teardownMainDispatcher() {
+        kotlinx.coroutines.Dispatchers.resetMain()
+    }
 
     private fun dispatcher(): VoiceIntentDispatcher = VoiceIntentDispatcher()
 
@@ -403,6 +420,7 @@ class VoiceIntentDispatcherLifecycleTest {
     fun `cancelled mid-body - cleanup runs on the body worker and leaves no live record`() {
         runCleanupShape(id = "wire-cleanup-async", cancelFromAnotherThread = true)
     }
+
     // NO QUEUE (recognition-pipeline): the dispatcher releases the engine's no-queue slot for a
     // LOCAL call when the call has EXECUTED — after the executor returns, BEFORE render — keyed
     // by the utterance's admitted id, and on every exit that never reached execution.

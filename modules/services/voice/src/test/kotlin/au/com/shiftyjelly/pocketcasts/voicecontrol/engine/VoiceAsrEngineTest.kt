@@ -3676,9 +3676,12 @@ class VoiceAsrEngineTest {
         lateinit var downloadJob: kotlinx.coroutines.Job
         val stage = object : TranslationStage {
             override fun isReady(sourceLanguage: String): Boolean = false
-            override fun startDownload(sourceLanguage: String) {
+            override suspend fun awaitInitialLoad() = Unit
+
+            override fun startDownload(sourceLanguage: String): kotlinx.coroutines.Job {
                 startDownloadCalls++
-                downloadJob = launch { neverCompletes.await() }
+                // The engine ignores the returned download; this one never completes.
+                return launch { neverCompletes.await() }.also { downloadJob = it }
             }
             override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("must not be reached for an unready model"))
         }

@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.TestModelDownloadFixtures
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.CaptureAttachment
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
@@ -35,10 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertFalse
@@ -46,8 +47,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -62,6 +63,7 @@ class VoiceLifecycleWiringTest {
 
     private val engineStartedOnce = java.util.concurrent.atomic.AtomicInteger(0)
     private val readinessPending = java.util.concurrent.atomic.AtomicInteger(0)
+
     @Test
     fun `the injected cloud sink correlates its real hold and cancellation without request text`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -185,7 +187,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -205,11 +207,18 @@ class VoiceLifecycleWiringTest {
             val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
             whenever(disabled.flow).thenReturn(MutableStateFlow(false))
             whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+            val setupStep = setupStepSetting("")
+            val setupDone = setupDoneSetting(false)
+            whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+            whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+            whenever(settings.hasCompletedOnboarding()).thenReturn(true)
+            val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
             val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                 playbackContextMonitor = playbackMonitor,
                 settings = settings,
                 deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
                 modelsReady = ready,
+                setupAllowsListening = setupAllowsListening,
                 notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition(),
                 notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
@@ -256,6 +265,7 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
             service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
@@ -263,7 +273,8 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
+            service.setupAllowsListeningCondition = setupAllowsListening
+            service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
             service.audioFeedbackRenderer = mock()
             service.gracePeriodSignal = signal
@@ -317,7 +328,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -337,12 +348,19 @@ class VoiceLifecycleWiringTest {
             val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
             whenever(disabled.flow).thenReturn(MutableStateFlow(false))
             whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+            val setupStep = setupStepSetting("")
+            val setupDone = setupDoneSetting(false)
+            whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+            whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+            whenever(settings.hasCompletedOnboarding()).thenReturn(true)
             val otherApp = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) }
+            val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
             val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                 playbackContextMonitor = playbackMonitor,
                 settings = settings,
                 deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
                 modelsReady = ready,
+                setupAllowsListening = setupAllowsListening,
                 notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition(),
                 notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
@@ -355,18 +373,21 @@ class VoiceLifecycleWiringTest {
             whenever(monitor.route).thenReturn(route)
             whenever(monitor.availability).thenReturn(route)
             val engine = mock<VoiceAsrEngine>()
-            // Readiness is held: the caller suspends here while the gate is still allowed.
+            // Two readiness waits: the model readiness the start job suspends in before the gate's
+            // observer is installed, and the engine-start readiness (runStartReadiness) the
+            // observer later suspends in while the gate is still allowed.
             val readiness = CompletableDeferred<Unit>()
+            val startReadiness = CompletableDeferred<Unit>()
+            val readyCalls = java.util.concurrent.atomic.AtomicInteger(0)
             val backend = object : AsrBackend {
                 override val requiredModel = ModelSpec(files = emptyList(), targetDir = "test")
                 override suspend fun ensureReady(): Result<Unit> {
                     readinessPending.incrementAndGet()
-                    readiness.await()
+                    if (readyCalls.getAndIncrement() == 0) readiness.await() else startReadiness.await()
                     return Result.success(Unit)
                 }
 
-                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult =
-                    error("unused")
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult = error("unused")
 
                 override val capabilities = au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(supportedLanguages = setOf("en"))
 
@@ -396,6 +417,7 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
             service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
@@ -403,7 +425,8 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
+            service.setupAllowsListeningCondition = setupAllowsListening
+            service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
             service.audioFeedbackRenderer = mock()
             service.gracePeriodSignal = signal
@@ -419,6 +442,11 @@ class VoiceLifecycleWiringTest {
                 error("bounded service observer did not reach expected state")
             }
             pumpUntil { readinessPending.get() > 0 }
+            // The model readiness completes; the gate's observer installs, admits the start on the
+            // still-allowed gate and suspends in the engine-start readiness.
+            readiness.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            pumpUntil { readinessPending.get() >= 2 }
             // The caller is suspended in readiness. Now close the gate — and wait until the
             // gate's own recombination has actually observed it.
             otherApp.update(true)
@@ -429,7 +457,7 @@ class VoiceLifecycleWiringTest {
                 Thread.sleep(10)
             }
             org.junit.Assert.assertFalse("the gate must be blocked before readiness completes", gate.state.value.allowed)
-            readiness.complete(Unit)
+            startReadiness.complete(Unit)
             shadowOf(Looper.getMainLooper()).idle()
             runCurrent()
             // The owner refused the start (gate re-checked on Main) and released the unowned
@@ -475,7 +503,7 @@ class VoiceLifecycleWiringTest {
                 android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
             )
             val signal = GracePeriodSignal()
-            val ready = ModelsReadyCondition(isReady = false)
+            val ready = ModelsReadyCondition(isReady = true)
             val visibility = MutableStateFlow(true)
             val lifecycleProvider = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                 override val isInForeground = visibility
@@ -495,12 +523,19 @@ class VoiceLifecycleWiringTest {
             val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
             whenever(disabled.flow).thenReturn(MutableStateFlow(false))
             whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+            val setupStep = setupStepSetting("")
+            val setupDone = setupDoneSetting(false)
+            whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+            whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+            whenever(settings.hasCompletedOnboarding()).thenReturn(true)
             val otherApp = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) }
+            val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
             val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                 playbackContextMonitor = playbackMonitor,
                 settings = settings,
                 deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
                 modelsReady = ready,
+                setupAllowsListening = setupAllowsListening,
                 notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition(),
                 notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
                 batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
@@ -550,6 +585,7 @@ class VoiceLifecycleWiringTest {
             service.voiceAsrEngine = dagger.Lazy { engine }
             service.asrBackendSelector = selector
             service.playbackBufferRecorder = mock()
+            service.modelDownloadController = TestModelDownloadFixtures.readyController()
             service.modelManager = mock {
                 on { isModelReady(any()) }.thenReturn(true)
                 on { isModelReadyVerified(any()) }.thenReturn(true)
@@ -557,7 +593,8 @@ class VoiceLifecycleWiringTest {
                 on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                 on { ensureLfmModel() }.thenReturn(Result.success(Unit))
             }
-            service.modelsReadyCondition = ready
+            service.setupAllowsListeningCondition = setupAllowsListening
+            service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
             service.voiceControlServiceController = mock()
             service.audioFeedbackRenderer = mock()
             service.gracePeriodSignal = signal
@@ -635,7 +672,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-       var pendingCloud: kotlinx.coroutines.Job? = null
+        var pendingCloud: kotlinx.coroutines.Job? = null
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
@@ -643,7 +680,7 @@ class VoiceLifecycleWiringTest {
                     .apply { isAccessible = true }.invoke(service, context)
                 shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.FOREGROUND_SERVICE_MICROPHONE)
                 val signal = GracePeriodSignal()
-                val ready = ModelsReadyCondition(isReady = false)
+                val ready = ModelsReadyCondition(isReady = true)
                 val visibility = MutableStateFlow(true)
                 val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
                     override val isInForeground = visibility
@@ -663,12 +700,19 @@ class VoiceLifecycleWiringTest {
                 val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
                 whenever(disabled.flow).thenReturn(MutableStateFlow(false))
                 whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+                val setupStep = setupStepSetting("")
+                val setupDone = setupDoneSetting(false)
+                whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+                whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+                whenever(settings.hasCompletedOnboarding()).thenReturn(true)
                 val otherApp = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.OtherAppPlayingCondition().apply { update(false) }
+                val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
                 val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                     playbackContextMonitor = playbackMonitor,
                     settings = settings,
                     deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
                     modelsReady = ready,
+                    setupAllowsListening = setupAllowsListening,
                     notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition(),
                     notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
@@ -753,6 +797,7 @@ class VoiceLifecycleWiringTest {
                 // EnsureModelsReady reads digest-VERIFIED readiness; an unstubbed verified
                 // Check returns a null Boolean and the unboxing npe kills the io start job, so
                 // The observer never installs and capture never starts.
+                service.modelDownloadController = TestModelDownloadFixtures.readyController()
                 service.modelManager = mock {
                     on { isModelReady(any()) }.thenReturn(true)
                     on { isModelReadyVerified(any()) }.thenReturn(true)
@@ -760,7 +805,8 @@ class VoiceLifecycleWiringTest {
                     on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                     on { ensureLfmModel() }.thenReturn(Result.success(Unit))
                 }
-                service.modelsReadyCondition = ready
+                service.setupAllowsListeningCondition = setupAllowsListening
+                service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()
                 service.audioFeedbackRenderer = mock()
                 service.gracePeriodSignal = signal
@@ -871,7 +917,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-       try {
+        try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
                 android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
@@ -898,12 +944,19 @@ class VoiceLifecycleWiringTest {
                 val disabled = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
                 whenever(disabled.flow).thenReturn(MutableStateFlow(false))
                 whenever(settings.voiceControlUserDisabled).thenReturn(disabled)
+                val setupStep = setupStepSetting("")
+                val setupDone = setupDoneSetting(false)
+                whenever(settings.onboardingSetupStep).thenReturn(setupStep)
+                whenever(settings.onboardingSetupDone).thenReturn(setupDone)
+                whenever(settings.hasCompletedOnboarding()).thenReturn(true)
                 val notOnCall = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotOnCallCondition()
+                val setupAllowsListening = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition(settings, scope = scope)
                 val gate = au.com.shiftyjelly.pocketcasts.voicecontrol.di.VoiceControlModule.provideVoiceControlGate(
                     playbackContextMonitor = playbackMonitor,
                     settings = settings,
                     deviceSupported = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.DeviceSupportedCondition(),
                     modelsReady = ready,
+                    setupAllowsListening = setupAllowsListening,
                     notOnCall = notOnCall,
                     notCasting = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.NotCastingCondition(),
                     batteryOk = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.BatteryOkCondition(),
@@ -944,6 +997,7 @@ class VoiceLifecycleWiringTest {
                 service.voiceAsrEngine = dagger.Lazy { engine }
                 service.asrBackendSelector = selector
                 service.playbackBufferRecorder = mock()
+                service.modelDownloadController = TestModelDownloadFixtures.readyController()
                 service.modelManager = mock {
                     on { isModelReady(any()) }.thenReturn(true)
                     on { isModelReadyVerified(any()) }.thenReturn(true)
@@ -951,7 +1005,8 @@ class VoiceLifecycleWiringTest {
                     on { ensureModel(any()) }.thenReturn(Result.success(Unit))
                     on { ensureLfmModel() }.thenReturn(Result.success(Unit))
                 }
-                service.modelsReadyCondition = ready
+                service.setupAllowsListeningCondition = setupAllowsListening
+                service.setupWakeWordRelay = au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay()
                 service.voiceControlServiceController = mock()
                 service.audioFeedbackRenderer = mock()
                 service.gracePeriodSignal = signal
@@ -985,5 +1040,17 @@ class VoiceLifecycleWiringTest {
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             Dispatchers.resetMain()
         }
+    }
+
+    private fun setupStepSetting(value: String): au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String> {
+        val setting = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<String>>()
+        whenever(setting.flow).thenReturn(MutableStateFlow(value))
+        return setting
+    }
+
+    private fun setupDoneSetting(value: Boolean): au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean> {
+        val setting = mock<au.com.shiftyjelly.pocketcasts.preferences.UserSetting<Boolean>>()
+        whenever(setting.flow).thenReturn(MutableStateFlow(value))
+        return setting
     }
 }

@@ -20,6 +20,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CaptureHardware
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.MicrophoneCapture
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.OboeConfig
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.TestModelDownloadFixtures
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.UtteranceFilter
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.VoiceAsrEngine
@@ -32,6 +33,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.VoiceControlRuleState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningModePolicy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
@@ -50,7 +52,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,13 +154,10 @@ class VoiceControlCaptureRestartTest {
      * device exists while the profile is idle), and `bluetoothCandidates` names that SCO input;
      * - `startBluetoothSco` returns immediately and the link establishes asynchronously (~150ms
      * of HFP negotiation on device). Robolectric's ShadowAudioManager implements neither the
-     * call nor the establishment, so the harness models both: the establishment is a MAIN-LOOPER
-     * task — deferred past the caller's dispatch, so the acquisition poll observes
-     * `isBluetoothScoOn` false first, and the awaitState pump drains it deterministically, with
-     * no real-time sleep a loaded host could starve — that flips the link flag and posts the
-     * platform's SCO_AUDIO_STATE_UPDATED broadcast to the main looper, where the production
-     * route monitor receives it -- exactly as on device. The polling loop inside
-     * RouteAcquisition then observes `isBluetoothScoOn`.
+     * call nor the establishment, so the harness models both: a background timer flips the link
+     * flag after the establishment delay and posts the platform's SCO_AUDIO_STATE_UPDATED
+     * broadcast to the main looper, where the production route monitor receives it -- exactly
+     * as on device. The polling loop inside RouteAcquisition then observes `isBluetoothScoOn`.
      * - opening/starting/closing the input stream goes through the REAL MicrophoneCapture, so
      * capture generations advance exactly as in production.
      */
@@ -172,12 +170,16 @@ class VoiceControlCaptureRestartTest {
         @Volatile var scoLinkUp = false
             private set
 
-        // Establishment supersession: production can call startBluetoothSco on every acquisition
-        // poll; a generation check makes each posted establishment ignoreable, so a newer start
-        // (or a stop) invalidates the posted one — the old Thread.interrupt semantics, without a
-        // real-time sleeping thread per call (an unbounded one per poll leaked the executor:
-        // observed ~1200 live sleeping threads after a triggerless self-end restart).
-        private val establishGeneration = java.util.concurrent.atomic.AtomicLong(0)
+        // Establishment runs on the test's SIMULATED clock, not on a real timer thread. A
+        // Thread.sleep here races the scheduler-driven waits: under a loaded host the real
+        // 150ms can outlast a whole simulated wait budget, and the wait then reads as a
+        // product stall (attach=0, scoStarts=1, scoOn=false). On the shared
+        // scheduler the link comes up after 150ms of the same simulated time the waits count,
+        // so it always arrives inside any budget that is generous against the debounces.
+        private var pendingEstablish: kotlinx.coroutines.Job? = null
+        private val establishScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler),
+        )
 
         override fun bluetoothCandidates(): List<au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate> = listOf(
             au.com.shiftyjelly.pocketcasts.voicecontrol.route.BluetoothCandidate(
@@ -188,33 +190,36 @@ class VoiceControlCaptureRestartTest {
 
         override fun startBluetoothSco() {
             scoStarts++
-            val generation = establishGeneration.incrementAndGet()
-            // Asynchronous establishment: see the class doc. The whole establishment — flag flip
-            // and broadcast — is one posted MAIN-looper task (platform broadcasts are delivered
-            // on the main thread), superseded by any newer start or a stop via the generation.
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (establishGeneration.get() != generation) return@post
+            pendingEstablish?.cancel()
+            // Asynchronous establishment on the shared scheduler: see the field doc. The flag
+            // flips when the scheduler is pumped; the state-changed broadcast is posted to the
+            // MAIN looper (platform broadcasts are delivered on the main thread) and drained by
+            // the same pump.
+            pendingEstablish = establishScope.launch {
+                kotlinx.coroutines.delay(150)
                 scoLinkUp = true
-                // Update the shadow audio manager so the monitor observes an active SCO headset
-                // and transitions availability from BluetoothA2dpOnly to Headset.
-                val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-                val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                setShadowBluetoothScoOn(am, true)
-                shadowOf(am).setInputDevices(
-                    listOf(
-                        AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
-                    ),
-                )
-                @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
-                deliver(
-                    Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
-                        .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
-                )
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    // Update the shadow audio manager so the monitor observes an active SCO
+                    // headset and transitions availability from BluetoothA2dpOnly to Headset.
+                    val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+                    val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    setShadowBluetoothScoOn(am, true)
+                    shadowOf(am).setInputDevices(
+                        listOf(
+                            AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build(),
+                        ),
+                    )
+                    @Suppress("DEPRECATION") // The SCO-intent constants the production monitor listens for are deprecated on 34.
+                    deliver(
+                        Intent(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                            .putExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_CONNECTED),
+                    )
+                }
             }
         }
 
         override fun stopBluetoothSco() {
-            establishGeneration.incrementAndGet() // supersede any posted establishment
+            pendingEstablish?.cancel()
             scoStops++
             scoLinkUp = false
             // Reset the shadow audio manager so the monitor transitions back.
@@ -247,7 +252,7 @@ class VoiceControlCaptureRestartTest {
         // Device truth: once the HFP link is up, the opened stream selects the SCO input device.
         override fun deviceType(deviceId: Int): Int? = if (deviceId == SCO_INPUT_ID) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else null
 
-            override fun hasUsbOutput(): Boolean = false
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int = microphoneCapture.openStreamForAcquisition()
 
@@ -506,51 +511,68 @@ class VoiceControlCaptureRestartTest {
     }
 
 /**
- * The full-service harness shared by the stop-restart cycle tests: production conditions and
- * observer, a real acquisition and engine, every injected field supplied by hand.
- */
-private class CycleHarness {
-    lateinit var modelsReady: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
-    lateinit var otherAppRule: FakeRule
-    lateinit var hardware: FakeHardware
-    lateinit var scoPlatform: FakeScoPlatform
-    lateinit var monitor: AndroidAudioRouteMonitor
-    lateinit var acquisition: RouteAcquisition
-    lateinit var policy: ListeningModePolicy
-    lateinit var service: VoiceControlService
-    lateinit var microphoneCapture: MicrophoneCapture
+     * The full-service harness shared by the stop-restart cycle tests: production conditions and
+     * observer, a real acquisition and engine, every injected field supplied by hand.
+     */
+    private class CycleHarness {
+        lateinit var gate: VoiceControlGate
+        lateinit var otherAppRule: FakeRule
+        lateinit var hardware: FakeHardware
+        lateinit var scoPlatform: FakeScoPlatform
+        lateinit var monitor: AndroidAudioRouteMonitor
+        lateinit var acquisition: RouteAcquisition
+        lateinit var policy: ListeningModePolicy
+        lateinit var service: VoiceControlService
+        lateinit var microphoneCapture: MicrophoneCapture
 
-    /** The device set the monitor enumerates (injected source): the blip is published through it. */
-    val deviceSet = java.util.concurrent.atomic.AtomicReference(
-        AndroidAudioRouteMonitor.EnumeratedDevices(
-            outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
-            inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
-            inputIds = listOf(SCO_INPUT_ID),
-        ),
-    )
+        /** The device set the monitor enumerates (injected source): the blip is published through it. */
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(SCO_INPUT_ID),
+            ),
+        )
 
-    fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
-        deviceSet.set(devices)
+        fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
+            deviceSet.set(devices)
+        }
     }
 
+    private suspend fun buildCycleHarness(
+        downloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController =
+            TestModelDownloadFixtures.readyController(),
+        setupListening: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupAllowsListeningCondition =
+            finishedSetupCondition(),
+    ): CycleHarness {
+        val h = CycleHarness()
+        // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
 
-}
-
-private suspend fun buildCycleHarness(): CycleHarness {
-    val h = CycleHarness()
-    // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
-
-        // The REAL condition: ensureModelsReady() flips it, and the gate must see models_loading ->
-        // Allowed for the observer's composite to recompute. A mock's no-op update left the gate in
-        // Unknown forever, which is what stalled the harness -- not production.
-        val modelsReady = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition(isReady = false)
+        // The REAL condition, fed the way production feeds it: from the download controller's
+        // state (Ready -> Allowed, anything else -> not allowed). The gate is what holds a start
+        // back while the download runs, and what starts voice when it lands.
+        val modelsReady = au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition.following(
+            downloadController.state,
+            CoroutineScope(Dispatchers.Main.immediate),
+        )
         val userRule = FakeRule(EnabledByUserCondition.ID, VoiceControlRuleGroup.Setup)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val gate = VoiceControlGate(
-            listOf(userRule, otherAppRule, foregroundRule, modelsReady),
+            listOf(
+                userRule,
+                otherAppRule,
+                foregroundRule,
+                au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.SetupModelsReadyRule(
+                    modelsReady,
+                    setupListening,
+                    CoroutineScope(Dispatchers.Main.immediate),
+                ),
+                setupListening,
+            ),
             CoroutineScope(Dispatchers.Main.immediate),
         )
+        h.gate = gate
 
         // Late-wired: FakeHardware refuses an input capture while the SCO link is down (device
         // contract: the HFP microphone is not selectable on a closed link).
@@ -571,7 +593,8 @@ private suspend fun buildCycleHarness(): CycleHarness {
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
                 override fun isReady(sourceLanguage: String): Boolean = true
-                override fun startDownload(sourceLanguage: String) = Unit
+                override suspend fun awaitInitialLoad() = Unit
+                override fun startDownload(sourceLanguage: String) = kotlinx.coroutines.Job().apply { complete() }
                 override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("unused"))
             },
             collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
@@ -638,8 +661,10 @@ private suspend fun buildCycleHarness(): CycleHarness {
         whenever(modelManager.isLfmModelReady()).thenReturn(true)
         whenever(modelManager.ensureModel(any())).thenReturn(Result.success(Unit))
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
+        setField(h.service, "modelDownloadController", downloadController)
         setField(h.service, "modelManager", modelManager)
-        setField(h.service, "modelsReadyCondition", modelsReady)
+        setField(h.service, "setupAllowsListeningCondition", setupListening)
+        setField(h.service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(h.service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
         setField(h.service, "gracePeriodSignal", GracePeriodSignal())
         setField(h.service, "routeAcquisition", acquisition)
@@ -653,16 +678,15 @@ private suspend fun buildCycleHarness(): CycleHarness {
         // when Main is not a TestDispatcher -- and that executor does not run while the Robolectric
         // main thread sits inside runBlocking. With the shared scheduler, acquisition's poll-delay
         // resumes on this thread during idle().
-    h.modelsReady = modelsReady
-    h.otherAppRule = otherAppRule
-    h.hardware = hardware
-    h.scoPlatform = scoPlatform
-    h.monitor = monitor
-    h.acquisition = acquisition
-    h.policy = policy
-    h.microphoneCapture = microphoneCapture
-    return h
-}
+        h.otherAppRule = otherAppRule
+        h.hardware = hardware
+        h.scoPlatform = scoPlatform
+        h.monitor = monitor
+        h.acquisition = acquisition
+        h.policy = policy
+        h.microphoneCapture = microphoneCapture
+        return h
+    }
 
     @Test
     fun `the observed stop-restart cycle reproduces and is pinned`() = runBlocking {
@@ -674,7 +698,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
         val policy = h.policy
         val otherAppRule = h.otherAppRule
         val microphoneCapture = h.microphoneCapture
-        try {            // onStartCommand is package-private in android.app.Service; call it reflectively.
+        try { // onStartCommand is package-private in android.app.Service; call it reflectively.
             VoiceControlService::class.java.getDeclaredMethod(
                 "onStartCommand",
                 Intent::class.java,
@@ -769,6 +793,174 @@ private suspend fun buildCycleHarness(): CycleHarness {
         }
     }
 
+    /**
+     * ONBOARDING STEP 3 -> SETUP FINISHED. Step 3 runs only the bundled wake-word stage (the
+     * models may still be downloading): the session starts on the stage-only backend. The full
+     * pipeline needs setup finished, and only that transition stops the stage — a session left on
+     * the stage-only backend would fail every utterance after setup. Setup finishing stops the
+     * engine and nudges the observer; the next start picks the real backend.
+     */
+    @Test
+    fun `setup finishing after step 3 restarts capture on the full pipeline`() = runBlocking {
+        val step = MutableStateFlow(au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep.WakeWord.name)
+        val done = MutableStateFlow(false)
+        val setupListening = setupAllowsListeningCondition(
+            step = step,
+            onboardingCompleted = false,
+            scope = CoroutineScope(Dispatchers.Main.immediate),
+            done = done,
+        )
+        val h = buildCycleHarness(setupListening = setupListening)
+        val service = h.service
+        val engine: Any = (getField(service, "voiceAsrEngine") as Lazy<*>).get()!!
+        try {
+            VoiceControlService::class.java.getDeclaredMethod(
+                "onStartCommand",
+                Intent::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(service, null, 0, 1)
+
+            awaitState(
+                "the wake-word stage session on step 3",
+                probe = {
+                    "attach=${h.hardware.attachCount} mode=${h.policy.mode.value} " +
+                        "allowed=${h.gate.state.value.allowed} rules=${h.gate.state.value.rules} " +
+                        "route=${h.monitor.route.value} avail=${h.monitor.availability.value} " +
+                        "scoStarts=${h.scoPlatform.scoStarts} scoOn=${h.scoPlatform.scoLinkUp}"
+                },
+            ) { h.hardware.attachCount >= 1 }
+            assertEquals("step 3 runs the wake-word stage only", true, getField(engine, "wakeWordStageOnly") as Boolean)
+            assertNull("step 3 needs no downloaded models", getField(service, "wiredBackend"))
+
+            // Setup ends: no stored step, onboarding complete — listening is the gate's own
+            // business again and the full pipeline restarts.
+            step.value = ""
+            done.value = true
+
+            awaitState(
+                "the restart on the full pipeline",
+                probe = { "attach=${h.hardware.attachCount} stageOnly=${getField(engine, "wakeWordStageOnly")} wired=${getField(service, "wiredBackend")}" },
+            ) { h.hardware.attachCount >= 2 }
+            assertEquals("step 4 runs the real pipeline", false, getField(engine, "wakeWordStageOnly") as Boolean)
+            assertNotNull("the restart selected the real ASR backend", getField(service, "wiredBackend"))
+        } finally {
+            runCatching { (getField(service, "modeJob") as? kotlinx.coroutines.Job)?.cancel() }
+            runCatching { h.microphoneCapture.stopCapture() }
+        }
+    }
+
+    /**
+     * SETUP FINISHED, THE DOWNLOAD LANDING. The gate's `models_ready` rule follows the download
+     * (`ModelDownloadController.state`), so with setup done but the download still running the
+     * gate is NOT allowed — the gate itself holds voice back. When the download reaches `Ready`
+     * the rule allows, and the production `VoiceControlServiceController` (the Application's gate
+     * monitor) asks Android to start the service, which then runs on the full pipeline: the real
+     * ASR backend selected and wired, no wake-word stage.
+     */
+    @Test
+    fun `after setup the download reaching Ready starts the service on the full pipeline`() = runBlocking {
+        val setupListening = finishedSetupCondition()
+        val downloadState = MutableStateFlow<ModelDownloadState>(ModelDownloadState.Downloading(40))
+        val downloadController = TestModelDownloadFixtures.controllerFollowing(downloadState)
+        val h = buildCycleHarness(downloadController = downloadController, setupListening = setupListening)
+        val service = h.service
+        val engine: Any = (getField(service, "voiceAsrEngine") as Lazy<*>).get()!!
+        val app = context as android.app.Application
+        val lifecycle = object : au.com.shiftyjelly.pocketcasts.repositories.playback.AppLifecycleProvider {
+            override val isInForeground: StateFlow<Boolean> = MutableStateFlow(true)
+        }
+        val controller = VoiceControlServiceController(app, lifecycle)
+        setField(service, "voiceControlServiceController", controller)
+        try {
+            controller.startMonitoring(h.gate)
+            assertFalse("the gate must hold voice back while the download runs", h.gate.state.value.allowed)
+            val modelsRule = h.gate.state.value.rules[au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition.ID]
+            assertTrue("models_ready is the blocker until the download lands", modelsRule is VoiceControlRuleState.Unknown)
+            assertNull("no start is requested while the models are downloading", shadowOf(app).peekNextStartedService())
+
+            downloadState.value = ModelDownloadState.Ready
+
+            awaitState(
+                "the download landing to allow the gate and ask for a service start",
+                probe = { "allowed=${h.gate.state.value.allowed} start=${shadowOf(app).peekNextStartedService()}" },
+            ) {
+                h.gate.state.value.allowed && shadowOf(app).peekNextStartedService() != null
+            }
+            val startIntent = shadowOf(app).peekNextStartedService()!!
+            assertEquals(
+                "the gate's allowed transition starts the voice service",
+                VoiceControlService::class.java.name,
+                startIntent.component?.className,
+            )
+
+            // Android delivers the controller's start request: the service comes up on the full
+            // pipeline with the downloaded models.
+            VoiceControlService::class.java.getDeclaredMethod(
+                "onStartCommand",
+                Intent::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(service, null, 0, 1)
+
+            awaitState(
+                "capture on the full pipeline once the download is ready",
+                probe = { "attach=${h.hardware.attachCount} stageOnly=${getField(engine, "wakeWordStageOnly")} wired=${getField(service, "wiredBackend")}" },
+            ) { h.hardware.attachCount >= 1 }
+            assertEquals("step 4 runs the real pipeline", false, getField(engine, "wakeWordStageOnly") as Boolean)
+            assertNotNull("the start selected and wired the real ASR backend", getField(service, "wiredBackend"))
+        } finally {
+            // The controller's monitor launches on its own Main scope (production: the process's);
+            // cancel it or it keeps collecting the gate on the next test's Main.
+            runCatching {
+                (getField(controller, "scope") as? CoroutineScope)?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancel()
+            }
+            runCatching { (getField(service, "modeJob") as? kotlinx.coroutines.Job)?.cancel() }
+            runCatching {
+                (getField(service, "serviceScope") as? CoroutineScope)?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancelChildren()
+            }
+            runCatching { h.microphoneCapture.stopCapture() }
+            testScheduler.runCurrent()
+        }
+    }
+
+    /**
+     * ONBOARDING STEP 4 WITHOUT THE MODELS. The gate's `models_ready` rule follows the download,
+     * so it is not allowed while the models are missing — and the service's own
+     * `ensureModelsReady()` is the second line: on anything but step 3 it asks
+     * `ModelReadinessGate.decideFor(modelDownloadController)`, and a `Block` stops the service.
+     * Here the download controller is not verified-ready, and a start (driven directly, the way
+     * the controller's intent drives it) stops itself instead of opening a capture with no
+     * models to run it.
+     */
+    @Test
+    fun `a start without the verified models refuses to listen and stops the service`() = runBlocking {
+        val notReady = au.com.shiftyjelly.pocketcasts.voicecontrol.download.TestModelDownloadFixtures.notReadyController()
+        val h = buildCycleHarness(downloadController = notReady)
+        val service = h.service
+        try {
+            VoiceControlService::class.java.getDeclaredMethod(
+                "onStartCommand",
+                Intent::class.java,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            ).apply { isAccessible = true }.invoke(service, null, 0, 1)
+
+            awaitState(
+                "the service stops itself without the models",
+                probe = { "hardware open=${h.hardware.openCount} attach=${h.hardware.attachCount}" },
+            ) { shadowOf(service).isStoppedBySelf }
+
+            assertTrue("the start must not reach the microphone", h.hardware.attachCount == 0)
+            assertEquals("no capture is opened", 0, h.hardware.openCount)
+            assertEquals("the engine never attaches", 0, h.hardware.attachCount)
+        } finally {
+            runCatching {
+                (getField(service, "serviceScope") as? CoroutineScope)?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancelChildren()
+            }
+            testScheduler.runCurrent()
+        }
+    }
 
     /**
      * A failed attempt is recorded against the surface it was tried on, and the next attempt is
@@ -813,7 +1005,8 @@ private suspend fun buildCycleHarness(): CycleHarness {
         setField(service, "gate", gate)
         setField(service, "audioRouteMonitor", monitor)
         setField(service, "routeAcquisition", acquisition)
-        setField(service, "modelsReadyCondition", modelsReady)
+        setField(service, "setupAllowsListeningCondition", finishedSetupCondition())
+        setField(service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(service, "gracePeriodSignal", GracePeriodSignal())
         setField(service, "captureStateHolder", VoiceControlCaptureStateHolder())
 
@@ -883,7 +1076,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
             }
             runCatching { microphoneCapture.stopCapture() }
             runCatching { attempt?.join() }
-            monitorScope.cancel()
+            monitorScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             testScheduler.runCurrent()
         }
     }

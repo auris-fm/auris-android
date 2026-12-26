@@ -5,12 +5,17 @@ import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import com.google.mlkit.common.model.DownloadConditions
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -29,7 +34,7 @@ import timber.log.Timber
  * fallback (same script, closest supported model) rather than failing.
  */
 @Singleton
-class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
+class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shiftyjelly.pocketcasts.voicecontrol.download.TranslationModelAvailability {
 
     private val translators = ConcurrentHashMap<String, Translator>()
 
@@ -41,13 +46,23 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
     // recognition path, which must never wait on a model query, so it is answered from here.
     private val downloaded = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var loadedDownloaded = false
-    // Languages with a download in flight, so repeated unready utterances start one, not many.
-    private val downloading = ConcurrentHashMap.newKeySet<String>()
+    // The in-flight download per language: one entry per language by construction (computeIfAbsent
+    // is atomic), so repeated unready utterances join it instead of starting a second download.
+    private val downloads = ConcurrentHashMap<String, Job>()
+
+    // The startup load, so a caller that must not get the conservative pre-load answer (the
+    // onboarding gate, which reads the model's presence) can wait for it instead of guessing.
+    private val initialLoad: Deferred<Unit>
 
     init {
         // Load the downloaded set at startup so [isReady] answers from real state, not the
         // conservative empty answer, for the first utterance of a session.
-        downloadScope.launch { loadDownloadedModels() }
+        initialLoad = downloadScope.async { loadDownloadedModels() }
+    }
+
+    /** Suspends until the startup downloaded-model load has finished. Never queries ML Kit. */
+    override suspend fun awaitInitialLoad() {
+        initialLoad.join()
     }
 
     private suspend fun loadDownloadedModels() {
@@ -70,22 +85,27 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
         return loadedDownloaded && mlKitLang in downloaded
     }
 
-    override fun startDownload(sourceLanguage: String) {
-        val mlKitLang = mapLanguage(sourceLanguage) ?: return
-        if (mlKitLang in downloaded) return
-        if (!downloading.add(mlKitLang)) return
-        // Deliberately not awaited: recognition must not wait for the download.
-        downloadScope.launch(Dispatchers.IO) {
-            try {
-                awaitTask(translatorFor(mlKitLang).downloadModelIfNeeded())
-                downloaded.add(mlKitLang)
-                Timber.i("ML Kit translation model downloaded for %s", sourceLanguage)
-            } catch (e: Exception) {
-                Timber.w(e, "ML Kit translation model download failed for %s", sourceLanguage)
-            } finally {
-                downloading.remove(mlKitLang)
+    override fun startDownload(sourceLanguage: String): Job {
+        val mlKitLang = mapLanguage(sourceLanguage) ?: return Job().apply { complete() }
+        if (mlKitLang in downloaded) return Job().apply { complete() }
+        // ONE download per language by construction: computeIfAbsent is atomic, and LAZY means the
+        // body runs only when this call starts it — a caller that lost the race starts nothing.
+        // Deliberately not awaited by recognition: the recognition path must not wait for the
+        // download. Onboarding's first-launch job does await it, because there Ready means
+        // installed.
+        return downloads.computeIfAbsent(mlKitLang) {
+            downloadScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                try {
+                    awaitTask(translatorFor(mlKitLang).downloadModelIfNeeded())
+                    downloaded.add(mlKitLang)
+                    Timber.i("ML Kit translation model downloaded for %s", sourceLanguage)
+                } catch (e: Exception) {
+                    Timber.w(e, "ML Kit translation model download failed for %s", sourceLanguage)
+                } finally {
+                    downloads.remove(mlKitLang)
+                }
             }
-        }
+        }.also { it.start() }
     }
 
     override suspend fun translate(text: String, sourceLanguage: String): Result<String> {

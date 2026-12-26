@@ -4,7 +4,7 @@ import android.os.SystemClock
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.LfmPrompt
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -212,7 +212,7 @@ class LfmIntentRouter internal constructor(
                     // Slot values come from the transcript alone. Null is a slot FAILURE: the
                     // contract defers it to the cloud with the preserved source transcript --
                     // never no_match, never a defaulted local execution.
-                    SlotRepair.extract(tool = tool, action = action, utterance = routerText)
+                    SlotExtractor.extract(tool = tool, action = action, utterance = routerText)
                 } ?: run {
                     Timber.i("[LfmRouter] slot extraction failed for %s; deferring to cloud", label)
                     return@withContext finish(

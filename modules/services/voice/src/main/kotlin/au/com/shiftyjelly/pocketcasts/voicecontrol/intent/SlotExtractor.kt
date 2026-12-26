@@ -1,6 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 
-object SlotRepair {
+object SlotExtractor {
     /**
      * THE extract-from-transcript entry point (core plan Task 6, "classify-then-extract"):
      * from the classified `(tool, action)` and the user transcript alone, return the call the
@@ -9,7 +9,7 @@ object SlotRepair {
      * because on-device generation was removed (the decode produced padding on every request,
      * and every executed slot already came from this deterministic step). Null is a slot
      * FAILURE: the caller defers to the cloud, it is never `no_match` and never a guessed
-     * local execution. Matches training `_slot_repair.extract_call` (the shared fixture pins
+     * local execution. Matches training `extract_call` (the shared fixture pins
      * the parity).
      */
     fun extract(
@@ -472,7 +472,7 @@ object SlotRepair {
         return true
     }
 
-    // ---- Transcript-only numeric extractors (parity with core _slot_repair) ----
+    // ---- Transcript-only numeric extractors (parity with core extract_call) ----
 
     // The period a stats query asks about (core _PERIOD_PATTERNS, first match wins).
     private val PERIOD_PATTERNS = listOf(

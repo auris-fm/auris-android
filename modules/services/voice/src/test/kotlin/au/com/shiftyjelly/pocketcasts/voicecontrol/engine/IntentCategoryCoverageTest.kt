@@ -5,7 +5,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -178,7 +178,7 @@ class IntentCategoryCoverageTest {
      * thing that can drift from the schema.
      */
     private fun schemaSatisfyingParams(tool: String, action: String): Map<String, Any?> {
-        val declared = SlotRepair.ACTION_PARAMS[tool to action].orEmpty()
+        val declared = SlotExtractor.ACTION_PARAMS[tool to action].orEmpty()
         return declared.associateWith { key ->
             when (key) {
                 // A volume delta is an integer slot (a fractional one is refused, never
@@ -222,7 +222,7 @@ class IntentCategoryCoverageTest {
             // strip slots silently. Every alias the mapper accepts must also be declared there.
             assertTrue(
                 "'effects.$action' must be declared in the slot table too",
-                SlotRepair.ACTION_PARAMS.containsKey("effects" to action),
+                SlotExtractor.ACTION_PARAMS.containsKey("effects" to action),
             )
         }
     }

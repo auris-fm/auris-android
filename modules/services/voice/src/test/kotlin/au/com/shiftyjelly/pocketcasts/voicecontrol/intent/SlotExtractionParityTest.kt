@@ -36,7 +36,7 @@ class SlotExtractionParityTest {
             val action = case.getString("action")
             val utterance = case.getString("utterance")
             val isSlotFailure = case.isNull("params")
-            val extracted = SlotRepair.extract(tool, action, utterance)
+            val extracted = SlotExtractor.extract(tool, action, utterance)
             if (isSlotFailure) {
                 if (extracted != null) {
                     failures += "[$utterance] expected slot failure, got ${extracted.params}"

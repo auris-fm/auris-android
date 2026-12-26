@@ -9,12 +9,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-class SlotRepairTest {
+class SlotExtractorTest {
     @Test
     fun collapseRepetition_collapsesRepeatedSuffix() {
         assertEquals(
             "the turning point",
-            SlotRepair.collapseRepetition("the turning point the turning point"),
+            SlotExtractor.collapseRepetition("the turning point the turning point"),
         )
     }
 
@@ -22,7 +22,7 @@ class SlotRepairTest {
     fun extract_seekRelativeFromMinuteUtterance_yieldsSignedDelta() {
         // The transcript alone supplies the slot: an amount carries its direction in the sign,
         // so no separate direction field is filled.
-        val extracted = SlotRepair.extract(
+        val extracted = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "Could you just go back a minute, please?",
@@ -37,13 +37,13 @@ class SlotRepairTest {
     @Test
     fun extract_noMatch_returnsNull() {
         // no_match never reaches extraction; a tool of no_match produces no call at all.
-        assertNull(SlotRepair.extract(tool = "no_match", action = "", utterance = "hello there"))
+        assertNull(SlotExtractor.extract(tool = "no_match", action = "", utterance = "hello there"))
     }
 
     @Test
     fun extract_neverChangesClassifierToolAndAction() {
         // (tool, action) comes from the classifier; extraction fills slots only.
-        val extracted = SlotRepair.extract(
+        val extracted = SlotExtractor.extract(
             tool = "volume",
             action = "set_volume",
             utterance = "set volume to 50",
@@ -57,7 +57,7 @@ class SlotRepairTest {
     @Test
     fun extract_seekRelative_directionOnly_noDefaultDelta() {
         // Direction stated without an amount: do NOT invent ±30.
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "go back",
@@ -69,7 +69,7 @@ class SlotRepairTest {
     @Test
     fun extract_seekRelative_bareSkip_dropsToEmptyParams() {
         // "skip" states no amount and no direction: nothing to extract.
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "skip",
@@ -80,7 +80,7 @@ class SlotRepairTest {
     @Test
     fun extract_seekRelative_outOfRange_returnsNull() {
         // Fixture: "jump back ninety minutes" → null (slot failure → cloud defer).
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "jump back ninety minutes",
@@ -93,7 +93,7 @@ class SlotRepairTest {
     @Test
     fun extract_statedAmount_takesDirectionFromWording() {
         // Fixture: "rewind fifteen seconds" → -15 — the direction words sign the stated amount.
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "rewind fifteen seconds",
@@ -104,7 +104,7 @@ class SlotRepairTest {
     @Test
     fun extract_correctsMagnitude_fromAmountWords() {
         // Case: "jump four minutes" → 240.
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "jump four minutes",
@@ -125,7 +125,7 @@ class SlotRepairTest {
         // ceiling must not refuse them.
 
         // seek_relative states seconds: 30 far exceeds 4.5, but it is a delta_seconds tool.
-        val seek = SlotRepair.extract(
+        val seek = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "go back 30 seconds",
@@ -134,7 +134,7 @@ class SlotRepairTest {
         assertEquals(-30, seek!!.params["delta_seconds"])
 
         // sleep add_time states minutes: 20 far exceeds 4.5, but sleep takes `minutes`.
-        val sleep = SlotRepair.extract(
+        val sleep = SlotExtractor.extract(
             tool = "sleep",
             action = "add_time",
             utterance = "extend the sleep timer by 20 minutes",
@@ -143,7 +143,7 @@ class SlotRepairTest {
         assertEquals(20, sleep!!.params["minutes"])
 
         // effects set_speed states a level: 5 exceeds 4.5, but set_speed takes `speed`, not `delta`.
-        val speed = SlotRepair.extract(
+        val speed = SlotExtractor.extract(
             tool = "effects",
             action = "set_speed",
             utterance = "set the speed to 5x",
@@ -155,7 +155,7 @@ class SlotRepairTest {
     @Test
     fun `stated-amount ceiling still rejects adjust commands over the bound`() {
         // The same utterance shapes on actions that DO take delta keep the refusal.
-        val volume = SlotRepair.extract(
+        val volume = SlotExtractor.extract(
             tool = "volume",
             action = "adjust_volume",
             utterance = "change the volume by 500",
@@ -165,7 +165,7 @@ class SlotRepairTest {
 
     private fun extractAdjust(tool: String, utterance: String): ToolCall? {
         val action = if (tool == "volume") "adjust_volume" else "adjust_speed"
-        return SlotRepair.extract(tool = tool, action = action, utterance = utterance)
+        return SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
     }
 
     private val ADJUST_DELTA_FIXTURES = listOf(
@@ -191,7 +191,7 @@ class SlotRepairTest {
     @Test
     fun seekControlAttachedUnitStillParses() {
         // Word boundaries on number words must not break attached numeric units.
-        val r = SlotRepair.extract(
+        val r = SlotExtractor.extract(
             tool = "playback",
             action = "seek_relative",
             utterance = "go back 10minutes",
@@ -206,7 +206,7 @@ class SlotRepairTest {
     @Test
     fun spokenAmountOverBoundIsSlotFailure() {
         // "Speed it up by 5" neither executes +5 nor falls back to +0.25.
-        assertNull(SlotRepair.extract("effects", "adjust_speed", "Speed it up by 5."))
+        assertNull(SlotExtractor.extract("effects", "adjust_speed", "Speed it up by 5."))
     }
 
     @Test
@@ -260,14 +260,14 @@ class SlotRepairTest {
             "skip ten or twenty seconds",
             "skip ten seconds or twenty seconds",
         )) {
-            val call = SlotRepair.extract("playback", "seek_relative", utterance)
+            val call = SlotExtractor.extract("playback", "seek_relative", utterance)
             assertEquals("[$utterance]", 20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
         }
     }
 
     @Test
     fun extract_selfCorrection_takesTheCorrectedAmount() {
-        val call = SlotRepair.extract("playback", "seek_relative", "skip ten, no, twenty seconds")
+        val call = SlotExtractor.extract("playback", "seek_relative", "skip ten, no, twenty seconds")
         assertEquals(20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
     }
 
@@ -275,17 +275,17 @@ class SlotRepairTest {
     fun extract_whenToActCondition_isASlotFailure_withOrWithoutAnAmount() {
         // Executing now ignores the condition; a plausible addressed command is never
         // answered with no_match — extract fails, the caller defers to the cloud.
-        assertNull(SlotRepair.extract("playback", "seek_relative", "when this ends, rewind ten seconds"))
-        assertNull(SlotRepair.extract("playback", "seek_relative", "when this ends, rewind"))
+        assertNull(SlotExtractor.extract("playback", "seek_relative", "when this ends, rewind ten seconds"))
+        assertNull(SlotExtractor.extract("playback", "seek_relative", "when this ends, rewind"))
     }
 
     @Test
     fun extract_hedgeKeepsTheStatedAmount_andCompoundDurations() {
-        val hedged = SlotRepair.extract("playback", "seek_relative", "skip ten or so seconds")
+        val hedged = SlotExtractor.extract("playback", "seek_relative", "skip ten or so seconds")
         assertEquals(10.0, (hedged!!.params["delta_seconds"] as Number).toDouble(), 0.0)
-        val descending = SlotRepair.extract("playback", "seek_relative", "go back one minute thirty seconds")
+        val descending = SlotExtractor.extract("playback", "seek_relative", "go back one minute thirty seconds")
         assertEquals(-90.0, (descending!!.params["delta_seconds"] as Number).toDouble(), 0.0)
-        val fraction = SlotRepair.extract("playback", "seek_relative", "skip a minute and a half")
+        val fraction = SlotExtractor.extract("playback", "seek_relative", "skip a minute and a half")
         assertEquals(90.0, (fraction!!.params["delta_seconds"] as Number).toDouble(), 0.0)
     }
 }

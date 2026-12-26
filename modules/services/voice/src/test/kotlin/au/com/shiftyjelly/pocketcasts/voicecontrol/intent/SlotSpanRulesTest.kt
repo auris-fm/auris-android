@@ -12,7 +12,7 @@ import org.junit.Test
 class SlotSpanRulesTest {
 
     private fun extract(tool: String, action: String, utterance: String) =
-        SlotRepair.extract(tool = tool, action = action, utterance = utterance)
+        SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
 
     // A.1 — word boundaries: no amount inside "listen"/"done"/"honestly".
     @Test

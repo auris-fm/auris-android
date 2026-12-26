@@ -35,7 +35,7 @@ class ToolCallMapper @Inject constructor() {
         "seek_relative" -> {
             // deltaSeconds: null when the request stated no amount — the sink
             // applies its own interval in direction. The direction comes from
-            // the tool call params (produced by the model or SlotRepair).
+            // the tool call params (produced by the model or SlotExtractor).
             val seconds = call.intParam("delta_seconds")
             val direction = call.params["direction"] as? String
             VoiceIntent.Playback.SeekRelative(seconds, direction)

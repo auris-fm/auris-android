@@ -3,7 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.benchmark
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.LfmPrompt
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmLabel
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmNative
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.LfmTokenSpan
@@ -59,7 +59,7 @@ class RouterLatencyBenchmark {
             if (!label.isNullOrEmpty() && label != "no_match") {
                 val (tool, action) = LfmLabel.parse(label)
                 if (tool != "no_match") {
-                    SlotRepair.extract(tool, action, utterance)
+                    SlotExtractor.extract(tool, action, utterance)
                 }
             }
             if (i >= warmups) totalMs.add(android.os.SystemClock.elapsedRealtime() - start)

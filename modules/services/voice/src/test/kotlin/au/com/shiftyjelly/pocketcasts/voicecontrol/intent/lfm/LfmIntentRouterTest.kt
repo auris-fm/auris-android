@@ -271,7 +271,7 @@ class LfmIntentRouterTest {
     }
 
     @Test
-    fun seekRelative_mapsDeltaSecondsThroughSlotRepair() = runTest {
+    fun seekRelative_mapsDeltaSecondsThroughSlotExtractor() = runTest {
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:seek_relative"
         }

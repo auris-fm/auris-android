@@ -59,7 +59,9 @@ class PlaybackQuerySink @Inject constructor(
     override fun publishDate(): VoiceResponse.Spoken {
         val episode = playbackManager.getCurrentEpisode()
         return if (episode != null) {
-            val df = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
+            // English, never the device locale: the line's tag is "en" (every local sink's
+            // contract), so the formatted text must be English for that tag to stay honest.
+            val df = SimpleDateFormat("MMMM d, yyyy", Locale.ENGLISH)
             VoiceResponse.Spoken(df.format(episode.publishedDate), "en")
         } else {
             VoiceResponse.Spoken("No episode", "en")

@@ -486,22 +486,24 @@ class VoiceControlCaptureRestartTest {
      * scheduler alone would never deliver that read. Returns once [expected] is published.
      */
     private fun settleRouteRead(monitor: AndroidAudioRouteMonitor, expected: AudioRoute) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && monitor.availability.value != expected) {
+        var simulated = 0L
+        while (simulated < 5_000L && monitor.availability.value != expected) {
             testScheduler.runCurrent()
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(20)
+            testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+            simulated += WAIT_STEP_MS
         }
         assertEquals("the route read did not publish the expected surface", expected, monitor.availability.value)
     }
 
     /** As [settleRouteRead], for a change whose exact answer the control does not pin. */
     private fun settleRouteReadUntil(monitor: AndroidAudioRouteMonitor, settled: (AudioRoute) -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline && !settled(monitor.availability.value)) {
+        var simulated = 0L
+        while (simulated < 5_000L && !settled(monitor.availability.value)) {
             testScheduler.runCurrent()
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(20)
+            testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+            simulated += WAIT_STEP_MS
         }
         assertTrue("the route read did not settle", settled(monitor.availability.value))
     }
@@ -981,10 +983,14 @@ class VoiceControlCaptureRestartTest {
         var scoLinkUp: () -> Boolean = { false }
         val hardware = FakeHardware(scoReady = { scoLinkUp() })
         val microphoneCapture = MicrophoneCapture(context, hardware, mock(EpisodeReferenceEligibility::class.java))
+        // The monitor's debounce runs on ITS scope; give it the shared test scheduler so the
+        // route read is driven by simulated time like everything else, not real wall clock.
+        val monitorScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.test.StandardTestDispatcher(testScheduler))
         val monitor = AndroidAudioRouteMonitor(
             context,
             GracePeriodSignal(),
             enumeratedDeviceTypes = { deviceSet.get() },
+            scope = monitorScope,
         )
         val scoPlatform = FakeScoPlatform(microphoneCapture).also { scoLinkUp = { it.scoLinkUp } }
         val acquisition = RouteAcquisition(scoPlatform, timeoutMs = 1_200L, pollIntervalMs = 10L)
@@ -1068,6 +1074,7 @@ class VoiceControlCaptureRestartTest {
             }
             runCatching { microphoneCapture.stopCapture() }
             runCatching { attempt?.join() }
+            monitorScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             testScheduler.runCurrent()
         }
     }

@@ -241,10 +241,15 @@ class AndroidAudioRouteMonitor @Inject constructor(
      * blocker produce a new mode emission that stops capture.
      */
     fun onExternalMicrophoneConfirmed() {
-        debounceJob?.cancel()
-        mutableRoute.value = AudioRoute.Headset(hasMicrophone = true)
-        // The confirmed selection is also availability's newest answer -- see refreshRouteNow().
-        refreshAvailability()
+        // The same boundary refreshRouteNow uses: a debounce job already inside the lock can
+        // overwrite the confirmed route with a stale read, which is the race routeLock exists to
+        // stop; this write also publishes the mic name, so it must not interleave with it.
+        synchronized(routeLock) {
+            debounceJob?.cancel()
+            mutableRoute.value = AudioRoute.Headset(hasMicrophone = true)
+            // The confirmed selection is also availability's newest answer -- see refreshRouteNow().
+            refreshAvailability()
+        }
         gracePeriodSignal.onAudioRouteChanged(Source.Acquisition)
     }
 

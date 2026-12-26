@@ -47,8 +47,23 @@ class AndroidPlatformTtsEngineTest {
      */
     private val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
 
+    /** Every scope [testScope] handed out; @After settles them before checking [uncaught]. */
+    private val scopes = java.util.concurrent.CopyOnWriteArrayList<CoroutineScope>()
+
     @org.junit.After
     fun reportUncaught() {
+        // A launch that fails AFTER the test method returned would land in [uncaught] after the
+        // check below had already run -- silently lost. Cancel each scope and join its children
+        // first, so any late failure is recorded before the check.
+        scopes.forEach { scope ->
+            scope.cancel()
+            runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                    scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.join() }
+                }
+            }
+        }
+        scopes.clear()
         if (uncaught.isNotEmpty()) {
             val first = uncaught.first()
             uncaught.clear()
@@ -64,7 +79,7 @@ class AndroidPlatformTtsEngineTest {
         CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + Dispatchers.Default +
                 kotlinx.coroutines.CoroutineExceptionHandler { _, e -> uncaught.add(e) },
-        )
+        ).also { scopes.add(it) }
 
     @Test
     fun `release disposes resources without crash`() {
@@ -581,11 +596,14 @@ class AndroidPlatformTtsEngineTest {
         val (wired, fake, _) = engineWithFakeSynthesizer()
         fake.onInitialized?.invoke(true)
         val scope = testScope()
-        scope.launch { wired.speak("no audio", "en") }
+        val job = scope.launch { wired.speak("no audio", "en") }
         // speak() suspends in synthesis; complete it so it proceeds into playback, which throws
         // TtsPlaybackIncompleteException (no audio clip) inside the launch.
         assertTrue(awaitSynthesize(fake, 1))
         fake.listener?.onDone(fake.lastUtteranceId)
+        // The handler records the failure before the failed child completes, so once the job has
+        // joined, [uncaught] is settled -- no timing, no polling.
+        runBlocking { job.join() }
         val deadline = System.currentTimeMillis() + 5_000
         while (uncaught.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
         val recorded = uncaught.firstOrNull()

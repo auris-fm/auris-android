@@ -101,7 +101,6 @@ sealed interface VoiceIntent {
 
     data class CloudRoute(
         val request: String,
-        val tier: CloudTier,
         val context: PlaybackContext = PlaybackContext(),
         /**
          * The grace window this dispatch was issued under, stamped by whoever
@@ -160,7 +159,6 @@ sealed interface VoiceIntent {
 
     enum class CloudRouteOrigin { ModelCall, RoutingFailure }
 
-    enum class CloudTier { Free, Premium, Unknown }
 }
 
 /**

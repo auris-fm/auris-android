@@ -3,7 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// Adjust delta magnitude bound (core PR 280), a second safety net behind repair.
+// Adjust delta magnitude bound (recognition-pipeline.md "Slot extraction"), a second safety net behind extraction.
 private const val VOLUME_DELTA_BOUND = 100.0
 private const val SPEED_DELTA_BOUND = 4.5
 
@@ -35,7 +35,7 @@ class ToolCallMapper @Inject constructor() {
         "seek_relative" -> {
             // deltaSeconds: null when the request stated no amount — the sink
             // applies its own interval in direction. The direction comes from
-            // the tool call params (produced by the model or SlotRepair).
+            // the tool call params (extracted by SlotExtractor).
             val seconds = call.intParam("delta_seconds")
             val direction = call.params["direction"] as? String
             VoiceIntent.Playback.SeekRelative(seconds, direction)
@@ -270,11 +270,6 @@ class ToolCallMapper @Inject constructor() {
     private fun mapCloudRoute(action: String, call: ToolCall): VoiceIntent.CloudRoute? {
         if (action != "route") return null
         val request = call.stringParam("request") ?: return null
-        val tier = when (call.stringParam("tier")?.lowercase()) {
-            "free" -> VoiceIntent.CloudTier.Free
-            "premium" -> VoiceIntent.CloudTier.Premium
-            else -> VoiceIntent.CloudTier.Unknown
-        }
-        return VoiceIntent.CloudRoute(request, tier)
+        return VoiceIntent.CloudRoute(request)
     }
 }

@@ -5478,8 +5478,6 @@ class CloudRouteSinkTest {
         )
         assertNull(
             dialogManager.resolve(
-                "Ask about weather.",
-                "<start_function_call>call:dialog_control{action:<escape>begin<escape>}<end_function_call>",
                 au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                     name = "dialog_control",
                     action = "begin",
@@ -5492,8 +5490,6 @@ class CloudRouteSinkTest {
 
         // Complete the dialog with utterance B.
         val completedIntent = dialogManager.resolve(
-            "What is the weather tomorrow?",
-            "<start_function_call>call:dialog_control{action:<escape>provide_slot<escape>}<end_function_call>",
             au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                 name = "dialog_control",
                 action = "provide_slot",
@@ -5861,7 +5857,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 // NON-ENGLISH ASR: the detected utterance language rides the intent
@@ -6108,7 +6103,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6218,7 +6212,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6427,7 +6420,6 @@ class CloudRouteSinkTest {
                         service.renderWithFailureHandling(
                             VoiceIntent.CloudRoute(
                                 request = "question",
-                                tier = VoiceIntent.CloudTier.Premium,
                                 logicalRequestId = testWireId,
                                 windowGeneration = graceWindow,
                                 sourceLanguage = "zh",
@@ -6515,7 +6507,7 @@ class CloudRouteSinkTest {
         var threwOther: String? = null
         try {
             service.renderWithFailureHandling(
-                VoiceIntent.CloudRoute(request = "q", tier = VoiceIntent.CloudTier.Premium, logicalRequestId = testWireId),
+                VoiceIntent.CloudRoute(request = "q", logicalRequestId = testWireId),
             )
         } catch (expected: kotlinx.coroutines.CancellationException) {
             releasedThenRethrown = !graceSignal.hasOutputHold(testWireId)

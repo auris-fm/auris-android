@@ -1,19 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm
 
-object LfmCallPrefill {
-    private const val TOOL_CALL_START = "<|tool_call_start|>"
-    private const val TOOL_CALL_END = "<|tool_call_end|>"
-
-    fun render(tool: String, action: String): String {
-        val escapedAction = action.replace("'", "\\'")
-        val inner = "$tool(action='$escapedAction')"
-        val full = "$TOOL_CALL_START[$inner)]$TOOL_CALL_END"
-        val suffix = ")]$TOOL_CALL_END"
-        require(full.endsWith(suffix)) { "unexpected tool-call suffix" }
-        return full.removeSuffix(suffix)
-    }
-}
-
 object LfmLabel {
     fun parse(label: String): Pair<String, String> {
         val separator = label.indexOf(':')
@@ -38,13 +24,10 @@ object LfmTokenSpan {
                 }
             }
         }
-        if (start >= 0) {
-            return start to start + userTokenIds.size - 1
-        }
-        // BPE can merge across the user/transcript boundary. Prefer a trailing
-        // window sized to the utterance so dialog history does not dominate.
-        val window = maxOf(userTokenIds.size, 32).coerceAtMost(promptTokenIds.size)
-        val fallbackStart = promptTokenIds.size - window
-        return fallbackStart to promptTokenIds.lastIndex
+        // No span when the prompt does not contain the utterance's tokens: Python's
+        // last_user_token_span raises and training never sees such a sample, so the
+        // router defers rather than pooling over a window nobody trained on.
+        require(start >= 0) { "user utterance tokens not found in the prompt" }
+        return start to start + userTokenIds.size - 1
     }
 }

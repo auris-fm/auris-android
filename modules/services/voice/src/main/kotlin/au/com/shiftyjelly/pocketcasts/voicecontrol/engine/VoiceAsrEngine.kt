@@ -1994,7 +1994,6 @@ class VoiceAsrEngine @Inject constructor(
                     VoiceIntent.CloudRoute(
                         request = input.sourceTranscript ?: input.routerTranscript,
                         sourceLanguage = input.sourceLanguage?.takeIf { it.isNotBlank() },
-                        tier = VoiceIntent.CloudTier.Unknown,
                         // STAMPED WITH THE CAPTURED ORIGIN, matching the window this recognition was
                         // issued under -- the same value the chosen-route path uses.
                         windowGeneration = windowAtRequest,
@@ -2082,6 +2081,9 @@ class VoiceAsrEngine @Inject constructor(
                 translationSkipReason = "translator_unavailable",
             )
         }
+        // One timing around the translation stage: how long the on-device translate call
+        // took, in the same note the pipeline log already carries.
+        val translateStartMs = android.os.SystemClock.elapsedRealtime()
         val translated = translationStage.translate(trimmed.text, detected).getOrElse {
             // P1: the stage ran and failed — a known failure fact.
             return RoutePrep(
@@ -2118,7 +2120,7 @@ class VoiceAsrEngine @Inject constructor(
                 routerTranscript = translated,
                 translationKind = TranslationKind.PLATFORM,
             ),
-            translateNote = "translate=$detected→en '$translated'",
+            translateNote = "translate=$detected→en '$translated' (${android.os.SystemClock.elapsedRealtime() - translateStartMs}ms)",
             dropWithError = false,
             // A translated RESULT was observed; the on-device model's own identity/version is not
             // observable here, so the model is honest absence rather than a fixed label.

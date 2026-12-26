@@ -62,7 +62,6 @@ class VoiceControlServiceRenderTest {
 
     private fun cloudIntent(): VoiceIntent = VoiceIntent.CloudRoute(
         request = "summarize this episode",
-        tier = VoiceIntent.CloudTier.Premium,
     )
 
     @Test

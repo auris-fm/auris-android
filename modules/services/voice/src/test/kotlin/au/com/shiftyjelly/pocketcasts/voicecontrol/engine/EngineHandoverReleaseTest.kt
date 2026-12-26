@@ -686,7 +686,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         // Capture 1 (the retained one) ends with a LOCAL command (a null intent would cloud-
@@ -977,7 +976,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         // The dispatch refuses before running anything: the handler throws instead of routing.
@@ -1015,7 +1013,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         // The dispatch refuses before running anything: the handler throws instead of routing.
@@ -1073,7 +1070,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         val settled = kotlinx.coroutines.CompletableDeferred<Pair<VoiceAsrEngine.InvocationToken, String>>()
@@ -1110,7 +1106,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         val requestId = kotlinx.coroutines.CompletableDeferred<String>()
@@ -1144,7 +1139,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         // The capture stays open (the dispatch never registers a turn), then the engine stops.
@@ -1177,7 +1171,6 @@ class EngineHandoverReleaseTest {
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
-            tier = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudTier.Unknown,
             windowGeneration = 0L,
         )
         var settledToken: VoiceAsrEngine.InvocationToken? = null

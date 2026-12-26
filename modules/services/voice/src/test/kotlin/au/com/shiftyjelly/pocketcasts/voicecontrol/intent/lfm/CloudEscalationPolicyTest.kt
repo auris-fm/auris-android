@@ -12,8 +12,7 @@ class CloudEscalationPolicyTest {
         val failures = listOf(
             RouterStageDiagnostic.REASON_TOKENIZE_FAILED,
             RouterStageDiagnostic.REASON_CLASSIFY_FAILED,
-            RouterStageDiagnostic.REASON_GENERATE_FAILED,
-            RouterStageDiagnostic.REASON_PARSE_OR_REPAIR_FAILED,
+            RouterStageDiagnostic.REASON_SLOT_EXTRACTION_FAILED,
             RouterStageDiagnostic.REASON_MAPPER_OR_DIALOG_FAILED,
             RouterStageDiagnostic.REASON_INFERENCE_EXCEPTION,
         )

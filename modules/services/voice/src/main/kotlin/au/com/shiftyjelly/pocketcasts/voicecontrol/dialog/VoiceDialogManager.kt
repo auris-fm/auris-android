@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.dialog
 
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.DialogPromptTurn
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -28,41 +27,12 @@ class VoiceDialogManager @Inject constructor(
     val isInProgress: Boolean get() = pending != null
     val pendingDialog: PendingVoiceDialog? get() = pending
 
-    fun promptHistory(): List<DialogPromptTurn> = pending?.promptHistory.orEmpty()
-
     /**
      * Resolve a tool call that arrived as part of a multi-turn dialog flow.
      * [admittedId] is the utterance identity from capture admission; when supplied,
      * a new dialog begin inherits it instead of minting a fresh UUID, so the
      * dialog-to-wire identity matches the original request.
      */
-    fun resolve(
-        transcript: String,
-        generated: String,
-        call: ToolCall,
-        admittedId: String? = null,
-    ): VoiceIntent? {
-        val previous = pending
-        val result = resolve(call, admittedId)
-        val previousHistory = if (call.isReplacementBegin(previous)) {
-            emptyList()
-        } else {
-            previous?.promptHistory.orEmpty()
-        }
-        pending = pending?.copy(
-            promptHistory = (
-                previousHistory +
-                    DialogPromptTurn("user", transcript) +
-                    DialogPromptTurn("assistant", generated)
-                ).takeLast(MAX_PROMPT_TURNS),
-        )
-        return result
-    }
-
-    private fun ToolCall.isReplacementBegin(previous: PendingVoiceDialog?): Boolean {
-        return name == "dialog_control" && action == "begin" && pending !== previous
-    }
-
     /**
      * Process a raw tool call before intent mapping. Consumes `dialog_control` tool calls
      * for multi-turn flows. Returns a [VoiceIntent] only when the dialog is complete; returns
@@ -167,8 +137,6 @@ class VoiceDialogManager @Inject constructor(
     }
 
     companion object {
-        private const val MAX_PROMPT_TURNS = 4
-
         private val DESTRUCTIVE_ACTIONS = setOf(
             "clear",
             "delete",

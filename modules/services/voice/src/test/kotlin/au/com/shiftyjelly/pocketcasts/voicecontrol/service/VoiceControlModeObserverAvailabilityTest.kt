@@ -124,6 +124,9 @@ class VoiceControlModeObserverAvailabilityTest {
          */
         private const val PUMP_BUDGET_MS = 180_000L
 
+        /** Real-time bound on NO observable progress in settleUntil: bounds a wedged subject, not a slow host. */
+        private const val STALL_BUDGET_MS = 60_000L
+
         /**
          * How long the teardown itself may take to finish before the stop reports it as unfinished.
          * Sized above the teardown's own worst case: it joins barrier-owned work in five-second
@@ -738,8 +741,11 @@ class VoiceControlModeObserverAvailabilityTest {
         // not a sampleable edge).
         // settleUntil, NOT awaitState: no virtual time while the callback is in flight. The
         // capture-failure log identifies the callback; the caller's assertions verify the
-        // recovery outcome.
-        settleUntil("termination processed") { captureStoppedLogCount.get() > before }
+        // recovery outcome. The probe IS the counter the predicate watches, so the stall
+        // bound tracks the callback's real progress.
+        settleUntil("termination processed", probe = { "stops=${captureStoppedLogCount.get()}" }) {
+            captureStoppedLogCount.get() > before
+        }
     }
 
     /** Ordered count of capture-failure stops the fault fixture has processed so far. */
@@ -1334,7 +1340,10 @@ class VoiceControlModeObserverAvailabilityTest {
             harness.scoPlatform.bringScoUp()
             Thread.sleep(100)
             testScheduler.advanceTimeBy(2_000.milliseconds)
-            settleUntil("the fallback start") { harness.hardware.attachCount > attachBefore }
+            settleUntil(
+                "the fallback start",
+                probe = { "attaches=${harness.hardware.attachCount}" },
+            ) { harness.hardware.attachCount > attachBefore }
             Thread.sleep(100)
             testScheduler.advanceTimeBy(1_500.milliseconds)
             settle()
@@ -1474,19 +1483,32 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
-    /** Real-time-bounded wait on a virtual-clock-stable condition (no scheduler advancing). */
+    /**
+     * Real-thread wait on a virtual-clock-stable condition: the pump advances NO simulated
+     * time, because granted time can expire the wedge's timed guards behind the subject's
+     * real work. That rules out the progress-gated virtual-time budget awaitState uses, so
+     * the bound is PROGRESS instead of wall-clock total time: a fixed 60 s deadline fired on
+     * a starved host with the subject strictly behind (BK 975) while the subject still needed
+     * only milliseconds of pumping. The wait fails only when the subject's observable state
+     * (`probe`) has not moved for the stall budget — a genuinely wedged subject, not a slow
+     * one. Sites must pass a probe that moves as the awaited work progresses.
+     */
     private fun settleUntil(what: String, probe: () -> String = { "" }, predicate: () -> Boolean) {
-        // WALL-CLOCK BUDGET sized for full-suite load: this pump loop runs alongside the rest of
-        // the suite on the same host, so a 10 s deadline expired on a starved machine with the
-        // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
-        // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
-        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard: every simulated-time
-        // dependency of the subject (the route monitor's debounce, the Main dispatcher's
-        // delays) is advanced by the pump below, so a loaded host cannot leave the subject
-        // "strictly behind" — what is left on real threads completes in milliseconds when run.
-        val deadline = System.currentTimeMillis() + 60_000
+        var last = probe()
+        var lastProgressAt = System.currentTimeMillis()
         while (!predicate()) {
-            if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
+            val now = System.currentTimeMillis()
+            val current = probe()
+            if (current != last) {
+                last = current
+                lastProgressAt = now
+            }
+            if (now - lastProgressAt > STALL_BUDGET_MS) {
+                error(
+                    "settleUntil stalled waiting for $what: no state change for ${STALL_BUDGET_MS}ms; " +
+                        current,
+                )
+            }
             testScheduler.runCurrent()
             monitorScheduler.runCurrent()
             monitorScheduler.advanceTimeBy(50.milliseconds)
@@ -1788,7 +1810,10 @@ class VoiceControlModeObserverAvailabilityTest {
             // the same three facts a real headset arriving produces.
             harness.scoPlatform.bringScoUp()
             testScheduler.advanceTimeBy(400.milliseconds)
-            settleUntil("the normal restart") { harness.hardware.attachCount > attachBefore }
+            settleUntil(
+                "the normal restart",
+                probe = { "attaches=${harness.hardware.attachCount}" },
+            ) { harness.hardware.attachCount > attachBefore }
             assertEquals("exactly one start", attachBefore + 1, harness.hardware.attachCount)
             assertEquals(
                 "the timer is cancelled with the spent restart",

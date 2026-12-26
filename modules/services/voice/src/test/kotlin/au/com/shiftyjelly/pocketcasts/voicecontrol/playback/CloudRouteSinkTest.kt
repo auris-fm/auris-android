@@ -195,15 +195,23 @@ class CloudRouteSinkTest {
         // bounds purely as safety nets: they run whether the threads finished or stayed blocked
         // on release, and on either path a live thread trips the bound and names it rather than
         // load being able to.)
-        fun awaitBlocked(t: Thread, what: String) {
+        fun awaitAtSnapshot(t: Thread, what: String) {
             // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
             // (a thread that never blocks) with a message naming what never happened -- it is
             // far above anything CI load produces, so load can never trip it.
+            // The wait ends only when the thread is blocked AND its stack shows it inside
+            // CloudPlaybackContextState.snapshot: BLOCKED on its own accepts any lock (class
+            // loading, a logger), and under load a thread can sit on one of those before it ever
+            // reaches the snapshot monitor -- the stack assertion downstream would then fail on
+            // ordering that never existed. Both conditions are read from ONE sample so the
+            // state and the stack cannot disagree.
             val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
             while (true) {
-                when (t.state) {
-                    Thread.State.BLOCKED -> return
-                    Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
+                val stack = t.stackTrace
+                val atSnapshot = stack.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" }
+                when {
+                    atSnapshot -> return
+                    t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
                     else -> {
                         if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")
                         Thread.sleep(2)
@@ -214,10 +222,9 @@ class CloudRouteSinkTest {
         try {
             synchronized(stateLock) {
                 first.start()
-                awaitBlocked(first, "the first preparation")
-                assertTrue("first preparation must wait at the real context snapshot", first.stackTrace.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" })
+                awaitAtSnapshot(first, "the first preparation")
                 second.start()
-                awaitBlocked(second, "the second preparation")
+                awaitAtSnapshot(second, "the second preparation")
                 assertEquals(Thread.State.BLOCKED, second.state)
             }
         } finally {

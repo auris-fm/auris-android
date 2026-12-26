@@ -298,24 +298,30 @@ for pat in maxParallelForks maxHeapSize; do
     echo "$hits" | sed 's/^/  /'
   fi
 done
-# The exempt init script's fork heap times the workers it runs under must fit the split
-# host: its numbers are the ones the split design was measured at (1g per fork, 1 fork
-# per task, test-phase daemon -Xmx1536m; the test phase runs at GRADLE_MAX_WORKERS unless
-# the host sets GRADLE_TEST_MAX_WORKERS, and the split host leaves it unset).
+# The exempt init script runs only on the split host (a smaller Docker VM than la-ci), so
+# its budget is measured against the split host's container memory, not the queue above:
+# the mini's Colima VM is 6 GB. Per fork it caps both the heap and the metaspace
+# ("the cap is not only the heap"), and the test phase runs a fresh daemon at -Xmx1536m.
+# Read every figure from the script; a missing one fails rather than passing silently.
+SPLIT_HOST_GB=6
 if [ -f "$JVM_INIT" ]; then
-  INIT_XMX="$(grep -Eo 'maxHeapSize *= *"[0-9]+[gG]"' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
+  INIT_XMX_MB="$(grep -Eo 'maxHeapSize *= *"[0-9]+[gG]"' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
+  [ -n "$INIT_XMX_MB" ] && INIT_XMX_MB=$((INIT_XMX_MB * 1024))
+  INIT_META_MB="$(grep -Eo 'MaxMetaspaceSize=[0-9]+[mM]' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
   INIT_FORKS="$(grep -Eo 'maxParallelForks *= *[0-9]+' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+$')"
   TEST_WORKERS="$(grep -Eo 'GRADLE_TEST_MAX_WORKERS:-[0-9]+' "$DIR/.buildkite/commands/hosted-all-module-tests.sh" | head -1 | grep -Eo '[0-9]+$')"
   [ -n "$TEST_WORKERS" ] || TEST_WORKERS="$WORKERS"
-  if [ -n "$INIT_XMX" ] && [ -n "$INIT_FORKS" ] && [ -n "$TEST_WORKERS" ]; then
-    INIT_GB=$((INIT_XMX * INIT_FORKS * TEST_WORKERS + 2)) # +2: test daemon heap and overhead
-    if [ "$INIT_GB" -lt "$QUEUE_GB" ]; then
-      PASS=$((PASS+1)); echo "ok: split init script's fork budget (${INIT_XMX}g x $INIT_FORKS x $TEST_WORKERS workers + 2 GB = ${INIT_GB} GB) fits the ${QUEUE_GB} GB queue"
+  TEST_DAEMON_MB="$(grep -Eo -- '-Xmx[0-9]+m' "$DIR/.buildkite/commands/hosted-all-module-tests.sh" | head -1 | grep -Eo '[0-9]+')"
+  if [ -n "$INIT_XMX_MB" ] && [ -n "$INIT_META_MB" ] && [ -n "$INIT_FORKS" ] && [ -n "$TEST_WORKERS" ] && [ -n "$TEST_DAEMON_MB" ]; then
+    INIT_MB=$(( (INIT_XMX_MB + INIT_META_MB) * INIT_FORKS * TEST_WORKERS + TEST_DAEMON_MB ))
+    SPLIT_HOST_MB=$((SPLIT_HOST_GB * 1024))
+    if [ "$INIT_MB" -lt "$SPLIT_HOST_MB" ]; then
+      PASS=$((PASS+1)); echo "ok: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon = ${INIT_MB} MB) fits the ${SPLIT_HOST_GB} GB split-host VM"
     else
-      FAIL=$((FAIL+1)); echo "FAIL: split init script's fork budget (${INIT_XMX}g x $INIT_FORKS x $TEST_WORKERS workers + 2 GB = ${INIT_GB} GB) does not fit the ${QUEUE_GB} GB queue"
+      FAIL=$((FAIL+1)); echo "FAIL: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon = ${INIT_MB} MB) does not fit the ${SPLIT_HOST_GB} GB split-host VM"
     fi
   else
-    FAIL=$((FAIL+1)); echo "FAIL: cannot read the split init script's fork budget (xmx=$INIT_XMX forks=$INIT_FORKS workers=$TEST_WORKERS)"
+    FAIL=$((FAIL+1)); echo "FAIL: cannot read the split init script's fork budget (xmx=$INIT_XMX_MB meta=$INIT_META_MB forks=$INIT_FORKS workers=$TEST_WORKERS daemon=$TEST_DAEMON_MB)"
   fi
 fi
 if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ] && [ -n "$WORKERS" ]; then

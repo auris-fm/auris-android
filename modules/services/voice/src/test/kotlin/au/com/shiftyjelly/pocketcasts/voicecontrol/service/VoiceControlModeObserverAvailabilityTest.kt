@@ -1385,7 +1385,7 @@ class VoiceControlModeObserverAvailabilityTest {
         }
         timber.log.Timber.plant(tree)
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         // The SCO link never comes up on its own: the first acquisition attempt stays in flight,
@@ -1435,7 +1435,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `stopping mid-acquisition still releases the routing the cancelled attempt owns`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)

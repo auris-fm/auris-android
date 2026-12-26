@@ -195,25 +195,26 @@ class CloudRouteSinkTest {
         // bounds purely as safety nets: they run whether the threads finished or stayed blocked
         // on release, and on either path a live thread trips the bound and names it rather than
         // load being able to.)
-        fun awaitAtSnapshot(t: Thread, what: String) {
+        fun awaitBlockedAt(t: Thread, what: String, className: kotlin.reflect.KClass<*>, methodName: String, arrived: String) {
             // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
             // (a thread that never blocks) with a message naming what never happened -- it is
             // far above anything CI load produces, so load can never trip it.
-            // The wait ends only when the thread is blocked AND its stack shows it inside
-            // CloudPlaybackContextState.snapshot: BLOCKED on its own accepts any lock (class
-            // loading, a logger), and under load a thread can sit on one of those before it ever
-            // reaches the snapshot monitor -- the stack assertion downstream would then fail on
-            // ordering that never existed. Both conditions are read from ONE sample so the
-            // state and the stack cannot disagree.
+            // The wait ends only when the thread is BLOCKED AND its stack shows it at the given
+            // frame, read from ONE sample so the state and the stack cannot disagree. BLOCKED on
+            // its own accepts any lock: under load a preparation can sit briefly on a class-init
+            // or logger lock on its way to the real monitor, and the old state-only wait returned
+            // then -- the stack assertion downstream failed on ordering that never existed
+            // (BK 1001's `first preparation must wait at the real context snapshot`: first was
+            // blocked somewhere other than the snapshot when the stack was sampled).
             val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
             while (true) {
                 val stack = t.stackTrace
-                val atSnapshot = stack.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" }
+                val atFrame = stack.any { it.className == className.java.name && it.methodName.startsWith(methodName) }
                 when {
-                    atSnapshot && t.state == Thread.State.BLOCKED -> return
-                    t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
+                    atFrame && t.state == Thread.State.BLOCKED -> return
+                    t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without $arrived")
                     else -> {
-                        if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")
+                        if (System.nanoTime() > safety) throw AssertionError("$what never $arrived within the safety bound")
                         Thread.sleep(2)
                     }
                 }
@@ -222,10 +223,25 @@ class CloudRouteSinkTest {
         try {
             synchronized(stateLock) {
                 first.start()
-                awaitAtSnapshot(first, "the first preparation")
+                // first is the only thread running, so it wins admission and parks on the snapshot
+                // monitor the test holds.
+                awaitBlockedAt(
+                    first,
+                    "the first preparation",
+                    CloudPlaybackContextState::class,
+                    "snapshot",
+                    "blocked at the real context snapshot",
+                )
                 second.start()
-                awaitAtSnapshot(second, "the second preparation")
-                assertEquals(Thread.State.BLOCKED, second.state)
+                // admission is held by first, so second must queue exactly there -- the path the
+                // one-retained-wire-identity assertion below is about.
+                awaitBlockedAt(
+                    second,
+                    "the second preparation",
+                    CloudConversationAdmission::class,
+                    "retainOrPrepare",
+                    "blocked at the admission lock",
+                )
             }
         } finally {
             first.join(30_000L)

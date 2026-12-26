@@ -141,14 +141,17 @@ class GuidedTryInAppOfferTest {
         assertTrue(inApp.decideAtPlaybackStart(playerOnScreen = true, minuteRemaining = true))
     }
 
-    private class FakeBoolSetting(private val initial: Boolean) : UserSetting<Boolean>(
-        sharedPrefKey = "guided",
-        sharedPrefs = mock(),
-    ) {
+    private class FakeBoolSetting(private val initial: Boolean) :
+        UserSetting<Boolean>(
+            sharedPrefKey = "guided",
+            sharedPrefs = mock(),
+        ) {
         val written = mutableListOf<Boolean>()
         private val myFlow = MutableStateFlow(initial)
         override fun get(): Boolean = written.lastOrNull() ?: initial
-        override fun persist(value: Boolean, commit: Boolean) { written += value }
+        override fun persist(value: Boolean, commit: Boolean) {
+            written += value
+        }
         override fun set(value: Boolean, updateModifiedAt: Boolean, commit: Boolean, clock: Clock) {
             written += value
             // The base set refreshes the cached flow from get(); call it so

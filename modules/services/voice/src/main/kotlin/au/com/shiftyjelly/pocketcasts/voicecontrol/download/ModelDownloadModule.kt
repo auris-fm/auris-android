@@ -4,8 +4,8 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
-import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,21 +19,26 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 
 @Retention(AnnotationRetention.BINARY)
-@Qualifier annotation class VerifyReadyOnDisk
+@Qualifier
+annotation class VerifyReadyOnDisk
 
 @Retention(AnnotationRetention.BINARY)
-@Qualifier annotation class MissingBytes
+@Qualifier
+annotation class MissingBytes
 
 @Qualifier annotation class LanguageOverrideFn
 
 @Retention(AnnotationRetention.BINARY)
-@Qualifier annotation class FreeSpaceBytes
+@Qualifier
+annotation class FreeSpaceBytes
 
 @Retention(AnnotationRetention.BINARY)
-@Qualifier annotation class DownloadManagerState
+@Qualifier
+annotation class DownloadManagerState
 
 @Retention(AnnotationRetention.BINARY)
-@Qualifier annotation class DownloadScope
+@Qualifier
+annotation class DownloadScope
 
 /**
  * Wiring behind the first-launch download decision.
@@ -115,27 +120,22 @@ object ModelDownloadModule {
 
     @Provides
     @Singleton
-    fun provideVoiceLanguageSupport(selector: AsrBackendSelector): VoiceLanguageSupport =
-        object : VoiceLanguageSupport {
-            override fun isSupported(): Boolean = selector.select() != null
-        }
+    fun provideVoiceLanguageSupport(selector: AsrBackendSelector): VoiceLanguageSupport = object : VoiceLanguageSupport {
+        override fun isSupported(): Boolean = selector.select() != null
+    }
 
     @Provides
     @Singleton
     @DownloadScope
-    fun provideDownloadScope(): CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun provideDownloadScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Provides
-    fun provideJobScheduler(@ApplicationContext context: Context): JobScheduler =
-        context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+    fun provideJobScheduler(@ApplicationContext context: Context): JobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 
     @Provides
-    fun provideServiceComponent(@ApplicationContext context: Context): ComponentName =
-        ComponentName(context, ModelDownloadService::class.java)
+    fun provideServiceComponent(@ApplicationContext context: Context): ComponentName = ComponentName(context, ModelDownloadService::class.java)
 
     @Provides
     @DownloadManagerState
-    fun provideDownloadManagerState(manager: ModelManager): ManagerStateFn =
-        ManagerStateFn { manager.downloadProgressBytes }
+    fun provideDownloadManagerState(manager: ModelManager): ManagerStateFn = ManagerStateFn { manager.downloadProgressBytes }
 }

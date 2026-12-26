@@ -13,8 +13,7 @@ import org.junit.Test
  */
 class GettingReadyLineTest {
 
-    private fun ui(state: ModelDownloadState, onboardingDone: Boolean = true, supported: Boolean = true) =
-        GettingReadyLine.update(state, onboardingDone, supported)
+    private fun ui(state: ModelDownloadState, onboardingDone: Boolean = true, supported: Boolean = true) = GettingReadyLine.update(state, onboardingDone, supported)
 
     @Test
     fun `a downloading state shows the line with its percent`() {

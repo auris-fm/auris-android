@@ -196,6 +196,7 @@ class ModelDownloadController @Inject constructor(
                     }
                 }
             }
+
             else -> Unit
         }
     }

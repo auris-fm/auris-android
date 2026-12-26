@@ -70,5 +70,4 @@ class SetupListeningTest {
         assertTrue(atWakeWord.allowsListeningBeforeModels)
         assertTrue(atWakeWord.runsWakeWordStageOnly)
     }
-
 }

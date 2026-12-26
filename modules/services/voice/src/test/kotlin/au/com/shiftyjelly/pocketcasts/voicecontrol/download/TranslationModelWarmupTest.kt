@@ -65,6 +65,7 @@ class TranslationModelWarmupTest {
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "it").isSuccess)
         verify(stage, never()).startDownload(any())
     }
+
     @Test
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun `an installed model with the load gated reports ready and starts no download`() = runTest {
@@ -76,8 +77,7 @@ class TranslationModelWarmupTest {
             override suspend fun awaitInitialLoad() {
                 loaded.await()
             }
-            override suspend fun translate(text: String, sourceLanguage: String): Result<String> =
-                Result.success(text)
+            override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.success(text)
         }
         var answer: Result<Unit>? = null
         val warm = launch { answer = TranslationModelWarmup.warm(stage, sourceLanguage = "zh") }

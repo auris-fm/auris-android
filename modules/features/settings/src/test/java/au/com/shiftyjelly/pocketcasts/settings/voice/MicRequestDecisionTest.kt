@@ -1,8 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.settings.voice
 
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.AppSettingsPage
-import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.NothingToRecord
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.None
+import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.NothingToRecord
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.RecordDecline
 import au.com.shiftyjelly.pocketcasts.settings.voice.MicRequestDecision.SystemDialog
 import org.junit.Assert.assertEquals

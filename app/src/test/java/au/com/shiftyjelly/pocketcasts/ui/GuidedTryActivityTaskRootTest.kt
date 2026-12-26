@@ -39,5 +39,4 @@ class GuidedTryActivityTaskRootTest {
         val started = shadowOf(app).nextStartedActivity
         assertEquals("au.com.shiftyjelly.pocketcasts.ui.MainActivity", started.component?.className)
     }
-
 }

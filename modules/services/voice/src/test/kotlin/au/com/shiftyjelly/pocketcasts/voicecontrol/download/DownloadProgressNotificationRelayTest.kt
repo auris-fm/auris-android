@@ -21,13 +21,12 @@ class DownloadProgressNotificationRelayTest {
     private val state = MutableStateFlow<ModelDownloadState>(ModelDownloadState.NotStarted)
     private val posted = mutableListOf<Notification>()
 
-    private fun relay(scope: kotlinx.coroutines.CoroutineScope) =
-        DownloadProgressNotificationRelay(
-            scope = scope,
-            state = state,
-            notificationFor = { s -> if (s is ModelDownloadState.Downloading) Notification() else null },
-            post = { posted += it },
-        )
+    private fun relay(scope: kotlinx.coroutines.CoroutineScope) = DownloadProgressNotificationRelay(
+        scope = scope,
+        state = state,
+        notificationFor = { s -> if (s is ModelDownloadState.Downloading) Notification() else null },
+        post = { posted += it },
+    )
 
     @Test
     fun `a stopped relay does not repost`() = runTest(UnconfinedTestDispatcher()) {

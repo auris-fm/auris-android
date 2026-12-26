@@ -61,8 +61,7 @@ class ModelDownloadControllerTest {
         (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancelAll()
     }
 
-    private fun scheduler(): JobScheduler =
-        context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+    private fun scheduler(): JobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 
     private fun controller(
         verifiedOnDisk: Boolean,
@@ -84,8 +83,7 @@ class ModelDownloadControllerTest {
         scope = scope,
     )
 
-    private fun scheduledJob(): JobInfo? =
-        shadowOf(scheduler()).getPendingJob(ModelDownloadController.JOB_ID)
+    private fun scheduledJob(): JobInfo? = shadowOf(scheduler()).getPendingJob(ModelDownloadController.JOB_ID)
 
     private fun gb(g: Long) = g * 1000L * 1000L * 1000L
 

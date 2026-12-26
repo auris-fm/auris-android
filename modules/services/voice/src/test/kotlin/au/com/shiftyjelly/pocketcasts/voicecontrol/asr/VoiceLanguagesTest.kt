@@ -1,11 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
+import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
-import java.util.Locale
 
 /**
  * One source of truth for "this language has voice support". Both

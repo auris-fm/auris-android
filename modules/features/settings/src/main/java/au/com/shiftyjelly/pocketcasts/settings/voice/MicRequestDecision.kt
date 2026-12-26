@@ -59,10 +59,9 @@ object MicRequestDecision {
      * screen). A denial with the rationale still false is a Back dismissal or
      * a silent system deny — record nothing, so the dialog shows again.
      */
-    fun onPermissionResult(granted: Boolean, rationaleNow: Boolean): ResultOutcome =
-        when {
-            granted -> ClearDecline
-            rationaleNow -> RecordDecline
-            else -> NothingToRecord
-        }
+    fun onPermissionResult(granted: Boolean, rationaleNow: Boolean): ResultOutcome = when {
+        granted -> ClearDecline
+        rationaleNow -> RecordDecline
+        else -> NothingToRecord
+    }
 }

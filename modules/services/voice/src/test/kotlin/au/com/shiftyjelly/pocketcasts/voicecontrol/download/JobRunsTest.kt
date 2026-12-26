@@ -15,15 +15,14 @@ import org.junit.Test
  */
 class JobRunsTest {
 
-    private fun relay(scope: kotlinx.coroutines.CoroutineScope) =
-        DownloadProgressNotificationRelay(
-            scope = scope,
-            state = kotlinx.coroutines.flow.MutableStateFlow(
-                au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.NotStarted,
-            ),
-            notificationFor = { null },
-            post = { },
-        )
+    private fun relay(scope: kotlinx.coroutines.CoroutineScope) = DownloadProgressNotificationRelay(
+        scope = scope,
+        state = kotlinx.coroutines.flow.MutableStateFlow(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.NotStarted,
+        ),
+        notificationFor = { null },
+        post = { },
+    )
 
     @Test
     fun `stop then start - the second run is live and the first stays stopped`() {

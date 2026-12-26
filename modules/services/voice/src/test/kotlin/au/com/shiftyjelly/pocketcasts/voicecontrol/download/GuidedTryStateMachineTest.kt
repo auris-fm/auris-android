@@ -14,8 +14,7 @@ import org.junit.Test
  */
 class GuidedTryStateMachineTest {
 
-    private fun state(vararg events: GuidedTryStateMachine.Event) =
-        events.fold(GuidedTryStateMachine.initial()) { s, e -> GuidedTryStateMachine.reduce(s, e) }
+    private fun state(vararg events: GuidedTryStateMachine.Event) = events.fold(GuidedTryStateMachine.initial()) { s, e -> GuidedTryStateMachine.reduce(s, e) }
 
     @Test
     fun `all three lines show at once, in order`() {

@@ -26,9 +26,13 @@ import kotlinx.coroutines.launch
 class ModelDownloadService : JobService() {
 
     @Inject lateinit var modelManager: ModelManager
+
     @Inject lateinit var asrBackendSelector: AsrBackendSelector
+
     @Inject lateinit var controller: ModelDownloadController
+
     @Inject lateinit var notifications: ModelDownloadNotifications
+
     @Inject lateinit var translationStage: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
 
     private lateinit var notificationManager: NotificationManager

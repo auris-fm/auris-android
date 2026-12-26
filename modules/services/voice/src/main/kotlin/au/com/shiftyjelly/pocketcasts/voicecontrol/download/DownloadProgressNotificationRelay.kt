@@ -4,8 +4,8 @@ import android.app.Notification
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Reposts the download-set notification on every state change for as long as

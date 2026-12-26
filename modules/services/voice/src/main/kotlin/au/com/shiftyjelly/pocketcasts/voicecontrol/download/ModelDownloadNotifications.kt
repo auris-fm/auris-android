@@ -37,6 +37,7 @@ class ModelDownloadNotifications @Inject constructor(
     /** The notification for [state], or `null` when nothing should show (verified-ready). */
     fun notificationFor(state: ModelDownloadState): Notification? = when (state) {
         ModelDownloadState.Ready -> null
+
         is ModelDownloadState.Downloading -> base(state.progressPercent)
             .setProgress(100, state.progressPercent, state.progressPercent <= 0)
             .setContentText(
@@ -46,6 +47,7 @@ class ModelDownloadNotifications @Inject constructor(
                 ),
             )
             .build()
+
         is ModelDownloadState.NeedsFreeSpace -> base(0, ongoing = false)
             .setContentText(
                 context.getString(
@@ -54,24 +56,25 @@ class ModelDownloadNotifications @Inject constructor(
                 ),
             )
             .build()
+
         is ModelDownloadState.Failed -> base(0, ongoing = false)
             .setContentText(
                 context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_download_failed),
             )
             .build()
+
         ModelDownloadState.NotStarted -> null
     }
 
-    private fun base(progress: Int, ongoing: Boolean = true): NotificationCompat.Builder =
-        NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setOngoing(ongoing)
-            .setOnlyAlertOnce(true)
-            .setContentTitle(
-                context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready),
-            )
-            .setContentIntent(contentIntent())
-            .setProgress(100, progress, progress <= 0)
+    private fun base(progress: Int, ongoing: Boolean = true): NotificationCompat.Builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.stat_sys_download)
+        .setOngoing(ongoing)
+        .setOnlyAlertOnce(true)
+        .setContentTitle(
+            context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready),
+        )
+        .setContentIntent(contentIntent())
+        .setProgress(100, progress, progress <= 0)
 
     private fun contentIntent(): PendingIntent? = PendingIntent.getActivity(
         context,
@@ -80,18 +83,16 @@ class ModelDownloadNotifications @Inject constructor(
         PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun notificationManager(): NotificationManager =
-        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private fun notificationManager(): NotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     companion object {
         const val CHANNEL_ID = "onboarding_model_download"
 
         /** Human size for "Needs <size> free space": MB below a gigabyte, GB at or above. */
-        fun formatBytes(bytes: Long): String =
-            if (bytes >= 1_000_000_000) {
-                String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
-            } else {
-                String.format(Locale.getDefault(), "%d MB", bytes / 1_000_000)
-            }
+        fun formatBytes(bytes: Long): String = if (bytes >= 1_000_000_000) {
+            String.format(Locale.getDefault(), "%.1f GB", bytes / 1_000_000_000.0)
+        } else {
+            String.format(Locale.getDefault(), "%d MB", bytes / 1_000_000)
+        }
     }
 }

@@ -1,10 +1,10 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Bookkeeping for the download job's runs. Each [start] creates a fresh scope,

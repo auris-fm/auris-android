@@ -1,7 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
-import dagger.Lazy
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
+import dagger.Lazy
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -58,6 +58,7 @@ class AsrBackendSelector @Inject constructor(
                     else -> senseVoiceBackend.get()
                 }
             }
+
             else -> null
         }
     }

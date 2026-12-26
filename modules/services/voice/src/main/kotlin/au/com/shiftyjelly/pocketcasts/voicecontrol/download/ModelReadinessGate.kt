@@ -67,15 +67,19 @@ object ModelReadinessGate {
 
     fun decide(state: ModelDownloadState): Decision = when (state) {
         is ModelDownloadState.Ready -> Decision.Admit
+
         is ModelDownloadState.Downloading -> Decision.Block(
             "models are downloading (${state.progressPercent}%)",
         )
+
         is ModelDownloadState.NeedsFreeSpace -> Decision.Block(
             "Needs ${state.requiredBytes} B free space",
         )
+
         is ModelDownloadState.Failed -> Decision.Block(
             "Model download failed: ${state.reason}",
         )
+
         ModelDownloadState.NotStarted -> Decision.Block("no model download has started")
     }
 

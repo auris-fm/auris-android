@@ -192,10 +192,12 @@ class VoiceControlSettingsFragment : BaseFragment() {
                 ActivityResultContracts.RequestPermission(),
             ) { granted ->
                 permissionGranted = granted
-                when (MicRequestDecision.onPermissionResult(
-                    granted = granted,
-                    rationaleNow = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
-                )) {
+                when (
+                    MicRequestDecision.onPermissionResult(
+                        granted = granted,
+                        rationaleNow = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                    )
+                ) {
                     MicRequestDecision.RecordDecline -> settings.voiceControlMicDeclinedOnce.set(true, updateModifiedAt = false)
                     MicRequestDecision.ClearDecline -> settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
                     MicRequestDecision.NothingToRecord -> Unit
@@ -246,13 +248,16 @@ class VoiceControlSettingsFragment : BaseFragment() {
                     // and in the intro's step 3 — never in a listening start (part B).
                     val grantedNow = context.isRecordAudioGranted()
                     if (grantedNow) settings.voiceControlMicDeclinedOnce.set(false, updateModifiedAt = false)
-                    when (MicRequestDecision.onToggle(
-                        checked = checked,
-                        granted = grantedNow,
-                        rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
-                        declinedOnce = settings.voiceControlMicDeclinedOnce.value,
-                    )) {
+                    when (
+                        MicRequestDecision.onToggle(
+                            checked = checked,
+                            granted = grantedNow,
+                            rationale = shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO),
+                            declinedOnce = settings.voiceControlMicDeclinedOnce.value,
+                        )
+                    ) {
                         MicRequestDecision.SystemDialog -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+
                         MicRequestDecision.AppSettingsPage -> startActivity(
                             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                                 .apply {
@@ -260,6 +265,7 @@ class VoiceControlSettingsFragment : BaseFragment() {
                                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                 },
                         )
+
                         MicRequestDecision.None -> Unit
                     }
                     settings.voiceControlUserDisabled.set(!checked, updateModifiedAt = false)

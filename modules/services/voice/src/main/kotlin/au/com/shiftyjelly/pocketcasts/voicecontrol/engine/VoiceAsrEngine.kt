@@ -1957,10 +1957,10 @@ class VoiceAsrEngine @Inject constructor(
                     templateResolver,
                     diagnostic?.sourceLanguage,
                 )
-                if (line.isBlank()) {
+                if (line.text.isBlank()) {
                     audioFeedbackRenderer.submitEarcon(EarconId.ERROR)
                 } else {
-                    audioFeedbackRenderer.render(VoiceResponse.Spoken(line))
+                    audioFeedbackRenderer.render(VoiceResponse.Spoken(line.text, line.languageTag))
                 }
             }
 

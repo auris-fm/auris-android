@@ -300,28 +300,40 @@ for pat in maxParallelForks maxHeapSize; do
 done
 # The exempt init script runs only on the split host (a smaller Docker VM than la-ci), so
 # its budget is measured against the split host's container memory, not the queue above:
-# the mini's Colima VM is 6 GB. Per fork it caps both the heap and the metaspace
-# ("the cap is not only the heap"), and the test phase runs a fresh daemon at -Xmx1536m.
-# Read every figure from the script; a missing one fails rather than passing silently.
-SPLIT_HOST_GB=6
+# the mini's Colima VM is 6.5 GB, from its launcher cmdline (ci-mon): colima start
+# --vm-type vz --vz-rosetta --arch aarch64 --cpu 4 --memory 6.5 --disk 60,
+# COLIMA_HOME=/Volumes/ORICO/bklinuxla/.colima. If that --memory is ever lowered, this
+# check must be updated with it. Per fork the init script caps both the heap and the
+# metaspace ("the cap is not only the heap"); the test phase runs a fresh daemon at
+# -Xmx1536m keeping the 1 GB metaspace cap from GRADLE_DAEMON_JVMARGS, at the test
+# workers default read from the script. Overhead covers what no cap states: thread
+# stacks, code cache, Robolectric's mmapped android-all jars, the container's OS.
+SPLIT_HOST_MB=6656
+SPLIT_HOST_OVERHEAD_MB=1024
 if [ -f "$JVM_INIT" ]; then
+  ALL_TESTS="$DIR/.buildkite/commands/hosted-all-module-tests.sh"
   INIT_XMX_MB="$(grep -Eo 'maxHeapSize *= *"[0-9]+[gG]"' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
   [ -n "$INIT_XMX_MB" ] && INIT_XMX_MB=$((INIT_XMX_MB * 1024))
   INIT_META_MB="$(grep -Eo 'MaxMetaspaceSize=[0-9]+[mM]' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
   INIT_FORKS="$(grep -Eo 'maxParallelForks *= *[0-9]+' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+$')"
-  TEST_WORKERS="$(grep -Eo 'GRADLE_TEST_MAX_WORKERS:-[0-9]+' "$DIR/.buildkite/commands/hosted-all-module-tests.sh" | head -1 | grep -Eo '[0-9]+$')"
-  [ -n "$TEST_WORKERS" ] || TEST_WORKERS="$WORKERS"
-  TEST_DAEMON_MB="$(grep -Eo -- '-Xmx[0-9]+m' "$DIR/.buildkite/commands/hosted-all-module-tests.sh" | head -1 | grep -Eo '[0-9]+')"
-  if [ -n "$INIT_XMX_MB" ] && [ -n "$INIT_META_MB" ] && [ -n "$INIT_FORKS" ] && [ -n "$TEST_WORKERS" ] && [ -n "$TEST_DAEMON_MB" ]; then
-    INIT_MB=$(( (INIT_XMX_MB + INIT_META_MB) * INIT_FORKS * TEST_WORKERS + TEST_DAEMON_MB ))
-    SPLIT_HOST_MB=$((SPLIT_HOST_GB * 1024))
+  TEST_WORKERS="$(grep -Eo 'GRADLE_TEST_MAX_WORKERS:-[0-9]+' "$ALL_TESTS" | head -1 | grep -Eo '[0-9]+$')"
+  TEST_DAEMON_MB="$(grep -Eo -- '-Xmx[0-9]+m' "$ALL_TESTS" | head -1 | grep -Eo '[0-9]+')"
+  DAEMON_META_MB="$(grep -Eo 'MaxMetaspaceSize=[0-9]+[mMgG]' "$ALL_TESTS" | head -1 | grep -Eo '[0-9]+[mMgG]')"
+  case "$DAEMON_META_MB" in
+    *[gG]) DAEMON_META_MB=$(( ${DAEMON_META_MB%[gG]} * 1024 )) ;;
+    *[mM]) DAEMON_META_MB=${DAEMON_META_MB%[mM]} ;;
+    *) DAEMON_META_MB="" ;;
+  esac
+  if [ -n "$INIT_XMX_MB" ] && [ -n "$INIT_META_MB" ] && [ -n "$INIT_FORKS" ] && [ -n "$TEST_WORKERS" ] \
+     && [ -n "$TEST_DAEMON_MB" ] && [ -n "$DAEMON_META_MB" ]; then
+    INIT_MB=$(( (INIT_XMX_MB + INIT_META_MB) * INIT_FORKS * TEST_WORKERS + TEST_DAEMON_MB + DAEMON_META_MB + SPLIT_HOST_OVERHEAD_MB ))
     if [ "$INIT_MB" -lt "$SPLIT_HOST_MB" ]; then
-      PASS=$((PASS+1)); echo "ok: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon = ${INIT_MB} MB) fits the ${SPLIT_HOST_GB} GB split-host VM"
+      PASS=$((PASS+1)); echo "ok: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon heap + ${DAEMON_META_MB} MB daemon metaspace + ${SPLIT_HOST_OVERHEAD_MB} MB overhead = ${INIT_MB} MB) fits the ${SPLIT_HOST_MB} MB split-host VM"
     else
-      FAIL=$((FAIL+1)); echo "FAIL: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon = ${INIT_MB} MB) does not fit the ${SPLIT_HOST_GB} GB split-host VM"
+      FAIL=$((FAIL+1)); echo "FAIL: split init script's fork budget ((${INIT_XMX_MB} + ${INIT_META_MB}) MB x $INIT_FORKS x $TEST_WORKERS workers + ${TEST_DAEMON_MB} MB daemon heap + ${DAEMON_META_MB} MB daemon metaspace + ${SPLIT_HOST_OVERHEAD_MB} MB overhead = ${INIT_MB} MB) does not fit the ${SPLIT_HOST_MB} MB split-host VM"
     fi
   else
-    FAIL=$((FAIL+1)); echo "FAIL: cannot read the split init script's fork budget (xmx=$INIT_XMX_MB meta=$INIT_META_MB forks=$INIT_FORKS workers=$TEST_WORKERS daemon=$TEST_DAEMON_MB)"
+    FAIL=$((FAIL+1)); echo "FAIL: cannot read the split init script's fork budget (xmx=$INIT_XMX_MB meta=$INIT_META_MB forks=$INIT_FORKS workers=$TEST_WORKERS daemon=$TEST_DAEMON_MB daemon_meta=$DAEMON_META_MB)"
   fi
 fi
 if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ] && [ -n "$WORKERS" ]; then

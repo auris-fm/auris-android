@@ -57,9 +57,11 @@ if [ "${HOSTED_COMPILE_TEST_SPLIT:-0}" = 1 ]; then
   # hosted-gradle.sh's default when the host sets none, la-ci).
   test_daemon_jvmargs="$(printf '%s' "${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}" |
     sed -E 's/-Xmx[0-9]+[kKmMgG]?/-Xmx1536m/') -XX:G1PeriodicGCInterval=60000"
-  # GRADLE_TEST_MAX_WORKERS, when the host sets it, lowers the worker count for the test phase
-  # only (a small host fits one test executor at a time); empty, hosted-gradle.sh's default holds.
-  GRADLE_DAEMON_JVMARGS="$test_daemon_jvmargs" GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-}" \
+  # The test phase runs at GRADLE_TEST_MAX_WORKERS workers, default 1: the split host's VM
+  # fits one test executor beside the test daemon (the init script's heap + metaspace per
+  # fork, the daemon's heap and metaspace, and the non-heap overhead — see the budget
+  # control in .github/scripts/robolectric-cache.test.sh). A host may raise it explicitly.
+  GRADLE_DAEMON_JVMARGS="$test_daemon_jvmargs" GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-1}" \
     bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
     -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
   suite_rc=$?

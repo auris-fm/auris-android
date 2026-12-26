@@ -33,11 +33,14 @@
 #
 #   auris-android-sdk:0ee6b9bd58e7   # sha256(docker/android-sdk.Dockerfile)[0:12]
 #
-# and each host builds exactly that tag before a job's container starts, via the repo
-# hook `.buildkite/hooks/pre-command` calling `.buildkite/commands/build-sdk-image.sh`
-# (a repo-level build step cannot guarantee host affinity once two hosts share a queue,
-# so the build lives in a hook that runs on whichever host took the job; it skips when
-# the tag already exists there).
+# and each host builds exactly that tag before a job's container starts, via that host's
+# agent-level pre-command hook calling `.buildkite/commands/build-sdk-image.sh` (a
+# pipeline-level build step cannot guarantee host affinity once two hosts share a queue,
+# so the build runs on whichever host took the job; it skips when the tag already exists
+# there). The hook is the AGENT's own, not a repo file: agents with local hooks disabled
+# (the release agent holds the signing keys) refuse to run any job whose checkout carries
+# a repo hook, so the repo ships no `.buildkite/hooks/*` — `merge-queue-routing.test.sh`
+# pins that.
 #
 # Edit the Dockerfile and the tag changes with it: `merge-queue-routing.test.sh` recomputes
 # the tag and fails the control when this file's `image:` does not match the Dockerfile, so

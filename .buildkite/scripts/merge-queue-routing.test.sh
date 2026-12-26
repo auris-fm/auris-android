@@ -126,41 +126,41 @@ else
   check "mutation: a step with its own agents: queue: is rejected (for the right reason)" $?
 fi
 
-# HOOK: every containerised step depends on the host-side image build, and nothing else
-# checks it. The repo pre-command hook must exist, be executable, be gated on the hosted
-# pipeline's slug, and call the image-build script.
-# The hook assertions run in bash (abort is check.rb's, not available here), so they
-# report through `check`, and a mutation proves they can fail: a copy of the hook with
-# the slug gate removed must fail the same assertions.
-hook_ok() {
-  [ -f "$1" ] && [ -x "$1" ] \
-    && grep -q 'auris-android-hosted' "$1" \
-    && grep -q 'BUILDKITE_PLUGINS:-}' "$1" \
-    && grep -q 'build-sdk-image.sh' "$1"
-}
-if hook_ok "$DIR/../hooks/pre-command"; then
-  check "the repo pre-command hook builds the image for the hosted pipeline" 0
+# HOOK: the repo ships NO `.buildkite/hooks/*` at all. An agent with local hooks disabled
+# (the release agent, which holds the signing keys) refuses to RUN a job whose checkout
+# contains a repo hook -- the file's existence alone fails the build before any line of it
+# executes. The SDK image build therefore lives in the hosted hosts' agent-level pre-command
+# hooks (ci-mon's lane), not in the repo. This control pins the repo state that keeps every
+# hook-disabled agent buildable.
+shopt -s nullglob
+repo_hooks=("$DIR"/../hooks/*)
+shopt -u nullglob
+if [ "${#repo_hooks[@]}" -eq 0 ]; then
+  check "the repo ships no buildkite hooks" 0
 else
-  check "the repo pre-command hook builds the image for the hosted pipeline" 1
+  echo "repo hooks present (local-hooks-disabled agents refuse these): " \
+    "${repo_hooks[*]#$DIR/../hooks/}"
+  check "the repo ships no buildkite hooks" 1
 fi
-# chmod: the mutation must be rejected for the slug, not for a missing execute bit
-# (a fresh file has none).
-sed 's/auris-android-hosted/not-this-pipeline/' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook"
-chmod +x "$WORK/mutated-hook"
-if hook_ok "$WORK/mutated-hook"; then
-  check "mutation: a hook gated on another slug is caught" 1
-else
-  check "mutation: a hook gated on another slug is caught" 0
+# MUTATION: a repo hook sneaking back in must be caught. A copy of the hosted image-build
+# hook placed in hooks/ is exactly the regression shape.
+cat > "$WORK/mutated-hook" <<'HOOK'
+#!/bin/bash
+if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ] \
+   && [[ "${BUILDKITE_PLUGINS:-}" == *docker* ]]; then
+  bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../commands/build-sdk-image.sh"
 fi
-# MUTATION: the hook without its docker-plugin gate (the upload step's shape) must fail,
-# because the upload job has no docker plugin and must never build.
-# the guard line deleted: the hook must refuse to build without a docker plugin present
-sed '/BUILDKITE_PLUGINS:-}/d' "$DIR/../hooks/pre-command" > "$WORK/mutated-hook-noplugin"
-chmod +x "$WORK/mutated-hook-noplugin"
-if hook_ok "$WORK/mutated-hook-noplugin"; then
-  check "mutation: a hook without the docker-plugin gate is caught" 1
+HOOK
+mkdir -p "$WORK/fake-repo/.buildkite/hooks"
+cp "$WORK/mutated-hook" "$WORK/fake-repo/.buildkite/hooks/pre-command"
+# Re-run the hook scan against the mutated tree.
+shopt -s nullglob
+mut_hooks=("$WORK"/fake-repo/.buildkite/hooks/*)
+shopt -u nullglob
+if [ "${#mut_hooks[@]}" -eq 0 ]; then
+  check "mutation: a repo hook sneaking back in is caught" 1
 else
-  check "mutation: a hook without the docker-plugin gate is caught" 0
+  check "mutation: a repo hook sneaking back in is caught" 0
 fi
 
 # MUTATION 2: point the shared image at a tag that is not derived from the Dockerfile -- the

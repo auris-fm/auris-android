@@ -1678,7 +1678,7 @@ class CloudRouteSinkTest {
 
         val response = sink.routeToCloud("summarize", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Cloud processing is coming soon"), response)
+        assertEquals(VoiceResponse.Spoken("Cloud processing is coming soon", "en"), response)
         assertTrue(deps.routeCalls.isEmpty())
         assertTrue(deps.playback.calls.isEmpty())
     }
@@ -1824,7 +1824,7 @@ class CloudRouteSinkTest {
         val response = deps.sink().routeToCloud("what?", playbackContext, admitted = testWireId).feedback
 
         assertEquals(
-            VoiceResponse.Spoken("Sorry, I couldn't find an answer to that. Please try asking another way."),
+            VoiceResponse.Spoken("Sorry, I couldn't find an answer to that. Please try asking another way.", "en"),
             response,
         )
     }
@@ -1843,10 +1843,10 @@ class CloudRouteSinkTest {
 
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken(expected), response)
+        assertEquals(VoiceResponse.Spoken(expected, "en"), response)
         assertNotEquals(
             "$code must not collapse into the generic line",
-            VoiceResponse.Spoken("Sorry, I couldn't complete that request."),
+            VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"),
             response,
         )
     }
@@ -1886,7 +1886,7 @@ class CloudRouteSinkTest {
 
         val response = sink.routeToCloud("what?", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
     }
 
     @Test
@@ -1901,7 +1901,7 @@ class CloudRouteSinkTest {
 
         val response = deps.sink().routeToCloud("quoi?", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
     }
 
     @Test
@@ -3249,7 +3249,7 @@ class CloudRouteSinkTest {
 
         // Deliberately changed: an *ignored* action is not a delivery, so this turn neither spoke
         // nor did anything and must report that rather than stay silent.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
         assertEquals(listOf("pause", "resume"), deps.playback.calls)
     }
 
@@ -3270,10 +3270,10 @@ class CloudRouteSinkTest {
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
 
         assertEquals(
-            VoiceResponse.Spoken("Sorry, that took too long to answer. Please try again."),
+            VoiceResponse.Spoken("Sorry, that took too long to answer. Please try again.", "en"),
             response,
         )
-        assertNotEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertNotEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
     }
 
     @Test
@@ -3292,7 +3292,7 @@ class CloudRouteSinkTest {
 
         // Deliberately changed: "Connection lost" was the server's message; the client now
         // speaks its own line for the code.
-        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again."), response)
+        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again.", "en"), response)
         assertEquals(listOf("pause", "resume"), deps.playback.calls)
         assertEquals(listOf(CloudRouteAnalyticsCall("error", null, null)), deps.analytics.calls)
     }
@@ -3310,7 +3310,7 @@ class CloudRouteSinkTest {
 
         // Deliberately changed: an empty message is no longer a reason to fall silent; the
         // client now has its own words for a code it doesn't know.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
     }
 
     @Test
@@ -3530,7 +3530,7 @@ class CloudRouteSinkTest {
         )
         // The client speaks its own words, never the server's message. provider_error is a
         // Generic code in the contract, so its own words ARE the generic line.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
         // Auto-pause is restored exactly once.
         assertEquals(listOf("pause", "resume"), deps.playback.calls.filter { it == "pause" || it == "resume" })
     }
@@ -3553,7 +3553,7 @@ class CloudRouteSinkTest {
 
         // Turn 1 reaches its terminal while the token is valid (no answer output).
         assertEquals(
-            VoiceResponse.Spoken("Sorry, I couldn't complete that request."),
+            VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"),
             sink.routeToCloud("first", playbackContext, admitted = testWireId).feedback,
         )
 
@@ -3564,7 +3564,7 @@ class CloudRouteSinkTest {
 
         // A rejected credential still speaks rather than earcons: unauthorized is Generic, so it
         // gets the same localized catch-all as any other code with no line of its own.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), second)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), second)
         assertTrue(deps.playback.calls.none { it.startsWith("seekTo") })
     }
 
@@ -3661,7 +3661,7 @@ class CloudRouteSinkTest {
 
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again."), response)
+        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again.", "en"), response)
     }
 
     @Test
@@ -3670,7 +3670,7 @@ class CloudRouteSinkTest {
 
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Cloud processing is coming soon"), response)
+        assertEquals(VoiceResponse.Spoken("Cloud processing is coming soon", "en"), response)
     }
 
     @Test
@@ -3682,7 +3682,7 @@ class CloudRouteSinkTest {
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
 
         // Localized template, not the client's own prose and not the code.
-        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again."), response)
+        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again.", "en"), response)
     }
 
     @Test
@@ -3695,7 +3695,7 @@ class CloudRouteSinkTest {
 
         // Whitespace is not a message: it must resolve the localized template
         // rather than being spoken as silence.
-        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again."), response)
+        assertEquals(VoiceResponse.Spoken("Connection lost. Please try again.", "en"), response)
     }
 
     @Test
@@ -3710,7 +3710,7 @@ class CloudRouteSinkTest {
         // non-English user.
         // Deliberately changed: this is the fallback the owner asked for — the client's own
         // words for a code it doesn't know, rather than a tone the user has to interpret.
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), response)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), response)
     }
 
     @Test
@@ -3739,7 +3739,7 @@ class CloudRouteSinkTest {
         assertEquals(created.conversationId, deps.routeTurns.last().conversationId)
         assertEquals(
             "the refusal is spoken with the code's own line, not the generic one",
-            VoiceResponse.Spoken("That conversation has ended."),
+            VoiceResponse.Spoken("That conversation has ended.", "en"),
             refused.feedback,
         )
         assertEquals("the refused request is never resubmitted", 2, deps.routeTurns.size)
@@ -3780,7 +3780,7 @@ class CloudRouteSinkTest {
         // The whole point: the server's message is not spoken at all — it can carry upstream
         // detail, as the captured turn did — even when it is a sentence written for the user.
         // The code's own local line is spoken instead.
-        assertEquals(VoiceResponse.Spoken("You have reached your Auris free daily limit. Please try again tomorrow."), response)
+        assertEquals(VoiceResponse.Spoken("You have reached your Auris free daily limit. Please try again tomorrow.", "en"), response)
     }
 
     @Test
@@ -4216,7 +4216,7 @@ class CloudRouteSinkTest {
         // the `when` value was discarded, so the caller saw `true` while nothing happened.
         assertEquals(
             "a refused action must not count as a delivered turn",
-            VoiceResponse.Spoken("Sorry, I couldn't complete that request."),
+            VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"),
             response,
         )
         assertEquals(
@@ -4429,7 +4429,7 @@ class CloudRouteSinkTest {
         deps.host.playing = false
         val second = sink.routeToCloud("second", playbackContext, admitted = testWireId).feedback
 
-        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request."), second)
+        assertEquals(VoiceResponse.Spoken("Sorry, I couldn't complete that request.", "en"), second)
         assertEquals(
             "only the FAILED turn paused and released; the later turn found the player as the user left it " +
                 "(calls=${deps.playback.calls})",
@@ -5607,7 +5607,7 @@ class CloudRouteSinkTest {
         val result = sink.dispatchPrepared(prepared, isRetry = false)
         assertEquals("你已达到 Auris 的每日免费额度，请明天再试。", (result.feedback as VoiceResponse.Spoken).text)
         // The reported feedback language must MATCH the text that was spoken.
-        assertEquals("zh", result.feedbackLanguage)
+        assertEquals("zh", result.feedback.language)
     }
 
     @Test
@@ -5641,7 +5641,7 @@ class CloudRouteSinkTest {
             "You have reached your Auris free daily limit. Please try again tomorrow.",
             (result.feedback as VoiceResponse.Spoken).text,
         )
-        assertEquals("en", result.feedbackLanguage)
+        assertEquals("en", result.feedback.language)
     }
 
     @Test
@@ -5672,7 +5672,7 @@ class CloudRouteSinkTest {
             "You have reached your Auris free daily limit. Please try again tomorrow.",
             (result.feedback as VoiceResponse.Spoken).text,
         )
-        assertEquals("en", result.feedbackLanguage)
+        assertEquals("en", result.feedback.language)
     }
 
     /**
@@ -5707,7 +5707,7 @@ class CloudRouteSinkTest {
         val result = sink.dispatchPrepared(prepared, isRetry = false)
 
         assertEquals(expected, (result.feedback as VoiceResponse.Spoken).text)
-        assertEquals("the voice must match the text", language, result.feedbackLanguage)
+        assertEquals("the voice must match the text", language, result.feedback.language)
     }
 
     /**
@@ -6041,7 +6041,7 @@ class CloudRouteSinkTest {
         val ended = requireNotNull(result) { "the turn must end rather than hang" }
         assertEquals(
             "an ended stream must speak the connection-lost line, not return silence",
-            VoiceResponse.Spoken("Connection lost. Please try again."),
+            VoiceResponse.Spoken("Connection lost. Please try again.", "en"),
             ended.feedback,
         )
         assertFalse("a turn that never answered must not earn recognition", ended.succeeded)

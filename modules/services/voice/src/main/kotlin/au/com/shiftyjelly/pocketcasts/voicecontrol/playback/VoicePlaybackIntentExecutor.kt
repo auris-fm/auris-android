@@ -116,11 +116,6 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         var action: CloudRouteActionOutcome = CloudRouteActionOutcome.None
             internal set
 
-        /** The language the spoken feedback was resolved in; null when nothing was spoken. */
-        @Volatile
-        var feedbackLanguage: String? = null
-            internal set
-
         /** Whether the turn reached DONE; a refused/failed turn must not earn recognition. */
         @Volatile
         var turnSucceeded: Boolean = true
@@ -270,7 +265,6 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                         sinkTookOwnership = true
                         val retried = cloudRouteSink.dispatchPreparedReporting(alreadyPrepared, isRetry = intent.isRetry, onHold = onOutcome)
                         outcome.action = retried.action
-                        outcome.feedbackLanguage = retried.feedbackLanguage
                         outcome.turnSucceeded = retried.succeeded
                         return retried.feedback
                     }
@@ -336,7 +330,6 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                     // confirmed action from one that was dispatched without a knowable outcome. Reading only
                     // the feedback would treat an unknowable execution as if nothing had happened.
                     outcome.action = dispatched.action
-                    outcome.feedbackLanguage = dispatched.feedbackLanguage
                     outcome.turnSucceeded = dispatched.succeeded
                     // Noted after the dispatch: this window now has a request, so a LATER one continues
                     // rather than beginning.
@@ -747,12 +740,6 @@ interface VoiceBookmarkSink {
 data class CloudTurnResult(
     val feedback: VoiceResponse,
     val action: CloudRouteActionOutcome,
-    /**
-     * The language tag the SPOKEN feedback must be rendered in — the language the line was
-     * actually resolved in, not the raw detected language. Null when nothing was spoken, so
-     * a renderer falls back to English rather than guessing the utterance language.
-     */
-    val feedbackLanguage: String? = null,
     /**
      * Whether the turn reached its server DONE terminal without cancellation or a failed/error
      * terminal. A refused or failed turn did nothing for the user and must not earn recognition.

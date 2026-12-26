@@ -96,6 +96,55 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `an unavailable utterance voice falls back to English, never the device locale`() {
+        // The resolver contract gives a localized line an English fallback, never the device UI
+        // locale. The engine's not-available fallback must match: a zh utterance whose voice is
+        // missing on an zh-CN device must still request the English voice.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        fake.languageResult = android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED
+
+        val originalLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.CHINA)
+        try {
+            val scope = CoroutineScope(Dispatchers.Default)
+            var speakFailure: Throwable? = null
+            val job = scope.launch {
+                try {
+                    wired.speak("你好", "zh")
+                } catch (t: Throwable) {
+                    speakFailure = t
+                }
+            }
+            val queued = (0 until 50).any {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+                fake.synthesizeCount > 0
+            }
+            assertTrue("precondition: the synthesis must actually be queued", queued)
+            fake.listener?.onDone(fake.lastUtteranceId)
+            runBlocking { job.join() }
+            scope.cancel()
+            // Playback completeness is not this test's subject (every hand-driven onDone here ends
+            // as an incomplete playback); only an unexpected throw would hide the language calls.
+            if (speakFailure != null && speakFailure !is TtsPlaybackIncompleteException) {
+                throw AssertionError("speak threw unexpectedly", speakFailure)
+            }
+            val requested = fake.languageCalls
+            assertTrue(
+                "the engine must end on the English voice after the fallback (calls=$requested)",
+                requested.last().toLanguageTag() == "en",
+            )
+            assertFalse(
+                "the device locale must never be the fallback voice",
+                requested.last().language == "zh",
+            )
+        } finally {
+            java.util.Locale.setDefault(originalLocale)
+        }
+    }
+
+    @Test
     fun `an accepted synthesis whose callbacks never arrive fails the utterance within the bound`() {
         // REVIEWER 4356632247: an engine that queues SUCCESS but never delivers onDone/onError/onStop
         // used to leave speak() suspended forever; speakWithHeartbeat kept reporting emission, so
@@ -719,6 +768,11 @@ class AndroidPlatformTtsEngineTest {
         var stopCalls = 0
             private set
 
+        /** Result the next setLanguage reports (the platform's not-available codes). */
+        @Volatile
+        var languageResult: Int = android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        val languageCalls = java.util.Collections.synchronizedList(mutableListOf<java.util.Locale>())
+
         @Volatile
         var synthesizeQueued = false
             private set
@@ -754,7 +808,10 @@ class AndroidPlatformTtsEngineTest {
             return android.speech.tts.TextToSpeech.SUCCESS
         }
 
-        override fun setLanguage(locale: java.util.Locale): Int = android.speech.tts.TextToSpeech.LANG_AVAILABLE
+        override fun setLanguage(locale: java.util.Locale): Int {
+            languageCalls += locale
+            return languageResult
+        }
 
         override fun synthesizeToFile(
             text: CharSequence?,

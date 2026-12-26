@@ -573,6 +573,31 @@ class AndroidPlatformTtsEngineTest {
     }
 
     @Test
+    fun `a failing launch in the test scope is reported to this test, not the next`() {
+        // BK 980 mechanism, pinned: a speak() launched in the test's own scope whose playback ends
+        // in TtsPlaybackIncompleteException used to escape as an uncaught exception that blames the
+        // NEXT test in the fork (UncaughtExceptionsBeforeTest). Through testScope() the failure is
+        // recorded and rethrown by @After on THIS test: the assertion is that the handler saw it.
+        val (wired, fake, _) = engineWithFakeSynthesizer()
+        fake.onInitialized?.invoke(true)
+        val scope = testScope()
+        scope.launch { wired.speak("no audio", "en") }
+        // speak() suspends in synthesis; complete it so it proceeds into playback, which throws
+        // TtsPlaybackIncompleteException (no audio clip) inside the launch.
+        assertTrue(awaitSynthesize(fake, 1))
+        fake.listener?.onDone(fake.lastUtteranceId)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (uncaught.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        val recorded = uncaught.firstOrNull()
+        uncaught.clear()
+        scope.cancel()
+        assertTrue(
+            "the test's own scope must have recorded the failed launch (got $recorded)",
+            recorded is TtsPlaybackIncompleteException,
+        )
+    }
+
+    @Test
     fun `a refused synthesis is one-shot and a late completion cannot double-resume it`() {
         // An immediate synthesis refusal resumes the continuation with false; a LATE platform
         // callback for the same (or a stale) utterance id must not resume it a second time. A

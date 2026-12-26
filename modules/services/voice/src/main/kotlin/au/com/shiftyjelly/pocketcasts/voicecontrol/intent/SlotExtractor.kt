@@ -776,11 +776,10 @@ object SlotExtractor {
         return (spans + article).sortedBy { it.numberRange.first }
     }
 
-
     // "when this ends, rewind ten seconds": an amount with a condition on when to act —
     // executing now ignores the condition. Sleep end-of-episode/end-of-chapter settings are
     // their own actions (cloud-owned), not conditions.
-    // The condition rule (shared rules, #core-condition): acting NOW ignores a WHEN trigger,
+    // The condition rule (recognition-pipeline.md, "Slot extraction"): acting NOW ignores a WHEN trigger,
     // so the call defers. A trigger is a "when <clause>" that names WHEN to act, a stated
     // delay ("in ten minutes", "after the ads") on an action whose amount is not that delay,
     // or "after this <episode/chapter/...>" outside the queue, where the placement is the

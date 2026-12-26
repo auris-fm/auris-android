@@ -173,7 +173,7 @@ class VoiceControlCaptureRestartTest {
         // Establishment runs on the test's SIMULATED clock, not on a real timer thread. A
         // Thread.sleep here races the scheduler-driven waits: under a loaded host the real
         // 150ms can outlast a whole simulated wait budget, and the wait then reads as a
-        // product stall (Buildkite 855: attach=0, scoStarts=1, scoOn=false). On the shared
+        // product stall (attach=0, scoStarts=1, scoOn=false). On the shared
         // scheduler the link comes up after 150ms of the same simulated time the waits count,
         // so it always arrives inside any budget that is generous against the debounces.
         private var pendingEstablish: kotlinx.coroutines.Job? = null

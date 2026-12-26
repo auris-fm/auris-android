@@ -203,7 +203,7 @@ class CloudRouteSinkTest {
             // the frame stays blocked there. BLOCKED on its own accepts any lock: under load a
             // preparation can sit briefly on a class-init or logger lock on its way to the real
             // monitor, and the old state-only wait returned then -- the stack assertion downstream
-            // failed on ordering that never existed (BK 1001's `first preparation must wait at the
+            // failed on ordering that never existed (`first preparation must wait at the
             // real context snapshot`: first was blocked somewhere other than the snapshot when the
             // stack was sampled).
             val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)

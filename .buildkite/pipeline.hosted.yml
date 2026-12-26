@@ -65,7 +65,8 @@ steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
     # Merge-queue/main jump ahead of PR builds within the queue (ordering only: never changes
-    # which agent or container runs the step). Sourced by the console upload step; default 0.
+    # which agent or container runs the step). Set when the upload step sources
+    # `.buildkite/shared-pipeline-vars`; default 0.
     priority: ${PIPELINE_STEP_PRIORITY:-0}
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.

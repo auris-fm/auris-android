@@ -1199,8 +1199,9 @@ class AndroidPlatformTtsEngineTest {
         val scope = testScope()
         val startedAt = System.nanoTime()
         // Playback ends in TtsPlaybackIncompleteException once the release resumes the write;
-        // cancellation is not a suspension point here, so the launch itself catches, like its
-        // siblings, instead of letting the handler record a failure after the assertions pass.
+        // the write is a blocking call, not a suspension point, so cancel() cannot stop the
+        // throw -- the launch itself catches, like its siblings, instead of letting the handler
+        // record a failure after the assertions pass.
         val old = scope.launch {
             try {
                 wired.speak("old", "en")

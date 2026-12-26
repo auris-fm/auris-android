@@ -210,7 +210,7 @@ class CloudRouteSinkTest {
                 val stack = t.stackTrace
                 val atSnapshot = stack.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" }
                 when {
-                    atSnapshot -> return
+                    atSnapshot && t.state == Thread.State.BLOCKED -> return
                     t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
                     else -> {
                         if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")

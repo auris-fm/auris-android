@@ -11,16 +11,6 @@ object AccountConstants {
     const val SIGN_IN_TYPE_KEY = "sign_in"
     const val LOGIN_IDENTITY = "login_identity"
 
-    /**
-     * Marks an account whose session was issued by the Auris account service.
-     *
-     * The account type cannot tell the two apart — Pocket Casts and Auris accounts share it — so the
-     * distinction has to be written on the account when it is created. Without it there is no way to
-     * remove a Pocket Casts session without also removing a live Auris one, and the app would sign
-     * every user out on every launch.
-     */
-    const val AURIS_SESSION_KEY = "auris_session"
-
     // Legacy key value
     const val ANON_ID_KEY = "nosara_tracks_anon_id"
 

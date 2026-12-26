@@ -55,7 +55,6 @@ class SessionCommitTest {
         )
 
         verify(accountManager).setPassword(account, "refresh-rotated")
-        verify(accountManager).setUserData(account, AccountConstants.AURIS_SESSION_KEY, "1")
         verify(accountManager).setUserData(account, AccountConstants.UUID, "uuid-1")
     }
 

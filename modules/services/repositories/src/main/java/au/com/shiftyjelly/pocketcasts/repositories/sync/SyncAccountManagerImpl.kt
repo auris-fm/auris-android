@@ -152,55 +152,19 @@ open class SyncAccountManagerImpl @Inject constructor(
                 AccountConstants.SignInType.Tokens.value,
             )
             putString(AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
-            // The account service issues this session, so it survives the legacy discard forever.
-            putString(AccountConstants.AURIS_SESSION_KEY, "1")
         }
         val accountAdded = accountManager.addAccountExplicitly(account, refreshToken.value, userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
 
         // When the account was already added, addAccountExplicitly kept the OLD password (the
-        // previous refresh token) and userdata. Writing only the sign-in type left a stale token
-        // in use and — worse — an account without the Auris mark, which the next launch's legacy
-        // discard would delete: a live account gone. Write everything a fresh account gets.
+        // previous refresh token) and userdata. Write everything a fresh account gets.
         if (!accountAdded) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Account already added, rewriting its credentials and marks")
             accountManager.setPassword(account, refreshToken.value)
             accountManager.setUserData(account, AccountConstants.UUID, uuid)
             accountManager.setUserData(account, AccountConstants.SIGN_IN_TYPE_KEY, AccountConstants.SignInType.Tokens.value)
             accountManager.setUserData(account, AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
-            accountManager.setUserData(account, AccountConstants.AURIS_SESSION_KEY, "1")
         }
-    }
-
-    /**
-     * Removes Pocket Casts sessions left on the device by a previous install, returning how many.
-     *
-     * Every such session predates the account service: its tokens came from the Server's token
-     * route, so its refresh token cannot be renewed and every call it authorizes fails. Keeping it
-     * would leave the app "signed in" to nothing.
-     *
-     * Only accounts WITHOUT [AccountConstants.AURIS_SESSION_KEY] are removed, and the mark is
-     * written when an account-service session is created. A coarser test — every account, or "the
-     * first launch after upgrade" — would sign every user out on the next launch, which is a worse
-     * bug than the one this fixes.
-     *
-     * Only the account entry is removed. Podcasts, progress and downloads live on the device and
-     * are not this session's to delete.
-     */
-    override fun discardLegacySession(): Int {
-        val legacy = accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE)
-            .filter { accountManager.getUserData(it, AccountConstants.AURIS_SESSION_KEY) == null }
-        var removed = 0
-        legacy.forEach { account ->
-            if (accountManager.removeAccountExplicitly(account)) removed++
-        }
-        if (removed > 0) {
-            LogBuffer.i(
-                LogBuffer.TAG_BACKGROUND_TASKS,
-                "Discarded $removed Pocket Casts session(s): the account service replaced them. Local data untouched.",
-            )
-        }
-        return removed
     }
 
     override fun signOut() {

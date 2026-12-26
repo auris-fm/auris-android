@@ -107,18 +107,6 @@ class SyncManagerImpl @Inject constructor(
 ) : NamedSettingsCaller,
     SyncManager {
 
-    override fun discardLegacySession(): Int {
-        val removed = syncAccountManager.discardLegacySession()
-        if (removed > 0) {
-            // The observable was seeded during injection — before this ran — so it still says
-            // signed-in. The removed accounts were legacy Pocket Casts sessions; sign out only
-            // if no account remains, because an Auris account beside them stays live and
-            // signOut() would remove every account of the type.
-            isLoggedInObservable.accept(syncAccountManager.isLoggedIn())
-        }
-        return removed
-    }
-
     private companion object {
         /** The account service's error code for a wrong or expired emailed code. */
         const val AURIS_INVALID_CODE = "invalid_code"

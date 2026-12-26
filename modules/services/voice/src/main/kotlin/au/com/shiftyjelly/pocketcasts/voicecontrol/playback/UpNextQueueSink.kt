@@ -47,29 +47,29 @@ class UpNextQueueSink @Inject constructor(
 
     override fun queryContents(): VoiceResponse.Spoken {
         val count = playbackManager.upNextQueue.queueEpisodes.size
-        return VoiceResponse.Spoken("$count episodes in queue")
+        return VoiceResponse.Spoken("$count episodes in queue", "en")
     }
 
     override fun queryNext(): VoiceResponse.Spoken {
         val next = playbackManager.upNextQueue.queueEpisodes.firstOrNull()
         return if (next != null) {
-            VoiceResponse.Spoken("Next: ${next.title}")
+            VoiceResponse.Spoken("Next: ${next.title}", "en")
         } else {
-            VoiceResponse.Spoken("Queue is empty")
+            VoiceResponse.Spoken("Queue is empty", "en")
         }
     }
 
     override fun queryLength(): VoiceResponse.Spoken {
         val count = playbackManager.upNextQueue.queueEpisodes.size
-        return VoiceResponse.Spoken("$count episodes in queue")
+        return VoiceResponse.Spoken("$count episodes in queue", "en")
     }
 
     override suspend fun queryIsQueued(episode: String): VoiceResponse.Spoken {
         val found = playbackManager.upNextQueue.queueEpisodes.any { it.title.contains(episode, ignoreCase = true) }
         return if (found) {
-            VoiceResponse.Spoken("Yes, $episode is in the queue")
+            VoiceResponse.Spoken("Yes, $episode is in the queue", "en")
         } else {
-            VoiceResponse.Spoken("No, $episode is not in the queue")
+            VoiceResponse.Spoken("No, $episode is not in the queue", "en")
         }
     }
 }

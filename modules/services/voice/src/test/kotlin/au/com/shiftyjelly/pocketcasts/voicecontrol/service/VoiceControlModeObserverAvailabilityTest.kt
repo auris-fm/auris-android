@@ -1186,6 +1186,53 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     /**
+     * THE HARNESS MUST NOT EXPIRE THE SUBJECT'S ATTEMPT: an attempt whose 6 s timeout the
+     * test exercises (the fallback test) must still be alive after many pump passes. The
+     * pump grants monitor-scheduler time only for queued work (advanceUntilIdle stops when
+     * idle) and never advances the attempt's own clock (the poll runs on the Main test
+     * scheduler; runCurrent runs due tasks without moving its time), so idle pump passes
+     * can neither fire the attempt's timeout nor pile up behind it. The order is forced:
+     * the platform never establishes, so the attempt can only wait.
+     */
+    @Test
+    fun `a short-timeout attempt stays alive across many idle pump passes`() = runBlocking {
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        setAirPodsConnected()
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
+        try {
+            harness.awaitObserverInstalled()
+            settleUntil("attempt in flight", probe = { harness.wedgeState() }) {
+                getField(harness.service, "acquisitionJob") != null
+            }
+            val testSchedulerBefore = testScheduler.currentTime
+            val monitorBefore = monitorScheduler.currentTime
+            repeat(2_000) {
+                testScheduler.runCurrent()
+                monitorScheduler.advanceUntilIdle()
+                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+            }
+            val piledMonitor = monitorScheduler.currentTime - monitorBefore
+            assertTrue(
+                "idle pump passes piled $piledMonitor ms of monitor time; the drain is not work-driven",
+                piledMonitor < 1_000,
+            )
+            assertEquals(
+                "idle pump passes moved the attempt's own timeout clock",
+                testSchedulerBefore,
+                testScheduler.currentTime,
+            )
+            assertTrue(
+                "the 6 s attempt did not survive 2_000 idle pump passes; " + harness.wedgeState(),
+                getField(harness.service, "acquisitionJob") != null,
+            )
+        } finally {
+            harness.stop()
+        }
+    }
+
+    /**
      * The acquisition can lose the race against the mode observer: the SCO state broadcast
      * publishes the route while the acquisition is still waiting to observe selection, the
      * observer starts the stream itself, and the acquisition then returns Acquired through
@@ -1539,11 +1586,13 @@ class VoiceControlModeObserverAvailabilityTest {
             val monitorBefore = monitorScheduler.currentTime
             // ADVANCE ONLY WHILE PENDING: the pump used to grant a fixed 50 ms of
             // monitor-scheduler time per loop, so a busy host's extra loops piled simulated
-            // time onto that scheduler and could expire guards behind the subject (the
-            // fallback test's setup attempt, BK 971). advanceUntilIdle drains the scheduler's
-            // queued work and stops when idle: an idle scheduler grants NOTHING, so pumped
-            // time tracks pending work, not loop count. The budget stays as a loud guard
-            // against a pathological task chain that keeps itself queued.
+            // time onto that scheduler. The attempt's own timeout does NOT run here (the
+            // acquisition polls on the Main test scheduler), but the piled time drained route
+            // reads whose publications let the observer cancel the attempt — starving the
+            // wait on a probe nothing moves any more (BK 971/975). advanceUntilIdle drains
+            // the scheduler's queued work and stops when idle: an idle scheduler grants
+            // NOTHING, so pumped time tracks pending work, not loop count. The budget stays
+            // as a loud guard against a pathological task chain that keeps itself queued.
             monitorScheduler.advanceUntilIdle()
             val granted = monitorScheduler.currentTime - monitorBefore
             if (granted > monitorBudgetMs) {

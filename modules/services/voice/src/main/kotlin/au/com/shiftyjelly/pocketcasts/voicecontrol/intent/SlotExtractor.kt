@@ -632,8 +632,6 @@ object SlotExtractor {
         """\s*(?:of\s+)?(?:more\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%|speed|volume|chapters?)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val QTY_REGEX = Regex(QTY, RegexOption.IGNORE_CASE)
-
     // Contrast phrasing names REJECTED values, not replacement requests: "twenty rather
     // than ten" is +20; the rejected quantity phrase goes.
     private val CONTRAST_REGEX = Regex(
@@ -709,9 +707,12 @@ object SlotExtractor {
             if (compounds[winnerIndex].first().numberRange.first < keepFrom) continue
             val winnerSpan = winner.first().numberRange.first..winner.last().valueRange.last
             var replacement = stripped.substring(winnerSpan)
-            if (winner.last().unit == null) {
-                // A unitless winner borrows the unit of the nearest abandoned amount;
-                // a winner with its own unit keeps exactly what was spoken.
+            if (winner.size == 1 && winner.last().unit == null) {
+                // A SINGLE-SPAN unitless winner borrows the unit of the nearest abandoned
+                // amount ("skip ten or twenty seconds" keeps "seconds"); a winner with its
+                // own unit, or a multi-span compound winner, keeps exactly what was spoken —
+                // a compound's unitless tail is its own next-smaller-unit phrase ("one
+                // minute thirty"), not an amount missing a unit (matching core).
                 val borrowed = run.take(winnerIndex).asReversed()
                     .firstOrNull { compounds[it].last().unit != null }
                     ?.let { compounds[it].last().unit }

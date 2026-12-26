@@ -281,6 +281,23 @@ class SlotExtractorTest {
     }
 
     @Test
+    fun extract_compoundWinner_neverBorrowsTheAbandonedUnit() {
+        // A compound winner's unitless tail is its own next-smaller-unit phrase ("one
+        // minute thirty" = 90 s), not an amount missing a unit: borrowing the abandoned
+        // "minutes" would read "one minute thirty minutes" = 31 minutes (matching core).
+        // A single-span unitless winner still borrows ("skip ten or twenty seconds").
+        for ((utterance, expected) in listOf(
+            "skip two minutes or one minute thirty" to 60.0,
+            "skip two minutes or one minute and thirty" to 60.0,
+            "rewind one minute thirty or two minutes" to -120.0,
+            "skip ten or twenty seconds" to 20.0,
+        )) {
+            val call = SlotExtractor.extract("playback", "seek_relative", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        }
+    }
+
+    @Test
     fun extract_selfCorrection_takesTheCorrectedAmount() {
         val call = SlotExtractor.extract("playback", "seek_relative", "skip ten, no, twenty seconds")
         assertEquals(20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)

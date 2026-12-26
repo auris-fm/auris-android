@@ -289,9 +289,9 @@ class LfmIntentRouterTest {
     @Test
     fun confidentLocalAction_neverCallsTheSamplerOrDecodeLoop() = runTest {
         // Classify-then-extract (recognition-pipeline.md, "Slot extraction"): the router
-        // classifies (tool, action) and
-        // samples NO token: slot values come from the transcript alone, so generation must run
-        // ZERO times on a confident, locally selectable action.
+        // classifies (tool, action) and samples NO token — slot values come from the
+        // transcript alone, so generation must run ZERO times on a confident, locally
+        // selectable action.
         val inference = FakeLfmInference().apply {
             classifyLabel = "playback:seek_relative"
         }

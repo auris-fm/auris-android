@@ -266,6 +266,21 @@ class SlotExtractorTest {
     }
 
     @Test
+    fun extract_compoundAlternatives_keepTheWinnersCompoundText() {
+        // The winner keeps its whole compound amount ("one minute thirty seconds"), not
+        // just its first number word — the rewrite must not turn it into "one seconds".
+        // Forward and reverse: the LAST stated amount wins either way.
+        for ((utterance, expected) in listOf(
+            "skip two minutes or one minute thirty seconds" to 90.0,
+            "skip two minutes or one minute and thirty seconds" to 90.0,
+            "rewind one minute thirty seconds or two minutes" to -120.0,
+        )) {
+            val call = SlotExtractor.extract("playback", "seek_relative", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        }
+    }
+
+    @Test
     fun extract_selfCorrection_takesTheCorrectedAmount() {
         val call = SlotExtractor.extract("playback", "seek_relative", "skip ten, no, twenty seconds")
         assertEquals(20.0, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)

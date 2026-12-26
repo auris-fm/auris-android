@@ -527,8 +527,8 @@ object SlotExtractor {
             val value = parseNumberPhrase(match.value)?.toDouble() ?: continue
             if (value in 0.0..100.0) found = value
         }
-        // An alternative run takes its LAST amount ("volume 40% or 50%" → 50); without one,
-        // the first stated magnitude is the volume.
+        // Alternatives and corrections take the LAST stated magnitude ("volume 40% or 50%"
+        // → 50); a single statement keeps its only magnitude.
         return found
     }
 
@@ -634,14 +634,6 @@ object SlotExtractor {
     )
     private val QTY_REGEX = Regex(QTY, RegexOption.IGNORE_CASE)
 
-    // "skip ten or twenty seconds" (and "ten seconds or twenty seconds"): alternatives
-    // take the LAST stated amount — the earlier amount phrase drops whole, the rest of
-    // the sentence is untouched.
-    private val ALTERNATIVE_JOIN_REGEX = Regex(
-        """\b($QTY)(?:\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))?\s+or\s+($QTY)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-
     // Contrast phrasing names REJECTED values, not replacement requests: "twenty rather
     // than ten" is +20; the rejected quantity phrase goes.
     private val CONTRAST_REGEX = Regex(
@@ -715,13 +707,17 @@ object SlotExtractor {
             val winnerIndex = run.last()
             val winner = compounds[winnerIndex]
             if (compounds[winnerIndex].first().numberRange.first < keepFrom) continue
-            var replacement = stripped.substring(winner.first().numberRange)
-            val winnerUnit = winner.last().unit
-                ?: run.take(winnerIndex).asReversed()
+            val winnerSpan = winner.first().numberRange.first..winner.last().valueRange.last
+            var replacement = stripped.substring(winnerSpan)
+            if (winner.last().unit == null) {
+                // A unitless winner borrows the unit of the nearest abandoned amount;
+                // a winner with its own unit keeps exactly what was spoken.
+                val borrowed = run.take(winnerIndex).asReversed()
                     .firstOrNull { compounds[it].last().unit != null }
                     ?.let { compounds[it].last().unit }
-            if (winnerUnit != null) replacement = replacement.trimEnd() + " " + winnerUnit
-            rewritten.add((winner.first().numberRange.first..winner.last().valueRange.last) to replacement)
+                if (borrowed != null) replacement = replacement.trimEnd() + " " + borrowed
+            }
+            rewritten.add(winnerSpan to replacement)
             for (i in run) {
                 if (i != winnerIndex) blanked.addAll(compounds[i])
             }
@@ -780,58 +776,6 @@ object SlotExtractor {
         return (spans + article).sortedBy { it.numberRange.first }
     }
 
-
-    private fun correctedNumericRequest(utterance: String): String {
-        val stripped = CONTRAST_REGEX.replace(utterance, " ")
-        for (marker in Regex("""\b(?:no|rather|instead)\b""", RegexOption.IGNORE_CASE)
-            .findAll(stripped).toList().reversed()
-        ) {
-            val prefix = stripped.substring(0, marker.range.first)
-            var replacement = stripped.substring(marker.range.last + 1)
-            if (replacement.length > 40) continue
-            if (Regex("""\s*(?:of|than)\b""", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(replacement.take(8))
-            ) continue
-            val previous = QTY_REGEX.find(prefix) ?: continue
-            val trailingPrefix = prefix.substring(previous.range.last + 1)
-            val trimmed = replacement.trim(' ', '\t', '\r', '\n', ',', '.', '!', '?')
-            val restated = QTY_REGEX.matches(trimmed)
-            if (restated) {
-                // A bare numeric restatement retains the explicitly stated unit.
-                QTY_UNIT_CONTEXT.find(trailingPrefix)?.let { unit ->
-                    replacement = trimmed + " " + unit.value.trim()
-                }
-            } else if (!hasReplacementQuantity(trimmed, trailingPrefix)) {
-                continue
-            }
-            return prefix.substring(0, previous.range.first) + replacement
-        }
-        return stripped
-    }
-
-    // Replacement-side quantity (core first_quantity(replacement=True)): a quantity with
-    // its unit context, one before "chapter", or a bare quantity that is the whole rest.
-    private fun hasReplacementQuantity(rest: String, trailingPrefix: String): Boolean {
-        if (QTY_UNIT_CONTEXT.containsMatchIn(rest)) return true
-        if (QTY_REGEX.containsMatchIn(rest)) {
-            if (Regex("""\bchapter\s*$""", RegexOption.IGNORE_CASE).containsMatchIn(trailingPrefix)) return true
-            val trimmed = rest.trim(' ', '\t', '\r', '\n', ',', '.', '!', '?')
-            if (QTY_REGEX.matches(trimmed) && QTY_UNIT_CONTEXT.find(trailingPrefix) != null) return true
-        }
-        return false
-    }
-
-    private fun resolveAlternatives(utterance: String): String {
-        var text = utterance
-        while (true) {
-            val match = ALTERNATIVE_JOIN_REGEX.find(text) ?: break
-            // Take the last stated amount; drop the earlier amount phrase whole.
-            val unit = QTY_UNIT_CONTEXT.find(text.substring(match.range.last + 1))?.value ?: ""
-            text = text.substring(0, match.range.first) + match.groupValues[2] + unit +
-                text.substring(match.range.last + 1)
-        }
-        return text
-    }
 
     // "when this ends, rewind ten seconds": an amount with a condition on when to act —
     // executing now ignores the condition. Sleep end-of-episode/end-of-chapter settings are

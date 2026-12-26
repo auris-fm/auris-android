@@ -127,13 +127,10 @@ class VoiceControlModeObserverAvailabilityTest {
         /** Real-time bound on NO observable progress in settleUntil: bounds a wedged subject, not a slow host. */
         private const val STALL_BUDGET_MS = 60_000L
 
-        /** One settleUntil pump step of monitor-scheduler time. */
-        private const val MONITOR_STEP_MS = 50L
-
         /**
-         * Default monitor-scheduler budget of a settleUntil wait. Generous: waits beside an
-         * attempt held out of reach (600 s) cannot hurt it, and the longest legitimate
-         * debounce chain is far below this.
+         * Default monitor-scheduler budget of a settleUntil wait, counted as CLOCK MOVEMENT.
+         * With work-driven draining the clock only moves for queued tasks, so a loaded host
+         * cannot exhaust it; it only trips on a pathological self-rescheduling task chain.
          */
         private const val DEFAULT_MONITOR_BUDGET_MS = 60_000L
 
@@ -1517,7 +1514,6 @@ class VoiceControlModeObserverAvailabilityTest {
     ) {
         var last = probe()
         var lastProgressAt = System.currentTimeMillis()
-        var monitorAdvanced = 0L
         while (!predicate()) {
             val now = System.currentTimeMillis()
             val current = probe()
@@ -1531,22 +1527,31 @@ class VoiceControlModeObserverAvailabilityTest {
                         current,
                 )
             }
-            // CAP ON PILED SIMULATED TIME: this pump's monitor-scheduler advances are invisible
-            // to the subject's own timeout clocks UNLESS they reach them -- a wait next to an
-            // attempt whose acquisition timeout is SHORT can expire that attempt from here
-            // (the fallback test's setup: BK 971). Waits running beside a short-timeout attempt
-            // take a budget below that timeout and fail loudly on hitting it, instead of
-            // silently killing the attempt and starving on a probe nothing moves any more.
-            if (monitorAdvanced + MONITOR_STEP_MS > monitorBudgetMs) {
+            // MONITOR TIME ONLY FOR PENDING WORK: the pump's monitor-scheduler advances used
+            // to be a fixed 50 ms per loop, so a busy host's extra loops piled simulated time
+            // onto that scheduler and could expire guards behind the subject (the fallback
+            // test's setup attempt, BK 971). Now the scheduler is drained task by task —
+            // tryRunNextTaskUnless advances the clock exactly as far as the next queued task
+            // needs and reports false when idle — so an idle scheduler grants NOTHING and
+            // pumped time no longer grows with the loop count. The budget stays as a loud
+            // guard against a pathological self-rescheduling task chain.
+            testScheduler.runCurrent()
+            val monitorBefore = monitorScheduler.currentTime
+            // ADVANCE ONLY WHILE PENDING: the pump used to grant a fixed 50 ms of
+            // monitor-scheduler time per loop, so a busy host's extra loops piled simulated
+            // time onto that scheduler and could expire guards behind the subject (the
+            // fallback test's setup attempt, BK 971). advanceUntilIdle drains the scheduler's
+            // queued work and stops when idle: an idle scheduler grants NOTHING, so pumped
+            // time tracks pending work, not loop count. The budget stays as a loud guard
+            // against a pathological task chain that keeps itself queued.
+            monitorScheduler.advanceUntilIdle()
+            val granted = monitorScheduler.currentTime - monitorBefore
+            if (granted > monitorBudgetMs) {
                 error(
-                    "settleUntil exhausted its monitor-scheduler budget (${monitorBudgetMs}ms) waiting for $what; " +
+                    "settleUntil exhausted its monitor-scheduler budget (${monitorBudgetMs}ms; granted ${granted}ms) waiting for $what; " +
                         current,
                 )
             }
-            testScheduler.runCurrent()
-            monitorScheduler.runCurrent()
-            monitorScheduler.advanceTimeBy(MONITOR_STEP_MS.milliseconds)
-            monitorAdvanced += MONITOR_STEP_MS
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
             Thread.sleep(5)
         }

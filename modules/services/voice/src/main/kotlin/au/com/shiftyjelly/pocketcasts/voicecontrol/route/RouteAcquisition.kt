@@ -116,9 +116,46 @@ class RouteAcquisition(
      */
     var acquiredForCapture = false
         private set
+        get() = synchronized(lock) { field }
 
     /** True when this attempt opened an input stream that it has not handed off yet. */
     private var openedStream = false
+
+    /**
+     * WHO opened [openedStream]: the acquisition attempt, or a capture start that slipped in
+     * while the attempt was in flight. The refusal of a start releases only what the START
+     * opened and, while an attempt is in flight, never the routing — the routing the attempt
+     * acquired is the attempt's to undo (see [release]).
+     */
+    private var openedByCaptureStart = false
+
+    /** Set around a capture-start open so ownership records WHO opened the stream. */
+    private var openingFromCaptureStart = false
+
+    /**
+     * True while an attempt is inside [performAcquisition] (waiting for selection, then opening
+     * its stream). Routing the attempt acquired belongs to it until it ends: a release from
+     * another owner while this is set cannot undo it (see [release]).
+     *
+     * Threads: the acquisition coroutine and the capture-start path (whose refusal undoes its
+     * own stream through [releaseCaptureStartOwned]) both run on the service's Main scope. Every mutable field
+     * of this class is read and written only inside [lock], so the callers share one consistent
+     * view; the guard in [release] is still a check-then-act, but the lock makes the three
+     * flags it reads and the cleanup it then runs one atomic step relative to the attempt's own
+     * terminal paths.
+     *
+     * LOCK CONSTRAINT: the synchronized sections call platform methods (stream open/start/
+     * close, SCO stop). That is safe only because none of them waits on a callback that could
+     * re-enter this class: the Oboe data/error callbacks run inside the capture engine and
+     * never touch [RouteAcquisition], and the SCO state broadcast reaches only the route
+     * monitor. The Main thread CAN briefly wait here for an IO-thread open or start (the
+     * observer's start re-entering while an IO start holds the lock) — a cycle would need the
+     * lock holder to wait on Main in turn, which none of the current platform calls do. A
+     * future platform call that dispatches to Main (or to any thread that touches this class)
+     * and waits for it must NOT be added inside the lock.
+     */
+    private val lock = Any()
+    private var attemptInFlight = false
 
     /** Device id reported by the stream this attempt opened, reused when capture already started it. */
     private var openedDeviceId: Int = -1
@@ -136,7 +173,7 @@ class RouteAcquisition(
      * already eligible on the strength of the confirmed stream.
      */
     val hasConfirmedStream: Boolean
-        get() = openedStream
+        get() = synchronized(lock) { openedStream }
 
     suspend fun acquire(route: AudioRoute, gateAllows: () -> Boolean): AcquisitionResult {
         if (route !is AudioRoute.BluetoothA2dpOnly) return AcquisitionResult.NotNeeded
@@ -149,15 +186,20 @@ class RouteAcquisition(
     }
 
     suspend fun acquire(candidate: BluetoothCandidate, gateAllows: () -> Boolean): AcquisitionResult {
+        synchronized(lock) { attemptInFlight = true }
         return try {
             performAcquisition(candidate, gateAllows)
         } catch (e: CancellationException) {
-            release()
+            // The attempt ended: its own release is unconditional (see [releaseOwned]);
+            // attemptInFlight is cleared in the finally below.
+            releaseOwned()
             throw e
         } catch (e: Exception) {
             Timber.w(e, "[RouteAcquisition] route_acquisition_failed: %s", e.message)
-            release()
+            releaseOwned()
             AcquisitionResult.Failed(REASON_FAILED)
+        } finally {
+            synchronized(lock) { attemptInFlight = false }
         }
     }
 
@@ -167,16 +209,16 @@ class RouteAcquisition(
     ): AcquisitionResult {
         if (candidate.transport == BluetoothTransport.LeAudio) {
             if (!platform.setCommunicationDevice(candidate.deviceId)) {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Failed(REASON_FAILED)
             }
-            routingAcquired = true
+            synchronized(lock) { routingAcquired = true }
         }
         if (candidate.transport == BluetoothTransport.ClassicSco) {
             // Route acquisition never writes the audio mode: the NotOnCall gate reads call state
             // from it, and any write here (or on release) could mask a call or a ring.
             platform.startBluetoothSco()
-            routingAcquired = true
+            synchronized(lock) { routingAcquired = true }
         }
 
         // Wait, bounded, for the platform to actually select the candidate. Presence in
@@ -201,12 +243,12 @@ class RouteAcquisition(
 
         when (selection) {
             Selection.GATE_LOST -> {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Cancelled
             }
 
             Selection.TIMEOUT -> {
-                release()
+                releaseOwned()
                 return AcquisitionResult.Failed(REASON_TIMEOUT)
             }
 
@@ -217,31 +259,38 @@ class RouteAcquisition(
         // observer started (and handed off) the stream while this attempt waited for
         // selection, that capture still runs on the link this attempt selected, so its
         // restart must wait for an acquisition too.
-        acquiredForCapture = true
+        synchronized(lock) { acquiredForCapture = true }
 
         // The mode observer can confirm, start and hand off a stream while this attempt was
         // waiting for selection: the callbacks publish the confirmed route, and the engine starts
         // from that. Opening a second stream here would delete the one the engine is using, and
         // the coordinator would then report "already started" with VAD attached to nothing.
         // Reuse the stream this attempt already owns.
-        if (openedStream) {
-            return AcquisitionResult.Acquired(openedDeviceId)
+        val reusedDeviceId = synchronized(lock) { if (openedStream) openedDeviceId else -1 }
+        if (reusedDeviceId >= 0) {
+            return AcquisitionResult.Acquired(reusedDeviceId)
         }
 
-        if (openConfirmedStream() < 0) return AcquisitionResult.Failed(REASON_FAILED)
+        if (openConfirmedStream() < 0) {
+            // The attempt's own terminal path: its routing is released unconditionally.
+            releaseOwned()
+            return AcquisitionResult.Failed(REASON_FAILED)
+        }
 
         // A gate question may have blocked while the stream was opening; do not start capture then.
         if (!gateAllows()) {
-            release()
+            releaseOwned()
             return AcquisitionResult.Cancelled
         }
 
         if (!platform.startInputStream()) {
-            release()
+            releaseOwned()
             return AcquisitionResult.Failed(REASON_FAILED)
         }
 
-        return AcquisitionResult.Acquired(openedDeviceId)
+        return AcquisitionResult.Acquired(
+            synchronized(lock) { openedDeviceId },
+        )
     }
 
     private fun isSelected(candidate: BluetoothCandidate): Boolean = when (candidate.transport) {
@@ -255,7 +304,9 @@ class RouteAcquisition(
      * from here would delete its live capture. Releasing the acquired routing still happens.
      */
     fun handOffStream() {
-        if (openedStream) streamHandedOff = true
+        synchronized(lock) {
+            if (openedStream) streamHandedOff = true
+        }
     }
 
     /**
@@ -269,18 +320,31 @@ class RouteAcquisition(
      * Reuses the stream an [Acquired] acquisition already opened and started.
      */
     fun confirmCaptureStream(): Boolean {
-        if (openedStream) return true
-        // A stream opened OUTSIDE an acquisition (this capture-start path) is routing nobody
-        // acquired: the flag must follow the stream, so a later restart for this capture does
-        // not wait on an acquisition that will never happen. performAcquisition sets it back
-        // to true once its selection completes, before either of its Acquired returns.
-        acquiredForCapture = false
-        if (openConfirmedStream() < 0) return false
-        if (!platform.startInputStream()) {
-            release()
-            return false
+        synchronized(lock) {
+            if (openedStream) return true
+            // A stream opened OUTSIDE an acquisition (this capture-start path) is routing nobody
+            // acquired: the flag must follow the stream, so a later restart for this capture does
+            // not wait on an acquisition that will never happen. performAcquisition sets it back
+            // to true once its selection completes, before either of its Acquired returns.
+            acquiredForCapture = false
+            openingFromCaptureStart = true
+            try {
+                if (openConfirmedStream() < 0) {
+                    // The start opened no confirmed stream: undo only what THE START did. Its
+                    // unconfirmed stream is closed; the routing an in-flight attempt acquired
+                    // stays the attempt's, and the attempt undoes it on its own terminal path.
+                    releaseCaptureStartOwned()
+                    return false
+                }
+                if (!platform.startInputStream()) {
+                    releaseCaptureStartOwned()
+                    return false
+                }
+                return true
+            } finally {
+                openingFromCaptureStart = false
+            }
         }
-        return true
     }
 
     /**
@@ -289,8 +353,8 @@ class RouteAcquisition(
      * released when the selection cannot be confirmed. Acquisition and capture start both go
      * through this one primitive; acquisition additionally rechecks the gate before starting.
      */
-    private fun openConfirmedStream(): Int {
-        if (openedStream) return openedDeviceId
+    private fun openConfirmedStream(): Int = synchronized(lock) {
+        if (openedStream) return@synchronized openedDeviceId
         val deviceId = platform.openInputStream()
         // Only a successful open creates something to close. A negative id means the platform
         // opened nothing, so claiming ownership here would make release() close a stream this
@@ -298,6 +362,7 @@ class RouteAcquisition(
         // including one the engine is running. An open that SUCCEEDED on the wrong device type is
         // still a real stream this attempt owns, so it stays owned and release() closes it.
         openedStream = deviceId >= 0
+        openedByCaptureStart = this@RouteAcquisition.openingFromCaptureStart
         openedDeviceId = deviceId
         openedGeneration = if (deviceId >= 0) platform.openStreamGeneration() else null
         streamHandedOff = false
@@ -307,10 +372,9 @@ class RouteAcquisition(
                 deviceId,
                 platform.deviceType(deviceId),
             )
-            release()
             return -1
         }
-        return deviceId
+        deviceId
     }
 
     /**
@@ -320,6 +384,61 @@ class RouteAcquisition(
      * would delete the engine's live capture. Idempotent.
      */
     fun release() {
+        synchronized(lock) {
+            if (attemptInFlight && !openedStream) {
+                // ROUTING AN IN-FLIGHT ATTEMPT ACQUIRED IS THE ATTEMPT'S TO UNDO -- but only while
+                // it has opened no stream. A capture start refused before any capture existed
+                // (confirmCaptureStream's failed open, and the owner's releaseRouting after the
+                // refusal) releases "the routing of a start"; while an attempt is waiting for
+                // selection nobody else owns that routing. Stopping SCO there flips availability
+                // back to BluetoothA2dpOnly -- the surface the attempt started against -- and
+                // leaves the attempt polling a link that was just switched off, with its
+                // still-set in-flight flag swallowing the very re-trigger that flip produces.
+                // The attempt ends and releases its own routing on every terminal path (failure,
+                // timeout, gate loss, cancellation: see [releaseOwned]).
+                //
+                // Once the attempt HAS opened its stream, a foreign release must still run: the
+                // stop path reaches [release] while an attempt is in its handed-off tail --
+                // applyLiveStop -> release, clearCaptureState -> release and the owner's
+                // releaseRouting all fired with attemptInFlight still true and the stream already
+                // handed off (observed in the pinned restart cycle, where skipping them left the
+                // restart without its routing and the second attach never came).
+                return
+            }
+            releaseOwned()
+        }
+    }
+
+    /**
+     * Undoes what a REFUSED CAPTURE START did: closes the stream the start opened (if it still
+     * owns it) and, when no attempt is in flight, the routing of the start. While an attempt IS
+     * in flight, the routing is the attempt's — stopping SCO here flips availability back to the
+     * surface the attempt started against and swallows the link-up re-trigger that would have
+     * completed it. The attempt releases its own routing on every terminal path.
+     */
+    private fun releaseCaptureStartOwned() = synchronized(lock) {
+        if (openedStream && openedByCaptureStart && !streamHandedOff) {
+            runCatching { platform.closeInputStream(openedGeneration) }
+        }
+        openedStream = false
+        openedByCaptureStart = false
+        streamHandedOff = false
+        openedDeviceId = -1
+        openedGeneration = null
+        if (!attemptInFlight && routingAcquired) {
+            routingAcquired = false
+            runCatching { platform.stopBluetoothSco() }
+            runCatching { platform.clearCommunicationDevice() }
+        }
+    }
+
+    /**
+     * Releases the routing this acquisition actually acquired and closes the input stream
+     * while this component still owns it, with no ownership guard: the attempt's own terminal
+     * path (its failure, timeout, gate loss or cancellation), and any release at a moment no
+     * attempt is in flight.
+     */
+    private fun releaseOwned() = synchronized(lock) {
         if (openedStream && !streamHandedOff) {
             runCatching { platform.closeInputStream(openedGeneration) }
         }

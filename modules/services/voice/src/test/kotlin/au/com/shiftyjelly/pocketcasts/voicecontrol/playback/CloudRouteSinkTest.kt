@@ -195,17 +195,26 @@ class CloudRouteSinkTest {
         // bounds purely as safety nets: they run whether the threads finished or stayed blocked
         // on release, and on either path a live thread trips the bound and names it rather than
         // load being able to.)
-        fun awaitBlocked(t: Thread, what: String) {
+        fun awaitBlockedAt(t: Thread, what: String, className: kotlin.reflect.KClass<*>, methodName: String, arrived: String) {
             // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
             // (a thread that never blocks) with a message naming what never happened -- it is
             // far above anything CI load produces, so load can never trip it.
+            // Both the frame and BLOCKED are required; the test holds the monitor, so a thread at
+            // the frame stays blocked there. BLOCKED on its own accepts any lock: under load a
+            // preparation can sit briefly on a class-init or logger lock on its way to the real
+            // monitor, and the old state-only wait returned then -- the stack assertion downstream
+            // failed on ordering that never existed (`first preparation must wait at the
+            // real context snapshot`: first was blocked somewhere other than the snapshot when the
+            // stack was sampled).
             val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
             while (true) {
-                when (t.state) {
-                    Thread.State.BLOCKED -> return
-                    Thread.State.TERMINATED -> throw AssertionError("$what finished without blocking on the context snapshot")
+                val stack = t.stackTrace
+                val atFrame = stack.any { it.className == className.java.name && it.methodName.startsWith(methodName) }
+                when {
+                    atFrame && t.state == Thread.State.BLOCKED -> return
+                    t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without $arrived")
                     else -> {
-                        if (System.nanoTime() > safety) throw AssertionError("$what never reached the context snapshot's monitor within the safety bound")
+                        if (System.nanoTime() > safety) throw AssertionError("$what never $arrived within the safety bound")
                         Thread.sleep(2)
                     }
                 }
@@ -214,11 +223,25 @@ class CloudRouteSinkTest {
         try {
             synchronized(stateLock) {
                 first.start()
-                awaitBlocked(first, "the first preparation")
-                assertTrue("first preparation must wait at the real context snapshot", first.stackTrace.any { it.className == CloudPlaybackContextState::class.java.name && it.methodName == "snapshot" })
+                // first is the only thread running, so it wins admission and parks on the snapshot
+                // monitor the test holds.
+                awaitBlockedAt(
+                    first,
+                    "the first preparation",
+                    CloudPlaybackContextState::class,
+                    "snapshot",
+                    "blocked at the real context snapshot",
+                )
                 second.start()
-                awaitBlocked(second, "the second preparation")
-                assertEquals(Thread.State.BLOCKED, second.state)
+                // admission is held by first, so second must queue exactly there -- the path the
+                // one-retained-wire-identity assertion below is about.
+                awaitBlockedAt(
+                    second,
+                    "the second preparation",
+                    CloudConversationAdmission::class,
+                    "retainOrPrepare",
+                    "blocked at the admission lock",
+                )
             }
         } finally {
             first.join(30_000L)

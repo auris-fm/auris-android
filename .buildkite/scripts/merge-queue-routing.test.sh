@@ -130,20 +130,24 @@ fi
 # (the release agent, which holds the signing keys) refuses to RUN a job whose checkout
 # contains a repo hook -- the file's existence alone fails the build before any line of it
 # executes. The SDK image build therefore lives in the hosted hosts' agent-level pre-command
-# hooks (ci-mon's lane), not in the repo. This control pins the repo state that keeps every
-# hook-disabled agent buildable.
-shopt -s nullglob
-repo_hooks=("$DIR"/../hooks/*)
-shopt -u nullglob
-if [ "${#repo_hooks[@]}" -eq 0 ]; then
+# hooks, not in the repo. This control pins the repo state that keeps every hook-disabled
+# agent buildable.
+repo_hooks_in() {
+  local d="$1"
+  shopt -s nullglob
+  local h=("$d"/*)
+  shopt -u nullglob
+  printf '%s\n' "${h[@]##*/}"
+}
+if [ -z "$(repo_hooks_in "$DIR/../hooks")" ]; then
   check "the repo ships no buildkite hooks" 0
 else
-  echo "repo hooks present (local-hooks-disabled agents refuse these): " \
-    "${repo_hooks[*]#$DIR/../hooks/}"
+  echo "repo hooks present (local-hooks-disabled agents refuse these): $(repo_hooks_in "$DIR/../hooks" | tr '\n' ' ')"
   check "the repo ships no buildkite hooks" 1
 fi
 # MUTATION: a repo hook sneaking back in must be caught. A copy of the hosted image-build
-# hook placed in hooks/ is exactly the regression shape.
+# hook placed in hooks/ is exactly the regression shape; the SAME scan runs on it, so a
+# bug in the scan itself cannot let the mutation pass.
 cat > "$WORK/mutated-hook" <<'HOOK'
 #!/bin/bash
 if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ] \
@@ -153,11 +157,7 @@ fi
 HOOK
 mkdir -p "$WORK/fake-repo/.buildkite/hooks"
 cp "$WORK/mutated-hook" "$WORK/fake-repo/.buildkite/hooks/pre-command"
-# Re-run the hook scan against the mutated tree.
-shopt -s nullglob
-mut_hooks=("$WORK"/fake-repo/.buildkite/hooks/*)
-shopt -u nullglob
-if [ "${#mut_hooks[@]}" -eq 0 ]; then
+if [ -z "$(repo_hooks_in "$WORK/fake-repo/.buildkite/hooks")" ]; then
   check "mutation: a repo hook sneaking back in is caught" 1
 else
   check "mutation: a repo hook sneaking back in is caught" 0

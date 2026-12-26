@@ -163,22 +163,30 @@ fi
 # from the `case` would stay green while queue builds quietly lose their jump-ahead. Source
 # the real file in a subshell and assert all four cases.
 VARS="$DIR/../shared-pipeline-vars"
-prio_for() { ( BUILDKITE_BRANCH="$1"; . "$VARS" >&2 2>/dev/null; echo "${PIPELINE_STEP_PRIORITY:-0}" ); }
-[ "$(prio_for main)" = 100 ] && \
-  [ "$(prio_for gh-readonly-queue/main/pr-1-abc)" = 100 ] && \
-  [ "$(prio_for feature/x)" = 0 ] && \
-  [ "$(prio_for "")" = 0 ]
+# prio_for <vars-file> <branch>: source the file in a subshell and print the mapped priority.
+# An empty branch argument leaves BUILDKITE_BRANCH unset, the upload step's real default.
+prio_for() {
+  local vars_file="$1" branch="$2"
+  (
+    if [ -n "$branch" ]; then BUILDKITE_BRANCH="$branch"; else unset BUILDKITE_BRANCH; fi
+    . "$vars_file" >/dev/null 2>&1
+    echo "${PIPELINE_STEP_PRIORITY:-0}"
+  )
+}
+[ "$(prio_for "$VARS" main)" = 100 ] && \
+  [ "$(prio_for "$VARS" gh-readonly-queue/main/pr-1-abc)" = 100 ] && \
+  [ "$(prio_for "$VARS" feature/x)" = 0 ] && \
+  [ "$(prio_for "$VARS" "")" = 0 ]
 check "the branch-to-priority mapping covers main, the queue branches, feature branches and unset" $?
 
-# MUTATION: dropping the queue branch from the `case` must be caught by the mapping check.
+# MUTATION: dropping the queue branch from the `case` must be caught by the mapping check --
+# the same function, run on the mutated file.
 sed 's#gh-readonly-queue/\*|main) export PIPELINE_STEP_PRIORITY=100#main) export PIPELINE_STEP_PRIORITY=100#' "$VARS" > "$WORK/mutated-vars"
-if [ "$( ( BUILDKITE_BRANCH=gh-readonly-queue/main/pr-1-abc; . "$WORK/mutated-vars" >/dev/null 2>&1; echo "${PIPELINE_STEP_PRIORITY:-0}" ) )" = 100 ]; then
-  check "mutation: a vars file without the queue branch is caught" 1
-else
+if [ "$(prio_for "$WORK/mutated-vars" gh-readonly-queue/main/pr-1-abc)" = 0 ]; then
   check "mutation: a vars file without the queue branch is caught" 0
+else
+  check "mutation: a vars file without the queue branch is caught" 1
 fi
-[ "$( ( BUILDKITE_BRANCH=gh-readonly-queue/main/pr-1-abc; . "$WORK/mutated-vars" >/dev/null 2>&1; echo "${PIPELINE_STEP_PRIORITY:-0}" ) )" = 0 ]
-check "mutation: a vars file without the queue branch is caught (for the right reason)" $?
 
 # HOOK: every containerised step depends on the host-side image build, and nothing else
 # checks it. The repo pre-command hook must exist, be executable, be gated on the hosted

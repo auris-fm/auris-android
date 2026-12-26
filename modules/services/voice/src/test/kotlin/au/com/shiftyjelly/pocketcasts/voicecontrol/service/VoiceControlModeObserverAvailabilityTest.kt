@@ -1252,7 +1252,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // starves on a probe nothing moves any more. This test needs the attempt HELD until
         // the broadcast-driven attach, so its timeout is kept out of the pump's reach; the
         // attempt is released only by the test bringing the link up.
-        val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 600_000L)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
         try {
             harness.awaitObserverInstalled()
             // The acquisition starts but selection never completes while the link is held down.
@@ -1627,7 +1627,6 @@ class VoiceControlModeObserverAvailabilityTest {
         modelsReady: ModelsReadyCondition,
         otherAppRule: FakeRule,
         foregroundRule: FakeRule,
-        acquisitionTimeoutMs: Long = 600_000L,
         setupMonitorBudgetMs: Long = DEFAULT_MONITOR_BUDGET_MS,
     ): Harness {
         setAirPodsConnected()
@@ -1637,7 +1636,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // on a probe nothing moves (BK 971's failing probe). None of the wedge tests here
         // exercise the acquisition timeout, so the attempt is held out of the pump's reach;
         // it completes by selection, and the link hold after capture-up is what tests waits.
-        val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = acquisitionTimeoutMs)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule)
         // SETUP RUNS UNDER THE SAME CLEANUP AS THE CALLER'S BODY: if any setup step wedges, the
         // service must not outlive this helper — @After only resets Dispatchers.Main, so a leaked
         // service from a failed setup would pollute the next test class.
@@ -1852,22 +1851,16 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        // THIS test does exercise the acquisition timeout: the fallback reports only once the
-        // restart's attempt times out on a surface that never delivers selection, so it pins
-        // the SHORT timeout explicitly — the heldWedge default keeps the attempt out of the
-        // wait pumps' piled monitor-scheduler time, and would starve exactly this expiry.
-        // THIS test does exercise the acquisition timeout: the fallback reports only once the
-        // restart's attempt times out on a surface that never delivers selection, so it pins
-        // the SHORT timeout explicitly. Its SETUP waits then take a monitor-scheduler budget
-        // below that timeout (the pump's piled time must not expire the SETUP attempt — BK
-        // 971); a budget hit fails loudly instead of starving on a frozen probe. The restart
-        // attempt that SHOULD expire starts only in the body, after setup, under the bound.
+        // THIS test exercises the acquisition timeout: the fallback reports only once the
+        // restart's attempt times out on a surface that never delivers selection. The default
+        // 6 s timeout stands — the wait pumps grant monitor-scheduler time only for queued
+        // work and never move the attempt's own clock, and this test's own advanceTimeBy
+        // steps drive the expiry it is here to pin (see the survival test above for the
+        // pump-hygiene guarantee).
         val harness = heldWedge(
             ModelsReadyCondition(isReady = false),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
-            acquisitionTimeoutMs = 6_000L,
-            setupMonitorBudgetMs = 5_000L,
         )
         try {
             val opensBefore = harness.hardware.openCount

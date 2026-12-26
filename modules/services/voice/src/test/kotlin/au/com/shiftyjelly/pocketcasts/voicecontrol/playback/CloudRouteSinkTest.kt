@@ -199,13 +199,13 @@ class CloudRouteSinkTest {
             // Order-driven, with a generous SAFETY bound only: it exists to catch a real bug
             // (a thread that never blocks) with a message naming what never happened -- it is
             // far above anything CI load produces, so load can never trip it.
-            // The wait ends only when the thread is BLOCKED AND its stack shows it at the given
-            // frame, read from ONE sample so the state and the stack cannot disagree. BLOCKED on
-            // its own accepts any lock: under load a preparation can sit briefly on a class-init
-            // or logger lock on its way to the real monitor, and the old state-only wait returned
-            // then -- the stack assertion downstream failed on ordering that never existed
-            // (BK 1001's `first preparation must wait at the real context snapshot`: first was
-            // blocked somewhere other than the snapshot when the stack was sampled).
+            // Both the frame and BLOCKED are required; the test holds the monitor, so a thread at
+            // the frame stays blocked there. BLOCKED on its own accepts any lock: under load a
+            // preparation can sit briefly on a class-init or logger lock on its way to the real
+            // monitor, and the old state-only wait returned then -- the stack assertion downstream
+            // failed on ordering that never existed (BK 1001's `first preparation must wait at the
+            // real context snapshot`: first was blocked somewhere other than the snapshot when the
+            // stack was sampled).
             val safety = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(60)
             while (true) {
                 val stack = t.stackTrace

@@ -48,18 +48,21 @@ import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -133,6 +136,9 @@ class VoiceControlModeObserverAvailabilityTest {
     private lateinit var context: Context
     private lateinit var audioManager: AudioManager
     private lateinit var testScheduler: TestCoroutineScheduler
+    /** The route monitor's OWN clock: its debounce runs on it, advanced freely by the
+     * pumps without moving the shared virtual clock the wedge's timed guards live on. */
+    private lateinit var monitorScheduler: TestCoroutineScheduler
 
     @Before
     fun plantCaptureStopTree() {
@@ -153,6 +159,7 @@ class VoiceControlModeObserverAvailabilityTest {
         context = ApplicationProvider.getApplicationContext()
         audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         testScheduler = TestCoroutineScheduler()
+        monitorScheduler = TestCoroutineScheduler()
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
     }
 
@@ -507,6 +514,10 @@ class VoiceControlModeObserverAvailabilityTest {
                     runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
                     kotlinx.coroutines.yield()
                     testScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
+                    // The monitor runs on its OWN scheduler (see startService): its debounce must
+                    // advance too, or route-dependent predicates never publish.
+                    monitorScheduler.runCurrent()
+                    monitorScheduler.advanceTimeBy(WAIT_STEP_MS.milliseconds)
                     last = probe()
                 }
                 outcome.complete(Result.success(Unit))
@@ -599,10 +610,15 @@ class VoiceControlModeObserverAvailabilityTest {
         whenever(backendSelector.select()).thenReturn(customBackend ?: FakeBackend())
 
         val playbackBufferRecorder = PlaybackBufferRecorder(FingerprintPcmTap())
+        // The monitor's debounce runs on ITS scope; give it the monitor's own test scheduler so
+        // the route read is driven by simulated time — pumped deterministically, not left to
+        // Dispatchers.Default threads a loaded host can starve (the observed wedge: the SCO broadcast
+        // landed but the debounced route run never published, so attach never started).
+        val monitorScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(monitorScheduler))
         val monitor = if (deviceSet != null) {
-            AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() })
+            AndroidAudioRouteMonitor(context, GracePeriodSignal(), enumeratedDeviceTypes = { deviceSet.get() }, scope = monitorScope)
         } else {
-            AndroidAudioRouteMonitor(context, GracePeriodSignal())
+            AndroidAudioRouteMonitor(context, GracePeriodSignal(), scope = monitorScope)
         }
         val scoPlatform = FakeScoPlatform(
             microphoneCapture,
@@ -677,6 +693,7 @@ class VoiceControlModeObserverAvailabilityTest {
         return Harness(
             service = service,
             monitor = monitor,
+            monitorScope = monitorScope,
             hardware = hardware,
             deviceSet = deviceSet,
             scoPlatform = scoPlatform,
@@ -691,6 +708,8 @@ class VoiceControlModeObserverAvailabilityTest {
     private data class Harness(
         val service: VoiceControlService,
         val monitor: AndroidAudioRouteMonitor,
+        /** The monitor's own scope — cancelled in [stop], per the monitor's scope contract. */
+        val monitorScope: kotlinx.coroutines.CoroutineScope? = null,
         val hardware: FakeHardware,
         val deviceSet: java.util.concurrent.atomic.AtomicReference<AndroidAudioRouteMonitor.EnumeratedDevices>? = null,
 
@@ -1340,6 +1359,113 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * THE BROADCAST-FIRST ORDER, FORCED: the SCO state broadcast arrives while the acquisition
+     * attempt that started the link is still waiting for selection. The route reads Headset, so
+     * the observer starts capture; its stream cannot open yet (the link is not up) and the start
+     * is REFUSED with the attempt still in flight.
+     *
+     * The refused start owns no routing. Its release must leave the routing the in-flight attempt
+     * acquired alone: stopping SCO there flips availability back to BluetoothA2dpOnly -- the
+     * surface the attempt started against -- and the attempt's still-set in-flight flag then
+     * swallows the re-trigger that flip produces, so the capture stays off until the attempt
+     * times out and records a failed attempt for a surface that is still a candidate. When the
+     * link does come up, the attempt completes and the capture comes up on the stream it opened,
+     * with no new trigger.
+     */
+    @Test
+    fun `a start refused while an acquisition is in flight leaves the attempt's routing alone`() = runBlocking {
+        val refusedLogs = intArrayOf(0)
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                if (message.contains("engine not started: selected device is not an external microphone")) {
+                    refusedLogs[0]++
+                }
+            }
+        }
+        timber.log.Timber.plant(tree)
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        // The SCO link never comes up on its own: the first acquisition attempt stays in flight,
+        // waiting for selection, until the test brings the link up.
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
+        try {
+            harness.awaitObserverInstalled()
+            settleUntil("acquisition started", probe = { harness.wedgeState() }) {
+                harness.scoPlatform.scoStarts >= 1
+            }
+            // The broadcast arrives first: route Headset, the observer starts capture against it,
+            // and the start is refused because the link is still down.
+            harness.scoPlatform.deliverScoUpBroadcast()
+            settleUntil("the start refused with the link still down", probe = { harness.wedgeState() }) {
+                refusedLogs[0] >= 1
+            }
+            assertEquals(
+                "the refused start must not undo the routing the in-flight attempt acquired",
+                0,
+                harness.scoPlatform.scoStops,
+            )
+            // The link comes up for real (what the platform does after the broadcast): the
+            // attempt observes selection, opens the stream and the capture comes up on it.
+            harness.scoPlatform.bringScoUp()
+            testScheduler.advanceTimeBy(50.milliseconds)
+            settleUntil("capture up on the attempt's stream", probe = { harness.wedgeState() }) {
+                harness.hardware.attachCount >= 1
+            }
+            assertEquals(
+                "the capture came up on the attempt's own acquisition, no second attempt",
+                1,
+                harness.scoPlatform.scoStarts,
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+            harness.stop()
+        }
+    }
+
+    /**
+     * The stop path must still release what the cancelled attempt owns: `stopEngine` cancels
+     * the acquisition job and the owner releases, both swallowed by the in-flight guard -- the
+     * routing drops only when the cancelled coroutine reaches its own terminal path. Proves
+     * the guard cannot turn a stop mid-acquisition into a leak: after the stop settles, the
+     * SCO link is down and the attempt's routing is gone.
+     */
+    @Test
+    fun `stopping mid-acquisition still releases the routing the cancelled attempt owns`() = runBlocking {
+        setAirPodsConnected()
+        val modelsReady = ModelsReadyCondition(isReady = false)
+        val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
+        val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
+        val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
+        harness.awaitObserverInstalled()
+        settleUntil("acquisition started", probe = { harness.wedgeState() }) {
+            harness.scoPlatform.scoStarts >= 1
+        }
+        assertEquals("the in-flight attempt holds the link", 0, harness.scoPlatform.scoStops)
+        // Stop while the attempt is still waiting for selection: cancellation is cooperative,
+        // so the release happens on the attempt's own terminal path, after it resumes.
+        harness.stop()
+        settleUntil("the cancelled attempt released its routing", probe = { harness.wedgeState() }) {
+            harness.scoPlatform.scoStops >= 1
+        }
+        // And the routing state, not just the SCO stop: the acquisition component owns no
+        // stream and no confirmed-selection flag afterward, and the shadow SCO link is down.
+        val routeAcquisition = getField(harness.service, "routeAcquisition") as RouteAcquisition
+        assertEquals(
+            "the acquisition owns no stream after the stop",
+            false,
+            routeAcquisition.hasConfirmedStream,
+        )
+        assertEquals(
+            "no confirmed acquisition is left on the component",
+            false,
+            routeAcquisition.acquiredForCapture,
+        )
+        assertEquals("the shadow SCO link is down after the stop", false, harness.scoPlatform.scoLinkUp)
+    }
+
     private fun Harness.wedgeState(): String {
         val b = getField(service, "captureRestartBudget")!!
         val avail = b.javaClass.getDeclaredField("restartAvailable").apply { isAccessible = true }.get(b)
@@ -1350,12 +1476,16 @@ class VoiceControlModeObserverAvailabilityTest {
             "scoStarts=${scoPlatform.scoStarts} scoLinkUp=${scoPlatform.scoLinkUp}"
     }
 
-    /** Runs what is due WITHOUT moving the virtual clock, so time-bound state can be inspected. */
+    /** Runs what is due WITHOUT moving the SHARED virtual clock, so time-bound state can be
+     *  inspected. The monitor's own clock advances: its debounce is not time-bound state under
+     *  test, and it must publish deterministically. */
     private fun settle() {
         repeat(10) {
             testScheduler.runCurrent()
+            monitorScheduler.runCurrent()
+            monitorScheduler.advanceTimeBy(50.milliseconds)
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(10)
+            Thread.sleep(5)
         }
     }
 
@@ -1365,21 +1495,37 @@ class VoiceControlModeObserverAvailabilityTest {
         // the suite on the same host, so a 10 s deadline expired on a starved machine with the
         // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
         // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
+        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard: every simulated-time
+        // dependency of the subject (the route monitor's debounce, the Main dispatcher's
+        // delays) is advanced by the pump below, so a loaded host cannot leave the subject
+        // "strictly behind" — what is left on real threads completes in milliseconds when run.
         val deadline = System.currentTimeMillis() + 60_000
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
+            monitorScheduler.runCurrent()
+            monitorScheduler.advanceTimeBy(50.milliseconds)
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(10)
+            Thread.sleep(5)
         }
     }
 
     /**
-     * Deterministic wedge: hold the acquisition's SCO selection down, start capture through the
-     * broadcast-only route, and self-end. The dying capture's stream is an acquisition's stream
-     * that was NEVER confirmed, so its owed restart's decision lands on the un-confirmed gate and
-     * waits — and nothing releases it until the test decides. No `awaitState` after the hold:
-     * every await pumps virtual time, which would expire exactly the bound under test.
+     * Deterministic wedge: a self-ended acquisition capture whose owed restart waits on the
+     * acquisition. Capture first comes up on the acquisition-selected route (the SCO link is
+     * UP, so the acquisition completes and the capture is an acquisition's capture). Then the
+     * link is HELD DOWN: the restart's own acquisition starts SCO but never observes selection,
+     * and the restart's decision lands on the un-confirmed gate and waits — nothing releases it
+     * until the test decides. No `awaitState` after the hold: every await pumps virtual time,
+     * which would expire exactly the bound under test.
+     *
+     * THE ORDER IS FORCED, NOT RACED. The hold used to be set before the first acquisition, and
+     * whether the acquisition or the hold won was a race: when the hold landed first the
+     * broadcast-only route could not bring capture up at all (the fake's openInputCapture needs
+     * scoLinkUp, which the broadcast deliberately leaves down), so a red run on a loaded host
+     * was the hold-first order and a green run was the one where the wedge never staged.
+     * The broadcast-first order is its own deterministic case, forced by [scoEstablishes] in
+     * `a start refused while an acquisition is in flight leaves the attempt's routing alone`.
      */
     private suspend fun heldWedge(
         modelsReady: ModelsReadyCondition,
@@ -1393,17 +1539,11 @@ class VoiceControlModeObserverAvailabilityTest {
         // service from a failed setup would pollute the next test class.
         try {
             harness.awaitObserverInstalled()
-            // The acquisition starts but selection never completes while the link is held down.
-            harness.scoPlatform.holdScoDown = true
-            settleUntil("acquisition started", probe = { "scoStarts=${harness.scoPlatform.scoStarts} " + harness.wedgeState() }) {
-                harness.scoPlatform.scoStarts >= 1
-            }
-            // The SCO state broadcast arrives first: the route reads Headset and the observer starts
-            // the stream itself, before the acquisition has observed selection. Held here.
-            harness.scoPlatform.deliverScoUpBroadcast()
-            // NO SIMULATED TIME WHILE THE LINK IS HELD: attach needs none, and granted
-            // time can expire the wedge's timed guards behind the subject's real work.
-            settleUntil("capture up mid-acquisition", probe = { "attach=${harness.hardware.attachCount} " + harness.wedgeState() }) {
+            // THE CAPTURE COMES UP ON ITS OWN ACQUISITION, with the link up: the acquisition
+            // selects, opens the stream and the observer starts capture on it. No hold is set
+            // while this runs, so it completes deterministically instead of depending on
+            // whether the test thread or the subject reached the link first.
+            settleUntil("capture up", probe = { harness.wedgeState() }) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the
@@ -1412,12 +1552,6 @@ class VoiceControlModeObserverAvailabilityTest {
             // loaded host those runs lag the capture by whole seconds, so without this settle the
             // staged pending flag could be consumed before the bound test ever observes it (the
             // captured wedgeState: pending=false timer=null with the capture already attached).
-            // CRITICAL: these waits use settleUntil, NOT awaitState -- awaitState advances the
-            // shared scheduler, and inside the wedge the SCO link is held DOWN, so granted
-            // virtual time can expire the acquisition's own timeout and change the very shape
-            // the wedge stages (the heldWedge contract: no virtual time past the staging).
-            // Wait until the observer has recorded every trigger the wedge produced so far and
-            // no acquisition attempt is in flight, mirroring stagePendingRestart's hygiene.
             settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }) {
                 (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
             }
@@ -1432,15 +1566,13 @@ class VoiceControlModeObserverAvailabilityTest {
             settleUntil("capture committed", probe = { "engineStarted=${harness.engineStarted()} " + harness.wedgeState() }) {
                 harness.engineStarted()
             }
-            // ASSERT THE ACQUISITION ABSENCE AFTER THE COMMIT: absence is the invariant once the
-            // broadcast capture has committed (the observer's route run resolved the held attempt
-            // before the clock freeze), so this asserts rather than waits -- a wait could only
-            // stall on a future poll. After healing (bringScoUp), the restart/fallback start
-            // comes from the observer's route TRIGGERS, never from this attempt completing.
-            org.junit.Assert.assertTrue(
-                "staged shape: no acquisition attempt may be in flight once the capture committed (state: " + harness.wedgeState() + ")",
-                getField(harness.service, "acquisitionJob") == null,
-            )
+            // THE LINK IS HELD FROM HERE ON: the restart's acquisition starts SCO but never
+            // observes selection. NO SIMULATED TIME WHILE THE LINK IS HELD: granted time can
+            // expire the wedge's timed guards behind the subject's real work.
+            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }) {
+                getField(harness.service, "acquisitionJob") == null
+            }
+            harness.scoPlatform.holdScoDown = true
             // That capture self-ends; its owed restart waits on the never-confirmed acquisition.
             endCaptureByFault(harness)
             settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }) {
@@ -1630,7 +1762,7 @@ class VoiceControlModeObserverAvailabilityTest {
                 Thread.sleep(10)
             }
             assertTrue(
-                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} open=${harness.hardware.openCount} attach=${harness.hardware.attachCount} " + harness.wedgeState() + ")",
+                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} " + harness.wedgeState() + ")",
                 withheldLogs[0] >= 1,
             )
             assertEquals("the fallback must not open a stream on a mic-less surface", opensBefore, harness.hardware.openCount)
@@ -2184,6 +2316,7 @@ class VoiceControlModeObserverAvailabilityTest {
     }
 
     private suspend fun Harness.stop() {
+        monitorScope?.cancel()
         runCatching {
             VoiceControlService::class.java.getDeclaredMethod("onDestroy")
                 .apply { isAccessible = true }.invoke(service)
@@ -2814,6 +2947,12 @@ class VoiceControlModeObserverAvailabilityTest {
      * the owner while the session is Starting), then the attach is released. The owner's Live
      * publication must apply the session's CURRENT mode to the live engine and publish it —
      * no reflection on the publication path.
+     *
+     * PUBLICATION MODE, production path: the Live publication publishes the OWNER's
+     * session mode and applies a mode that changed after the native start to the LIVE engine —
+     * the engine's actual mode and the published posture (cue and notification) must agree.
+     * Drives the real publication function over a real attach; the mode is then advanced on the
+     * owner's session, exactly as a requestStart posted while the engine was mid-start does.
      */
     @Test
     fun `the Live publication applies a mid-start mode change to the engine and publishes it`() = runBlocking {

@@ -226,4 +226,31 @@ class RoutedOutputObserverTest {
         first.publishType(5)
         assertEquals("a stale stream must not overwrite the current route", 3, observer.current())
     }
+
+    @Test
+    fun `a listener failure is logged, not swallowed`() {
+        val logged = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logged.add(message)
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val observer = RoutedOutputObserver()
+            observer.onChange = { throw IllegalStateException("listener boom") }
+
+            // The publication itself must still land (a listener failure must not break it)…
+            observer.observe().publishType(2)
+            assertEquals("the publication must still reach the slot", 2, observer.current())
+
+            // …but the failure must be visible rather than silent.
+            assertTrue(
+                "the listener failure must be logged",
+                logged.any { it.contains("route change listener failed") },
+            )
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
 }

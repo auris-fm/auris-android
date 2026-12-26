@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.di
 
 import android.accounts.AccountManager
 import android.content.Context
+import android.media.AudioManager
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import au.com.shiftyjelly.pocketcasts.payment.PaymentClient
@@ -12,6 +13,10 @@ import au.com.shiftyjelly.pocketcasts.repositories.BuildConfig
 import au.com.shiftyjelly.pocketcasts.repositories.lists.ListRepository
 import au.com.shiftyjelly.pocketcasts.repositories.payment.AnalyticsPaymentListener
 import au.com.shiftyjelly.pocketcasts.repositories.payment.LoggingPaymentListener
+import au.com.shiftyjelly.pocketcasts.repositories.playback.AudioManagerPlaybackConfigRegistrar
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackConfigRegistrar
+import au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputQuery
+import au.com.shiftyjelly.pocketcasts.repositories.playback.mediaRoutedOutputQuery
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.servers.server.ListWebService
@@ -30,6 +35,16 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 class RepositoryProviderModule {
+
+    @Provides
+    @Singleton
+    fun providePlaybackConfigRegistrar(@ApplicationContext context: Context): PlaybackConfigRegistrar = AudioManagerPlaybackConfigRegistrar(
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager,
+    )
+
+    @Provides
+    @Singleton
+    fun provideRoutedOutputQuery(@ApplicationContext context: Context): RoutedOutputQuery = mediaRoutedOutputQuery(context)
 
     @Provides
     @Singleton

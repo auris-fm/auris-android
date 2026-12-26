@@ -4,6 +4,7 @@ import android.media.AudioDeviceInfo
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * The bridge between a live stream's routed output and the route monitor.
@@ -34,6 +35,25 @@ class RoutedOutputObserver @Inject constructor() {
 
     @Volatile
     private var type: Int? = null
+
+    /**
+     * Invoked after the observed type changes (a publication or a release), outside the
+     * publication lock. The route monitor registers one: the slot's value returning — or
+     * leaving — is the event that re-reads the route, because no platform callback fires
+     * when a stream merely starts or stops reporting its routing (the Pixel incident:
+     * an Unknown route stuck until an unrelated audio event arrived).
+     */
+    internal var onChange: (() -> Unit)? = null
+
+    private fun notifyChanged() {
+        try {
+            onChange?.invoke()
+        } catch (e: Exception) {
+            // A listener failure must not break the publication path, but it must not
+            // vanish either: log it so it is visible in the field.
+            Timber.w(e, "[RoutedOutputObserver] route change listener failed")
+        }
+    }
 
     /** The routed output type, or null when no live stream is reporting one. */
     fun current(): Int? = type
@@ -83,6 +103,7 @@ class RoutedOutputObserver @Inject constructor() {
 
     /** Withdraws the claim only if it is still the current one and still live. */
     private fun releaseClaim(claim: ObservedRoute) {
+        var notify = false
         publishLock.lock()
         try {
             if (claim.token != holders.get()) return
@@ -90,10 +111,12 @@ class RoutedOutputObserver @Inject constructor() {
             // release() cannot decrement twice, while a later session re-takes the same claim.
             if (!claim.active.compareAndSet(true, false)) return
             claimHolders.decrementAndGet()
+            notify = type != null
             type = null
         } finally {
             publishLock.unlock()
         }
+        if (notify) notifyChanged()
     }
 
     inner class ObservedRoute internal constructor(private val mine: Int) {
@@ -120,15 +143,23 @@ class RoutedOutputObserver @Inject constructor() {
             // cannot land between the check and the write. Checking then writing separately leaves a
             // window in which a release clears `type` and the write then resurrects it -- a route
             // outliving its claim, reached by a race rather than by a missing call.
+            var changed = false
             publishLock.lock()
             try {
                 if (!active.get()) return
                 if (token != holders.get()) return
+                changed = type != routedType
                 type = routedType
             } finally {
                 publishLock.unlock()
             }
+            // Outside the lock: the monitor's synchronous route read (AudioManager IPC, the
+            // grace close) must not run while the lock blocks every claim, publish and clear.
+            if (changed) notifyChanged()
         }
+
+        /** Whether this claim still owns the slot (no later [observe] has superseded it). */
+        internal fun isStillCurrent(): Boolean = active.get() && token == holders.get()
 
         /** Stops publishing. Only effective while this stream is still the current one. */
         fun clear() = releaseClaim(this)

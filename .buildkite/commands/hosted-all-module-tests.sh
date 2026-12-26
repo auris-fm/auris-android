@@ -33,9 +33,44 @@ set +e
 # evidence (a persistent checkout keeps the last run's XML).
 TESTS_RAN_SENTINEL="$(mktemp)"
 trap 'rm -f "$TESTS_RAN_SENTINEL"' EXIT
-bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
-  -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
-suite_rc=$?
+if [ "${HOSTED_COMPILE_TEST_SPLIT:-0}" = 1 ]; then
+  # Small host: compile every module's unit-test sources first, stop the Kotlin daemon, then run
+  # the tests. Gradle interleaves compile and test per module, so in one invocation the Kotlin
+  # daemon stays resident through the test phase; on a host whose memory does not fit the daemon
+  # next to the build JVM and a test executor, dropping it before the tests is the room. Task
+  # names (no project paths) match every module that has the task; voice is excluded, as below.
+  bash .buildkite/commands/hosted-gradle.sh compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac \
+    compileTestKotlin compileTestJava --continue \
+    -x :modules:services:voice:compileDebugUnitTestKotlin \
+    -x :modules:services:voice:compileDebugUnitTestJavaWithJavac 2>&1 | tee all-module-compile-output.log
+  compile_rc=$?
+  pkill -f KotlinCompileDaemon 2>/dev/null || true
+  # Free the compile phase's build JVM before the test phase: the test run starts its own
+  # (different -Dorg.gradle.jvmargs), and the old 2 GB JVM should not sit beside it. Inside
+  # this job's container only: on a host `--stop` would kill other lanes' daemons.
+  ./gradlew --stop > /dev/null 2>&1 || true
+  # THE TEST PHASE'S BUILD JVM: a fresh single-use daemon (--no-daemon) with a smaller heap —
+  # during tests the build JVM only orchestrates, the test executor forks do the work — and
+  # G1PeriodicGCInterval so G1 hands unused heap back to the OS every 60 s. -Dorg.gradle.jvmargs
+  # REPLACES the compile phase's list rather than adding to it, so every flag it carried is
+  # kept and only the -Xmx value is replaced: GRADLE_DAEMON_JVMARGS is the host hook's value (or
+  # hosted-gradle.sh's default when the host sets none, la-ci).
+  test_daemon_jvmargs="$(printf '%s' "${GRADLE_DAEMON_JVMARGS:--Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseG1GC}" |
+    sed -E 's/-Xmx[0-9]+[kKmMgG]?/-Xmx1536m/') -XX:G1PeriodicGCInterval=60000"
+  # The test phase runs at GRADLE_TEST_MAX_WORKERS workers, default 1: the split host's VM
+  # fits one test executor beside the test daemon (the init script's heap + metaspace per
+  # fork, the daemon's heap and metaspace, and the non-heap overhead — see the budget
+  # control in .github/scripts/robolectric-cache.test.sh). A host may raise it explicitly.
+  GRADLE_DAEMON_JVMARGS="$test_daemon_jvmargs" GRADLE_MAX_WORKERS="${GRADLE_TEST_MAX_WORKERS:-1}" \
+    bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
+    -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
+  suite_rc=$?
+  [ "$compile_rc" -eq 0 ] || suite_rc=$compile_rc
+else
+  bash .buildkite/commands/hosted-gradle.sh testDebugUnitTest --continue \
+    -x :modules:services:voice:testDebugUnitTest --info 2>&1 | tee all-module-test-output.log
+  suite_rc=$?
+fi
 set -e
 
 echo "--- android-all files present under the local Maven repository ---"

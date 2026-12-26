@@ -11,6 +11,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadQueue
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.GeneratedChapterSeeker
 import au.com.shiftyjelly.pocketcasts.repositories.history.upnext.UpNextHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationHelper
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackServiceErrorReporter
 import au.com.shiftyjelly.pocketcasts.repositories.playlist.PlaylistManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.AlternateEnclosureManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
@@ -27,6 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -37,7 +40,6 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackServiceErrorReporter
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -136,6 +138,170 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         }
     }
 
+    private val routedPublication = RecordingRoutedOutputPublication()
+    private val registrar = RecordingRegistrar()
+
+    @Test
+    fun `playing publishes the routed output and pausing clears it`() {
+        manager = buildManager()
+
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "playback start must publish once (the platform's routed type, or null when Robolectric's shadow answers none)",
+            1,
+            routedPublication.published.size,
+        )
+
+        // onPlayerPaused hops to Dispatchers.Main: drive it from a side thread the way
+        // awaitPlayerPaused does — blocking on this (Robolectric main) thread deadlocks.
+        CoroutineScope(Dispatchers.Default).launch { manager.onPlayerPaused() }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (routedPublication.published.size < 2 && System.currentTimeMillis() < deadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        assertEquals(
+            "pausing must clear the publication",
+            null,
+            routedPublication.published.lastOrNull(),
+        )
+
+        // Mid-play reroute: the platform announces a playback configuration change while
+        // the episode is still playing (the event that restores the route after a call). Playing again:
+        kotlinx.coroutines.runBlocking { manager.onPlayerPlaying() }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "a playback config change while playing must re-publish",
+            routedPublication.published.size >= 3,
+        )
+        assertEquals(
+            "the re-publish carries the query's answer, not a clear",
+            0,
+            routedPublication.published.lastOrNull(),
+        )
+    }
+
+    @Test
+    fun `a cast player withdraws the local route instead of leaving it published`() {
+        manager = buildManager()
+
+        // Local playback publishes the phone's route.
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("local playback must publish", 1, routedPublication.published.size)
+
+        // The player becomes a Cast player: the audio is leaving the phone, so the local route
+        // must be withdrawn, not left in the slot.
+        manager.player = CastPlayer(
+            playbackStatsCollector = mock(),
+            userEpisodeManager = mock(),
+            onPlayerEvent = { _, _ -> },
+        )
+        manager.onPlayerPlaying()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "switching to Cast must withdraw the stale local route",
+            null,
+            routedPublication.published.last(),
+        )
+
+        val countAfterCast = routedPublication.published.size
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "a config change while casting must publish null, not the phone's route",
+            null,
+            routedPublication.published.last(),
+        )
+        assertTrue("the config change must still report", routedPublication.published.size == countAfterCast + 1)
+    }
+
+    @Test
+    fun `a playback config change while paused publishes nothing`() {
+        manager = buildManager()
+
+        CoroutineScope(Dispatchers.Default).launch { manager.onPlayerPaused() }
+        val pauseDeadline = System.currentTimeMillis() + 5_000
+        while (routedPublication.published.size < 1 && System.currentTimeMillis() < pauseDeadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(25)
+        }
+        val before = routedPublication.published.size
+        manager.onPlaybackConfigChanged()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals(
+            "a paused episode must not republish on a playback config change",
+            before,
+            routedPublication.published.size,
+        )
+    }
+
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `shutdown keeps the listener registered and the next playback still republishes`() {
+        // shutdown() -> stop() -> cancelPrefetchNextEpisode() touches WorkManager, which
+        // Robolectric never initializes; the test initializer provides it.
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(org.robolectric.RuntimeEnvironment.getApplication())
+        // Order-driven: run shutdown() on a dispatcher we control, no polling.
+        val main = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+        Dispatchers.setMain(main)
+        try {
+            manager = buildManager()
+
+            // onPlayerPlaying() is what sets the "playing" state the gate reads.
+            manager.onPlayerPlaying()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            kotlinx.coroutines.runBlocking { manager.shutdown() }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertTrue("shutdown must stop playback", !manager.isPlaying())
+
+            manager.onPlayerPlaying()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        } finally {
+            Dispatchers.resetMain()
+        }
+
+        assertEquals(
+            "the listener must be registered once and never unregistered",
+            1,
+            registrar.registered.size,
+        )
+        assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
+
+        // Drive the event through the callback the registrar actually holds: it must still
+        // be wired to publication after shutdown and the replay.
+        val publishedBefore = routedPublication.published.size
+        registrar.registered.single().onPlaybackConfigChanged(mutableListOf())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(
+            "the registered callback must still republish after shutdown and replay",
+            routedPublication.published.size == publishedBefore + 1,
+        )
+        assertEquals("the listener must still be the one we registered", 1, registrar.registered.size)
+        assertEquals("no unregister call may happen", 0, registrar.unregistered.size)
+    }
+
+    private class RecordingRegistrar : au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackConfigRegistrar {
+        val registered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
+        val unregistered = mutableListOf<android.media.AudioManager.AudioPlaybackCallback>()
+        override fun register(callback: android.media.AudioManager.AudioPlaybackCallback) {
+            registered.add(callback)
+        }
+        override fun unregister(callback: android.media.AudioManager.AudioPlaybackCallback) {
+            unregistered.add(callback)
+        }
+    }
+
+    private class RecordingRoutedOutputPublication : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputPublication {
+        val published = mutableListOf<Int?>()
+        override fun publish(routedType: Int?) {
+            published.add(routedType)
+        }
+    }
+
     private fun buildManager(
         setting: au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting =
             au.com.shiftyjelly.pocketcasts.preferences.model.PlayOverNotificationSetting.NEVER,
@@ -212,6 +378,11 @@ class PlaybackManagerEpisodeDuckVolumeTest {
             alternateEnclosureManager = alternateEnclosureManager,
             generatedChapterSeeker = mock<Lazy<GeneratedChapterSeeker>>(),
             playbackServiceErrorReporter = mock(),
+            routedOutputPublication = java.util.Optional.of(routedPublication),
+            playbackConfigRegistrar = registrar,
+            routedOutputQuery = object : au.com.shiftyjelly.pocketcasts.repositories.playback.RoutedOutputQuery {
+                override fun routedOutputType(): Int? = 0
+            },
         ).also { it.player = player }
     }
 

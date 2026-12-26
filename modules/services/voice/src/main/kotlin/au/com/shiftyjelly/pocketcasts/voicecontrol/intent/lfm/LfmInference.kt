@@ -12,7 +12,7 @@ interface LfmInference {
 
     fun classify(promptTokenIds: IntArray, poolStart: Int, poolEnd: Int): String?
 
-    /** Classify-only seam: the sampler/decode loop was removed (core plan Task 6). */
+    /** Classify-only seam: the sampler/decode loop was removed (classification only; slots are extracted from the transcript). */
     fun tokenize(text: String, addBos: Boolean = false): IntArray?
 
     fun reset()

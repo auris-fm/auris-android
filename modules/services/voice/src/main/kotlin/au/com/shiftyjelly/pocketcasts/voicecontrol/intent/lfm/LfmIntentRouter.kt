@@ -208,10 +208,11 @@ class LfmIntentRouter internal constructor(
                 }
 
                 val extracted = base.timed(RouterStageDiagnostic.STAGE_EXTRACT) {
-                    // Classify-then-extract (core plan Task 6): no sampler, no decode loop.
-                    // Slot values come from the transcript alone. Null is a slot FAILURE: the
-                    // contract defers it to the cloud with the preserved source transcript --
-                    // never no_match, never a defaulted local execution.
+                    // Classify-then-extract: no sampler, no decode loop. Slot values come
+                    // from the transcript alone (recognition-pipeline.md, "Slot extraction").
+                    // Null is a slot FAILURE: the contract defers it to the cloud with the
+                    // preserved source transcript -- never no_match, never a defaulted local
+                    // execution.
                     SlotExtractor.extract(tool = tool, action = action, utterance = routerText)
                 } ?: run {
                     Timber.i("[LfmRouter] slot extraction failed for %s; deferring to cloud", label)
@@ -222,6 +223,8 @@ class LfmIntentRouter internal constructor(
                                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
                             ),
                             classifierLabel = label,
+                            failedStage = RouterStageDiagnostic.STAGE_EXTRACT,
+                            reason = RouterStageDiagnostic.REASON_SLOT_EXTRACTION_FAILED,
                         ),
                     )
                 }
@@ -378,6 +381,8 @@ class LfmIntentRouter internal constructor(
         fun success(
             intent: VoiceIntent,
             classifierLabel: String,
+            failedStage: String? = null,
+            reason: String? = null,
         ): Routed = Routed(
             result = VoiceRecognizeResult(
                 intent = intent,
@@ -389,8 +394,8 @@ class LfmIntentRouter internal constructor(
                     translationKind = translationKind,
                     classifierLabel = classifierLabel,
                     finalOutcome = RouterStageDiagnostic.OUTCOME_INTENT,
-                    failedStage = null,
-                    reason = null,
+                    failedStage = failedStage,
+                    reason = reason,
                     stageLatencyMs = stageLatencyMs.toMap(),
                     totalLatencyMs = (monoMs() - startedAt).coerceAtLeast(0L),
                     requestId = requestId,

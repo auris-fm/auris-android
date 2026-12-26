@@ -2,7 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.intent
 
 object SlotExtractor {
     /**
-     * THE extract-from-transcript entry point (core plan Task 6, "classify-then-extract"):
+     * THE extract-from-transcript entry point (recognition-pipeline.md, "Slot extraction"):
      * from the classified `(tool, action)` and the user transcript alone, return the call the
      * phones execute — or null when extraction fails. Every value comes from what the utterance
      * states or from a documented default; nothing is read from a model-produced tool call,
@@ -18,7 +18,7 @@ object SlotExtractor {
         utterance: String,
     ): ToolCall? {
         if (tool.isEmpty() || tool == "no_match") return null
-        // Shared slot-extraction rules (recognition-pipeline.md, PR 405): a stated amount or
+        // Shared slot-extraction rules (recognition-pipeline.md, "Slot extraction"): a stated amount or
         // direction that extraction cannot read is a slot FAILURE, never a direction-only
         // seek or a default step; alternatives and self-corrections take the LAST stated
         // amount (acting on the last amount said is faster than a cloud round trip and easy
@@ -259,7 +259,7 @@ object SlotExtractor {
         val extracted = extractNumericSlots(tool, action, utterance)
         // A stated amount must be in range and integral for volume, or the whole repair
         // refuses — a produced value does not rescue it, and repair may not discard a
-        // stated amount (core PR 280). The stated magnitude is checked before the
+        // stated amount (recognition-pipeline.md "Slot extraction"). The stated magnitude is checked before the
         // direction branch, so a directionless utterance with an oversized amount also fails.
         // THE CEILING IS SCOPED TO ACTIONS THAT TAKE `delta`: seek_relative states seconds,
         // sleep add_time states minutes and set_speed states a level — amounts far past the
@@ -281,7 +281,7 @@ object SlotExtractor {
             // (non-numeric omitted); bool, list, object, NaN, Infinity and overflowing
             // numbers count as omitted — never crash, never coerce into a value. A
             // produced value outside the tool's magnitude bound is invalid too and
-            // supplies neither an amount nor a sign (core PR 280): the call is treated
+            // supplies neither an amount nor a sign (recognition-pipeline.md "Slot extraction"): the call is treated
             // as lacking delta, so the normal adjust rule applies.
             when (val produced = out["delta"]) {
                 is String -> {
@@ -921,7 +921,7 @@ object SlotExtractor {
         return signed
     }
 
-    /** Adjust delta magnitude bound (core PR 280): ≤100 volume, ≤4.5 speed, inclusive. */
+    /** Adjust delta magnitude bound (recognition-pipeline.md "Slot extraction"): ≤100 volume, ≤4.5 speed, inclusive. */
     private fun inDeltaBound(tool: String, value: Double): Boolean =
         if (tool == "volume") kotlin.math.abs(value) <= 100.0 else kotlin.math.abs(value) <= 4.5
 

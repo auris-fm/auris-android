@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Router end-to-end latency on device (Task 6 measurement): prompt render, tokenize,
+ * Router end-to-end latency on device: prompt render, tokenize,
  * classify, and the branch (extract from the transcript). >=100 requests, p50/p95
  * printed to stdout (visible in the connected-check XML).
  */

@@ -288,7 +288,8 @@ class LfmIntentRouterTest {
 
     @Test
     fun confidentLocalAction_neverCallsTheSamplerOrDecodeLoop() = runTest {
-        // Task 6 red test: classify-then-extract. The router classifies (tool, action) and
+        // Classify-then-extract (recognition-pipeline.md, "Slot extraction"): the router
+        // classifies (tool, action) and
         // samples NO token: slot values come from the transcript alone, so generation must run
         // ZERO times on a confident, locally selectable action.
         val inference = FakeLfmInference().apply {
@@ -306,23 +307,6 @@ class LfmIntentRouterTest {
     }
 
     @Test
-    fun slotValues_comeFromTheTranscriptAlone() = runTest {
-        // The frozen-set fact: every slot the product executes comes from the deterministic
-        // transcript step; the classified label only names the tool and action.
-        val inference = FakeLfmInference().apply {
-            classifyLabel = "playback:seek_relative"
-        }
-        val router = createRouter(inference)
-
-        router.ensureReady().getOrThrow()
-        assertEquals(
-            "the stated transcript amount wins over anything the decode produced",
-            VoiceIntent.Playback.SeekRelative(-60),
-            router.recognize(english("go back a minute"), RECOGNITION_CONTEXT, admittedId).intent,
-        )
-    }
-
-    @Test
     fun slotFailure_defersToCloudNeverNoMatch() = runTest {
         // A stated amount that cannot become a valid slot ("two hours" past the 1 h bound) is a
         // slot FAILURE: the router defers to the cloud with the preserved source transcript.
@@ -332,19 +316,39 @@ class LfmIntentRouterTest {
         }
         val router = createRouter(inference)
         val input = IntentRoutingInput(
-            sourceTranscript = "rewind two hours",
-            sourceLanguage = "en",
+            sourceTranscript = "zurück zwei stunden",
+            sourceLanguage = "de",
             routerTranscript = "rewind two hours",
-            translationKind = TranslationKind.NONE,
+            translationKind = TranslationKind.PLATFORM,
         )
 
         router.ensureReady().getOrThrow()
         val intent = router.recognize(input, RECOGNITION_CONTEXT, admittedId).intent
         assertTrue("expected a CloudRoute defer on slot failure, got $intent", intent is VoiceIntent.CloudRoute)
-        assertEquals("the defer carries the preserved transcript", "rewind two hours", (intent as VoiceIntent.CloudRoute).request)
+        assertEquals(
+            "the defer carries the preserved SOURCE transcript, not the routing translation",
+            "zurück zwei stunden",
+            (intent as VoiceIntent.CloudRoute).request,
+        )
         assertEquals(VoiceIntent.CloudRouteOrigin.RoutingFailure, intent.origin)
     }
 
+    @Test
+    fun slotFailure_recordsTheExtractionStageAndReasonOnTheDiagnostic() = runTest {
+        // The slot-failure defer is an intent outcome, and its diagnostic still names the
+        // extraction failure: failedStage = extract, reason = slot_extraction_failed.
+        val inference = FakeLfmInference().apply { classifyLabel = "playback:seek_relative" }
+        val diagnostics = mutableListOf<RouterStageDiagnostic>()
+        val router = createRouter(inference).also { it.diagnosticSink = { diagnostics += it } }
+
+        router.ensureReady().getOrThrow()
+        router.recognize(english("rewind two hours"), RECOGNITION_CONTEXT, admittedId)
+
+        val diagnostic = diagnostics.single()
+        assertEquals(RouterStageDiagnostic.OUTCOME_INTENT, diagnostic.finalOutcome)
+        assertEquals(RouterStageDiagnostic.STAGE_EXTRACT, diagnostic.failedStage)
+        assertEquals(RouterStageDiagnostic.REASON_SLOT_EXTRACTION_FAILED, diagnostic.reason)
+    }
 
     @Test
     fun routingRecord_isWrittenToTheShareableLogBufferWithTranscriptAndOutcome() = runTest {

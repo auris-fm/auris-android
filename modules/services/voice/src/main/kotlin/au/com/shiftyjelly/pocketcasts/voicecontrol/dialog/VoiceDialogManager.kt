@@ -137,8 +137,6 @@ class VoiceDialogManager @Inject constructor(
     }
 
     companion object {
-        private const val MAX_PROMPT_TURNS = 4
-
         private val DESTRUCTIVE_ACTIONS = setOf(
             "clear",
             "delete",

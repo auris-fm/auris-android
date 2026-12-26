@@ -112,7 +112,7 @@ class SlotExtractorTest {
         assertEquals(240, r!!.params["delta_seconds"])
     }
 
-    // ---- Shared adjust-delta extraction fixtures (core PR 269, ADJUST_DELTA_FIXTURES).
+    // ---- Shared adjust-delta extraction fixtures (recognition-pipeline.md "Slot extraction").
     // (tool, utterance, expected extracted delta or null)
     // The contract: adjust delta is signed and non-zero. Missing or zero is extracted only
     // from what the utterance states; no stated direction is a slot failure, never a guessed
@@ -254,7 +254,7 @@ class SlotExtractorTest {
 
     @Test
     fun extract_alternatives_takeTheLastStatedAmount() {
-        // Shared rule (recognition-pipeline.md, plan PR 405): acting on the last amount
+        // Shared rule (recognition-pipeline.md, "Slot extraction"): acting on the last amount
         // said is faster than a cloud round trip and easy to redo.
         for (utterance in listOf(
             "skip ten or twenty seconds",

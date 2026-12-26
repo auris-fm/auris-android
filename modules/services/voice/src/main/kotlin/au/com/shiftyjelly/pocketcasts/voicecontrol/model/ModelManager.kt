@@ -36,8 +36,9 @@ internal data class LfmRelease(
     /**
      * The sha256 of the slot_extraction.json fixture the release was evaluated against
      * (latest.json field `slot_extraction_fixture_sha256`). Optional: releases predating
-     * the extract-from-transcript freeze omit it. The parity CI check uses it to verify
-     * the bundled fixture is byte-identical to the one the release was fitted against.
+     * the extract-from-transcript freeze omit it. Parsed and carried for a comparison the
+     * release manifest does not currently drive: `SlotExtractionParityTest` pins the
+     * bundled fixture's own sha instead.
      */
     val slotExtractionFixtureSha256: String? = null,
 )

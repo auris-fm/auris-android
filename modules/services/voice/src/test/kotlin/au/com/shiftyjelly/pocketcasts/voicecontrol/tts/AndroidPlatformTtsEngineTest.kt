@@ -107,7 +107,7 @@ class AndroidPlatformTtsEngineTest {
         val originalLocale = java.util.Locale.getDefault()
         java.util.Locale.setDefault(java.util.Locale.CHINA)
         try {
-            val scope = CoroutineScope(Dispatchers.Default)
+            val scope = testScope()
             var speakFailure: Throwable? = null
             val job = scope.launch {
                 try {

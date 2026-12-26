@@ -1,0 +1,19 @@
+#!/bin/bash
+# Host-side image build for the hosted PR pipeline. Every containerised step runs the
+# SDK image named by its content-derived tag, and the image is never pushed — so each
+# host builds its own copy. A pipeline-level build step cannot do that once two hosts
+# share one queue: depends_on orders steps but does not pin them to one host, so the
+# build can land on one machine and the next job on another. This hook runs on whatever
+# host takes the job, after checkout and before the docker plugin starts the container.
+# Runs branch code on the host: the pipeline must not build third-party fork PRs.
+# Gated on the pipeline slug AND the docker plugin: the release pipeline (other slug) is
+# untouched, and the pipeline-upload step, which has no docker plugin and runs before
+# any step exists, must not build anything (BK 931/932: the upload job fired the hook
+# and failed before the upload). With the agent at spawn=1 two builds cannot run at
+# once on the same host; the script's inspect-then-skip keeps a warm host at a no-op.
+# BUILDKITE_PLUGINS normalizes the plugin name (docker#v5.12.0 arrives as
+# github.com/buildkite-plugins/docker-buildkite-plugin#v5.12.0), so match both spellings.
+if [ "${BUILDKITE_PIPELINE_SLUG:-}" = "auris-android-hosted" ] \
+   && [[ "${BUILDKITE_PLUGINS:-}" == *docker* ]]; then
+  bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../commands/build-sdk-image.sh"
+fi

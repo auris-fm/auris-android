@@ -66,6 +66,15 @@ abort "the shared plugin block image is #{got_image.inspect}, expected #{expecte
 # 4. The labels the merge-queue ruleset requires are still the labels (the commit statuses are
 #    derived from them, so a rename silently un-gates the queue).
 steps.each { |s| abort "step without a key: #{s['label']}" unless s["key"] }
+
+# 5. Every command step carries the same priority VARIABLE (the raw upload file interpolates
+#    it at upload time). The jump-ahead is a whole-pipeline property: a hardcoded per-step
+#    priority would reorder PR steps against each other, and a dropped variable silently
+#    reverts to 0. Both spellings Buildkite accepts are covered — a `commands:` step skips
+#    a `command`-only check. `wait`/`block` steps carry no command and no priority — excluded.
+expected_priority = "${PIPELINE_STEP_PRIORITY:-0}"
+bad_priority = steps.select { |s| (s.key?("command") || s.key?("commands")) && s["priority"] != expected_priority }.map { |s| s["label"] }
+abort "command steps without priority: #{bad_priority.join(', ')}" unless bad_priority.empty?
 RB
 ruby "$WORK/check.rb" "$PIPE" "$DIR/../.."
 check "the real pipeline: one queue, no per-step agent, one identical container" $?
@@ -124,6 +133,59 @@ if ruby "$WORK/check.rb" "$MUT" "$DIR/../.." >"$WORK/mut.out" 2>&1; then
 else
   grep -q "steps override the agent" "$WORK/mut.out"
   check "mutation: a step with its own agents: queue: is rejected (for the right reason)" $?
+fi
+
+# MUTATION 2. Hardcode one step's priority to 100 -- exactly the shape a per-step priority
+# regression produces -- and require check 5 to fail on it.
+MUT2="$WORK/mutated2.yml"
+python3 - "$PIPE" "$MUT2" <<'PY'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+done = False
+out = []
+for line in open(src).read().splitlines():
+    if not done and "priority: ${PIPELINE_STEP_PRIORITY:-0}" in line:
+        out.append(line.replace("${PIPELINE_STEP_PRIORITY:-0}", "100"))
+        done = True
+    else:
+        out.append(line)
+open(dst, "w").write("\n".join(out) + "\n")
+PY
+if ruby "$WORK/check.rb" "$MUT2" "$DIR/../.." >"$WORK/mut2.out" 2>&1; then
+  check "mutation: a hardcoded per-step priority is rejected" 1
+else
+  grep -q "command steps without priority" "$WORK/mut2.out"
+  check "mutation: a hardcoded per-step priority is rejected (for the right reason)" $?
+fi
+
+# PRIORITY MAPPING: the branch-to-priority rule lives in `shared-pipeline-vars`, which the
+# upload step sources — no YAML check reads it, so an edit that drops `gh-readonly-queue/*`
+# from the `case` would stay green while queue builds quietly lose their jump-ahead. Source
+# the real file in a subshell and assert all four cases.
+VARS="$DIR/../shared-pipeline-vars"
+# prio_for <vars-file> <branch>: source the file in a subshell and print the mapped priority.
+# An empty branch argument leaves BUILDKITE_BRANCH unset, the upload step's real default.
+prio_for() {
+  local vars_file="$1" branch="$2"
+  (
+    if [ -n "$branch" ]; then BUILDKITE_BRANCH="$branch"; else unset BUILDKITE_BRANCH; fi
+    . "$vars_file" >/dev/null 2>&1
+    echo "${PIPELINE_STEP_PRIORITY:-0}"
+  )
+}
+[ "$(prio_for "$VARS" main)" = 100 ] && \
+  [ "$(prio_for "$VARS" gh-readonly-queue/main/pr-1-abc)" = 100 ] && \
+  [ "$(prio_for "$VARS" feature/x)" = 0 ] && \
+  [ "$(prio_for "$VARS" "")" = 0 ]
+check "the branch-to-priority mapping covers main, the queue branches, feature branches and unset" $?
+
+# MUTATION: dropping the queue branch from the `case` must be caught by the mapping check --
+# the same function, run on the mutated file.
+sed 's#gh-readonly-queue/\*|main) export PIPELINE_STEP_PRIORITY=100#main) export PIPELINE_STEP_PRIORITY=100#' "$VARS" > "$WORK/mutated-vars"
+if [ "$(prio_for "$WORK/mutated-vars" gh-readonly-queue/main/pr-1-abc)" = 0 ]; then
+  check "mutation: a vars file without the queue branch is caught" 0
+else
+  check "mutation: a vars file without the queue branch is caught" 1
 fi
 
 # HOOK: the repo ships NO `.buildkite/hooks/*` at all. An agent with local hooks disabled

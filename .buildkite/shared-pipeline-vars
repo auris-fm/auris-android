@@ -4,3 +4,12 @@
 # to set up some variables that will be interpolated in the `.yml` pipeline before uploading it.
 
 export CI_TOOLKIT="automattic/a8c-ci-toolkit#6.3.0"
+
+# Step scheduling priority (Buildkite orders jobs WITHIN a queue by this; it never changes
+# which agent or container runs a job). Merge-queue and main builds jump ahead of PR builds
+# so a queue squash is not stuck behind a PR pile-up. Until the upload step sources this
+# file, `${PIPELINE_STEP_PRIORITY:-0}` interpolates to 0 — today's behaviour.
+case "${BUILDKITE_BRANCH:-}" in
+  gh-readonly-queue/*|main) export PIPELINE_STEP_PRIORITY=100 ;;
+  *) export PIPELINE_STEP_PRIORITY=0 ;;
+esac

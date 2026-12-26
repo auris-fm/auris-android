@@ -285,12 +285,38 @@ WORKERS="$(grep -Eo 'GRADLE_MAX_WORKERS:-[0-9]+' "$HG" | head -1 | grep -Eo '[0-
 # Test-JVM forks count toward the cap too. No build script sets maxHeapSize/maxParallelForks,
 # so the Gradle defaults apply: 512m per fork, 1 fork per test task — bounded by the worker
 # count. If someone later raises them in a build script, this control must see it.
+# The one exception is the split host's init script (passed with --init-script from that
+# host's environment hook, never loaded on la-ci): it is exempt by path, and its own
+# figures must fit the split host's budget — so raising them there is caught too.
 TEST_XMX_MB=512; FORKS=1
-if grep -rn "maxParallelForks" "$DIR" --include='*.gradle.kts' --include='*.kts' 2>/dev/null | grep -v '/build/' | grep -q .; then
-  FAIL=$((FAIL+1)); echo "FAIL: a build script sets maxParallelForks — re-account the fork budget in this control"
-fi
-if grep -rn "maxHeapSize" "$DIR" --include='*.gradle.kts' --include='*.kts' 2>/dev/null | grep -v '/build/' | grep -q .; then
-  FAIL=$((FAIL+1)); echo "FAIL: a build script sets maxHeapSize — re-account the fork budget in this control"
+JVM_INIT="$DIR/.buildkite/commands/hosted-test-jvm-init.gradle"
+for pat in maxParallelForks maxHeapSize; do
+  hits="$(grep -rn "$pat" "$DIR" --include='*.gradle.kts' --include='*.kts' --include='*.gradle' 2>/dev/null \
+    | grep -v '/build/' | grep -v "^$JVM_INIT:" || true)"
+  if [ -n "$hits" ]; then
+    FAIL=$((FAIL+1)); echo "FAIL: a build script sets $pat — re-account the fork budget in this control:"
+    echo "$hits" | sed 's/^/  /'
+  fi
+done
+# The exempt init script's fork heap times the workers it runs under must fit the split
+# host: its numbers are the ones the split design was measured at (1g per fork, 1 fork
+# per task, test-phase daemon -Xmx1536m; the test phase runs at GRADLE_MAX_WORKERS unless
+# the host sets GRADLE_TEST_MAX_WORKERS, and the split host leaves it unset).
+if [ -f "$JVM_INIT" ]; then
+  INIT_XMX="$(grep -Eo 'maxHeapSize *= *"[0-9]+[gG]"' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+')"
+  INIT_FORKS="$(grep -Eo 'maxParallelForks *= *[0-9]+' "$JVM_INIT" | head -1 | grep -Eo '[0-9]+$')"
+  TEST_WORKERS="$(grep -Eo 'GRADLE_TEST_MAX_WORKERS:-[0-9]+' "$DIR/.buildkite/commands/hosted-all-module-tests.sh" | head -1 | grep -Eo '[0-9]+$')"
+  [ -n "$TEST_WORKERS" ] || TEST_WORKERS="$WORKERS"
+  if [ -n "$INIT_XMX" ] && [ -n "$INIT_FORKS" ] && [ -n "$TEST_WORKERS" ]; then
+    INIT_GB=$((INIT_XMX * INIT_FORKS * TEST_WORKERS + 2)) # +2: test daemon heap and overhead
+    if [ "$INIT_GB" -lt "$QUEUE_GB" ]; then
+      PASS=$((PASS+1)); echo "ok: split init script's fork budget (${INIT_XMX}g x $INIT_FORKS x $TEST_WORKERS workers + 2 GB = ${INIT_GB} GB) fits the ${QUEUE_GB} GB queue"
+    else
+      FAIL=$((FAIL+1)); echo "FAIL: split init script's fork budget (${INIT_XMX}g x $INIT_FORKS x $TEST_WORKERS workers + 2 GB = ${INIT_GB} GB) does not fit the ${QUEUE_GB} GB queue"
+    fi
+  else
+    FAIL=$((FAIL+1)); echo "FAIL: cannot read the split init script's fork budget (xmx=$INIT_XMX forks=$INIT_FORKS workers=$TEST_WORKERS)"
+  fi
 fi
 if [ -n "$GRAD_XMX" ] && [ -n "$KOTLIN_XMX" ] && [ -n "$WORKERS" ]; then
   PASS=$((PASS+1)); echo "ok: hosted-gradle.sh overrides heaps and workers (gradle ${GRAD_XMX}g, kotlin $((KOTLIN_XMX/1000))g, $WORKERS workers)"

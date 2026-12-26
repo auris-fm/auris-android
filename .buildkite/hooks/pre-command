@@ -5,6 +5,7 @@
 # share one queue: depends_on orders steps but does not pin them to one host, so the
 # build can land on one machine and the next job on another. This hook runs on whatever
 # host takes the job, after checkout and before the docker plugin starts the container.
+# Runs branch code on the host: the pipeline must not build third-party fork PRs.
 # Gated on the pipeline slug AND the docker plugin: the release pipeline (other slug) is
 # untouched, and the pipeline-upload step, which has no docker plugin and runs before
 # any step exists, must not build anything (BK 931/932: the upload job fired the hook

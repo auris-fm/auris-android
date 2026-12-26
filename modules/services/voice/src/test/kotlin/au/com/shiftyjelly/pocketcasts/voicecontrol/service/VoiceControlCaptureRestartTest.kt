@@ -481,9 +481,11 @@ class VoiceControlCaptureRestartTest {
     private fun deliverDevicesChanged(monitor: AndroidAudioRouteMonitor) = monitor.onDevicesChanged()
 
     /**
-     * Let the monitor's debounce run and publish the surface it just read. The debounce runs on the
-     * monitor's own Dispatchers.Default scope, so real time must pass for it; pumping the test
-     * scheduler alone would never deliver that read. Returns once [expected] is published.
+     * Let the monitor's debounce run and publish the surface it just read. The monitor runs its
+     * debounce on the TEST SCHEDULER's scope (the test constructs it that way), so simulated time
+     * drives it: pump the scheduler in fixed steps until [expected] is published. A loaded host
+     * cannot starve this — no wall clock is involved; the bound is simulated, like every other
+     * wait in this harness.
      */
     private fun settleRouteRead(monitor: AndroidAudioRouteMonitor, expected: AudioRoute) {
         var simulated = 0L

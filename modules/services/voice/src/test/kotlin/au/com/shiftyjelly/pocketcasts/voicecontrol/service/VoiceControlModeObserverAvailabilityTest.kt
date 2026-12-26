@@ -127,6 +127,16 @@ class VoiceControlModeObserverAvailabilityTest {
         /** Real-time bound on NO observable progress in settleUntil: bounds a wedged subject, not a slow host. */
         private const val STALL_BUDGET_MS = 60_000L
 
+        /** One settleUntil pump step of monitor-scheduler time. */
+        private const val MONITOR_STEP_MS = 50L
+
+        /**
+         * Default monitor-scheduler budget of a settleUntil wait. Generous: waits beside an
+         * attempt held out of reach (600 s) cannot hurt it, and the longest legitimate
+         * debounce chain is far below this.
+         */
+        private const val DEFAULT_MONITOR_BUDGET_MS = 60_000L
+
         /**
          * How long the teardown itself may take to finish before the stop reports it as unfinished.
          * Sized above the teardown's own worst case: it joins barrier-owned work in five-second
@@ -1499,9 +1509,15 @@ class VoiceControlModeObserverAvailabilityTest {
      * (`probe`) has not moved for the stall budget — a genuinely wedged subject, not a slow
      * one. Sites must pass a probe that moves as the awaited work progresses.
      */
-    private fun settleUntil(what: String, probe: () -> String = { "" }, predicate: () -> Boolean) {
+    private fun settleUntil(
+        what: String,
+        probe: () -> String = { "" },
+        monitorBudgetMs: Long = DEFAULT_MONITOR_BUDGET_MS,
+        predicate: () -> Boolean,
+    ) {
         var last = probe()
         var lastProgressAt = System.currentTimeMillis()
+        var monitorAdvanced = 0L
         while (!predicate()) {
             val now = System.currentTimeMillis()
             val current = probe()
@@ -1515,9 +1531,22 @@ class VoiceControlModeObserverAvailabilityTest {
                         current,
                 )
             }
+            // CAP ON PILED SIMULATED TIME: this pump's monitor-scheduler advances are invisible
+            // to the subject's own timeout clocks UNLESS they reach them -- a wait next to an
+            // attempt whose acquisition timeout is SHORT can expire that attempt from here
+            // (the fallback test's setup: BK 971). Waits running beside a short-timeout attempt
+            // take a budget below that timeout and fail loudly on hitting it, instead of
+            // silently killing the attempt and starving on a probe nothing moves any more.
+            if (monitorAdvanced + MONITOR_STEP_MS > monitorBudgetMs) {
+                error(
+                    "settleUntil exhausted its monitor-scheduler budget (${monitorBudgetMs}ms) waiting for $what; " +
+                        current,
+                )
+            }
             testScheduler.runCurrent()
             monitorScheduler.runCurrent()
-            monitorScheduler.advanceTimeBy(50.milliseconds)
+            monitorScheduler.advanceTimeBy(MONITOR_STEP_MS.milliseconds)
+            monitorAdvanced += MONITOR_STEP_MS
             runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
             Thread.sleep(5)
         }
@@ -1545,6 +1574,7 @@ class VoiceControlModeObserverAvailabilityTest {
         otherAppRule: FakeRule,
         foregroundRule: FakeRule,
         acquisitionTimeoutMs: Long = 600_000L,
+        setupMonitorBudgetMs: Long = DEFAULT_MONITOR_BUDGET_MS,
     ): Harness {
         setAirPodsConnected()
         // Same exposure as the mid-acquisition capture test: its waits pump monitor-scheduler
@@ -1563,7 +1593,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // selects, opens the stream and the observer starts capture on it. No hold is set
             // while this runs, so it completes deterministically instead of depending on
             // whether the test thread or the subject reached the link first.
-            settleUntil("capture up", probe = { harness.wedgeState() }) {
+            settleUntil("capture up", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
                 harness.hardware.attachCount >= 1
             }
             // QUIESCE THE OBSERVER'S ASYNC ROUTE RUNS BEFORE STAGING THE PENDING RESTART: the
@@ -1572,10 +1602,10 @@ class VoiceControlModeObserverAvailabilityTest {
             // loaded host those runs lag the capture by whole seconds, so without this settle the
             // staged pending flag could be consumed before the bound test ever observes it (the
             // captured wedgeState: pending=false timer=null with the capture already attached).
-            settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }) {
+            settleUntil("observer has seen gate allowed", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
                 (getField(harness.service, "lastGateAllowedSeenByObserver") as? Boolean) == true
             }
-            settleUntil("observer has seen the final device identity", probe = { harness.wedgeState() }) {
+            settleUntil("observer has seen the final device identity", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
                 (getField(harness.service, "lastConnectedInputIdentity") as? String) == "0"
             }
             // PIN THE ENGINE AS STARTED BEFORE THE CAPTURE DIES: onPipelineTerminated early-returns
@@ -1583,19 +1613,23 @@ class VoiceControlModeObserverAvailabilityTest {
             // restart is armed at all (pending=false, timer=null, credit untouched). attachCount>=1
             // alone does not mean the start committed; waiting for engineStarted pins the shape so
             // the termination takes the arming path the wedge exists to test.
-            settleUntil("capture committed", probe = { "engineStarted=${harness.engineStarted()} " + harness.wedgeState() }) {
+            settleUntil(
+                "capture committed",
+                probe = { "engineStarted=${harness.engineStarted()} " + harness.wedgeState() },
+                monitorBudgetMs = setupMonitorBudgetMs,
+            ) {
                 harness.engineStarted()
             }
             // THE LINK IS HELD FROM HERE ON: the restart's acquisition starts SCO but never
             // observes selection. NO SIMULATED TIME WHILE THE LINK IS HELD: granted time can
             // expire the wedge's timed guards behind the subject's real work.
-            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }) {
+            settleUntil("no acquisition attempt in flight", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
                 getField(harness.service, "acquisitionJob") == null
             }
             harness.scoPlatform.holdScoDown = true
             // That capture self-ends; its owed restart waits on the never-confirmed acquisition.
             endCaptureByFault(harness)
-            settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }) {
+            settleUntil("the restart waiting on re-confirmation", probe = { harness.wedgeState() }, monitorBudgetMs = setupMonitorBudgetMs) {
                 getField(harness.service, "pendingAutomaticRestart") == true &&
                     (getField(harness.service, "reconfirmationTimer") as? kotlinx.coroutines.Job)?.isActive == true
             }
@@ -1768,7 +1802,19 @@ class VoiceControlModeObserverAvailabilityTest {
         // restart's attempt times out on a surface that never delivers selection, so it pins
         // the SHORT timeout explicitly — the heldWedge default keeps the attempt out of the
         // wait pumps' piled monitor-scheduler time, and would starve exactly this expiry.
-        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context), acquisitionTimeoutMs = 6_000L)
+        // THIS test does exercise the acquisition timeout: the fallback reports only once the
+        // restart's attempt times out on a surface that never delivers selection, so it pins
+        // the SHORT timeout explicitly. Its SETUP waits then take a monitor-scheduler budget
+        // below that timeout (the pump's piled time must not expire the SETUP attempt — BK
+        // 971); a budget hit fails loudly instead of starving on a frozen probe. The restart
+        // attempt that SHOULD expire starts only in the body, after setup, under the bound.
+        val harness = heldWedge(
+            ModelsReadyCondition(isReady = false),
+            FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
+            FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
+            acquisitionTimeoutMs = 6_000L,
+            setupMonitorBudgetMs = 5_000L,
+        )
         try {
             val opensBefore = harness.hardware.openCount
             val attachBefore = harness.hardware.attachCount

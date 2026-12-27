@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -325,6 +326,38 @@ fun SetupWakeWordStep(
     }
 }
 
+/** The sign-in choices' agreement line: 18+, account creation on first sign-in, terms and privacy. */
+internal fun buildTermsLinks(
+    pattern: String,
+    termsName: String,
+    privacyName: String,
+    onTerms: () -> Unit,
+    onPrivacy: () -> Unit,
+): AnnotatedString {
+    val linkStyle = TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))
+    val marks = listOf(
+        TermsMark("%1\$s", termsName, Settings.INFO_TOS_URL, onTerms),
+        TermsMark("%2\$s", privacyName, Settings.INFO_PRIVACY_URL, onPrivacy),
+    )
+    return buildAnnotatedString {
+        var cursor = 0
+        marks
+            .map { it to pattern.indexOf(it.mark) }
+            .filter { (_, at) -> at >= 0 }
+            .sortedBy { (_, at) -> at }
+            .forEach { (mark, at) ->
+                append(pattern.substring(cursor, at))
+                withLink(LinkAnnotation.Url(mark.url, TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))) { mark.onClick() }) {
+                    append(mark.name)
+                }
+                cursor = at + mark.mark.length
+            }
+        append(pattern.substring(cursor))
+    }
+}
+
+private data class TermsMark(val mark: String, val name: String, val url: String, val onClick: () -> Unit)
+
 /** The design's headline style: large, regular weight, navy. */
 @Composable
 private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
@@ -582,28 +615,17 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
-    // Raw pattern: the placeholders stand where the linked names go, so the parts around them
-    // give exact link positions by construction (the coverage test pins both placeholders).
+    // Raw pattern: the placeholders stand where the linked names go, so splitting on them gives
+    // exact link positions by construction, in whatever order the locale puts them (the coverage
+    // test pins both placeholders, so a pattern missing either is a build-time failure).
     val pattern = stringResource(L10nR.string.onboarding_setup_account_terms)
-    val termsMark = pattern.indexOf("%1\$s")
-    val privacyMark = pattern.indexOf("%2\$s")
-    val linkStyle = TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))
-
-    val text = if (termsMark >= 0 && privacyMark >= 0) {
-        buildAnnotatedString {
-            append(pattern.substring(0, termsMark))
-            withLink(LinkAnnotation.Url(Settings.INFO_TOS_URL, linkStyle) { context.openUrl(Settings.INFO_TOS_URL) }) {
-                append(termsTag)
-            }
-            append(pattern.substring(termsMark + "%1\$s".length, privacyMark))
-            withLink(LinkAnnotation.Url(Settings.INFO_PRIVACY_URL, linkStyle) { context.openUrl(Settings.INFO_PRIVACY_URL) }) {
-                append(privacyTag)
-            }
-            append(pattern.substring(privacyMark + "%2\$s".length))
-        }
-    } else {
-        buildAnnotatedString { append(pattern) }
-    }
+    val text = buildTermsLinks(
+        pattern = pattern,
+        termsName = termsTag,
+        privacyName = privacyTag,
+        onTerms = { context.openUrl(Settings.INFO_TOS_URL) },
+        onPrivacy = { context.openUrl(Settings.INFO_PRIVACY_URL) },
+    )
     Text(
         text = text,
         fontSize = SetupDesign.termsSize,

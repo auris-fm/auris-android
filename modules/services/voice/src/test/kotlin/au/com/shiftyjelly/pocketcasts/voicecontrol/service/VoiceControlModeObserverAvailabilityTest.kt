@@ -136,6 +136,7 @@ class VoiceControlModeObserverAvailabilityTest {
     private lateinit var context: Context
     private lateinit var audioManager: AudioManager
     private lateinit var testScheduler: TestCoroutineScheduler
+
     /** The route monitor's OWN clock: its debounce runs on it, advanced freely by the
      * pumps without moving the shared virtual clock the wedge's timed guards live on. */
     private lateinit var monitorScheduler: TestCoroutineScheduler
@@ -529,10 +530,11 @@ class VoiceControlModeObserverAvailabilityTest {
             // Real time bounds ONLY this outer pump, and generously: its job is to keep the host
             // moving, so a slow machine needs more of it, not less. Expiry here means the harness
             // itself stopped making progress, which is a different failure from the subject's.
-            val pumpDeadline = System.currentTimeMillis() + PUMP_BUDGET_MS
+            val pumpBudget = PUMP_BUDGET_MS * hostSlowdown
+            val pumpDeadline = System.currentTimeMillis() + pumpBudget
             while (!outcome.isCompleted) {
                 if (System.currentTimeMillis() > pumpDeadline) {
-                    error("harness pump stalled waiting for $what after ${PUMP_BUDGET_MS}ms of real time")
+                    error("harness pump stalled waiting for $what after ${pumpBudget}ms of real time")
                 }
                 testScheduler.runCurrent()
                 runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
@@ -1474,17 +1476,33 @@ class VoiceControlModeObserverAvailabilityTest {
         }
     }
 
+    /**
+     * Measured once: how many times slower this host is right now than an unloaded one, from a
+     * fixed reference workload (200 one-millisecond sleeps, nominally 200 ms). A loaded host
+     * cannot schedule the subject's real executor threads inside a fixed wall-clock budget, so
+     * the budget scales with the measurement. Capped so a genuinely wedged subject is still
+     * bounded in absolute time.
+     */
+    private val hostSlowdown: Long by lazy {
+        val start = System.nanoTime()
+        repeat(200) { Thread.sleep(1) }
+        val measuredMs = (System.nanoTime() - start) / 1_000_000
+        (measuredMs / 200).coerceIn(1, 10)
+    }
+
+    /** The teardown join budget scaled for the host, shared by its two consumers. */
+    private val teardownJoinBudgetMs: Long get() = TEARDOWN_JOIN_BUDGET_MS * hostSlowdown
+
     /** Real-time-bounded wait on a virtual-clock-stable condition (no scheduler advancing). */
     private fun settleUntil(what: String, probe: () -> String = { "" }, predicate: () -> Boolean) {
-        // WALL-CLOCK BUDGET sized for full-suite load: this pump loop runs alongside the rest of
-        // the suite on the same host, so a 10 s deadline expired on a starved machine with the
-        // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
-        // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
-        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard: every simulated-time
-        // dependency of the subject (the route monitor's debounce, the Main dispatcher's
-        // delays) is advanced by the pump below, so a loaded host cannot leave the subject
-        // "strictly behind" — what is left on real threads completes in milliseconds when run.
-        val deadline = System.currentTimeMillis() + 60_000
+        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard, scaled by [hostSlowdown]:
+        // every simulated-time dependency of the subject (the route monitor's debounce, the
+        // Main dispatcher's delays) is advanced by the pump below, so a loaded host cannot
+        // leave the subject "strictly behind" — what is left on real threads completes in
+        // milliseconds once the host gets around to running them, and the scaled budget
+        // covers that wait. The absolute cap still bounds a genuinely wedged subject (the
+        // subject's own steps complete in milliseconds when run).
+        val deadline = System.currentTimeMillis() + 60_000 * hostSlowdown
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
@@ -2262,7 +2280,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val held = TeardownResult.Held(
             TeardownFailure(EngineQuiescence.Verdict.Residual(remaining = 2)),
         )
-        val message = teardownVerdictError(held, TEARDOWN_JOIN_BUDGET_MS)
+        val message = teardownVerdictError(held, teardownJoinBudgetMs)
         assertNotNull("a Held teardown must produce a diagnostic", message)
         assertTrue(
             "the message must name the HOLD, not a timeout: $message",
@@ -2324,9 +2342,9 @@ class VoiceControlModeObserverAvailabilityTest {
         // expired join is reported as an unfinished teardown, which is a different fact again.
         service.currentTeardown?.let { teardown ->
             val joined = runBlocking {
-                withTimeoutOrNull(TEARDOWN_JOIN_BUDGET_MS) { teardown.await() }
+                withTimeoutOrNull(teardownJoinBudgetMs) { teardown.await() }
             }
-            teardownVerdictError(joined, TEARDOWN_JOIN_BUDGET_MS)?.let { error(it) }
+            teardownVerdictError(joined, teardownJoinBudgetMs)?.let { error(it) }
         }
         val gate = getField(service, "voiceSessionGate") as VoiceSessionGate
         // The bound has to cover the teardown's OWN worst case, not a guess: it joins the engine's

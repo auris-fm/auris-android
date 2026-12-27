@@ -2651,8 +2651,8 @@ Language: ja_JP
     <string name="onboarding_setup_allow_microphone">マイクへのアクセスを許可</string>
     <string name="onboarding_setup_wake_title">「Auris」と言ってみましょう</string>
     <string name="onboarding_setup_wake_body">名前だけで大丈夫。Auris が聞き取ると波が表示されます。</string>
-        <string name="onboarding_setup_wake_prompt">「Auris」</string>
-<string name="onboarding_setup_wake_word_detected">ウェイクワードを検出</string>
+    <string name="onboarding_setup_wake_prompt">「Auris」</string>
+    <string name="onboarding_setup_wake_word_detected">ウェイクワードを検出</string>
     <string name="onboarding_setup_listening">聞き取り中…</string>
     <string name="onboarding_setup_heard_you">聞こえました。</string>
     <string name="onboarding_setup_heard_confirmation">マイクとウェイクワードが機能しました。</string>

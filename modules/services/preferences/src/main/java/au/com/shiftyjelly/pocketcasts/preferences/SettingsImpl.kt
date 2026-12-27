@@ -1545,6 +1545,10 @@ class SettingsImpl @Inject constructor(
         setBoolean(DONE_INITIAL_ONBOARDING_KEY, true)
     }
 
+    override fun resetInitialOnboardingDone() {
+        setBoolean(DONE_INITIAL_ONBOARDING_KEY, false)
+    }
+
     override val customMediaActionsVisibility = UserSetting.BoolPref(
         sharedPrefKey = "CustomMediaActionsVisibleKey",
         defaultValue = true,

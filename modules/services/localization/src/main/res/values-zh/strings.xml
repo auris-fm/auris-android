@@ -2651,8 +2651,8 @@ Language: zh_CN
     <string name="onboarding_setup_allow_microphone">允许访问麦克风</string>
     <string name="onboarding_setup_wake_title">说“Auris”</string>
     <string name="onboarding_setup_wake_body">只需说出名字。Auris 听到时会显示声波。</string>
-        <string name="onboarding_setup_wake_prompt">“Auris”</string>
-<string name="onboarding_setup_wake_word_detected">已检测到唤醒词</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
+    <string name="onboarding_setup_wake_word_detected">已检测到唤醒词</string>
     <string name="onboarding_setup_listening">正在聆听…</string>
     <string name="onboarding_setup_heard_you">我听到了。</string>
     <string name="onboarding_setup_heard_confirmation">麦克风和唤醒词都能用了。</string>

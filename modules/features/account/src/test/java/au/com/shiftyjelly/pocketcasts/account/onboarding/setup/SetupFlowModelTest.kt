@@ -115,4 +115,29 @@ class SetupFlowModelTest {
         assertFalse(model.shouldPlayOpening)
         assertFalse(SetupFlowModel(settings()).shouldPlayOpening)
     }
+
+    @Test
+    fun `replaying onboarding opens setup at step 1 without signing out`() {
+        // A finished install: onboarding done, resumed mid-flow, opening seen.
+        val finished = SetupFlowModel(settings())
+        finished.jumpTo(SetupStep.WakeWord)
+        finished.recordStarted()
+        finished.markDone()
+        settings().setHasDoneInitialOnboarding()
+
+        // The developer menu's replay: forget completion and the resume point.
+        val replaySettings = settings()
+        replaySettings.resetInitialOnboardingDone()
+        replaySettings.onboardingSetupDone.set(false, updateModifiedAt = false)
+        replaySettings.onboardingSetupStep.set("", updateModifiedAt = false)
+        replaySettings.onboardingSetupOpeningPlayed.set(false, updateModifiedAt = false)
+
+        // Setup opens from the top, with the account untouched (no sign-out call anywhere).
+        assertFalse(settings().hasCompletedOnboarding())
+        val replayed = SetupFlowModel(settings())
+        assertEquals(SetupStep.Headset, replayed.step)
+        assertFalse(replayed.isDone)
+        assertFalse(replayed.hasStarted)
+        assertTrue(replayed.shouldPlayOpening)
+    }
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
@@ -495,7 +494,7 @@ private fun SetupNumberedPoint(
 
             SetupBodyText(
                 text = body,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = SetupDesign.rowBodyGap),
             )
         }
     }

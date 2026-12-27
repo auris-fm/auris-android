@@ -580,6 +580,9 @@ interface Settings : RemoteConfigFetchSettings {
     fun hasCompletedOnboarding(): Boolean
     fun setHasDoneInitialOnboarding()
 
+    /** Developer replay: forget that onboarding completed, so setup opens at step 1 again. */
+    fun resetInitialOnboardingDone()
+
     val customMediaActionsVisibility: UserSetting<Boolean>
     val nextPreviousTrackSkipButtons: UserSetting<Boolean>
 

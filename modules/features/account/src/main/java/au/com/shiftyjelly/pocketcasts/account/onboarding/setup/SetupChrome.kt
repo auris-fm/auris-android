@@ -109,6 +109,9 @@ internal object SetupDesign {
     val rowTextGap = 14.dp
     val rowGap = 18.dp
 
+    /** Title to body inside a row: the design's `.row p{margin:5px 0}`. */
+    val rowBodyGap = 5.dp
+
     /** The opening's still lockup. */
     val openingNameSize = 34.sp
     val openingSloganSize = 17.sp

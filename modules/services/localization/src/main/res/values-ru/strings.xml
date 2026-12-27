@@ -2735,8 +2735,8 @@ Language: ru
     <string name="onboarding_setup_allow_microphone">Разрешить доступ к микрофону</string>
     <string name="onboarding_setup_wake_title">Скажите «Auris»</string>
     <string name="onboarding_setup_wake_body">Только имя. Следите за волной, когда Auris вас услышит.</string>
-        <string name="onboarding_setup_wake_prompt">«Auris»</string>
-<string name="onboarding_setup_wake_word_detected">Кодовое слово распознано</string>
+    <string name="onboarding_setup_wake_prompt">«Auris»</string>
+    <string name="onboarding_setup_wake_word_detected">Кодовое слово распознано</string>
     <string name="onboarding_setup_listening">Слушаю…</string>
     <string name="onboarding_setup_heard_you">Я вас услышал.</string>
     <string name="onboarding_setup_heard_confirmation">Микрофон и ключевое слово работают.</string>

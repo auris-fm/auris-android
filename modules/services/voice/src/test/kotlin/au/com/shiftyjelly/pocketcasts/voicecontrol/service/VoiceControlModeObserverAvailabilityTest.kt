@@ -115,27 +115,12 @@ class VoiceControlModeObserverAvailabilityTest {
          * subject really did not advance rather than that the host was slow to pump it.
          */
         private const val WAIT_BUDGET_MS = 60_000L
-
-        /**
-         * Real-time ceiling on the outer pump only. It exists so a wedged harness cannot hang the
-         * suite forever, not to judge the subject: a loaded host legitimately needs far more wall
-         * clock to deliver the same simulated time, so this is deliberately much larger than the
-         * waits it carries.
-         */
-        private const val PUMP_BUDGET_MS = 180_000L
-
-        /**
-         * How long the teardown itself may take to finish before the stop reports it as unfinished.
-         * Sized above the teardown's own worst case: it joins barrier-owned work in five-second
-         * rounds and then the engine's processing jobs in up to eight more, so a loaded host can
-         * legitimately need far more than any single round.
-         */
-        private const val TEARDOWN_JOIN_BUDGET_MS = 60_000L
     }
 
     private lateinit var context: Context
     private lateinit var audioManager: AudioManager
     private lateinit var testScheduler: TestCoroutineScheduler
+
     /** The route monitor's OWN clock: its debounce runs on it, advanced freely by the
      * pumps without moving the shared virtual clock the wedge's timed guards live on. */
     private lateinit var monitorScheduler: TestCoroutineScheduler
@@ -529,10 +514,10 @@ class VoiceControlModeObserverAvailabilityTest {
             // Real time bounds ONLY this outer pump, and generously: its job is to keep the host
             // moving, so a slow machine needs more of it, not less. Expiry here means the harness
             // itself stopped making progress, which is a different failure from the subject's.
-            val pumpDeadline = System.currentTimeMillis() + PUMP_BUDGET_MS
+            val pumpDeadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (!outcome.isCompleted) {
                 if (System.currentTimeMillis() > pumpDeadline) {
-                    error("harness pump stalled waiting for $what after ${PUMP_BUDGET_MS}ms of real time")
+                    error("harness pump stalled waiting for $what after ${WEDGE_GUARD_MS}ms of real time")
                 }
                 testScheduler.runCurrent()
                 runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
@@ -1476,15 +1461,11 @@ class VoiceControlModeObserverAvailabilityTest {
 
     /** Real-time-bounded wait on a virtual-clock-stable condition (no scheduler advancing). */
     private fun settleUntil(what: String, probe: () -> String = { "" }, predicate: () -> Boolean) {
-        // WALL-CLOCK BUDGET sized for full-suite load: this pump loop runs alongside the rest of
-        // the suite on the same host, so a 10 s deadline expired on a starved machine with the
-        // subject strictly behind -- a host artifact, not a product race. 60 s still bounds a
-        // genuinely wedged subject (the subject's own steps complete in milliseconds when run).
-        // WALL-CLOCK BUDGET is only a HARNESS-liveness stall guard: every simulated-time
-        // dependency of the subject (the route monitor's debounce, the Main dispatcher's
-        // delays) is advanced by the pump below, so a loaded host cannot leave the subject
-        // "strictly behind" — what is left on real threads completes in milliseconds when run.
-        val deadline = System.currentTimeMillis() + 60_000
+        // WEDGE GUARD, not a timing assertion: every simulated-time dependency of the subject
+        // (the route monitor's debounce, the Main dispatcher's delays) is advanced by the pump
+        // below, so the only thing this bound catches is a genuinely wedged subject. Its own
+        // steps complete in milliseconds when the host runs them.
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
             testScheduler.runCurrent()
@@ -1737,9 +1718,9 @@ class VoiceControlModeObserverAvailabilityTest {
             // expires and the fallback attempts the start, which must refuse without opening a
             // stream and must SAY so.
             testScheduler.advanceTimeBy(2_000.milliseconds)
-            // Twice the bound, real and virtual time: if the attempt is going to report, it
-            // reports within this window.
-            val deadline = System.currentTimeMillis() + 10_000
+            // WEDGE GUARD: the loop waits FOR the report, and expiry means the failed fallback
+            // start was never logged -- a failure, and on a loaded host it can only be a stall.
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (withheldLogs[0] < 1 && System.currentTimeMillis() < deadline) {
                 testScheduler.runCurrent()
                 testScheduler.advanceTimeBy(100.milliseconds)
@@ -2180,7 +2161,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val barrierObj = getField(harness.service, "shutdownBarrier")!!
         val barrierClosed = barrierObj.javaClass.getDeclaredMethod("isClosed").apply { isAccessible = true }
         val lateDial = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            val shutdownStarted = withTimeoutOrNull(30_000) {
+            val shutdownStarted = withTimeoutOrNull(WEDGE_GUARD_MS) {
                 while (!(barrierClosed.invoke(barrierObj) as Boolean)) kotlinx.coroutines.yield()
                 true
             } == true
@@ -2198,7 +2179,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // host artifact), but expiry is a FAILURE, not a pass -- the test must not pass
             // without ever exercising the teardown against a live connection.
             // The TEST tag specifically: a stray open from any other path must not satisfy this.
-            val firstOpened = withTimeoutOrNull(30_000) {
+            val firstOpened = withTimeoutOrNull(WEDGE_GUARD_MS) {
                 while (synchronized(opened) { opened.toList() }.none { it.ownerTag == "utt-stop-test" }) {
                     kotlinx.coroutines.yield()
                 }
@@ -2209,10 +2190,13 @@ class VoiceControlModeObserverAvailabilityTest {
             // PROVE the late request was submitted and joined, then DRAIN the opener's actual
             // queue: the probe task runs only after every opener job already queued on the single
             // executor thread has finished.
-            assertTrue("fixture: the late dial must have been submitted", lateSubmitted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(
+                "fixture: the late dial must have been submitted",
+                lateSubmitted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
+            )
             lateDial.join()
             runCatching {
-                openerExecutor.submit { }.get(30, java.util.concurrent.TimeUnit.SECONDS)
+                openerExecutor.submit { }.get(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
             }.onFailure {
                 org.junit.Assert.fail("fixture: the opener queue never drained: $it")
             }
@@ -2262,7 +2246,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val held = TeardownResult.Held(
             TeardownFailure(EngineQuiescence.Verdict.Residual(remaining = 2)),
         )
-        val message = teardownVerdictError(held, TEARDOWN_JOIN_BUDGET_MS)
+        val message = teardownVerdictError(held, WEDGE_GUARD_MS)
         assertNotNull("a Held teardown must produce a diagnostic", message)
         assertTrue(
             "the message must name the HOLD, not a timeout: $message",
@@ -2324,15 +2308,15 @@ class VoiceControlModeObserverAvailabilityTest {
         // expired join is reported as an unfinished teardown, which is a different fact again.
         service.currentTeardown?.let { teardown ->
             val joined = runBlocking {
-                withTimeoutOrNull(TEARDOWN_JOIN_BUDGET_MS) { teardown.await() }
+                withTimeoutOrNull(WEDGE_GUARD_MS) { teardown.await() }
             }
-            teardownVerdictError(joined, TEARDOWN_JOIN_BUDGET_MS)?.let { error(it) }
+            teardownVerdictError(joined, WEDGE_GUARD_MS)?.let { error(it) }
         }
         val gate = getField(service, "voiceSessionGate") as VoiceSessionGate
-        // The bound has to cover the teardown's OWN worst case, not a guess: it joins the engine's
-        // work in rounds of up to five seconds each, so on a loaded machine five seconds total can
-        // expire while the release is still legitimately in progress.
-        val budgetMs = 60_000L
+        // WEDGE GUARD, not a timing assertion: the bound has to cover the teardown's OWN worst
+        // case (it joins the engine's work in rounds of up to five seconds each), and on a loaded
+        // host the release is still legitimately in progress long after any fixed guess.
+        val budgetMs = WEDGE_GUARD_MS
         val deadline = System.currentTimeMillis() + budgetMs
         var settled = false
         var lastAdmission: VoiceSessionGate.Admission? = null

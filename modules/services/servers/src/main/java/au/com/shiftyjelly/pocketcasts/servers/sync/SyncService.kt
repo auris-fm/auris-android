@@ -51,7 +51,6 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
-import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -77,7 +76,7 @@ interface SyncService {
     suspend fun deviceToken(@Body request: DeviceTokenRequest): DeviceTokenResponse
 
     @POST("/device/approve")
-    suspend fun deviceApprove(@Header("Authorization") authorization: String, @Body request: DeviceApproveRequest)
+    suspend fun deviceApprove(@Body request: DeviceApproveRequest)
 
     @POST("/user/register_pocket_casts")
     suspend fun register(@Body request: RegisterRequest): LoginTokenResponse
@@ -86,141 +85,141 @@ interface SyncService {
     suspend fun forgotPassword(@Body request: ForgotPasswordRequest): ForgotPasswordResponse
 
     @POST("/user/exchange_sonos")
-    suspend fun exchangeSonos(@Header("Authorization") authorization: String): ExchangeSonosResponse
+    suspend fun exchangeSonos(): ExchangeSonosResponse
 
     @POST("/user/change_email")
-    suspend fun emailChange(@Header("Authorization") authorization: String, @Body request: EmailChangeRequest): UserChangeResponse
+    suspend fun emailChange(@Body request: EmailChangeRequest): UserChangeResponse
 
     @POST("/user/delete_account")
-    suspend fun deleteAccount(@Header("Authorization") authorization: String): UserChangeResponse
+    suspend fun deleteAccount(): UserChangeResponse
 
     @POST("/user/update_password")
-    suspend fun updatePassword(@Header("Authorization") authorization: String, @Body request: UpdatePasswordRequest): LoginTokenResponse
+    suspend fun updatePassword(@Body request: UpdatePasswordRequest): LoginTokenResponse
 
     @POST("/user/named_settings/update")
-    suspend fun namedSettings(@Header("Authorization") authorization: String, @Body request: NamedSettingsRequest): NamedSettingsResponse
+    suspend fun namedSettings(@Body request: NamedSettingsRequest): NamedSettingsResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/sync/update")
-    suspend fun syncUpdate(@Header("Authorization") authorization: String, @Body request: SyncUpdateRequest): SyncUpdateResponse
+    suspend fun syncUpdate(@Body request: SyncUpdateRequest): SyncUpdateResponse
 
     @POST("/up_next/sync")
-    suspend fun upNextSync(@Header("Authorization") authorization: String, @Body request: UpNextSyncRequest): UpNextSyncResponse
+    suspend fun upNextSync(@Body request: UpNextSyncRequest): UpNextSyncResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/up_next/sync")
-    suspend fun upNextSyncProtobuf(@Header("Authorization") authorization: String, @Body request: UpNextSyncRequestProtobuf): UpNextResponse
+    suspend fun upNextSyncProtobuf(@Body request: UpNextSyncRequestProtobuf): UpNextResponse
 
     @POST("/user/last_sync_at")
-    suspend fun getLastSyncAt(@Header("Authorization") authorization: String, @Body request: BasicRequest): LastSyncAtResponse
+    suspend fun getLastSyncAt(@Body request: BasicRequest): LastSyncAtResponse
 
     @POST("/user/podcast/episodes")
-    suspend fun getPodcastEpisodes(@Header("Authorization") authorization: String, @Body request: PodcastEpisodesRequest): PodcastEpisodesResponse
+    suspend fun getPodcastEpisodes(@Body request: PodcastEpisodesRequest): PodcastEpisodesResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/podcast/list")
-    suspend fun getPodcastList(@Header("Authorization") authorization: String, @Body request: UserPodcastListRequest): UserPodcastListResponse
+    suspend fun getPodcastList(@Body request: UserPodcastListRequest): UserPodcastListResponse
 
     @POST("/user/playlist/list")
-    suspend fun getFilterList(@Header("Authorization") authorization: String, @Body request: BasicRequest): FilterListResponse
+    suspend fun getFilterList(@Body request: BasicRequest): FilterListResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/playlist/list")
-    suspend fun getPlaylists(@Header("Authorization") authorization: String, @Body request: UserPlaylistListRequest): UserPlaylistListResponse
+    suspend fun getPlaylists(@Body request: UserPlaylistListRequest): UserPlaylistListResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/episodes")
-    suspend fun getEpisodes(@Header("Authorization") authorization: String, @Body request: PodcastsEpisodesRequest): EpisodesResponse
+    suspend fun getEpisodes(@Body request: PodcastsEpisodesRequest): EpisodesResponse
 
     @POST("/history/sync")
-    suspend fun historySync(@Header("Authorization") authorization: String, @Body request: HistorySyncRequest): HistorySyncResponse
+    suspend fun historySync(@Body request: HistorySyncRequest): HistorySyncResponse
 
     @POST("/history/year")
-    suspend fun historyYear(@Header("Authorization") authorization: String, @Body request: HistoryYearSyncRequest): HistoryYearResponse
+    suspend fun historyYear(@Body request: HistoryYearSyncRequest): HistoryYearResponse
 
     @POST("/sync/update_episode")
-    fun episodeProgressSync(@Header("Authorization") authorization: String, @Body request: EpisodeSyncRequest): Completable
+    fun episodeProgressSync(@Body request: EpisodeSyncRequest): Completable
 
     @GET("/subscription/status")
-    suspend fun subscriptionStatus(@Header("Authorization") authorization: String): SubscriptionStatusResponse
+    suspend fun subscriptionStatus(): SubscriptionStatusResponse
 
     @POST("/subscription/purchase/android")
-    suspend fun subscriptionPurchase(@Header("Authorization") authorization: String, @Body request: SubscriptionPurchaseRequest): SubscriptionStatusResponse
+    suspend fun subscriptionPurchase(@Body request: SubscriptionPurchaseRequest): SubscriptionStatusResponse
 
     @GET("/files")
-    suspend fun getFiles(@Header("Authorization") authorization: String): Response<FilesResponse>
+    suspend fun getFiles(): Response<FilesResponse>
 
     @POST("/files")
-    suspend fun postFiles(@Header("Authorization") authorization: String, @Body body: FilePostBody): Response<Void>
+    suspend fun postFiles(@Body body: FilePostBody): Response<Void>
 
     @POST("/files/upload/request")
-    suspend fun getFileUploadUrl(@Header("Authorization") authorization: String, @Body body: FileUploadData): FileUploadResponse
+    suspend fun getFileUploadUrl(@Body body: FileUploadData): FileUploadResponse
 
     @POST("/files/upload/image")
-    suspend fun getFileImageUploadUrl(@Header("Authorization") authorization: String, @Body body: FileImageUploadData): FileUrlResponse
+    suspend fun getFileImageUploadUrl(@Body body: FileImageUploadData): FileUrlResponse
 
     @PUT
     suspend fun uploadFile(@Url url: String, @Body requestBody: RequestBody): Response<Void>
 
     @GET("/files/upload/status/{uuid}")
-    suspend fun getFileUploadStatus(@Header("Authorization") authorization: String, @Path("uuid") uuid: String): FileUploadStatusResponse
+    suspend fun getFileUploadStatus(@Path("uuid") uuid: String): FileUploadStatusResponse
 
     @DELETE("/files/{uuid}")
-    suspend fun deleteFile(@Header("Authorization") authorization: String, @Path("uuid") uuid: String): Response<Void>
+    suspend fun deleteFile(@Path("uuid") uuid: String): Response<Void>
 
     @DELETE("/files/image/{uuid}")
-    suspend fun deleteImageFile(@Header("Authorization") authorization: String, @Path("uuid") uuid: String): Response<Void>
+    suspend fun deleteImageFile(@Path("uuid") uuid: String): Response<Void>
 
     @GET("/files/{uuid}")
-    suspend fun getFile(@Header("Authorization") authorization: String, @Path("uuid") uuid: String): Response<ServerFile>
+    suspend fun getFile(@Path("uuid") uuid: String): Response<ServerFile>
 
     @Headers("Cache-Control: no-store")
     @GET("/files/play/{uuid}")
-    suspend fun getFilePlaybackUrl(@Header("Authorization") authorization: String, @Path("uuid") uuid: String): FileUrlResponse
+    suspend fun getFilePlaybackUrl(@Path("uuid") uuid: String): FileUrlResponse
 
     @POST("/user/stats/summary")
-    suspend fun loadStats(@Header("Authorization") authorization: String, @Body request: StatsSummaryRequest): Map<String, Any>
+    suspend fun loadStats(@Body request: StatsSummaryRequest): Map<String, Any>
 
     @GET("/files/usage")
-    suspend fun getFilesUsage(@Header("Authorization") authorization: String): FileAccount
+    suspend fun getFilesUsage(): FileAccount
 
     @POST("/subscription/promo/redeem")
-    fun redeemPromoCode(@Header("Authorization") authorization: String, @Body request: PromoCodeRequest): Single<PromoCodeResponse>
+    fun redeemPromoCode(@Body request: PromoCodeRequest): Single<PromoCodeResponse>
 
     @POST("/subscription/promo/validate")
     fun validatePromoCode(@Body request: PromoCodeRequest): Single<PromoCodeResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/whats_new/read_state/list")
-    suspend fun getWhatsNewReadState(@Header("Authorization") authorization: String, @Body request: UuidsRequest): UuidListResponse
+    suspend fun getWhatsNewReadState(@Body request: UuidsRequest): UuidListResponse
 
     @Headers("Content-Type: application/octet-stream")
     @PUT("/user/whats_new/read")
-    suspend fun markWhatsNewAsRead(@Header("Authorization") authorization: String, @Body request: UuidsRequest): Response<Void>
+    suspend fun markWhatsNewAsRead(@Body request: UuidsRequest): Response<Void>
 
     @Headers("Content-Type: application/octet-stream")
     @PUT("/user/whats_new/unread")
-    suspend fun markWhatsNewAsUnread(@Header("Authorization") authorization: String, @Body request: UuidsRequest): Response<Void>
+    suspend fun markWhatsNewAsUnread(@Body request: UuidsRequest): Response<Void>
 
     @Headers("Content-Type: application/octet-stream")
     @GET("/user/playback-2026/archetype")
-    suspend fun getPlayback2026Archetype(@Header("Authorization") authorization: String): Playback2026ArchetypeResponse
+    suspend fun getPlayback2026Archetype(): Playback2026ArchetypeResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/bookmark/list")
-    suspend fun getBookmarkList(@Header("Authorization") authorization: String, @Body request: BookmarkRequest): BookmarksResponse
+    suspend fun getBookmarkList(@Body request: BookmarkRequest): BookmarksResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/podcast_rating/add")
-    suspend fun addPodcastRating(@Header("Authorization") authorization: String, @Body request: PodcastRatingAddRequest): PodcastRatingResponse
+    suspend fun addPodcastRating(@Body request: PodcastRatingAddRequest): PodcastRatingResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/user/podcast_rating/show")
-    suspend fun getPodcastRating(@Header("Authorization") authorization: String, @Body request: PodcastRatingShowRequest): PodcastRatingResponse
+    suspend fun getPodcastRating(@Body request: PodcastRatingShowRequest): PodcastRatingResponse
 
     @Headers("Content-Type: application/octet-stream")
     @GET("/user/podcast_rating/list")
-    suspend fun getPodcastRatings(@Header("Authorization") authorization: String): Response<PodcastRatingsResponse>
+    suspend fun getPodcastRatings(): Response<PodcastRatingsResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/anonymous/feedback")
@@ -228,30 +227,30 @@ interface SyncService {
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/support/feedback")
-    suspend fun sendFeedback(@Header("Authorization") authorization: String, @Body request: SupportFeedbackRequest): Response<Void>
+    suspend fun sendFeedback(@Body request: SupportFeedbackRequest): Response<Void>
 
     // Referral
     @Headers("Content-Type: application/octet-stream")
     @GET("/referrals/code")
-    suspend fun getReferralCode(@Header("Authorization") authorization: String): Response<ReferralCodeResponse>
+    suspend fun getReferralCode(): Response<ReferralCodeResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @GET("/referrals/winback_offers?platform=android")
-    suspend fun getWinbackOffer(@Header("Authorization") authorization: String): Response<WinbackResponse>
+    suspend fun getWinbackOffer(): Response<WinbackResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @GET("/referrals/validate")
-    suspend fun validateReferralCode(@Header("Authorization") authorization: String, @Query("code") code: String): Response<ReferralValidationResponse>
+    suspend fun validateReferralCode(@Query("code") code: String): Response<ReferralValidationResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/referrals/redeem")
-    suspend fun redeemReferralCode(@Header("Authorization") authorization: String, @Body request: ReferralRedemptionRequest): Response<ReferralRedemptionResponse>
+    suspend fun redeemReferralCode(@Body request: ReferralRedemptionRequest): Response<ReferralRedemptionResponse>
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/starred/list")
-    suspend fun getStarredEpisodes(@Header("Authorization") authorization: String): StarredEpisodesResponse
+    suspend fun getStarredEpisodes(): StarredEpisodesResponse
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/web-feeds/create")
-    suspend fun createWebFeedPodcast(@Header("Authorization") authorization: String, @Body request: WebFeedCreateRequest): WebFeedCreateResponse
+    suspend fun createWebFeedPodcast(@Body request: WebFeedCreateRequest): WebFeedCreateResponse
 }

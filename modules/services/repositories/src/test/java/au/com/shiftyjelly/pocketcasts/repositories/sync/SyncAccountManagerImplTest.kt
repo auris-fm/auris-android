@@ -4,6 +4,8 @@ import android.accounts.Account
 import android.accounts.AccountManager
 import android.accounts.OnAccountsUpdateListener
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -25,7 +27,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SyncAccountManagerImplTest {
     private val accountManager = mock<AccountManager>()
-    private val testKey: javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private val testKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val syncAccountManager = SyncAccountManagerImpl(mock(), accountManager, RefreshTokenWrapper { testKey })
 
     @Test

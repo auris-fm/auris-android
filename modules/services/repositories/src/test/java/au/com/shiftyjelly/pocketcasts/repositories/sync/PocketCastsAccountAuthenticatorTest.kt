@@ -17,6 +17,8 @@ import dagger.Lazy
 import java.io.File
 import java.net.HttpURLConnection
 import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import kotlinx.coroutines.runBlocking
 import okhttp3.Cache
 import okhttp3.Dispatcher
@@ -43,7 +45,7 @@ private class SignInActivity : Activity()
 @RunWith(RobolectricTestRunner::class)
 class PocketCastsAccountAuthenticatorTest {
     // A fixed AES key for the refresh-token wrapper: the stub account holds a wrapped token.
-    private val testKey: javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private val testKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     private lateinit var context: Context
     private lateinit var mockWebServer: MockWebServer
@@ -75,7 +77,8 @@ class PocketCastsAccountAuthenticatorTest {
         }
         val tokenErrorNotification = mock<TokenErrorNotification>()
         val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager, refreshTokenWrapper = RefreshTokenWrapper { testKey })
-        val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+        val syncServiceManager = SyncServiceManager(retrofit.create(), retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+        val sessionRefresher = AurisSessionRefresher(syncAccountManager, syncServiceManager)
 
         val syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),
@@ -83,6 +86,7 @@ class PocketCastsAccountAuthenticatorTest {
             settings = mock(),
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = sessionRefresher,
             moshi = moshi,
             notificationManager = mock(),
         )
@@ -107,13 +111,10 @@ class PocketCastsAccountAuthenticatorTest {
             .setBody(
                 """
                 {
-                    "email": "support@pocketcasts.com",
-                    "uuid": "79424ba0-f09b-013b-249c-566ad7a4dc9d",
-                    "isNew": false,
-                    "accessToken": "new access token",
-                    "tokenType": "Bearer",
-                    "expiresIn": 1800,
-                    "refreshToken": "refresh token"
+                    "access_token": "new access token",
+                    "refresh_token": "refresh token",
+                    "expires_in": 1800,
+                    "account": {"id": "79424ba0-f09b-013b-249c-566ad7a4dc9d", "email": "support@pocketcasts.com"}
                 }
                 """.trimIndent(),
             )
@@ -132,10 +133,10 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
-        // no scope is sent so the server keeps the scope the refresh token was issued with
+        // The account service owns the session: refreshing goes to its route, not the Server's.
+        assertEquals("/api/v1/account/refresh", request?.path)
         assertEquals(
-            """{"grant_type":"refresh_token","refresh_token":"refresh_token"}""",
+            """{"refresh_token":"refresh_token"}""",
             request?.body?.readUtf8(),
         )
     }
@@ -145,9 +146,9 @@ class PocketCastsAccountAuthenticatorTest {
      */
     @Test
     fun getAuthTokenExpiredRefreshToken() {
-        // Return the same response the server would with an expired refresh token
+        // The refusal the account service sends for a refresh token it does not know: 401
         val response = MockResponse()
-            .setResponseCode(HttpURLConnection.HTTP_BAD_REQUEST) // 400 - Bad request
+            .setResponseCode(HttpURLConnection.HTTP_UNAUTHORIZED)
             .setBody(
                 """
                 {
@@ -174,7 +175,7 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
+        assertEquals("/api/v1/account/refresh", request?.path)
     }
 
     /**
@@ -197,7 +198,7 @@ class PocketCastsAccountAuthenticatorTest {
 
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
-        assertEquals("/user/token", request?.path)
+        assertEquals("/api/v1/account/refresh", request?.path)
     }
 
     /**

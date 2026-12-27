@@ -51,7 +51,7 @@ internal class SyncAccountTest {
         val okhttpCache = NetworkModule.createCache(folder = "TestCache", context = context, cacheSizeInMB = 10)
 
         val accountManager = AccountManager.get(context)
-        val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
+        val syncServiceManager = SyncServiceManager(retrofit.create(), retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
         val syncAccountManager = SyncAccountManagerImpl(mock(), accountManager, RefreshTokenWrapper())
 
         syncManager = SyncManagerImpl(
@@ -60,6 +60,7 @@ internal class SyncAccountTest {
             settings = mock(),
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = mock(),
             moshi = moshi,
             notificationManager = mock(),
         )

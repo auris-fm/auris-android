@@ -2,7 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 import android.content.Context
 import androidx.work.WorkManager
-import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider
+import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
 import au.com.shiftyjelly.pocketcasts.servers.di.Raw
 import au.com.shiftyjelly.pocketcasts.servers.di.SyncServiceRetrofit
@@ -92,7 +92,7 @@ object VoiceUploadQueueModule {
     fun provideUploaderLoop(
         queue: FolderQueue,
         @SyncServiceRetrofit retrofit: dagger.Lazy<retrofit2.Retrofit>,
-        aurisToken: AurisTokenProvider,
+        aurisToken: AurisAccountSessionTokenProvider,
         accountStartup: VoiceSharingAccountStartup,
         savedSharingChoice: SavedSharingChoiceStore,
         @Raw rawClient: OkHttpClient,

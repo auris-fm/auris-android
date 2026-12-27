@@ -362,11 +362,9 @@ class BookmarkManagerImpl @Inject constructor(
     }
 
     private suspend fun callEnrichApi(snippet: String): BookmarkEnrichResponse {
-        return syncManager.getCacheTokenOrLogin { token ->
-            podcastCacheServiceManager.enrichBookmark(
-                authorization = "Bearer ${token.value}",
-                request = BookmarkEnrichRequest(transcriptSnippet = snippet),
-            )
-        }
+        // Pocket Casts serves this, not the Auris API, so the account session token stays out of it.
+        return podcastCacheServiceManager.enrichBookmark(
+            request = BookmarkEnrichRequest(transcriptSnippet = snippet),
+        )
     }
 }

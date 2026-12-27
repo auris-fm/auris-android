@@ -1171,11 +1171,22 @@ class VoiceControlModeObserverAvailabilityTest {
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // THE ORDER IS FORCED, NOT RACED. The platform's SCO link does not come up on its own
+        // (scoEstablishes = false): the acquisition that starts it stays in flight, waiting for
+        // selection, until the test brings the link up. The capture hardware accepts the open
+        // anyway (alwaysCaptureReady), as the real input does once the broadcast has said the
+        // link is up. Setting holdScoDown after the first SCO start was the race this ordering
+        // replaces: whether the acquisition or the hold reached the link first decided whether
+        // the capture came up mid-acquisition or not at all.
+        val harness = startService(
+            modelsReady,
+            otherAppRule,
+            foregroundRule,
+            scoEstablishes = false,
+            alwaysCaptureReady = true,
+        )
         try {
             harness.awaitObserverInstalled()
-            // The acquisition starts but selection never completes while the link is held down.
-            harness.scoPlatform.holdScoDown = true
             settleUntil(
                 "acquisition started",
                 probe = { harness.wedgeState() },
@@ -1190,17 +1201,27 @@ class VoiceControlModeObserverAvailabilityTest {
                 "capture up mid-acquisition",
                 probe = { harness.wedgeState() },
             ) { harness.hardware.attachCount >= 1 }
+            assertNotNull(
+                "staged shape: the acquisition is still in flight when the observer starts the capture",
+                getField(harness.service, "acquisitionJob"),
+            )
 
             // Selection completes; the acquisition returns Acquired through the reuse path.
             harness.scoPlatform.bringScoUp()
-            awaitState("acquisition settled", probe = { harness.wedgeState() }) { harness.monitor.route.value == AudioRoute.Headset(true) }
+            awaitState("acquisition returned", probe = { harness.wedgeState() }) {
+                getField(harness.service, "acquisitionJob") == null
+            }
+            assertTrue(
+                "the reuse path marks the stream an acquisition's",
+                (getField(harness.service, "routeAcquisition") as RouteAcquisition).acquiredForCapture,
+            )
             awaitState("capture committed", probe = { harness.wedgeState() }) { harness.engineStarted() }
             val scoBeforeEnd = harness.scoPlatform.scoStarts
             val attaches = harness.hardware.attachCount
 
             // Self-end: the restart must wait for a FRESH acquisition (one more SCO start),
             // not spend on the just-released routing. The platform answers SCO normally now.
-            harness.scoPlatform.holdScoDown = false
+            harness.scoPlatform.establish = true
             endCaptureByFault(harness)
             awaitState("restarted after the reacquire", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= attaches + 1 }
             assertEquals(

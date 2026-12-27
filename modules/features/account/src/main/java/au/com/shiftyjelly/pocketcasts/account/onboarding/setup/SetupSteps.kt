@@ -326,7 +326,8 @@ fun SetupWakeWordStep(
     }
 }
 
-/** The sign-in choices' agreement line: 18+, account creation on first sign-in, terms and privacy. */
+/** Builds the terms sentence from its raw pattern, linking each placeholder's name at the
+ * placeholder's position, in whatever order the locale puts them. */
 internal fun buildTermsLinks(
     pattern: String,
     termsName: String,
@@ -347,7 +348,7 @@ internal fun buildTermsLinks(
             .sortedBy { (_, at) -> at }
             .forEach { (mark, at) ->
                 append(pattern.substring(cursor, at))
-                withLink(LinkAnnotation.Url(mark.url, TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))) { mark.onClick() }) {
+                withLink(LinkAnnotation.Url(mark.url, linkStyle) { mark.onClick() }) {
                     append(mark.name)
                 }
                 cursor = at + mark.mark.length
@@ -617,7 +618,7 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
     // Raw pattern: the placeholders stand where the linked names go, so splitting on them gives
     // exact link positions by construction, in whatever order the locale puts them (the coverage
-    // test pins both placeholders, so a pattern missing either is a build-time failure).
+    // test pins both placeholders, so a pattern missing either fails the unit test).
     val pattern = stringResource(L10nR.string.onboarding_setup_account_terms)
     val text = buildTermsLinks(
         pattern = pattern,

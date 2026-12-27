@@ -1,10 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
+import android.accounts.AuthenticatorException
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SessionRenewal
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -84,6 +86,14 @@ class AurisAccountSessionTokenProvider @Inject constructor(
     } catch (e: RefreshTokenWrapper.TransientFailure) {
         // A busy Keystore is not "no session": it is "the session cannot be read now". Either way
         // the caller gets no bearer and fails closed, exactly as it does for no token.
+        null
+    } catch (e: IOException) {
+        // The token is read through AccountManager's authenticator, which hands a busy-Keystore
+        // (or other) failure back as an IOException on its future. That is the same "cannot be
+        // read now" as above: fail closed, do not throw into a caller that only wants a bearer.
+        null
+    } catch (e: AuthenticatorException) {
+        // The authenticator failed to answer. Same fail-closed answer: no bearer.
         null
     }
 

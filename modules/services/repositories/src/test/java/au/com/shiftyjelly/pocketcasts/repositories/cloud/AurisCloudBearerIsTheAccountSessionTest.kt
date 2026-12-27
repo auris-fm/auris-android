@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
+import android.accounts.AuthenticatorException
 import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,9 +50,15 @@ class AurisCloudBearerIsTheAccountSessionTest {
         assertEquals("the session is refreshed through the account service", 1, tokens.refreshCalls)
     }
 
-    /** The session read that hits the Keystore: a busy Keystore throws instead of answering. */
-    private class ThrowingAccountTokens : AurisAccountTokenProviding {
-        override suspend fun accessToken(): String? = throw RefreshTokenWrapper.TransientFailure()
+    /**
+     * The session read that hits the Keystore. On-device the account read crosses AccountManager's
+     * authenticator, which hands a busy-Keystore failure back as an IOException (or an
+     * AuthenticatorException); the in-process refresh read throws the TransientFailure itself.
+     */
+    private class ThrowingAccountTokens(
+        private val accountRead: () -> Nothing = { throw IOException("Refresh token could not be unwrapped now") },
+    ) : AurisAccountTokenProviding {
+        override suspend fun accessToken(): String? = accountRead()
         override fun peekAccessToken(): String? = "account-access"
         override fun refreshToken(): String? = throw RefreshTokenWrapper.TransientFailure()
         override suspend fun refreshAccessToken(observedAccessToken: String?): String? = throw RefreshTokenWrapper.TransientFailure()
@@ -59,6 +67,18 @@ class AurisCloudBearerIsTheAccountSessionTest {
     @Test
     fun `a busy Keystore counts as no token, not a thrown error`() = runTest {
         val provider = AurisAccountSessionTokenProvider(ThrowingAccountTokens())
+
+        assertNull(
+            "the caller fails closed the way it does for no token",
+            provider.currentToken(),
+        )
+    }
+
+    @Test
+    fun `an authenticator that cannot answer counts as no token, not a thrown error`() = runTest {
+        val provider = AurisAccountSessionTokenProvider(
+            ThrowingAccountTokens { throw AuthenticatorException("authenticator failed") },
+        )
 
         assertNull(
             "the caller fails closed the way it does for no token",

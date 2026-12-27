@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
 import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -243,7 +244,8 @@ class CloudFingerprintReferenceFetcherTest {
                 firstRead = false
                 return "stale-token"
             }
-            throw RefreshTokenWrapper.TransientFailure()
+            // What the account read hands back through the authenticator on a busy Keystore.
+            throw IOException("Refresh token could not be unwrapped now")
         }
         override fun peekAccessToken(): String? = "stale-token"
         override fun refreshToken(): String? = "session"

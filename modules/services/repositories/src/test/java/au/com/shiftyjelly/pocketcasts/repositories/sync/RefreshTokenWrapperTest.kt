@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
+import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import java.security.KeyStoreException
 import java.security.UnrecoverableKeyException
 import java.util.concurrent.CountDownLatch
@@ -15,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -22,6 +24,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -218,7 +221,7 @@ class RefreshTokenWrapperTest {
         val broken = SyncAccountManagerImpl(
             tokenErrorNotification = TokenErrorNotification(mock(), context),
             accountManager = accountManager,
-            refreshTokenWrapper = RefreshTokenWrapper { throw IllegalStateException("no keystore key") },
+            refreshTokenWrapper = RefreshTokenWrapper { throw UnrecoverableKeyException("no keystore key") },
         )
         val error = runCatching { broken.setRefreshToken(RefreshToken("new-token")) }.exceptionOrNull()
 
@@ -228,9 +231,66 @@ class RefreshTokenWrapperTest {
     }
 
     @Test
+    fun `a rotation whose first wrap hits a busy Keystore stores the new token and keeps the session`() = runBlocking {
+        val accountManager = newAccountManager()
+        val key = fakeKey()
+        val auth = realAuth(accountManager) { key }
+        signIn(auth, "refresh-1")
+        // The rotation's first wrap hits a busy Keystore; the retry succeeds and stores the token.
+        // The wrapper's first key use is the read's unwrap of the stored token; the second is the
+        // rotation's wrap, which is the one that fails.
+        val keyUses = AtomicInteger(0)
+        val flaky = SyncAccountManagerImpl(
+            tokenErrorNotification = TokenErrorNotification(mock(), context),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper {
+                if (keyUses.getAndIncrement() == 1) throw KeyStoreException("keystore busy")
+                key
+            },
+        )
+        val service = mock<SyncServiceManager> {
+            on { aurisRefresh(any()) }.thenReturn(refresherTestSession("access-new", "refresh-2"))
+        }
+
+        val outcome = AurisSessionRefresher(flaky, service).renew(AccessToken("access"))
+
+        assertEquals(SessionRenewal.Renewed(AccessToken("access-new")), outcome)
+        assertEquals("the rotated refresh token is stored, not the spent one", "refresh-2", flaky.getRefreshToken()?.value)
+        assertTrue("the stored token is wrapped", RefreshTokenWrapper { key }.isWrapped(accountManager.getPassword(account())!!))
+    }
+
+    @Test
+    fun `a rotation whose wrap never clears fails as a transient error and does not end the session`() = runBlocking {
+        val accountManager = newAccountManager()
+        val key = fakeKey()
+        val auth = realAuth(accountManager) { key }
+        signIn(auth, "refresh-1")
+        val storedBefore = accountManager.getPassword(account())
+        // The read's unwrap of the stored token works; every wrap after it hits a busy Keystore.
+        val keyUses = AtomicInteger(0)
+        val broken = SyncAccountManagerImpl(
+            tokenErrorNotification = TokenErrorNotification(mock(), context),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper {
+                if (keyUses.getAndIncrement() >= 1) throw KeyStoreException("keystore busy")
+                key
+            },
+        )
+        val service = mock<SyncServiceManager> {
+            on { aurisRefresh(any()) }.thenReturn(refresherTestSession("access-new", "refresh-2"))
+        }
+
+        val error = runCatching { AurisSessionRefresher(broken, service).renew(AccessToken("access")) }.exceptionOrNull()
+
+        assertTrue("a busy Keystore on the write is told apart as transient", error is RefreshTokenWrapper.TransientFailure)
+        assertEquals("the stored token is untouched", storedBefore, accountManager.getPassword(account()))
+        assertNotNull("the session is not ended", accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
+    }
+
+    @Test
     fun `a failed wrap on sign-in fails the sign-in without leaving an account`() {
         val accountManager = newAccountManager()
-        val broken = realAuth(accountManager) { throw IllegalStateException("no keystore key") }
+        val broken = realAuth(accountManager) { throw UnrecoverableKeyException("no keystore key") }
 
         val error = runCatching { signIn(broken) }.exceptionOrNull()
 

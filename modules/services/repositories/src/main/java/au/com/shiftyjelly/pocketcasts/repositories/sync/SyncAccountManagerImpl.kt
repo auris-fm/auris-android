@@ -134,13 +134,18 @@ open class SyncAccountManagerImpl @Inject constructor(
     }
 
     override fun invalidateSessionIfCurrent(refreshToken: RefreshToken) {
-        val account = getAccount() ?: return
-        val stored = getRefreshToken(account) ?: return
-        if (stored.value != refreshToken.value) return // already rotated away: keep the live session
-        peekAccessToken(account)?.let {
-            accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, it.value)
+        // The compare-and-clear runs under the same lock as the other two password writers, so a
+        // migration rewrite cannot land between the compare and the clear and put the refused
+        // token back.
+        synchronized(refreshTokenLock) {
+            val account = getAccount() ?: return
+            val stored = getRefreshToken(account) ?: return
+            if (stored.value != refreshToken.value) return // already rotated away: keep the live session
+            peekAccessToken(account)?.let {
+                accountManager.invalidateAuthToken(AccountConstants.ACCOUNT_TYPE, it.value)
+            }
+            accountManager.setPassword(account, null)
         }
-        accountManager.setPassword(account, null)
     }
 
     override fun getSignInType(account: Account): AccountConstants.SignInType {
@@ -205,8 +210,10 @@ open class SyncAccountManagerImpl @Inject constructor(
             if (refreshTokenWrapper.isLegacyPlaintext(stored)) {
                 // Stored by a build from before wrapping: read it once and rewrite it wrapped so a
                 // further read cannot fall back to plaintext. A failed rewrite still returns the
-                // token (the account still works); it is retried on the next read.
+                // token (the account still works); it is retried on the next read, and logged so a
+                // token that stays plaintext is diagnosable from the field.
                 runCatching { accountManager.setPassword(target, refreshTokenWrapper.wrap(stored)) }
+                    .onFailure { Timber.w(it, "[SyncAccountManager] legacy refresh token could not be rewritten wrapped; will retry on the next read") }
                 return RefreshToken(stored)
             }
             return try {
@@ -233,12 +240,42 @@ open class SyncAccountManagerImpl @Inject constructor(
      * NOT written in plaintext, and the failure surfaces as an ordinary error so a sign-in path
      * ends as a failed sign-in (never a crash, never a spurious "sign in again" notification
      * during the sign-in itself).
+     *
+     * A transient failure (a busy Keystore) is retried a bounded number of times with a short
+     * backoff before giving up, because after a rotation the server has already spent the old
+     * refresh token: a token not stored is a session ended on its next renewal. When the retries
+     * are spent, the failure is rethrown as [RefreshTokenWrapper.TransientFailure] so a caller can
+     * tell a retryable write failure from a permanent one.
      */
     private fun wrapOnWrite(token: String): String = try {
-        refreshTokenWrapper.wrap(token)
+        wrapWithRetry(token)
+    } catch (e: RefreshTokenWrapper.TransientFailure) {
+        Timber.w(e, "[SyncAccountManager] refresh token could not be wrapped; refusing to write it plaintext")
+        throw e
     } catch (e: Exception) {
         Timber.w(e, "[SyncAccountManager] refresh token could not be wrapped; refusing to write it plaintext")
         throw IllegalStateException("Could not protect the refresh token", e)
+    }
+
+    private fun wrapWithRetry(token: String): String {
+        var attempt = 1
+        while (true) {
+            try {
+                return refreshTokenWrapper.wrap(token)
+            } catch (e: RefreshTokenWrapper.TransientFailure) {
+                if (attempt >= WRAP_ATTEMPTS) throw e
+                Thread.sleep(WRAP_RETRY_BACKOFF_MS * attempt)
+                attempt++
+            }
+        }
+    }
+
+    private companion object {
+        /** How many times a wrap is attempted before a transient Keystore failure is reported. */
+        const val WRAP_ATTEMPTS = 3
+
+        /** The first backoff; each retry waits this much longer than the one before it. */
+        const val WRAP_RETRY_BACKOFF_MS = 100L
     }
 
     override fun setEmail(email: String) {

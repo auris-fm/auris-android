@@ -76,6 +76,12 @@ class AurisSessionRefresher @Inject constructor(
             SessionRenewal.Renewed(session.accessToken)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: RefreshTokenWrapper.TransientFailure) {
+            // The rotated token could not be stored because the Keystore is busy: a transient
+            // write failure is not "the service did not answer". Rethrow it as itself, like the
+            // read path's TransientFailure, so the caller treats the session as unreadable now
+            // rather than refused.
+            throw e
         } catch (e: HttpException) {
             if (e.code() == REFRESH_REFUSED) {
                 syncAccountManager.invalidateSessionIfCurrent(refreshToken)

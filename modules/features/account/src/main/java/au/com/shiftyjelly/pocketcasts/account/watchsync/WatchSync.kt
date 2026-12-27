@@ -39,7 +39,15 @@ constructor(
             try {
                 LogBuffer.i(TAG, "Initiating auth token sync to Wear")
 
-                val watchSyncAuthData = syncManager.getRefreshToken()?.let { refreshToken ->
+                val refreshTokenNow = try {
+                    syncManager.getRefreshToken()
+                } catch (e: au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure) {
+                    // The token cannot be unwrapped right now: leave the watch as it is and retry
+                    // on the next sync instead of treating the phone as signed out.
+                    LogBuffer.w(TAG, "Refresh token not readable right now; skipping this watch sync")
+                    return@withContext Result.success(Unit)
+                }
+                val watchSyncAuthData = refreshTokenNow?.let { refreshToken ->
                     syncManager.getLoginIdentity()?.let { loginIdentity ->
                         WatchSyncAuthData(
                             refreshToken = refreshToken,

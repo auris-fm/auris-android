@@ -201,6 +201,21 @@ class SyncManagerImplTest {
     }
 
     @Test
+    fun `a transient unwrap failure fails the fetch as an ordinary error, not an expired refresh token`() = runTest {
+        val account = android.accounts.Account("test@example.com", "au.com.shiftyjelly.pocketcasts.accounts")
+        whenever(syncAccountManager.peekAccessToken(account)).thenReturn(null)
+        whenever(syncAccountManager.getRefreshToken(account))
+            .thenThrow(RefreshTokenWrapper.TransientFailure())
+
+        val error = runCatching { syncManager.getAccessToken(account) }.exceptionOrNull()
+
+        org.junit.Assert.assertFalse(
+            "a busy Keystore must not sign the user out through the expired-token path",
+            error is au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException,
+        )
+    }
+
+    @Test
     fun `deleting the account fires account deleted event when the server reports success`() = runTest {
         val response = UserChangeResponse(success = true, message = null)
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)

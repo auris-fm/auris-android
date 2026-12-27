@@ -4,7 +4,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
-import java.security.KeyStoreException
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -39,8 +38,12 @@ class RefreshTokenWrapper(
     /** A failure that will not go away on retry: the stored token is lost for good. */
     class PermanentFailure(cause: Throwable? = null) : Exception("Refresh token can no longer be unwrapped", cause)
 
-    /** A failure that may pass on the next attempt (Keystore busy, provider error). */
-    class TransientFailure(cause: Throwable? = null) : Exception("Refresh token could not be unwrapped now", cause)
+    /**
+     * A failure that may pass on the next attempt (Keystore busy, provider error). Unchecked so
+     * [au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager.getRefreshToken] can
+     * rethrow it: it must never look like a missing token, which is the sign-out path.
+     */
+    class TransientFailure(cause: Throwable? = null) : RuntimeException("Refresh token could not be unwrapped now", cause)
 
     /** True when [stored] is a value written by [wrap] (as opposed to a pre-change plaintext token). */
     fun isWrapped(stored: String): Boolean = stored.startsWith(PREFIX)
@@ -91,7 +94,7 @@ class RefreshTokenWrapper(
         }
     }
 
-    private fun isPermanentKeyFailure(e: Throwable): Boolean = e is UnrecoverableKeyException || e is KeyStoreException || e is android.security.keystore.KeyPermanentlyInvalidatedException
+    private fun isPermanentKeyFailure(e: Throwable): Boolean = e is UnrecoverableKeyException || e is android.security.keystore.KeyPermanentlyInvalidatedException
 
     /**
      * Gets the Keystore key once, under a lock, and keeps it in memory: two threads finding no key
@@ -101,6 +104,7 @@ class RefreshTokenWrapper(
     internal class KeystoreKey(
         private val loadOrCreate: () -> SecretKey = ::loadOrCreateKeystoreKey,
     ) : () -> SecretKey {
+        @Volatile
         private var cached: SecretKey? = null
 
         override fun invoke(): SecretKey {

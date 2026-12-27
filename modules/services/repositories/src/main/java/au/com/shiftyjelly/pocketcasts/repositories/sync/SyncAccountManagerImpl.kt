@@ -195,10 +195,11 @@ open class SyncAccountManagerImpl @Inject constructor(
                 Timber.w(e, "[SyncAccountManager] refresh token can no longer be unwrapped; sign-in required")
                 null
             } catch (e: RefreshTokenWrapper.TransientFailure) {
-                // A busy Keystore or a provider error: return nothing for this read and leave the
-                // stored value alone, so the next read retries.
+                // A busy Keystore or a provider error: this is not a missing token. Rethrow so the
+                // caller fails as an ordinary error and retries, rather than turning null into the
+                // expired-token sign-out path.
                 Timber.w(e, "[SyncAccountManager] refresh token could not be unwrapped now; will retry")
-                null
+                throw e
             }
         }
     }

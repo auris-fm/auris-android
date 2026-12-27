@@ -111,7 +111,7 @@ class RefreshTokenWrapperTest {
     }
 
     @Test
-    fun `a transient unwrap failure returns null and leaves the stored value alone`() {
+    fun `a transient unwrap failure is rethrown and leaves the stored value alone`() {
         val accountManager = newAccountManager()
         val key = fakeKey()
         val auth = realAuth(accountManager) { key }
@@ -124,11 +124,31 @@ class RefreshTokenWrapperTest {
             refreshTokenWrapper = RefreshTokenWrapper { throw IllegalStateException("Keystore busy") },
         )
 
-        assertNull(busy.getRefreshToken())
+        val error = runCatching { busy.getRefreshToken() }.exceptionOrNull()
+        assertTrue(
+            "a transient failure is retryable, not a missing token",
+            error is RefreshTokenWrapper.TransientFailure,
+        )
         assertEquals("a transient failure does not touch the stored value", stored, accountManager.getPassword(account()))
         assertNotNull(accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
         // The next read with a working Keystore succeeds.
         assertEquals("refresh-secret", auth.getRefreshToken()?.value)
+    }
+
+    @Test
+    fun `a key store that cannot be read right now is transient, not permanent`() {
+        val wrapper = RefreshTokenWrapper { throw java.security.KeyStoreException("keystore busy") }
+        val stored = RefreshTokenWrapper { fakeKey() }.wrap("refresh-secret")
+        val error = runCatching { wrapper.unwrap(stored) }.exceptionOrNull()
+        assertTrue(error is RefreshTokenWrapper.TransientFailure)
+    }
+
+    @Test
+    fun `an unrecoverable key is permanent`() {
+        val wrapper = RefreshTokenWrapper { throw java.security.UnrecoverableKeyException("key gone") }
+        val stored = RefreshTokenWrapper { fakeKey() }.wrap("refresh-secret")
+        val error = runCatching { wrapper.unwrap(stored) }.exceptionOrNull()
+        assertTrue(error is RefreshTokenWrapper.PermanentFailure)
     }
 
     @Test

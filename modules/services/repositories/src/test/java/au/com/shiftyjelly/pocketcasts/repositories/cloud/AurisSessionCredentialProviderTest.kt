@@ -29,6 +29,15 @@ class AurisSessionCredentialProviderTest {
     }
 
     @Test
+    fun `a transient unwrap failure presents no credential now`() = runBlocking {
+        val accountManager = mock<SyncAccountManager>()
+        whenever(accountManager.getRefreshToken())
+            .thenThrow(au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure())
+
+        assertNull(AurisSessionCredentialProvider(accountManager).credential())
+    }
+
+    @Test
     fun `a blank stored credential is not presented`() = runBlocking {
         val accountManager = mock<SyncAccountManager>()
         whenever(accountManager.getRefreshToken()).thenReturn(RefreshToken("   "))

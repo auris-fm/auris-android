@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,5 +17,11 @@ import javax.inject.Singleton
 class AurisSessionCredentialProvider @Inject constructor(
     private val syncAccountManager: SyncAccountManager,
 ) : AurisAccountCredentialProviding {
-    override fun credential(): String? = syncAccountManager.getRefreshToken()?.value?.takeIf { it.isNotBlank() }
+    override fun credential(): String? = try {
+        syncAccountManager.getRefreshToken()?.value?.takeIf { it.isNotBlank() }
+    } catch (e: RefreshTokenWrapper.TransientFailure) {
+        // The Keystore cannot unwrap the token right now: present no credential this turn rather
+        // than failing the call; a later attempt reads again.
+        null
+    }
 }

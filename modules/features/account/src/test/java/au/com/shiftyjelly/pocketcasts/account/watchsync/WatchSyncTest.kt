@@ -209,6 +209,20 @@ class WatchSyncTest {
     }
 
     @Test
+    fun `sendAuthToDataLayer leaves the watch alone when the token cannot be unwrapped right now`() = runTest {
+        // Given a busy Keystore: the phone is not signed out, so nothing is pushed to Wear.
+        whenever(syncManager.getRefreshToken())
+            .thenThrow(au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure())
+
+        // When
+        val result = watchSync.sendAuthToDataLayer()
+
+        // Then
+        assertTrue(result.isSuccess)
+        verify(tokenBundleRepository, never()).update(any())
+    }
+
+    @Test
     fun `sendAuthToDataLayer returns failure when update throws exception`() = runTest {
         // Given
         whenever(syncManager.getRefreshToken()).thenReturn(testRefreshToken)

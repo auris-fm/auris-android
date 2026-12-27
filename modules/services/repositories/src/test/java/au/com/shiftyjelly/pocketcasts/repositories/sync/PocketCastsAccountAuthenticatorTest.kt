@@ -42,6 +42,8 @@ private class SignInActivity : Activity()
 
 @RunWith(RobolectricTestRunner::class)
 class PocketCastsAccountAuthenticatorTest {
+    // A fixed AES key for the refresh-token wrapper: the stub account holds a wrapped token.
+    private val testKey: javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
     private lateinit var context: Context
     private lateinit var mockWebServer: MockWebServer
@@ -68,11 +70,11 @@ class PocketCastsAccountAuthenticatorTest {
         account = Account("support@pocketcasts.com", AccountConstants.ACCOUNT_TYPE)
         val accountManager = mock<AccountManager> {
             on { getAccountsByType(AccountConstants.ACCOUNT_TYPE) } doReturn arrayOf(account)
-            on { getPassword(account) } doReturn "refresh_token"
+            on { getPassword(account) } doReturn RefreshTokenWrapper { testKey }.wrap("refresh_token")
             on { getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY) } doReturn AccountConstants.SignInType.Tokens.value
         }
         val tokenErrorNotification = mock<TokenErrorNotification>()
-        val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager)
+        val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager, refreshTokenWrapper = RefreshTokenWrapper { testKey })
         val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
 
         val syncManager = SyncManagerImpl(

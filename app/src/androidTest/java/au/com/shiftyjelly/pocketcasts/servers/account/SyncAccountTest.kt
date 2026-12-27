@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -51,7 +52,7 @@ internal class SyncAccountTest {
 
         val accountManager = AccountManager.get(context)
         val syncServiceManager = SyncServiceManager(retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
-        val syncAccountManager = SyncAccountManagerImpl(mock(), accountManager)
+        val syncAccountManager = SyncAccountManagerImpl(mock(), accountManager, RefreshTokenWrapper())
 
         syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),
@@ -116,7 +117,7 @@ internal class SyncAccountTest {
         val authToken = accountManager.getAuthToken(account, AccountConstants.TOKEN_TYPE, null, null, null, null).result
         assertEquals("secret_access_token_signin", authToken.getString(AccountManager.KEY_AUTHTOKEN))
         // verify refresh token
-        assertEquals("secret_refresh_token_signin", accountManager.getPassword(account))
+        assertEquals("secret_refresh_token_signin", syncManager.getRefreshToken()?.value)
         // verify user data
         assertEquals("610c8140-9a2e-013b-4f44-566ad7a4dc9c", accountManager.getUserData(account, AccountConstants.UUID))
         assertEquals("Tokens", accountManager.getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY))
@@ -167,7 +168,7 @@ internal class SyncAccountTest {
         val authToken = accountManager.getAuthToken(account, AccountConstants.TOKEN_TYPE, null, null, null, null).result
         assertEquals("secret_access_token_register", authToken.getString(AccountManager.KEY_AUTHTOKEN))
         // verify refresh token
-        assertEquals("secret_refresh_token_register", accountManager.getPassword(account))
+        assertEquals("secret_refresh_token_register", syncManager.getRefreshToken()?.value)
         // verify user data
         assertEquals("e0730740-9a55-013b-4f44-566ad7a4dc9c", accountManager.getUserData(account, AccountConstants.UUID))
         assertEquals("Tokens", accountManager.getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY))

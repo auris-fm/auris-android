@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
@@ -46,11 +47,14 @@ import retrofit2.Retrofit
 @Config(sdk = [35])
 class SignOutAndAccountSwitchControlTest {
 
+    private val androidKey: javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun realAuth(): SyncAccountManagerImpl = SyncAccountManagerImpl(
         tokenErrorNotification = TokenErrorNotification(mock(EventHorizon::class.java), context),
         accountManager = AccountManager.get(context),
+        refreshTokenWrapper = RefreshTokenWrapper { androidKey },
     )
 
     private fun addAccount(auth: SyncAccountManagerImpl, email: String) {
@@ -134,11 +138,9 @@ class SignOutAndAccountSwitchControlTest {
             context = context,
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
-                override suspend fun currentToken(): String? =
-                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+                override suspend fun currentToken(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T =
-                    block(if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null)
+                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null)
             },
             savedSharingChoice = store,
             hooks = reverseHook,

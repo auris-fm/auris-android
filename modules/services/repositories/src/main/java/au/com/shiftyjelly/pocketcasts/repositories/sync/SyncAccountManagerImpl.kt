@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 open class SyncAccountManagerImpl @Inject constructor(
     private val tokenErrorNotification: TokenErrorNotification,
     private val accountManager: AccountManager,
+    private val refreshTokenWrapper: RefreshTokenWrapper,
 ) : TokenHandler,
     SyncAccountManager {
     override fun getAccount(): Account? {
@@ -135,7 +136,7 @@ open class SyncAccountManagerImpl @Inject constructor(
             )
             putString(AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
         }
-        val accountAdded = accountManager.addAccountExplicitly(account, refreshToken.value, userData)
+        val accountAdded = accountManager.addAccountExplicitly(account, wrapOrSignOut(refreshToken.value), userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
 
         // When the account was already added, set the sign in type to Tokens because the account
@@ -154,7 +155,7 @@ open class SyncAccountManagerImpl @Inject constructor(
 
     override fun setRefreshToken(refreshToken: RefreshToken) {
         val account = getAccount() ?: return
-        accountManager.setPassword(account, refreshToken.value)
+        accountManager.setPassword(account, wrapOrSignOut(refreshToken.value))
         accountManager.setUserData(account, AccountConstants.SIGN_IN_TYPE_KEY, AccountConstants.SignInType.Tokens.value)
     }
 
@@ -163,13 +164,42 @@ open class SyncAccountManagerImpl @Inject constructor(
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
     }
 
-    override fun getRefreshToken(account: Account?): RefreshToken? = (account ?: getAccount())?.let {
-        val refreshToken = accountManager.getPassword(it)
-        if (refreshToken != null && refreshToken.isNotEmpty()) {
-            RefreshToken(refreshToken)
+    override fun getRefreshToken(account: Account?): RefreshToken? {
+        val target = account ?: getAccount() ?: return null
+        val stored = accountManager.getPassword(target)
+        if (stored.isNullOrEmpty()) return null
+        val token = if (refreshTokenWrapper.isLegacyPlaintext(stored)) {
+            // Stored by a build from before wrapping: read it once and rewrite it wrapped so a
+            // further read cannot fall back to plaintext. A failed rewrite still returns the token
+            // (the account still works); it is retried on the next read.
+            runCatching { accountManager.setPassword(target, refreshTokenWrapper.wrap(stored)) }
+            stored
         } else {
-            null
+            try {
+                refreshTokenWrapper.unwrap(stored)
+            } catch (e: RefreshTokenWrapper.UnwrapFailure) {
+                // The key is gone or the value is corrupt (restore to a new device, key invalidated):
+                // clear the account and make the caller sign in. Never crash, never fall back to the
+                // stored bytes.
+                tokenErrorNotification.showSignInError()
+                accountManager.removeAccountExplicitly(target)
+                return null
+            }
         }
+        return RefreshToken(token)
+    }
+
+    /**
+     * Wraps the token, or signs the account out when the Keystore key cannot be used: a token we
+     * cannot protect must not be written in plaintext, and the user is asked to sign in again.
+     */
+    private fun wrapOrSignOut(token: String): String = try {
+        refreshTokenWrapper.wrap(token)
+    } catch (e: Exception) {
+        // No usable Keystore key: never write plaintext; clear the account and ask to sign in.
+        getAccount()?.let { accountManager.removeAccountExplicitly(it) }
+        tokenErrorNotification.showSignInError()
+        throw RefreshTokenExpiredException()
     }
 
     override fun setEmail(email: String) {

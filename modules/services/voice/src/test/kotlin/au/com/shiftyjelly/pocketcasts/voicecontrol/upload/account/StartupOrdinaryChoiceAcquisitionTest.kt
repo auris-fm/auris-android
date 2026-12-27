@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
@@ -48,11 +49,14 @@ import retrofit2.Retrofit
 @Config(sdk = [35])
 class StartupOrdinaryChoiceAcquisitionTest {
 
+    private val androidKey: javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun realAuth(): SyncAccountManagerImpl = SyncAccountManagerImpl(
         tokenErrorNotification = TokenErrorNotification(mock(EventHorizon::class.java), context),
         accountManager = AccountManager.get(context),
+        refreshTokenWrapper = RefreshTokenWrapper { androidKey },
     )
 
     private fun addAccount(auth: SyncAccountManagerImpl, email: String = "user@example.com", token: String = "t1") {

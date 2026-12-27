@@ -100,7 +100,11 @@ fun SetupRoot(
                 SetupStep.Account -> {
                     var showingEmailSignIn by rememberSaveable { mutableStateOf(false) }
                     if (showingEmailSignIn) {
-                        SetupEmailSignIn(onSignedIn = { currentOnTail() })
+                        SetupEmailSignIn(
+                            onSignedIn = { currentOnTail() },
+                            onBack = { showingEmailSignIn = false },
+                            modifier = modifier,
+                        )
                     } else {
                         SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
                             SetupAccountStep(

@@ -556,9 +556,10 @@ fun SetupAccountStep(
     googleSignIn: @Composable () -> Unit,
     onContinueWithEmail: () -> Unit,
     onContinueAsGuest: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {

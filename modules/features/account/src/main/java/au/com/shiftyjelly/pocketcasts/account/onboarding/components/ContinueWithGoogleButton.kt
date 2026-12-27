@@ -50,10 +50,10 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 fun ContinueWithGoogleButton(
     flow: OnboardingFlow?,
     onComplete: (GoogleSignInState, Subscription?) -> Unit,
+    modifier: Modifier = Modifier,
     fontSize: TextUnit? = null,
     includePadding: Boolean = true,
     filled: Boolean = false,
-    modifier: Modifier = Modifier,
     viewModel: GoogleSignInButtonViewModel = hiltViewModel(),
     label: String = stringResource(LR.string.onboarding_continue_with_google),
 ) {

@@ -23,8 +23,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Robolectric runs this class with native graphics: the layout tests measure label widths, and
+ * the legacy mode measures every label at one narrow width, which hides a misalignment of the
+ * code step's two actions.
+ */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SignInPageTest {
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -110,6 +117,30 @@ class SignInPageTest {
         composeTestRule.onNodeWithText("Resend code").performClick()
 
         assertEquals(listOf("resend"), clicks)
+    }
+
+    @Test
+    fun `the code step's two text actions share a centre line`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        // Each button wraps its own label, so centring them as a column is what puts the
+        // narrower "Resend code" on the same centre line as "Use a different email".
+        val resendCentre = composeTestRule.onNodeWithText("Resend code").fetchSemanticsNode().boundsInRoot.center.x
+        val changeCentre = composeTestRule.onNodeWithText("Use a different email").fetchSemanticsNode().boundsInRoot.center.x
+
+        assertEquals(changeCentre, resendCentre, 1f)
     }
 
     @Test

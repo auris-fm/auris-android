@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +46,32 @@ class AurisCloudBearerIsTheAccountSessionTest {
         provider.refreshToken()
 
         assertEquals("the session is refreshed through the account service", 1, tokens.refreshCalls)
+    }
+
+    /** The session read that hits the Keystore: a busy Keystore throws instead of answering. */
+    private class ThrowingAccountTokens : AurisAccountTokenProviding {
+        override suspend fun accessToken(): String? = throw RefreshTokenWrapper.TransientFailure()
+        override fun peekAccessToken(): String? = "account-access"
+        override fun refreshToken(): String? = throw RefreshTokenWrapper.TransientFailure()
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? = throw RefreshTokenWrapper.TransientFailure()
+    }
+
+    @Test
+    fun `a busy Keystore counts as no token, not a thrown error`() = runTest {
+        val provider = AurisAccountSessionTokenProvider(ThrowingAccountTokens())
+
+        assertNull(
+            "the caller fails closed the way it does for no token",
+            provider.currentToken(),
+        )
+    }
+
+    @Test
+    fun `a busy Keystore leaves the renewal quiet and the session standing`() = runTest {
+        val provider = AurisAccountSessionTokenProvider(ThrowingAccountTokens())
+
+        // Must not throw: a busy Keystore means "cannot renew now", and the session stands.
+        provider.refreshToken()
     }
 
     @Test

@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SessionRenewal
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import javax.inject.Inject
@@ -43,8 +44,7 @@ class SyncAccountTokenProviding @Inject constructor(
 ) : AurisAccountTokenProviding {
     override suspend fun accessToken(): String? = syncAccountManager.getAccessToken()?.value
 
-    override fun peekAccessToken(): String? =
-        syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
+    override fun peekAccessToken(): String? = syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
 
     override fun refreshToken(): String? = syncAccountManager.getRefreshToken()?.value
 
@@ -77,8 +77,15 @@ class SyncAccountTokenProviding @Inject constructor(
 @Singleton
 class AurisAccountSessionTokenProvider @Inject constructor(
     private val tokens: AurisAccountTokenProviding,
-) : CloudTokenProviding, AurisScopedTokenProviding {
-    override suspend fun currentToken(): String? = tokens.accessToken()?.takeIf { it.isNotBlank() }
+) : CloudTokenProviding,
+    AurisScopedTokenProviding {
+    override suspend fun currentToken(): String? = try {
+        tokens.accessToken()?.takeIf { it.isNotBlank() }
+    } catch (e: RefreshTokenWrapper.TransientFailure) {
+        // A busy Keystore is not "no session": it is "the session cannot be read now". Either way
+        // the caller gets no bearer and fails closed, exactly as it does for no token.
+        null
+    }
 
     /**
      * The token a `401` is judged against: the session's token as it is stored, read with no
@@ -94,7 +101,13 @@ class AurisAccountSessionTokenProvider @Inject constructor(
      * having answered, so the session stands. Nothing is dropped here.
      */
     override suspend fun refreshToken() {
-        if (tokens.refreshToken() == null) return
-        tokens.refreshAccessToken(tokens.peekAccessToken())
+        try {
+            if (tokens.refreshToken() == null) return
+            tokens.refreshAccessToken(tokens.peekAccessToken())
+        } catch (e: RefreshTokenWrapper.TransientFailure) {
+            // "Cannot renew now" is not a refusal and not a missing session: nothing is dropped,
+            // and the caller re-reads the (unchanged) token and reports the request unavailable.
+            return
+        }
     }
 }

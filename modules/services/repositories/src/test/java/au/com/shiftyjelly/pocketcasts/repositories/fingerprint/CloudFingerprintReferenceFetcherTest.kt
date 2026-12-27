@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -28,8 +29,7 @@ class CloudFingerprintReferenceFetcherTest {
      * (fail closed). It records refreshes so a control can tell "renewed the session" from "reused
      * the refused bearer".
      */
-    private class FakeSession(var access: String?) :
-        au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding {
+    private class FakeSession(var access: String?) : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding {
         var refreshes = 0
         var invalidations = 0
 
@@ -46,14 +46,12 @@ class CloudFingerprintReferenceFetcherTest {
         }
     }
 
-    private fun providerFor(credential: String?, access: String, authServer: MockWebServer?): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider =
-        au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(
-            FakeSession(if (credential == null) null else access),
-        )
+    private fun providerFor(credential: String?, access: String, authServer: MockWebServer?): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(
+        FakeSession(if (credential == null) null else access),
+    )
 
     /** A session that holds a stale token first, then a fresh one — the turn route's 401 posture. */
-    private fun refreshingProvider(authServer: MockWebServer): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider =
-        rotatingSession().asTokenProvider()
+    private fun refreshingProvider(authServer: MockWebServer): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = rotatingSession().asTokenProvider()
 
     private class RotatingSession : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding {
         var refreshes = 0
@@ -72,8 +70,7 @@ class CloudFingerprintReferenceFetcherTest {
             return "fresh-token"
         }
 
-        fun asTokenProvider(): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider =
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(this)
+        fun asTokenProvider(): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(this)
     }
 
     private fun rotatingSession() = RotatingSession()
@@ -82,11 +79,9 @@ class CloudFingerprintReferenceFetcherTest {
     private fun legacySessionShape(authServer: MockWebServer): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider {
         val minted = java.util.concurrent.atomic.AtomicInteger(0)
         val session = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding {
-            override suspend fun accessToken(): String =
-                if (minted.get() == 0) "stale-token" else "fresh-token"
+            override suspend fun accessToken(): String = if (minted.get() == 0) "stale-token" else "fresh-token"
 
-            override fun peekAccessToken(): String =
-                if (minted.get() == 0) "stale-token" else "fresh-token"
+            override fun peekAccessToken(): String = if (minted.get() == 0) "stale-token" else "fresh-token"
 
             override fun refreshToken(): String? = "session"
 
@@ -232,6 +227,47 @@ class CloudFingerprintReferenceFetcherTest {
             assertEquals("Bearer fresh-token", server.takeRequest().getHeader("Authorization"))
             assertEquals("exactly one forced session refresh", 1, session.refreshes)
             auth.shutdown()
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    /**
+     * The first read answers (the request goes out), then the Keystore turns busy: the forced
+     * refresh after the 401 cannot read or renew the session.
+     */
+    private class BusyKeystoreSession : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding {
+        private var firstRead = true
+        override suspend fun accessToken(): String? {
+            if (firstRead) {
+                firstRead = false
+                return "stale-token"
+            }
+            throw RefreshTokenWrapper.TransientFailure()
+        }
+        override fun peekAccessToken(): String? = "stale-token"
+        override fun refreshToken(): String? = "session"
+        override suspend fun refreshAccessToken(observedAccessToken: String?): String? = throw RefreshTokenWrapper.TransientFailure()
+    }
+
+    @Test
+    fun `a busy Keystore on a 401 retry makes the fetch unavailable, not a thrown error`() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.start()
+
+        try {
+            val fetcher = CloudFingerprintReferenceFetcher(
+                au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(BusyKeystoreSession()),
+            )
+            val outcome = runBlocking {
+                fetcher.fetchReference(server.url("/").toString().trimEnd('/'), "ep_1", "pod_1", null)
+            }
+            assertTrue(
+                "the fetch reports unavailable the way it does for no token",
+                outcome is CloudFingerprintReferenceFetcher.Fetch.Unavailable,
+            )
+            assertEquals("the first request went out, the retry does not", 1, server.requestCount)
         } finally {
             server.shutdown()
         }

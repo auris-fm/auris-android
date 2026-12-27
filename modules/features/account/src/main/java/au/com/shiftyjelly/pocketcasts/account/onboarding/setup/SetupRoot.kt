@@ -10,11 +10,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import au.com.shiftyjelly.pocketcasts.account.onboarding.components.ContinueWithGoogleButton
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
+import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 
 /**
  * First-run setup: the opening (once per install), then steps 1–4 under the shared chrome.
@@ -89,10 +94,28 @@ fun SetupRoot(
                     }
                 }
 
-                // Setup ends at the account step for now: reaching it hands off to
-                // the player (the account screen itself lands with the sign-in work).
+                // Step 4 is the optional account: the design's "Sign in to ask" with Google,
+                // email (the account module's code sign-in, shown in place) and guest. Guest
+                // access opens the player; so does a completed sign-in, through the tail.
                 SetupStep.Account -> {
-                    LaunchedEffect(step) { currentOnTail() }
+                    var showingEmailSignIn by rememberSaveable { mutableStateOf(false) }
+                    if (showingEmailSignIn) {
+                        SetupEmailSignIn(onSignedIn = { currentOnTail() })
+                    } else {
+                        SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
+                            SetupAccountStep(
+                                googleSignIn = {
+                                    ContinueWithGoogleButton(
+                                        flow = OnboardingFlow.InitialOnboarding,
+                                        includePadding = false,
+                                        onComplete = { _, _ -> currentOnTail() },
+                                    )
+                                },
+                                onContinueWithEmail = { showingEmailSignIn = true },
+                                onContinueAsGuest = currentOnTail,
+                            )
+                        }
+                    }
                 }
             }
         }

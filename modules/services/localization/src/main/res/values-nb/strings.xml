@@ -1411,4 +1411,9 @@ Language: nb_NO
     <string name="onboarding_setup_say_pause">Si «Auris, pause»</string>
     <string name="onboarding_setup_say_play">Si «Auris, spill av»</string>
     <string name="onboarding_setup_say_skip">Si «Auris, hopp 30 sekunder frem»</string>
+    <string name="onboarding_setup_account_lead">Spør om det du nettopp hørte, uten å ta fram telefonen.</string>
+    <string name="onboarding_setup_account_example_question">“Hvor lang tid tar det før en vane sitter?”</string>
+    <string name="onboarding_setup_account_no_account">Du kan fortsatt lytte og bruke stemmekontrollene for avspilling uten en konto.</string>
+    <string name="onboarding_setup_account_terms">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med Google eller e-post en konto og betyr at du godtar brukervilkårene.</string>
+    <string name="onboarding_setup_account_guest">Fortsett som gjest</string>
 </resources>

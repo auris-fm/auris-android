@@ -2702,4 +2702,9 @@ Language: ca
     <string name="onboarding_setup_say_pause">Digues «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Digues «Auris, reprodueix»</string>
     <string name="onboarding_setup_say_skip">Digues «Auris, avança 30 segons»</string>
+    <string name="onboarding_setup_account_lead">Pregunta sobre el que acabes d\'escoltar sense agafar el telèfon.</string>
+    <string name="onboarding_setup_account_example_question">“Quant triga un hàbit a consolidar-se?”</string>
+    <string name="onboarding_setup_account_no_account">Encara pots escoltar i utilitzar els controls de reproducció de veu sense compte.</string>
+    <string name="onboarding_setup_account_terms">Has de tenir 18 anys o més per iniciar la sessió. Si ets nou, continuar amb Google o correu electrònic crea un compte i suposa que acceptes les Condicions del servei.</string>
+    <string name="onboarding_setup_account_guest">Continua com a convidat</string>
 </resources>

@@ -2702,4 +2702,9 @@ Language: es
     <string name="onboarding_setup_say_pause">Di «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Di «Auris, reproducir»</string>
     <string name="onboarding_setup_say_skip">Di «Auris, avanza 30 segundos»</string>
+    <string name="onboarding_setup_account_lead">Pregunta por lo que acabas de escuchar sin coger el teléfono.</string>
+    <string name="onboarding_setup_account_example_question">“¿Cuánto tarda un hábito en consolidarse?”</string>
+    <string name="onboarding_setup_account_no_account">Todavía puedes escuchar y usar los controles de voz de reproducción sin una cuenta.</string>
+    <string name="onboarding_setup_account_terms">Debes tener 18 años o más para iniciar sesión. Si eres nuevo, continuar con Google o correo electrónico crea una cuenta y significa que aceptas los Términos del servicio.</string>
+    <string name="onboarding_setup_account_guest">Continuar como invitado</string>
 </resources>

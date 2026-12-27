@@ -2702,4 +2702,9 @@ Language: sv_SE
     <string name="onboarding_setup_say_pause">Säg ”Auris, pausa”</string>
     <string name="onboarding_setup_say_play">Säg ”Auris, spela upp”</string>
     <string name="onboarding_setup_say_skip">Säg ”Auris, hoppa fram 30 sekunder”</string>
+    <string name="onboarding_setup_account_lead">Fråga om det du just lyssnade på utan att ta telefonen.</string>
+    <string name="onboarding_setup_account_example_question">“Hur lång tid tar det innan en vana sitter?”</string>
+    <string name="onboarding_setup_account_no_account">Du kan fortfarande lyssna och använda röstkontrollerna för uppspelning utan ett konto.</string>
+    <string name="onboarding_setup_account_terms">Du måste vara 18 år eller äldre för att logga in. Om du är ny skapar fortsättning med Google eller e-post ett konto och innebär att du godkänner användarvillkoren.</string>
+    <string name="onboarding_setup_account_guest">Fortsätt som gäst</string>
 </resources>

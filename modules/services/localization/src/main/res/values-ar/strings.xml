@@ -2838,4 +2838,9 @@ Language: ar
     <string name="onboarding_setup_say_pause">قل «Auris، إيقاف مؤقت»</string>
     <string name="onboarding_setup_say_play">قل «Auris، تشغيل»</string>
     <string name="onboarding_setup_say_skip">قل «Auris، تقدّم 30 ثانية»</string>
+    <string name="onboarding_setup_account_lead">اطرأ سؤالاً عمّا سمعته للتو دون أن تصل إلى هاتفك.</string>
+    <string name="onboarding_setup_account_example_question">“كم يستغرق اكتساب العادة لتترسخ؟”</string>
+    <string name="onboarding_setup_account_no_account">لا يزال بإمكانك الاستماع واستخدام عناصر التحكم في تشغيل الصوت بدون حساب.</string>
+    <string name="onboarding_setup_account_terms">يجب أن يكون عمرك 18 عامًا أو أكثر لتسجيل الدخول. إذا كنت جديدًا، فإن المتابعة عبر Google أو البريد الإلكتروني تنشئ حسابًا وتعني موافقتك على شروط الخدمة.</string>
+    <string name="onboarding_setup_account_guest">المتابعة كضيف</string>
 </resources>

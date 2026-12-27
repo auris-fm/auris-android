@@ -3151,4 +3151,9 @@
     <string name="onboarding_setup_say_pause">Say “Auris, pause”</string>
     <string name="onboarding_setup_say_play">Say “Auris, play”</string>
     <string name="onboarding_setup_say_skip">Say “Auris, skip ahead 30 seconds”</string>
+    <string name="onboarding_setup_account_lead">Ask about what you just heard without reaching for your phone.</string>
+    <string name="onboarding_setup_account_example_question">“How long does a habit take to stick?”</string>
+    <string name="onboarding_setup_account_no_account">You can still listen and use voice playback controls without an account.</string>
+    <string name="onboarding_setup_account_terms">You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to the Terms of Service.</string>
+    <string name="onboarding_setup_account_guest">Continue as guest</string>
 </resources>

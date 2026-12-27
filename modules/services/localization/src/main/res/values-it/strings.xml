@@ -2701,4 +2701,9 @@ Language: it
     <string name="onboarding_setup_say_pause">Dì «Auris, pausa»</string>
     <string name="onboarding_setup_say_play">Dì «Auris, riproduci»</string>
     <string name="onboarding_setup_say_skip">Dì «Auris, avanza di 30 secondi»</string>
+    <string name="onboarding_setup_account_lead">Chiedi informazioni su cosa hai appena ascoltato senza prendere il telefono.</string>
+    <string name="onboarding_setup_account_example_question">“Quanto tempo serve perché un\'abitudine si consolidi?”</string>
+    <string name="onboarding_setup_account_no_account">Puoi comunque ascoltare e usare i comandi vocali di riproduzione senza un account.</string>
+    <string name="onboarding_setup_account_terms">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i Termini di servizio.</string>
+    <string name="onboarding_setup_account_guest">Continua come ospite</string>
 </resources>

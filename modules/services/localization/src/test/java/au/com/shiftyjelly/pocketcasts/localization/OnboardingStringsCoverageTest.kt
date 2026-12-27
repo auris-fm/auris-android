@@ -56,6 +56,11 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_say_pause",
         "onboarding_setup_say_play",
         "onboarding_setup_say_skip",
+        "onboarding_setup_account_lead",
+        "onboarding_setup_account_example_question",
+        "onboarding_setup_account_no_account",
+        "onboarding_setup_account_terms",
+        "onboarding_setup_account_guest",
     )
 
     /** Locale folders that carry real translations (English falls back to

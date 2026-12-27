@@ -1,6 +1,10 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,13 +25,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import java.util.Locale
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
@@ -498,4 +510,134 @@ private fun SetupNumberedPoint(
             )
         }
     }
+}
+
+/**
+ * Step 4 — the optional account. The design's "Sign in to ask": an example question on pale
+ * blue, the guest line, and the terms line above the sign-in choices. Google first (the
+ * platform provider; no Apple on Android), email second (it opens the account module's
+ * [SignInPage] in place), "Continue as guest" last — guest access opens the player.
+ */
+@Composable
+fun SetupAccountStep(
+    googleSignIn: @Composable () -> Unit,
+    onContinueWithEmail: () -> Unit,
+    onContinueAsGuest: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        SetupHeadline(text = stringResource(L10nR.string.onboarding_sign_in_to_ask))
+
+        SetupBodyText(
+            text = stringResource(L10nR.string.onboarding_setup_account_lead),
+            modifier = Modifier.padding(top = 12.dp, bottom = 20.dp),
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(SetupDesign.asideRadius))
+                .background(SetupDesign.numCircle)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            Text(
+                text = stringResource(L10nR.string.onboarding_setup_account_example_question),
+                fontSize = SetupDesign.asideSize,
+                lineHeight = SetupDesign.asideLineHeight,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.5).sp,
+                color = SetupDesign.rowTitle,
+            )
+        }
+
+        SetupBodyText(
+            text = stringResource(L10nR.string.onboarding_setup_account_no_account),
+            modifier = Modifier.padding(top = 24.dp),
+        )
+
+        SetupTermsLine(modifier = Modifier.padding(top = 16.dp))
+
+        Spacer(Modifier.weight(1f))
+
+        googleSignIn()
+
+        SetupProvider(
+            text = stringResource(L10nR.string.onboarding_login_continue_with_email),
+            onClick = onContinueWithEmail,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+
+        SetupAlt(
+            text = stringResource(L10nR.string.onboarding_setup_account_guest),
+            onClick = onContinueAsGuest,
+        )
+    }
+}
+
+/** The sign-in choices' agreement line: 18+, account creation on first sign-in, terms and privacy. */
+@Composable
+private fun SetupTermsLine(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val termsTag = stringResource(L10nR.string.profile_terms_of_use)
+    val privacyTag = stringResource(L10nR.string.profile_privacy_policy)
+    val text = buildAnnotatedString {
+        append(stringResource(L10nR.string.onboarding_setup_account_terms))
+        append(" ")
+        withLink(
+            LinkAnnotation.Url(
+                Settings.INFO_TOS_URL,
+                TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor)),
+            ) {
+                context.openUrl(Settings.INFO_TOS_URL)
+            },
+        ) { append(termsTag) }
+        append(" ")
+        withLink(
+            LinkAnnotation.Url(
+                Settings.INFO_PRIVACY_URL,
+                TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor)),
+            ) {
+                context.openUrl(Settings.INFO_PRIVACY_URL)
+            },
+        ) { append(privacyTag) }
+    }
+    Text(
+        text = text,
+        fontSize = SetupDesign.termsSize,
+        lineHeight = SetupDesign.bodyLineHeight,
+        color = SetupDesign.bodyColor,
+        modifier = modifier,
+    )
+}
+
+/** The design's bordered provider button: hairline blue on the screen cream, centred label. */
+@Composable
+private fun SetupProvider(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(SetupDesign.ctaRadius))
+            .border(1.dp, SetupDesign.barTrack, RoundedCornerShape(SetupDesign.ctaRadius))
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = text,
+            fontSize = SetupDesign.ctaSize,
+            fontWeight = SetupDesign.altWeight,
+            color = SetupDesign.rowTitle,
+        )
+    }
+}
+
+private fun Context.openUrl(url: String) {
+    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 }

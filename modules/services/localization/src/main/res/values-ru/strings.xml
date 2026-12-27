@@ -2744,4 +2744,9 @@ Language: ru
     <string name="onboarding_setup_say_pause">Скажите «Auris, пауза»</string>
     <string name="onboarding_setup_say_play">Скажите «Auris, играть»</string>
     <string name="onboarding_setup_say_skip">Скажите «Auris, вперёд на 30 секунд»</string>
+    <string name="onboarding_setup_account_lead">Спрашивайте о том, что только что слушали, не беря телефон в руки.</string>
+    <string name="onboarding_setup_account_example_question">“Сколько нужно времени, чтобы привычка закрепилась?”</string>
+    <string name="onboarding_setup_account_no_account">Вы по-прежнему можете слушать и использовать голосовое управление воспроизведением без аккаунта.</string>
+    <string name="onboarding_setup_account_terms">Чтобы войти, вам должно быть 18 лет или больше. Если вы новичок, продолжение с Google или по электронной почте создаёт аккаунт и означает согласие с Условиями обслуживания.</string>
+    <string name="onboarding_setup_account_guest">Продолжить как гость</string>
 </resources>

@@ -2674,4 +2674,9 @@ Language: el_GR
     <string name="onboarding_setup_say_pause">Πείτε «Auris, παύση»</string>
     <string name="onboarding_setup_say_play">Πείτε «Auris, αναπαραγωγή»</string>
     <string name="onboarding_setup_say_skip">Πείτε «Auris, προχώρηση 30 δευτερολέπτων»</string>
+    <string name="onboarding_setup_account_lead">Ρωτήστε για ό,τι μόλις ακούσατε χωρίς να φτάσετε για το τηλέφωνό σας.</string>
+    <string name="onboarding_setup_account_example_question">“Χρειάζεται πολύ χρόνο για να γίνει μια συνήθεια;”</string>
+    <string name="onboarding_setup_account_no_account">Μπορείτε ακόμα να ακούτε και να χρησιμοποιείτε τις φωνητικές εντολές αναπαραγωγής χωρίς λογαριασμό.</string>
+    <string name="onboarding_setup_account_terms">Πρέπει να είστε 18 ετών ή μεγαλύτεροι για να συνδεθείτε. Αν είστε νέοι, η συνέχεια με Google ή email δημιουργεί λογαριασμό και σημαίνει ότι αποδέχεστε τους Όρους Χρήσης.</string>
+    <string name="onboarding_setup_account_guest">Συνέχεια ως επισκέπτης</string>
 </resources>

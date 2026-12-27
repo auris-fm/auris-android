@@ -73,11 +73,27 @@ internal object SetupDesign {
     val barHeight = 5.dp
     val barLabelSize = 12.sp
 
-    /** The dark demo panel: label at 13sp bold on the pale panel blue. */
+    /** The dark demo panel: label at 13sp bold, big line at 23sp/600, both on panel blue. */
     val panel = Color(0xFF14263C)
     val panelRadius = 22.dp
     val panelLabel = Color(0xFFC4D6E4)
     val panelLabelSize = 13.sp
+    val panelText = Color(0xFFFAF5EC)
+    val panelTextSize = 23.sp
+    val panelTextWeight = FontWeight.SemiBold
+    val panelTextLineHeight = 32.sp
+
+    /** The download progress inside the panel: pale fill, translucent track. */
+    val progressFill = Color(0xFFC4D6E4)
+    val progressTrack = Color(0x33FAF5EC)
+    val progressHeight = 6.dp
+
+    /** The numbered points of the microphone step. */
+    val numCircle = Color(0xFFE3ECF3)
+    val rowTitle = Color(0xFF22385C)
+
+    /** The design sets no tracking anywhere but h1, the brand and the aside. */
+    val noTracking = 0.sp
 
     /** The primary button: a rounded rectangle, not a pill, with a bold label. */
     val ctaRadius = 16.dp
@@ -180,6 +196,7 @@ private fun SetupProgressBar(
         Text(
             text = stringResource(L10nR.string.onboarding_setup_step_of, stepNumber, stepCount),
             fontSize = SetupDesign.barLabelSize,
+            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.bodyColor,
             textAlign = TextAlign.Right,
         )

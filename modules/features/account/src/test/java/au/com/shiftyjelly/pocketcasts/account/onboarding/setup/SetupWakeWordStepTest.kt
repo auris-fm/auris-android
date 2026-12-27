@@ -99,4 +99,42 @@ class SetupWakeWordStepTest {
         composeTestRule.onNodeWithText("You can go on; voice finishes getting ready in the background.").assertDoesNotExist()
         composeTestRule.onNodeWithText("Continue").assertExists()
     }
+    @Test
+    fun `after the name is heard the body says the microphone and wake word work`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = true,
+                    retryHintShown = false,
+                    showsListeningWave = false,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Your microphone and wake word work.").assertExists()
+        composeTestRule.onNodeWithText("Just the name. Watch for the wave when Auris hears you.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `before the name is heard the panel prompts with the wake word`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = false,
+                    retryHintShown = false,
+                    showsListeningWave = true,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("\u201CAuris\u201D").assertExists()
+    }
 }

@@ -59,6 +59,7 @@ fun SetupHeadsetStep(
                 text = stringResource(L10nR.string.onboarding_language_offer_line),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
+                letterSpacing = SetupDesign.noTracking,
                 color = SetupDesign.bodyColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -123,6 +124,7 @@ fun SetupHeadsetStep(
                 },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
+                letterSpacing = SetupDesign.noTracking,
                 color = SetupDesign.headlineColor,
                 modifier = Modifier.padding(bottom = 24.dp),
             )
@@ -130,12 +132,7 @@ fun SetupHeadsetStep(
             SetupPanel(
                 label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
             ) {
-                Text(
-                    text = stringResource(L10nR.string.onboarding_setup_headset_waiting_body),
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
+                SetupPanelText(text = stringResource(L10nR.string.onboarding_setup_headset_waiting_body))
             }
 
             SetupBodyText(
@@ -253,7 +250,11 @@ fun SetupWakeWordStep(
         )
 
         SetupBodyText(
-            text = stringResource(L10nR.string.onboarding_setup_wake_body),
+            text = if (didHearYou) {
+                stringResource(L10nR.string.onboarding_setup_heard_confirmation)
+            } else {
+                stringResource(L10nR.string.onboarding_setup_wake_body)
+            },
             modifier = Modifier.padding(top = 12.dp),
         )
 
@@ -261,31 +262,36 @@ fun SetupWakeWordStep(
 
         SetupPanel(
             label = when {
-                didHearYou -> stringResource(L10nR.string.onboarding_setup_wake_word_detected)
+                didHearYou -> "✓ " + stringResource(L10nR.string.onboarding_setup_wake_word_detected)
                 externalMicrophoneName != null ->
                     stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
                 else -> stringResource(L10nR.string.onboarding_setup_headset_waiting)
             },
         ) {
-            if (didHearYou && !downloadReady) {
-                Text(
-                    text = stringResource(L10nR.string.onboarding_voice_getting_ready_progress, downloadPercent ?: 0),
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
-            } else if (showsListeningWave) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                    SetupListeningWave(reduceMotion = reduceMotion, color = Color.White)
+            if (didHearYou) {
+                if (!downloadReady) {
+                    SetupPanelText(text = stringResource(L10nR.string.onboarding_voice_getting_ready_progress, downloadPercent ?: 0))
+
+                    Spacer(Modifier.height(14.dp))
+
+                    SetupDownloadProgress(fraction = (downloadPercent ?: 0) / 100f)
+                }
+            } else {
+                SetupPanelText(text = "\u201CAuris\u201D")
+
+                if (showsListeningWave) {
+                    Spacer(Modifier.height(24.dp))
+
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+                        SetupListeningWave(reduceMotion = reduceMotion, color = SetupDesign.panelText)
+                    }
                 }
             }
         }
 
         if (didHearYou && !downloadReady) {
-            Text(
+            SetupBodyText(
                 text = stringResource(L10nR.string.onboarding_setup_wake_go_on_while_downloading),
-                fontSize = 15.sp,
-                color = SetupDesign.bodyColor,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
@@ -313,8 +319,7 @@ fun SetupWakeWordStep(
 
 /** The design's headline style: large, regular weight, navy. */
 @Composable
-private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
-    TextP40(
+private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {    TextP40(
         text = text,
         color = SetupDesign.headlineColor,
         fontSize = SetupDesign.headlineSize,
@@ -335,9 +340,44 @@ private fun SetupBodyText(
         text = text,
         fontSize = fontSize,
         lineHeight = SetupDesign.bodyLineHeight,
+        letterSpacing = SetupDesign.noTracking,
         color = SetupDesign.bodyColor,
         modifier = modifier,
     )
+}
+
+/** The panel's big line: 23sp/600 in the pale screen cream. */
+@Composable
+private fun SetupPanelText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        fontSize = SetupDesign.panelTextSize,
+        fontWeight = SetupDesign.panelTextWeight,
+        lineHeight = SetupDesign.panelTextLineHeight,
+        letterSpacing = SetupDesign.noTracking,
+        color = SetupDesign.panelText,
+        modifier = modifier,
+    )
+}
+
+/** The download's progress bar inside the panel: pale fill on a translucent track. */
+@Composable
+private fun SetupDownloadProgress(fraction: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(SetupDesign.progressHeight)
+            .clip(RoundedCornerShape(SetupDesign.progressHeight / 2))
+            .background(SetupDesign.progressTrack),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(SetupDesign.progressHeight)
+                .clip(RoundedCornerShape(SetupDesign.progressHeight / 2))
+                .background(SetupDesign.progressFill),
+        )
+    }
 }
 
 /**
@@ -355,12 +395,13 @@ private fun SetupPanel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(SetupDesign.panelRadius))
             .background(SetupDesign.panel)
-            .padding(20.dp),
+            .padding(16.dp),
     ) {
         Text(
             text = label,
             fontSize = SetupDesign.panelLabelSize,
             fontWeight = FontWeight.Bold,
+            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.panelLabel,
         )
 
@@ -392,6 +433,7 @@ private fun SetupCta(
             text = text,
             fontSize = SetupDesign.ctaSize,
             fontWeight = SetupDesign.ctaWeight,
+            letterSpacing = SetupDesign.noTracking,
             color = Color.White,
         )
     }
@@ -415,6 +457,7 @@ private fun SetupAlt(
             text = text,
             fontSize = SetupDesign.altSize,
             fontWeight = SetupDesign.altWeight,
+            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.altColor,
         )
     }
@@ -434,13 +477,14 @@ private fun SetupNumberedPoint(
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(SetupDesign.barTrack),
+                .background(SetupDesign.numCircle),
         ) {
             Text(
                 text = number.toString(),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SetupDesign.headlineColor,
+                letterSpacing = SetupDesign.noTracking,
+                color = SetupDesign.rowTitle,
             )
         }
 
@@ -450,8 +494,9 @@ private fun SetupNumberedPoint(
             Text(
                 text = title,
                 fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = SetupDesign.headlineColor,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = SetupDesign.noTracking,
+                color = SetupDesign.rowTitle,
             )
 
             SetupBodyText(

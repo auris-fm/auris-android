@@ -37,6 +37,14 @@ class PocketCastsAccountAuthenticator(
         } catch (e: RefreshTokenExpiredException) {
             LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refresh token expired, sign in required")
             buildSignInIntent(response)
+        } catch (e: RefreshTokenWrapper.TransientFailure) {
+            // A busy Keystore is not a network failure, and must not look like one: a
+            // NetworkErrorException reaches the caller as an IOException, exactly as an offline
+            // refresh does. Reported as any other exception, AbstractAccountAuthenticator hands
+            // it back as a remote error and AccountManager raises it as an AuthenticatorException
+            // — the type the cloud token provider fails closed on without swallowing "offline".
+            LogBuffer.w(LogBuffer.TAG_BACKGROUND_TASKS, "Refresh token cannot be read right now: ${e.message}")
+            throw IllegalStateException("The refresh token cannot be read right now", e)
         } catch (e: Exception) {
             LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, e, "Failed to refresh the access token")
             throw NetworkErrorException(e)

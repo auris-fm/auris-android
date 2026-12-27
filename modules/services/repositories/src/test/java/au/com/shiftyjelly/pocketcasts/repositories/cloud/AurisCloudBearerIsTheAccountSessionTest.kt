@@ -6,6 +6,7 @@ import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -52,11 +53,12 @@ class AurisCloudBearerIsTheAccountSessionTest {
 
     /**
      * The session read that hits the Keystore. On-device the account read crosses AccountManager's
-     * authenticator, which hands a busy-Keystore failure back as an IOException (or an
-     * AuthenticatorException); the in-process refresh read throws the TransientFailure itself.
+     * authenticator, which reports a busy-Keystore failure as a remote error, so it arrives as an
+     * AuthenticatorException; an offline refresh arrives as an IOException and is not caught. The
+     * in-process refresh read throws the TransientFailure itself.
      */
     private class ThrowingAccountTokens(
-        private val accountRead: () -> Nothing = { throw IOException("Refresh token could not be unwrapped now") },
+        private val accountRead: () -> Nothing = { throw AuthenticatorException("The refresh token cannot be read right now") },
     ) : AurisAccountTokenProviding {
         override suspend fun accessToken(): String? = accountRead()
         override fun peekAccessToken(): String? = "account-access"
@@ -84,6 +86,17 @@ class AurisCloudBearerIsTheAccountSessionTest {
             "the caller fails closed the way it does for no token",
             provider.currentToken(),
         )
+    }
+
+    @Test
+    fun `an offline refresh still throws as a network failure, not no token`() = runTest {
+        val provider = AurisAccountSessionTokenProvider(
+            ThrowingAccountTokens { throw IOException("Unable to resolve host") },
+        )
+
+        val error = runCatching { provider.currentToken() }.exceptionOrNull()
+
+        assertTrue("an offline read is a network failure, not a missing session", error is IOException)
     }
 
     @Test

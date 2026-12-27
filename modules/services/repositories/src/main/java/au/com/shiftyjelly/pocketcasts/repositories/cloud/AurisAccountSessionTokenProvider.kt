@@ -6,7 +6,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SessionRenewal
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -87,13 +86,11 @@ class AurisAccountSessionTokenProvider @Inject constructor(
         // A busy Keystore is not "no session": it is "the session cannot be read now". Either way
         // the caller gets no bearer and fails closed, exactly as it does for no token.
         null
-    } catch (e: IOException) {
-        // The token is read through AccountManager's authenticator, which hands a busy-Keystore
-        // (or other) failure back as an IOException on its future. That is the same "cannot be
-        // read now" as above: fail closed, do not throw into a caller that only wants a bearer.
-        null
     } catch (e: AuthenticatorException) {
-        // The authenticator failed to answer. Same fail-closed answer: no bearer.
+        // The same busy Keystore, as it arrives across AccountManager: the authenticator reports
+        // it as a remote error rather than a NetworkErrorException, so it comes back as an
+        // AuthenticatorException. Fail closed as above; an IOException is NOT caught here — that
+        // is an offline refresh, which must still surface as a network failure.
         null
     }
 

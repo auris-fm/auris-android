@@ -1,11 +1,15 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
+import android.Manifest
 import android.accounts.Account
 import android.accounts.AccountManager
+import android.accounts.AuthenticatorException
 import android.accounts.NetworkErrorException
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.os.BundleCompat
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
@@ -15,7 +19,10 @@ import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import java.io.File
+import java.io.IOException
+import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
+import java.security.KeyStoreException
 import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -37,6 +44,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import retrofit2.create
 
 /** Stands in for the sign in screen each app supplies, so the test does not depend on a real activity. */
@@ -199,6 +207,94 @@ class PocketCastsAccountAuthenticatorTest {
         // check the token refresh endpoint was called
         val request = mockWebServer.takeRequest(5, TimeUnit.SECONDS)
         assertEquals("/api/v1/account/refresh", request?.path)
+    }
+
+    /**
+     * A busy Keystore is not a network failure. Across AccountManager — the transport the service
+     * exposes, then its error-code-to-exception conversion — it must arrive as an
+     * AuthenticatorException, which the cloud token provider treats as "cannot read the session
+     * now"; the IOException an offline refresh produces must stay an IOException.
+     */
+    @Test
+    fun aBusyKeystoreArrivesAsAnAuthenticatorExceptionNotANetworkFailure() {
+        val busy = busyKeystoreAuthenticator()
+
+        val error = accountManagerErrorFor(busy)
+
+        assertTrue("a busy Keystore is an authenticator error, not offline: $error", error is AuthenticatorException)
+    }
+
+    @Test
+    fun anOfflineRefreshStillArrivesAsAnIOException() {
+        // The same path for the generic failure the authenticator reports as a network error.
+        mockWebServer.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_INTERNAL_ERROR))
+
+        val error = accountManagerErrorFor(authenticator)
+
+        assertTrue("offline still arrives as a network failure: $error", error is IOException)
+    }
+
+    /**
+     * The exception a caller of [AccountManager.getAuthToken] sees: the authenticator's binder
+     * reports an error code the way AccountManager does with it, and AccountManager converts that
+     * code into the exception the future raises.
+     */
+    private fun accountManagerErrorFor(authenticator: PocketCastsAccountAuthenticator): Throwable? {
+        // The transport enforces android.permission.ACCOUNT_MANAGER, which AccountManager holds.
+        shadowOf(context as Application).grantPermissions(Manifest.permission.ACCOUNT_MANAGER)
+        val responseType = Class.forName("android.accounts.IAccountAuthenticatorResponse")
+        var code: Int? = null
+        var message: String? = null
+        val response = Proxy.newProxyInstance(
+            responseType.classLoader,
+            arrayOf(responseType),
+        ) { _, method, args ->
+            if (method.name == "onError") {
+                code = args!![0] as Int
+                message = args[1] as String?
+            }
+            null
+        }
+        val api = Class.forName("android.accounts.IAccountAuthenticator")
+        val getAuthToken = api.getMethod(
+            "getAuthToken",
+            responseType,
+            Account::class.java,
+            String::class.java,
+            Bundle::class.java,
+        )
+        getAuthToken.invoke(authenticator.iBinder, response, account, AccountConstants.TOKEN_TYPE, Bundle())
+        val errorCode = code ?: error("the authenticator answered neither a result nor an error")
+        val convert = AccountManager::class.java.getDeclaredMethod("convertErrorToException", Int::class.javaPrimitiveType, String::class.java)
+        convert.isAccessible = true
+        return convert.invoke(AccountManager.get(context), errorCode, message) as Throwable
+    }
+
+    /** An authenticator whose refresh-token read hits a busy Keystore on the way to a new token. */
+    private fun busyKeystoreAuthenticator(): PocketCastsAccountAuthenticator {
+        val accountManager = mock<AccountManager> {
+            on { getAccountsByType(AccountConstants.ACCOUNT_TYPE) } doReturn arrayOf(account)
+            on { getPassword(account) } doReturn RefreshTokenWrapper { testKey }.wrap("refresh_token")
+            on { getUserData(account, AccountConstants.SIGN_IN_TYPE_KEY) } doReturn AccountConstants.SignInType.Tokens.value
+        }
+        val syncAccountManager = SyncAccountManagerImpl(
+            tokenErrorNotification = mock(),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper { throw KeyStoreException("keystore busy") },
+        )
+        val syncServiceManager = mock<SyncServiceManager>()
+        val sessionRefresher = AurisSessionRefresher(syncAccountManager, syncServiceManager)
+        val syncManager = SyncManagerImpl(
+            eventHorizon = EventHorizon(TestEventSink()),
+            context = context,
+            settings = mock(),
+            syncAccountManager = syncAccountManager,
+            syncServiceManager = syncServiceManager,
+            sessionRefresher = sessionRefresher,
+            moshi = NetworkModule().provideMoshi(),
+            notificationManager = mock(),
+        )
+        return PocketCastsAccountAuthenticator(context, syncManager, SignInActivity::class.java)
     }
 
     /**

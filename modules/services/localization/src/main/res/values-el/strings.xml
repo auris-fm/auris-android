@@ -2664,6 +2664,7 @@ Language: el_GR
     <string name="onboarding_setup_microphone_router">Ένας τοπικός router στο τηλέφωνο ελέγχει αν μπορεί να την ικανοποιήσει. Αν χρειαστεί το cloud, το Auris στέλνει το κείμενο και τι παίζει.</string>
     <string name="onboarding_setup_allow_microphone">Να επιτραπεί η πρόσβαση στο μικρόφωνο</string>
     <string name="onboarding_setup_wake_title">Πείτε «Auris»</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
     <string name="onboarding_setup_wake_body">Μόνο το όνομα. Προσέξτε το κύμα όταν το Auris σας ακούσει.</string>
     <string name="onboarding_setup_wake_word_detected">Εντοπίστηκε λέξη ενεργοποίησης</string>
     <string name="onboarding_setup_listening">Ακούει…</string>

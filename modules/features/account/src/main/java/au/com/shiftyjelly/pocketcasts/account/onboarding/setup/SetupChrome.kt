@@ -83,17 +83,35 @@ internal object SetupDesign {
     val panelTextWeight = FontWeight.SemiBold
     val panelTextLineHeight = 32.sp
 
-    /** The download progress inside the panel: pale fill, translucent track. */
+    /** The download progress inside the panel: pale fill on the screen's pale track. */
     val progressFill = Color(0xFFC4D6E4)
-    val progressTrack = Color(0x33FAF5EC)
-    val progressHeight = 6.dp
+    val progressTrack = Color(0xFFFAF5EC)
+    val progressHeight = 8.dp
 
     /** The numbered points of the microphone step. */
     val numCircle = Color(0xFFE3ECF3)
     val rowTitle = Color(0xFF22385C)
 
-    /** The design sets no tracking anywhere but h1, the brand and the aside. */
-    val noTracking = 0.sp
+    /** The panel's inner spacing: label gap, bar gap and wave gap, per the design's margins. */
+    val panelPadding = 16.dp
+    val panelLabelGap = 36.dp
+    val panelBarGap = 14.dp
+    val panelWaveGap = 24.dp
+
+    /** Lines outside the panel: the connected-mic line, the retry hint, the language offer. */
+    val connectedLineSize = 17.sp
+    val connectedLineWeight = FontWeight.SemiBold
+    val retryHintSize = 15.sp
+    val offerLineSize = 14.sp
+
+    /** The numbered rows: bold 16 on both sides, 14 to the text, 18 between rows. */
+    val rowSize = 16.sp
+    val rowTextGap = 14.dp
+    val rowGap = 18.dp
+
+    /** The opening's still lockup. */
+    val openingNameSize = 34.sp
+    val openingSloganSize = 17.sp
 
     /** The primary button: a rounded rectangle, not a pill, with a bold label. */
     val ctaRadius = 16.dp
@@ -196,7 +214,6 @@ private fun SetupProgressBar(
         Text(
             text = stringResource(L10nR.string.onboarding_setup_step_of, stepNumber, stepCount),
             fontSize = SetupDesign.barLabelSize,
-            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.bodyColor,
             textAlign = TextAlign.Right,
         )
@@ -207,5 +224,4 @@ private fun SetupProgressBar(
  * The fraction of the bar a step fills: the step over the step count (step 1 of 4 fills a
  * quarter).
  */
-internal fun setupFillFraction(stepNumber: Int, stepCount: Int): Double =
-    (stepNumber.toDouble() / stepCount).coerceIn(0.0, 1.0)
+internal fun setupFillFraction(stepNumber: Int, stepCount: Int): Double = (stepNumber.toDouble() / stepCount).coerceIn(0.0, 1.0)

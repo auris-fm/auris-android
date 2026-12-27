@@ -57,9 +57,8 @@ fun SetupHeadsetStep(
 
             Text(
                 text = stringResource(L10nR.string.onboarding_language_offer_line),
-                fontSize = 14.sp,
+                fontSize = SetupDesign.offerLineSize,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = SetupDesign.noTracking,
                 color = SetupDesign.bodyColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -122,9 +121,8 @@ fun SetupHeadsetStep(
                 } else {
                     stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
                 },
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = SetupDesign.noTracking,
+                fontSize = SetupDesign.connectedLineSize,
+                fontWeight = SetupDesign.connectedLineWeight,
                 color = SetupDesign.headlineColor,
                 modifier = Modifier.padding(bottom = 24.dp),
             )
@@ -189,7 +187,7 @@ fun SetupMicrophoneStep(
             body = stringResource(L10nR.string.onboarding_setup_microphone_external),
         )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(SetupDesign.rowGap))
 
         SetupNumberedPoint(
             number = 2,
@@ -197,7 +195,7 @@ fun SetupMicrophoneStep(
             body = stringResource(L10nR.string.onboarding_setup_microphone_on_device),
         )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(SetupDesign.rowGap))
 
         SetupNumberedPoint(
             number = 3,
@@ -263,8 +261,10 @@ fun SetupWakeWordStep(
         SetupPanel(
             label = when {
                 didHearYou -> "✓ " + stringResource(L10nR.string.onboarding_setup_wake_word_detected)
+
                 externalMicrophoneName != null ->
                     stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
+
                 else -> stringResource(L10nR.string.onboarding_setup_headset_waiting)
             },
         ) {
@@ -272,15 +272,15 @@ fun SetupWakeWordStep(
                 if (!downloadReady) {
                     SetupPanelText(text = stringResource(L10nR.string.onboarding_voice_getting_ready_progress, downloadPercent ?: 0))
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(SetupDesign.panelBarGap))
 
                     SetupDownloadProgress(fraction = (downloadPercent ?: 0) / 100f)
                 }
             } else {
-                SetupPanelText(text = "\u201CAuris\u201D")
+                SetupPanelText(text = stringResource(L10nR.string.onboarding_setup_wake_prompt))
 
                 if (showsListeningWave) {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(SetupDesign.panelWaveGap))
 
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
                         SetupListeningWave(reduceMotion = reduceMotion, color = SetupDesign.panelText)
@@ -300,7 +300,7 @@ fun SetupWakeWordStep(
             SetupBodyText(
                 text = stringResource(L10nR.string.onboarding_setup_wake_hint),
                 modifier = Modifier.padding(top = 16.dp),
-                fontSize = 15.sp,
+                fontSize = SetupDesign.retryHintSize,
             )
         }
 
@@ -319,7 +319,8 @@ fun SetupWakeWordStep(
 
 /** The design's headline style: large, regular weight, navy. */
 @Composable
-private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {    TextP40(
+private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
+    TextP40(
         text = text,
         color = SetupDesign.headlineColor,
         fontSize = SetupDesign.headlineSize,
@@ -340,7 +341,6 @@ private fun SetupBodyText(
         text = text,
         fontSize = fontSize,
         lineHeight = SetupDesign.bodyLineHeight,
-        letterSpacing = SetupDesign.noTracking,
         color = SetupDesign.bodyColor,
         modifier = modifier,
     )
@@ -354,7 +354,6 @@ private fun SetupPanelText(text: String, modifier: Modifier = Modifier) {
         fontSize = SetupDesign.panelTextSize,
         fontWeight = SetupDesign.panelTextWeight,
         lineHeight = SetupDesign.panelTextLineHeight,
-        letterSpacing = SetupDesign.noTracking,
         color = SetupDesign.panelText,
         modifier = modifier,
     )
@@ -395,21 +394,20 @@ private fun SetupPanel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(SetupDesign.panelRadius))
             .background(SetupDesign.panel)
-            .padding(16.dp),
+            .padding(SetupDesign.panelPadding),
     ) {
         Text(
             text = label,
             fontSize = SetupDesign.panelLabelSize,
             fontWeight = FontWeight.Bold,
-            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.panelLabel,
         )
 
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(SetupDesign.panelLabelGap))
 
         content()
 
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(SetupDesign.panelLabelGap))
     }
 }
 
@@ -433,7 +431,6 @@ private fun SetupCta(
             text = text,
             fontSize = SetupDesign.ctaSize,
             fontWeight = SetupDesign.ctaWeight,
-            letterSpacing = SetupDesign.noTracking,
             color = Color.White,
         )
     }
@@ -457,7 +454,6 @@ private fun SetupAlt(
             text = text,
             fontSize = SetupDesign.altSize,
             fontWeight = SetupDesign.altWeight,
-            letterSpacing = SetupDesign.noTracking,
             color = SetupDesign.altColor,
         )
     }
@@ -481,28 +477,25 @@ private fun SetupNumberedPoint(
         ) {
             Text(
                 text = number.toString(),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = SetupDesign.noTracking,
+                fontSize = SetupDesign.rowSize,
+                fontWeight = FontWeight.Bold,
                 color = SetupDesign.rowTitle,
             )
         }
 
-        Spacer(Modifier.size(16.dp))
+        Spacer(Modifier.size(SetupDesign.rowTextGap))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 17.sp,
+                fontSize = SetupDesign.rowSize,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = SetupDesign.noTracking,
                 color = SetupDesign.rowTitle,
             )
 
             SetupBodyText(
                 text = body,
                 modifier = Modifier.padding(top = 4.dp),
-                fontSize = 15.sp,
             )
         }
     }

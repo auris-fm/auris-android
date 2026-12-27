@@ -132,13 +132,13 @@ private fun SetupOpeningStillLockup(modifier: Modifier = Modifier) {
         )
         Text(
             text = "Auris",
-            fontSize = 34.sp,
+            fontSize = SetupDesign.openingNameSize,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.theme.colors.primaryText01,
         )
         Text(
             text = stringResource(L10nR.string.onboarding_setup_slogan),
-            fontSize = 17.sp,
+            fontSize = SetupDesign.openingSloganSize,
             color = MaterialTheme.theme.colors.primaryText02,
         )
     }

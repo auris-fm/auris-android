@@ -48,6 +48,7 @@ class OnboardingStringsCoverageTest {
         "onboarding_setup_wake_title",
         "onboarding_setup_wake_body",
         "onboarding_setup_wake_word_detected",
+        "onboarding_setup_wake_prompt",
         "onboarding_setup_listening",
         "onboarding_setup_heard_you",
         "onboarding_setup_heard_confirmation",

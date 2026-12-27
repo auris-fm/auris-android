@@ -4,12 +4,17 @@ import android.Manifest
 import android.animation.ValueAnimator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.LocalTextStyle
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
@@ -27,67 +32,71 @@ fun SetupRoot(
     val currentOnTail by rememberUpdatedState(onTail)
     val reduceMotion = !ValueAnimator.areAnimatorsEnabled()
 
-    if (viewModel.showingOpening) {
-        SetupOpening(
-            shouldPlayVideo = !reduceMotion,
-            onEnd = viewModel::openingEnded,
-            modifier = modifier,
-        )
-        return
-    }
+    // The design sets tracking only on h1, the brand and the aside; everything else is plain.
+    val trackingFree = LocalTextStyle.current.copy(letterSpacing = 0.sp)
 
-    when (val step = viewModel.step) {
-        SetupStep.Headset -> {
-            val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
-                SetupHeadsetStep(
-                    externalMicrophoneName = externalMicrophoneName,
-                    offerShows = viewModel.offerShows,
-                    offerLanguages = viewModel.offerLanguages,
-                    onChooseLanguage = viewModel::chooseLanguage,
-                    onContinue = viewModel::continueFromHeadset,
-                    onListenWithoutVoice = viewModel::listenWithoutVoice,
-                )
-            }
-        }
+    CompositionLocalProvider(LocalTextStyle provides trackingFree) {
+        if (viewModel.showingOpening) {
+            SetupOpening(
+                shouldPlayVideo = !reduceMotion,
+                onEnd = viewModel::openingEnded,
+                modifier = modifier,
+            )
+        } else {
+            when (val step = viewModel.step) {
+                SetupStep.Headset -> {
+                    val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
+                    SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
+                        SetupHeadsetStep(
+                            externalMicrophoneName = externalMicrophoneName,
+                            offerShows = viewModel.offerShows,
+                            offerLanguages = viewModel.offerLanguages,
+                            onChooseLanguage = viewModel::chooseLanguage,
+                            onContinue = viewModel::continueFromHeadset,
+                            onListenWithoutVoice = viewModel::listenWithoutVoice,
+                        )
+                    }
+                }
 
-        SetupStep.Microphone -> {
-            val permissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission(),
-            ) { granted ->
-                viewModel.microphoneResolved(granted)
-            }
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
-                SetupMicrophoneStep(
-                    onAllowTap = {
-                        if (viewModel.microphoneAllowTapped()) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                )
-            }
-        }
+                SetupStep.Microphone -> {
+                    val permissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { granted ->
+                        viewModel.microphoneResolved(granted)
+                    }
+                    SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
+                        SetupMicrophoneStep(
+                            onAllowTap = {
+                                if (viewModel.microphoneAllowTapped()) {
+                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        )
+                    }
+                }
 
-        SetupStep.WakeWord -> {
-            val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
-                SetupWakeWordStep(
-                    externalMicrophoneName = externalMicrophoneName,
-                    didHearYou = viewModel.didHearYou,
-                    retryHintShown = viewModel.retryHintShown,
-                    showsListeningWave = viewModel.showsListeningWave,
-                    downloadReady = viewModel.wakeWordDownloadReady,
-                    downloadPercent = viewModel.wakeWordDownloadPercent,
-                    onContinue = viewModel::continueFromWakeWord,
-                    reduceMotion = reduceMotion,
-                )
-            }
-        }
+                SetupStep.WakeWord -> {
+                    val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
+                    SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
+                        SetupWakeWordStep(
+                            externalMicrophoneName = externalMicrophoneName,
+                            didHearYou = viewModel.didHearYou,
+                            retryHintShown = viewModel.retryHintShown,
+                            showsListeningWave = viewModel.showsListeningWave,
+                            downloadReady = viewModel.wakeWordDownloadReady,
+                            downloadPercent = viewModel.wakeWordDownloadPercent,
+                            onContinue = viewModel::continueFromWakeWord,
+                            reduceMotion = reduceMotion,
+                        )
+                    }
+                }
 
-        // Setup ends at the account step for now: reaching it hands off to
-        // the player (the account screen itself lands with the sign-in work).
-        SetupStep.Account -> {
-            LaunchedEffect(step) { currentOnTail() }
+                // Setup ends at the account step for now: reaching it hands off to
+                // the player (the account screen itself lands with the sign-in work).
+                SetupStep.Account -> {
+                    LaunchedEffect(step) { currentOnTail() }
+                }
+            }
         }
     }
 }

@@ -2693,7 +2693,8 @@ Language: sv_SE
     <string name="onboarding_setup_allow_microphone">Tillåt mikrofonåtkomst</string>
     <string name="onboarding_setup_wake_title">Säg ”Auris”</string>
     <string name="onboarding_setup_wake_body">Bara namnet. Håll utkik efter vågen när Auris hör dig.</string>
-    <string name="onboarding_setup_wake_word_detected">Aktiveringsord identifierat</string>
+        <string name="onboarding_setup_wake_prompt">”Auris”</string>
+<string name="onboarding_setup_wake_word_detected">Aktiveringsord identifierat</string>
     <string name="onboarding_setup_listening">Lyssnar…</string>
     <string name="onboarding_setup_heard_you">Jag hörde dig.</string>
     <string name="onboarding_setup_heard_confirmation">Mikrofonen och aktiveringsordet fungerar.</string>

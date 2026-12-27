@@ -2692,6 +2692,7 @@ Language: de
     <string name="onboarding_setup_microphone_router">Ein lokaler Router auf deinem Telefon prüft, ob er deine Anfrage beantworten kann. Braucht er dafür die Cloud, sendet Auris den Text und was gerade läuft.</string>
     <string name="onboarding_setup_allow_microphone">Mikrofonzugriff erlauben</string>
     <string name="onboarding_setup_wake_title">Sag „Auris“</string>
+    <string name="onboarding_setup_wake_prompt">„Auris“</string>
     <string name="onboarding_setup_wake_body">Nur der Name. Achte auf die Welle, wenn Auris dich hört.</string>
     <string name="onboarding_setup_wake_word_detected">Aktivierungswort erkannt</string>
     <string name="onboarding_setup_listening">Hört zu…</string>

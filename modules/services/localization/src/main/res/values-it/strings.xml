@@ -2692,7 +2692,8 @@ Language: it
     <string name="onboarding_setup_allow_microphone">Consenti accesso al microfono</string>
     <string name="onboarding_setup_wake_title">Dì «Auris»</string>
     <string name="onboarding_setup_wake_body">Solo il nome. Guarda l\'onda quando Auris ti sente.</string>
-    <string name="onboarding_setup_wake_word_detected">Parola di attivazione rilevata</string>
+        <string name="onboarding_setup_wake_prompt">«Auris»</string>
+<string name="onboarding_setup_wake_word_detected">Parola di attivazione rilevata</string>
     <string name="onboarding_setup_listening">In ascolto…</string>
     <string name="onboarding_setup_heard_you">Ti ho sentito.</string>
     <string name="onboarding_setup_heard_confirmation">Microfono e parola di attivazione funzionano.</string>

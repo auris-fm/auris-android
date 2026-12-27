@@ -1402,7 +1402,8 @@ Language: nb_NO
     <string name="onboarding_setup_allow_microphone">Tillat mikrofontilgang</string>
     <string name="onboarding_setup_wake_title">Si «Auris»</string>
     <string name="onboarding_setup_wake_body">Bare navnet. Se etter bølgen når Auris hører deg.</string>
-    <string name="onboarding_setup_wake_word_detected">Vekkeord oppdaget</string>
+        <string name="onboarding_setup_wake_prompt">“Auris”</string>
+<string name="onboarding_setup_wake_word_detected">Vekkeord oppdaget</string>
     <string name="onboarding_setup_listening">Lytter…</string>
     <string name="onboarding_setup_heard_you">Jeg hørte deg.</string>
     <string name="onboarding_setup_heard_confirmation">Mikrofonen og vekkeordet fungerer.</string>

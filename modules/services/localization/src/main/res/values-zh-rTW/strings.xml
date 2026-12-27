@@ -2649,7 +2649,8 @@ Language: zh_TW
     <string name="onboarding_setup_allow_microphone">允許存取麥克風</string>
     <string name="onboarding_setup_wake_title">說「Auris」</string>
     <string name="onboarding_setup_wake_body">只要說名字就好。Auris 聽到時會顯示聲波。</string>
-    <string name="onboarding_setup_wake_word_detected">已偵測到喚醒詞</string>
+        <string name="onboarding_setup_wake_prompt">「Auris」</string>
+<string name="onboarding_setup_wake_word_detected">已偵測到喚醒詞</string>
     <string name="onboarding_setup_listening">正在聆聽…</string>
     <string name="onboarding_setup_heard_you">我聽到了。</string>
     <string name="onboarding_setup_heard_confirmation">麥克風和喚醒詞都能用了。</string>

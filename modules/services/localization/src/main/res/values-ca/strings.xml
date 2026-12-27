@@ -2692,6 +2692,7 @@ Language: ca
     <string name="onboarding_setup_microphone_router">Un router local del telèfon comprova si pot gestionar la petició. Si necessita el núvol, l\'Auris envia el text i el que s\'està reproduint.</string>
     <string name="onboarding_setup_allow_microphone">Permet l\'accés al micròfon</string>
     <string name="onboarding_setup_wake_title">Digues «Auris»</string>
+    <string name="onboarding_setup_wake_prompt">«Auris»</string>
     <string name="onboarding_setup_wake_body">Només el nom. Fixa\'t en l\'ona quan l\'Auris et senti.</string>
     <string name="onboarding_setup_wake_word_detected">Paraula d\'activació detectada</string>
     <string name="onboarding_setup_listening">Escoltant…</string>

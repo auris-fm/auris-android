@@ -2651,7 +2651,8 @@ Language: ko_KR
     <string name="onboarding_setup_allow_microphone">마이크 접근 허용</string>
     <string name="onboarding_setup_wake_title">“Auris”라고 말하세요</string>
     <string name="onboarding_setup_wake_body">이름만 말하면 됩니다. Auris가 듣고 있으면 파동이 나타납니다.</string>
-    <string name="onboarding_setup_wake_word_detected">웨이크 워드 인식됨</string>
+        <string name="onboarding_setup_wake_prompt">“Auris”</string>
+<string name="onboarding_setup_wake_word_detected">웨이크 워드 인식됨</string>
     <string name="onboarding_setup_listening">듣는 중…</string>
     <string name="onboarding_setup_heard_you">당신의 말을 들었습니다.</string>
     <string name="onboarding_setup_heard_confirmation">마이크와 호출어가 작동합니다.</string>

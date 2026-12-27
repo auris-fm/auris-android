@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

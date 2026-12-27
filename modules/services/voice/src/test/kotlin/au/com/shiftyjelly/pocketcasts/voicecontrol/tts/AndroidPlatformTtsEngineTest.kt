@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

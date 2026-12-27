@@ -26,7 +26,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.withLogicalRequest
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy

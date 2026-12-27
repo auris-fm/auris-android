@@ -15,18 +15,22 @@ internal const val WEDGE_GUARD_MS: Long = 600_000L
  * wedge and a real regression read differently.
  *
  * [pump] runs once per pass, before the poll sleep, for waiters whose condition needs a looper,
- * a virtual scheduler or a capture read to make progress.
+ * a virtual scheduler or a capture read to make progress. [detail] is evaluated only on expiry
+ * and appended to the failure, for a diagnostic state the waiter can report. Inline so a suspend
+ * caller's lambdas may suspend (a `yield()` pump) in the caller's own coroutine context.
  */
-internal fun awaitWedgeGuarded(
+internal inline fun awaitWedgeGuarded(
     what: String,
     pollMs: Long = 20,
+    detail: () -> String = { "" },
     pump: () -> Unit = {},
     condition: () -> Boolean,
 ) {
     val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
     while (!condition()) {
         if (System.currentTimeMillis() > deadline) {
-            throw AssertionError("stalled waiting for $what after ${WEDGE_GUARD_MS}ms of real time")
+            val extra = detail().let { if (it.isEmpty()) "" else "; $it" }
+            throw AssertionError("stalled waiting for $what after ${WEDGE_GUARD_MS}ms of real time$extra")
         }
         pump()
         Thread.sleep(pollMs)

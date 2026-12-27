@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.audio
 
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import kotlinx.coroutines.launch
 import org.junit.After

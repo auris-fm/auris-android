@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import java.util.UUID
 import java.util.concurrent.TimeUnit

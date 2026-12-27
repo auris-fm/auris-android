@@ -514,16 +514,16 @@ class VoiceControlModeObserverAvailabilityTest {
             // Real time bounds ONLY this outer pump, and generously: its job is to keep the host
             // moving, so a slow machine needs more of it, not less. Expiry here means the harness
             // itself stopped making progress, which is a different failure from the subject's.
-            val pumpDeadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (!outcome.isCompleted) {
-                if (System.currentTimeMillis() > pumpDeadline) {
-                    error("harness pump stalled waiting for $what after ${WEDGE_GUARD_MS}ms of real time")
-                }
-                testScheduler.runCurrent()
-                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                Thread.sleep(10)
-                kotlinx.coroutines.yield()
-            }
+            awaitWedgeGuarded(
+                what = "the harness pump: $what",
+                pollMs = 10,
+                pump = {
+                    testScheduler.runCurrent()
+                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+                    kotlinx.coroutines.yield()
+                },
+                condition = { outcome.isCompleted },
+            )
             outcome.await().getOrThrow()
         } finally {
             job.cancel()
@@ -1465,15 +1465,18 @@ class VoiceControlModeObserverAvailabilityTest {
         // (the route monitor's debounce, the Main dispatcher's delays) is advanced by the pump
         // below, so the only thing this bound catches is a genuinely wedged subject. Its own
         // steps complete in milliseconds when the host runs them.
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (!predicate()) {
-            if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
-            testScheduler.runCurrent()
-            monitorScheduler.runCurrent()
-            monitorScheduler.advanceTimeBy(50.milliseconds)
-            runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(5)
-        }
+        awaitWedgeGuarded(
+            what = "settleUntil: $what",
+            pollMs = 5,
+            detail = probe,
+            pump = {
+                testScheduler.runCurrent()
+                monitorScheduler.runCurrent()
+                monitorScheduler.advanceTimeBy(50.milliseconds)
+                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+            },
+            condition = predicate,
+        )
     }
 
     /**
@@ -1720,16 +1723,16 @@ class VoiceControlModeObserverAvailabilityTest {
             testScheduler.advanceTimeBy(2_000.milliseconds)
             // WEDGE GUARD: the loop waits FOR the report, and expiry means the failed fallback
             // start was never logged -- a failure, and on a loaded host it can only be a stall.
-            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (withheldLogs[0] < 1 && System.currentTimeMillis() < deadline) {
-                testScheduler.runCurrent()
-                testScheduler.advanceTimeBy(100.milliseconds)
-                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                Thread.sleep(10)
-            }
-            assertTrue(
-                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} " + harness.wedgeState() + ")",
-                withheldLogs[0] >= 1,
+            awaitWedgeGuarded(
+                what = "the failed fallback start to be reported",
+                pollMs = 10,
+                detail = { "logs=${withheldLogs[0]} " + harness.wedgeState() },
+                pump = {
+                    testScheduler.runCurrent()
+                    testScheduler.advanceTimeBy(100.milliseconds)
+                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+                },
+                condition = { withheldLogs[0] >= 1 },
             )
             assertEquals("the fallback must not open a stream on a mic-less surface", opensBefore, harness.hardware.openCount)
             assertEquals("no attach without a stream", attachBefore, harness.hardware.attachCount)

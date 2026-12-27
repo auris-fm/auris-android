@@ -8,7 +8,6 @@ import android.media.AudioManager
 import android.os.Looper
 import android.provider.Settings
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication

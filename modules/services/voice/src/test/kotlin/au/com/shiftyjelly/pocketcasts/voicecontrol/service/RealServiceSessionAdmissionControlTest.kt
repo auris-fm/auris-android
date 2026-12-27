@@ -133,9 +133,8 @@ class RealServiceSessionAdmissionControlTest {
     /** Await the current teardown, pumping the Main looper the releases run on. */
     private suspend fun awaitTeardown(service: VoiceControlService): TeardownResult {
         val teardown = service.currentTeardown ?: error("a platform stop must start a teardown")
-        // The guard is on the pump; the bound is on the COROUTINE, and only after the pump has
-        // actually seen completion: a fixed five seconds there would expire while the engine's own
-        // join rounds were still running and report a timeout instead of the verdict under test.
+        // No fixed bound on the await: the engine's join retries eight rounds of five seconds, so
+        // only the shared ceiling is above it.
         awaitWedgeGuarded(
             what = "the teardown to finish",
             pump = { shadowOf(Looper.getMainLooper()).idle() },

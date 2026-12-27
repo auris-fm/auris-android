@@ -26,15 +26,6 @@ open class TokenErrorNotification @Inject constructor(
 
     private var lastSignInErrorNotification: Long? = null
 
-    /**
-     * Asks the user to sign in again when there is no intent to relay (the stored credential can
-     * no longer be read): opens the sign-in entry point through [NotificationOpenReceiverActivity].
-     */
-    fun showSignInError() {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-        show(launch)
-    }
-
     fun show(intent: Intent) {
         if (Util.isTv(context)) {
             return

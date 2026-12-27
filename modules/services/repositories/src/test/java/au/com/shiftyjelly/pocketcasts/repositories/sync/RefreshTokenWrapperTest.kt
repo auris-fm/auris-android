@@ -3,10 +3,14 @@ package au.com.shiftyjelly.pocketcasts.repositories.sync
 import android.accounts.Account
 import android.accounts.AccountManager
 import android.content.Context
+import android.os.Bundle
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
@@ -23,15 +27,18 @@ import org.robolectric.annotation.Config
 
 /**
  * The refresh token is wrapped with an AES-GCM key before it reaches AccountManager and unwrapped
- * on read. These tests pin the three promises: a wrapped round-trip, a legacy plaintext token
- * migrated on first read, and an unwrap failure signing the user out instead of crashing or
- * serving the stored bytes.
+ * on read. These tests pin the promises: a wrapped round-trip, a legacy plaintext token migrated
+ * on first read, a permanent unwrap failure returning null (the existing expired-token path
+ * signs the user out), a transient failure leaving the stored value alone, the key created once,
+ * and a failed write never falling back to plaintext.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class RefreshTokenWrapperTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
+
+    private val callsForBlock = AtomicInteger()
 
     private fun fakeKey(): SecretKey {
         val generator = KeyGenerator.getInstance("AES")
@@ -53,12 +60,16 @@ class RefreshTokenWrapperTest {
         refreshTokenWrapper = RefreshTokenWrapper(key),
     )
 
+    private fun signIn(auth: SyncAccountManagerImpl, token: String = "refresh-secret") {
+        auth.addAccount("test@example.com", "uuid-1", RefreshToken(token), AccessToken("access"), LoginIdentity.PocketCasts)
+    }
+
     @Test
     fun `a wrapped token round-trips and is not stored plaintext`() {
         val accountManager = newAccountManager()
         val key = fakeKey()
         val auth = realAuth(accountManager) { key }
-        auth.addAccount("test@example.com", "uuid-1", RefreshToken("refresh-secret"), AccessToken("access"), LoginIdentity.PocketCasts)
+        signIn(auth)
 
         val stored = accountManager.getPassword(account())
         assertNotNull(stored)
@@ -73,7 +84,7 @@ class RefreshTokenWrapperTest {
         val key = fakeKey()
         val auth = realAuth(accountManager) { key }
         // The shape a build from before wrapping left behind: plaintext in the password field.
-        accountManager.addAccountExplicitly(account(), "legacy-plain-token", android.os.Bundle.EMPTY)
+        accountManager.addAccountExplicitly(account(), "legacy-plain-token", Bundle.EMPTY)
 
         assertEquals("legacy-plain-token", auth.getRefreshToken()?.value)
         val stored = accountManager.getPassword(account())
@@ -84,27 +95,124 @@ class RefreshTokenWrapperTest {
     }
 
     @Test
-    fun `an unwrap failure clears the account and returns null instead of crashing`() {
+    fun `a permanent unwrap failure returns null without clearing or notifying`() {
         val accountManager = newAccountManager()
         val stored = RefreshTokenWrapper { fakeKey() }.wrap("refresh-secret")
-        accountManager.addAccountExplicitly(account(), stored, android.os.Bundle.EMPTY)
-        // A different key: what a restore to a new device or an invalidated key looks like.
+        accountManager.addAccountExplicitly(account(), stored, Bundle.EMPTY)
+        // A different key: a bad tag, the permanent case.
         val auth = realAuth(accountManager) { fakeKey() }
 
         assertNull(auth.getRefreshToken())
-        assertNull("the account is cleared so the user signs in again", accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
+        assertNotNull(
+            "a permanent failure leaves the sign-out to the expired-token path",
+            accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull(),
+        )
+        assertEquals("the stored value is left as it was", stored, accountManager.getPassword(account()))
     }
 
     @Test
-    fun `a missing key refuses to write the token plaintext and clears the account`() {
+    fun `a transient unwrap failure returns null and leaves the stored value alone`() {
         val accountManager = newAccountManager()
-        val auth = realAuth(accountManager) { throw IllegalStateException("no keystore key") }
+        val key = fakeKey()
+        val auth = realAuth(accountManager) { key }
+        signIn(auth)
+        val stored = accountManager.getPassword(account())
 
-        val error = runCatching {
-            auth.addAccount("test@example.com", "uuid-1", RefreshToken("refresh-secret"), AccessToken("access"), LoginIdentity.PocketCasts)
-        }.exceptionOrNull()
+        val busy = SyncAccountManagerImpl(
+            tokenErrorNotification = TokenErrorNotification(mock(), context),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper { throw IllegalStateException("Keystore busy") },
+        )
 
-        assertTrue(error is au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException)
-        assertNull(accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
+        assertNull(busy.getRefreshToken())
+        assertEquals("a transient failure does not touch the stored value", stored, accountManager.getPassword(account()))
+        assertNotNull(accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
+        // The next read with a working Keystore succeeds.
+        assertEquals("refresh-secret", auth.getRefreshToken()?.value)
+    }
+
+    @Test
+    fun `the key is created once however many threads read`() {
+        val calls = AtomicInteger()
+        val key = fakeKey()
+        val holder = RefreshTokenWrapper.KeystoreKey {
+            calls.incrementAndGet()
+            key
+        }
+        val wrapper = RefreshTokenWrapper { holder() }
+        val stored = wrapper.wrap("refresh-secret")
+        val threads = (1..8).map {
+            Thread { repeat(50) { assertEquals("refresh-secret", wrapper.unwrap(stored)) } }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals("the key is created exactly once across all threads", 1, calls.get())
+    }
+
+    @Test
+    fun `a refresh landing during the migration is not overwritten by the old token`() {
+        val accountManager = newAccountManager()
+        val key = fakeKey()
+        // The migration's wrap blocks until the concurrent writer is BLOCKED on the same lock:
+        // that is the proof the two share one monitor, and the newer token then wins.
+        val writerBlocked = CountDownLatch(1)
+        val authRef = java.util.concurrent.atomic.AtomicReference<SyncAccountManagerImpl>()
+        val writer = Thread { authRef.get().setRefreshToken(RefreshToken("newer-token")) }
+        val blockingKeyProvider = {
+            val first = callsForBlock.compareAndSet(0, 1)
+            if (first) {
+                writer.start()
+                var waited = 0L
+                while (writer.state != Thread.State.BLOCKED && waited < 5_000) {
+                    Thread.sleep(10)
+                    waited += 10
+                }
+                if (writer.state == Thread.State.BLOCKED) writerBlocked.countDown()
+            }
+            key
+        }
+        val authLike = SyncAccountManagerImpl(
+            tokenErrorNotification = TokenErrorNotification(mock(), context),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper(blockingKeyProvider),
+        )
+        authRef.set(authLike)
+        accountManager.addAccountExplicitly(account(), "legacy-plain-token", Bundle.EMPTY)
+
+        assertEquals("legacy-plain-token", authLike.getRefreshToken()?.value)
+        assertTrue("the writer was blocked on the same lock during the migration", writerBlocked.await(5, TimeUnit.SECONDS))
+        writer.join()
+        assertEquals("newer-token", authLike.getRefreshToken()?.value)
+    }
+
+    @Test
+    fun `a failed wrap refuses to write plaintext and leaves an existing account alone`() {
+        val accountManager = newAccountManager()
+        val key = fakeKey()
+        val auth = realAuth(accountManager) { key }
+        signIn(auth, "old-token")
+        val storedBefore = accountManager.getPassword(account())
+
+        val broken = SyncAccountManagerImpl(
+            tokenErrorNotification = TokenErrorNotification(mock(), context),
+            accountManager = accountManager,
+            refreshTokenWrapper = RefreshTokenWrapper { throw IllegalStateException("no keystore key") },
+        )
+        val error = runCatching { broken.setRefreshToken(RefreshToken("new-token")) }.exceptionOrNull()
+
+        assertTrue("the write fails as an ordinary error, not a sign-out", error is IllegalStateException)
+        assertEquals("the old wrapped token is untouched", storedBefore, accountManager.getPassword(account()))
+        assertEquals("refresh-secret becomes old-token after the sign-in", "old-token", auth.getRefreshToken()?.value)
+    }
+
+    @Test
+    fun `a failed wrap on sign-in fails the sign-in without leaving an account`() {
+        val accountManager = newAccountManager()
+        val broken = realAuth(accountManager) { throw IllegalStateException("no keystore key") }
+
+        val error = runCatching { signIn(broken) }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertNull("no half-written account", accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull())
     }
 }

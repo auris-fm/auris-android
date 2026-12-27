@@ -4,6 +4,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -16,11 +19,15 @@ import javax.inject.Inject
  *
  * VERSIONED MARKERS:
  * - A wrapped value starts with [PREFIX] and carries `base64(iv):base64(ciphertext)`.
- * - A value without [PREFIX] is a token stored by a build from before this change: read as-is,
- *   and [RefreshTokenWrapper.wrap] re-writes it wrapped on first read (nobody is signed out).
+ * - A value without [PREFIX] is a token stored by a build from before this change: the caller
+ *   reads it as-is and rewrites it wrapped on first read (nobody is signed out).
  *
- * Failures never crash and never fall back to plaintext: a missing key or a value that cannot
- * be unwrapped raises [UnwrapFailure] so the caller can clear the account and ask to sign in.
+ * FAILURES are of two kinds, and the caller treats them differently:
+ * - [PermanentFailure] — the stored value cannot ever be unwrapped with this key: a bad GCM tag
+ *   ([AEADBadTagException]), a key permanently invalidated, or a malformed value. The caller
+ *   returns null and lets the existing expired-token path sign the user out.
+ * - anything else (a busy Keystore, a transient provider error) — [TransientFailure]. The
+ *   caller returns null for this read only and touches nothing, so the next read retries.
  */
 class RefreshTokenWrapper(
     /** Creates/loads the AES-GCM key on first use. */
@@ -29,7 +36,11 @@ class RefreshTokenWrapper(
     @Inject
     constructor() : this(KeystoreKey())
 
-    class UnwrapFailure(cause: Throwable? = null) : Exception("Refresh token could not be unwrapped", cause)
+    /** A failure that will not go away on retry: the stored token is lost for good. */
+    class PermanentFailure(cause: Throwable? = null) : Exception("Refresh token can no longer be unwrapped", cause)
+
+    /** A failure that may pass on the next attempt (Keystore busy, provider error). */
+    class TransientFailure(cause: Throwable? = null) : Exception("Refresh token could not be unwrapped now", cause)
 
     /** True when [stored] is a value written by [wrap] (as opposed to a pre-change plaintext token). */
     fun isWrapped(stored: String): Boolean = stored.startsWith(PREFIX)
@@ -47,31 +58,75 @@ class RefreshTokenWrapper(
 
     fun unwrap(stored: String): String {
         val parts = stored.removePrefix(PREFIX).split(":")
-        if (parts.size != 2) throw UnwrapFailure()
-        return try {
-            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-            val sealed = Base64.decode(parts[1], Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, keyProvider(), GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(sealed), Charsets.UTF_8)
+        if (parts.size != 2) throw PermanentFailure()
+        val iv: ByteArray
+        val sealed: ByteArray
+        try {
+            iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            sealed = Base64.decode(parts[1], Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            throw PermanentFailure(e)
+        }
+        val cipher = try {
+            Cipher.getInstance(TRANSFORMATION)
         } catch (e: Exception) {
-            throw UnwrapFailure(e)
+            throw TransientFailure(e)
+        }
+        val key = try {
+            keyProvider()
+        } catch (e: Exception) {
+            throw if (isPermanentKeyFailure(e)) PermanentFailure(e) else TransientFailure(e)
+        }
+        try {
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            return String(cipher.doFinal(sealed), Charsets.UTF_8)
+        } catch (e: AEADBadTagException) {
+            // The ciphertext was sealed with a different key, or it was tampered with: this can
+            // never succeed again.
+            throw PermanentFailure(e)
+        } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            throw PermanentFailure(e)
+        } catch (e: Exception) {
+            throw TransientFailure(e)
         }
     }
 
-    private class KeystoreKey : () -> SecretKey {
+    private fun isPermanentKeyFailure(e: Throwable): Boolean = e is UnrecoverableKeyException || e is KeyStoreException || e is android.security.keystore.KeyPermanentlyInvalidatedException
+
+    /**
+     * Gets the Keystore key once, under a lock, and keeps it in memory: two threads finding no key
+     * and each generating one would replace the alias, and the token wrapped with the first key
+     * would stop decrypting.
+     */
+    internal class KeystoreKey(
+        private val loadOrCreate: () -> SecretKey = ::loadOrCreateKeystoreKey,
+    ) : () -> SecretKey {
+        private var cached: SecretKey? = null
+
         override fun invoke(): SecretKey {
-            val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
-            generator.init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(KEY_BITS)
-                    .build(),
-            )
-            return generator.generateKey()
+            cached?.let { return it }
+            synchronized(this) {
+                cached?.let { return it }
+                val key = loadOrCreate()
+                cached = key
+                return key
+            }
+        }
+
+        companion object {
+            private fun loadOrCreateKeystoreKey(): SecretKey {
+                val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+                (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
+                generator.init(
+                    KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(KEY_BITS)
+                        .build(),
+                )
+                return generator.generateKey()
+            }
         }
     }
 

@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 @Singleton
 open class SyncAccountManagerImpl @Inject constructor(
@@ -30,6 +31,8 @@ open class SyncAccountManagerImpl @Inject constructor(
     private val refreshTokenWrapper: RefreshTokenWrapper,
 ) : TokenHandler,
     SyncAccountManager {
+    private val refreshTokenLock = Any()
+
     override fun getAccount(): Account? {
         return accountManager.getAccountsByType(AccountConstants.ACCOUNT_TYPE).firstOrNull()
     }
@@ -136,7 +139,7 @@ open class SyncAccountManagerImpl @Inject constructor(
             )
             putString(AccountConstants.LOGIN_IDENTITY, loginIdentity.key)
         }
-        val accountAdded = accountManager.addAccountExplicitly(account, wrapOrSignOut(refreshToken.value), userData)
+        val accountAdded = accountManager.addAccountExplicitly(account, wrapOnWrite(refreshToken.value), userData)
         accountManager.setAuthToken(account, AccountConstants.TOKEN_TYPE, accessToken.value)
 
         // When the account was already added, set the sign in type to Tokens because the account
@@ -155,7 +158,10 @@ open class SyncAccountManagerImpl @Inject constructor(
 
     override fun setRefreshToken(refreshToken: RefreshToken) {
         val account = getAccount() ?: return
-        accountManager.setPassword(account, wrapOrSignOut(refreshToken.value))
+        val wrapped = wrapOnWrite(refreshToken.value)
+        synchronized(refreshTokenLock) {
+            accountManager.setPassword(account, wrapped)
+        }
         accountManager.setUserData(account, AccountConstants.SIGN_IN_TYPE_KEY, AccountConstants.SignInType.Tokens.value)
     }
 
@@ -166,40 +172,48 @@ open class SyncAccountManagerImpl @Inject constructor(
 
     override fun getRefreshToken(account: Account?): RefreshToken? {
         val target = account ?: getAccount() ?: return null
-        val stored = accountManager.getPassword(target)
-        if (stored.isNullOrEmpty()) return null
-        val token = if (refreshTokenWrapper.isLegacyPlaintext(stored)) {
-            // Stored by a build from before wrapping: read it once and rewrite it wrapped so a
-            // further read cannot fall back to plaintext. A failed rewrite still returns the token
-            // (the account still works); it is retried on the next read.
-            runCatching { accountManager.setPassword(target, refreshTokenWrapper.wrap(stored)) }
-            stored
-        } else {
-            try {
-                refreshTokenWrapper.unwrap(stored)
-            } catch (e: RefreshTokenWrapper.UnwrapFailure) {
-                // The key is gone or the value is corrupt (restore to a new device, key invalidated):
-                // clear the account and make the caller sign in. Never crash, never fall back to the
-                // stored bytes.
-                tokenErrorNotification.showSignInError()
-                accountManager.removeAccountExplicitly(target)
-                return null
+        // The read-migrate-write runs under one lock, and setRefreshToken writes under the same
+        // one: a refresh landing between a legacy read and its rewrite must not be overwritten
+        // with the older token.
+        synchronized(refreshTokenLock) {
+            val stored = accountManager.getPassword(target)
+            if (stored.isNullOrEmpty()) return null
+            if (refreshTokenWrapper.isLegacyPlaintext(stored)) {
+                // Stored by a build from before wrapping: read it once and rewrite it wrapped so a
+                // further read cannot fall back to plaintext. A failed rewrite still returns the
+                // token (the account still works); it is retried on the next read.
+                runCatching { accountManager.setPassword(target, refreshTokenWrapper.wrap(stored)) }
+                return RefreshToken(stored)
+            }
+            return try {
+                RefreshToken(refreshTokenWrapper.unwrap(stored))
+            } catch (e: RefreshTokenWrapper.PermanentFailure) {
+                // The token can never be unwrapped again (a different key, a corrupt value). The
+                // existing expired-token path (fetchAccessToken's RefreshTokenExpiredException ->
+                // sign-in intent / notification / signOut) signs the user out; returning null is
+                // all this read does.
+                Timber.w(e, "[SyncAccountManager] refresh token can no longer be unwrapped; sign-in required")
+                null
+            } catch (e: RefreshTokenWrapper.TransientFailure) {
+                // A busy Keystore or a provider error: return nothing for this read and leave the
+                // stored value alone, so the next read retries.
+                Timber.w(e, "[SyncAccountManager] refresh token could not be unwrapped now; will retry")
+                null
             }
         }
-        return RefreshToken(token)
     }
 
     /**
-     * Wraps the token, or signs the account out when the Keystore key cannot be used: a token we
-     * cannot protect must not be written in plaintext, and the user is asked to sign in again.
+     * Wraps the token for a write. A Keystore failure means the token cannot be protected: it is
+     * NOT written in plaintext, and the failure surfaces as an ordinary error so a sign-in path
+     * ends as a failed sign-in (never a crash, never a spurious "sign in again" notification
+     * during the sign-in itself).
      */
-    private fun wrapOrSignOut(token: String): String = try {
+    private fun wrapOnWrite(token: String): String = try {
         refreshTokenWrapper.wrap(token)
     } catch (e: Exception) {
-        // No usable Keystore key: never write plaintext; clear the account and ask to sign in.
-        getAccount()?.let { accountManager.removeAccountExplicitly(it) }
-        tokenErrorNotification.showSignInError()
-        throw RefreshTokenExpiredException()
+        Timber.w(e, "[SyncAccountManager] refresh token could not be wrapped; refusing to write it plaintext")
+        throw IllegalStateException("Could not protect the refresh token", e)
     }
 
     override fun setEmail(email: String) {

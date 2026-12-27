@@ -1719,7 +1719,8 @@ class VoiceControlModeObserverAvailabilityTest {
             // stream and must SAY so.
             testScheduler.advanceTimeBy(2_000.milliseconds)
             // Twice the bound, real and virtual time: if the attempt is going to report, it
-            // reports within this window.
+            // reports within this window. NOT a hang guard: this wait's expiry is the EXPECTED
+            // pass path (observing that no log appears), so it always terminates on its own.
             val deadline = System.currentTimeMillis() + 10_000
             while (withheldLogs[0] < 1 && System.currentTimeMillis() < deadline) {
                 testScheduler.runCurrent()
@@ -2161,7 +2162,7 @@ class VoiceControlModeObserverAvailabilityTest {
         val barrierObj = getField(harness.service, "shutdownBarrier")!!
         val barrierClosed = barrierObj.javaClass.getDeclaredMethod("isClosed").apply { isAccessible = true }
         val lateDial = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            val shutdownStarted = withTimeoutOrNull(30_000) {
+            val shutdownStarted = withTimeoutOrNull(WEDGE_GUARD_MS) {
                 while (!(barrierClosed.invoke(barrierObj) as Boolean)) kotlinx.coroutines.yield()
                 true
             } == true
@@ -2179,7 +2180,7 @@ class VoiceControlModeObserverAvailabilityTest {
             // host artifact), but expiry is a FAILURE, not a pass -- the test must not pass
             // without ever exercising the teardown against a live connection.
             // The TEST tag specifically: a stray open from any other path must not satisfy this.
-            val firstOpened = withTimeoutOrNull(30_000) {
+            val firstOpened = withTimeoutOrNull(WEDGE_GUARD_MS) {
                 while (synchronized(opened) { opened.toList() }.none { it.ownerTag == "utt-stop-test" }) {
                     kotlinx.coroutines.yield()
                 }
@@ -2190,7 +2191,10 @@ class VoiceControlModeObserverAvailabilityTest {
             // PROVE the late request was submitted and joined, then DRAIN the opener's actual
             // queue: the probe task runs only after every opener job already queued on the single
             // executor thread has finished.
-            assertTrue("fixture: the late dial must have been submitted", lateSubmitted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(
+                "fixture: the late dial must have been submitted",
+                lateSubmitted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
+            )
             lateDial.join()
             runCatching {
                 openerExecutor.submit { }.get(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -2310,10 +2314,10 @@ class VoiceControlModeObserverAvailabilityTest {
             teardownVerdictError(joined, WEDGE_GUARD_MS)?.let { error(it) }
         }
         val gate = getField(service, "voiceSessionGate") as VoiceSessionGate
-        // The bound has to cover the teardown's OWN worst case, not a guess: it joins the engine's
-        // work in rounds of up to five seconds each, so on a loaded machine five seconds total can
-        // expire while the release is still legitimately in progress.
-        val budgetMs = 60_000L
+        // WEDGE GUARD, not a timing assertion: the bound has to cover the teardown's OWN worst
+        // case (it joins the engine's work in rounds of up to five seconds each), and on a loaded
+        // host the release is still legitimately in progress long after any fixed guess.
+        val budgetMs = WEDGE_GUARD_MS
         val deadline = System.currentTimeMillis() + budgetMs
         var settled = false
         var lastAdmission: VoiceSessionGate.Admission? = null

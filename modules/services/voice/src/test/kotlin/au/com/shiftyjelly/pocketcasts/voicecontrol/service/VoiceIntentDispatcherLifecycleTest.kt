@@ -315,7 +315,7 @@ class VoiceIntentDispatcherLifecycleTest {
                     // a bound-exceeded wait must surface on the TEST thread: it parks here until
                     // the test releases the body. A hung body (a dispatch regression to inline
                     // running) fails the test's release-side await with its own message instead.
-                    if (!probe.bodyRelease.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.SECONDS)) {
+                    if (!probe.bodyRelease.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                         // Worker errors are swallowed by the coroutine exception handler, so the
                         // flag -- not the timeout itself -- carries the fact to the test thread.
                         probe.bodyWaitTimedOut.set(true)
@@ -336,12 +336,12 @@ class VoiceIntentDispatcherLifecycleTest {
                 // into a false failure, and only a genuinely missing cleanup trips it.
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
             } else {
                 assertTrue(
                     "the body never started within the safety bound",
-                    probe.bodyStarted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.bodyStarted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 // Cancelling only MARKS the job cancelling; the parked body must unwind for the job
                 // to COMPLETE, so release it and then observe the handler on the completing thread.
@@ -352,7 +352,7 @@ class VoiceIntentDispatcherLifecycleTest {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.finishFor(id, cancelled = true, failed = false)
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 org.junit.Assert.assertNotEquals(
                     "a cancelled-mid-body dispatch settles on the completing worker thread, not the test's",

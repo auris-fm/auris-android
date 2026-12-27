@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -32,7 +33,7 @@ class AurisSessionCredentialProviderTest {
     fun `a transient unwrap failure presents no credential now`() = runBlocking {
         val accountManager = mock<SyncAccountManager>()
         whenever(accountManager.getRefreshToken())
-            .thenThrow(au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure())
+            .thenThrow(RefreshTokenWrapper.TransientFailure())
 
         assertNull(AurisSessionCredentialProvider(accountManager).credential())
     }

@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
+import android.accounts.Account
 import android.content.Context
 import android.content.res.Resources
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
@@ -202,16 +203,16 @@ class SyncManagerImplTest {
 
     @Test
     fun `a transient unwrap failure fails the fetch as an ordinary error, not an expired refresh token`() = runTest {
-        val account = android.accounts.Account("test@example.com", "au.com.shiftyjelly.pocketcasts.accounts")
+        val account = Account("test@example.com", "au.com.shiftyjelly.pocketcasts.accounts")
         whenever(syncAccountManager.peekAccessToken(account)).thenReturn(null)
         whenever(syncAccountManager.getRefreshToken(account))
             .thenThrow(RefreshTokenWrapper.TransientFailure())
 
         val error = runCatching { syncManager.getAccessToken(account) }.exceptionOrNull()
 
-        org.junit.Assert.assertFalse(
-            "a busy Keystore must not sign the user out through the expired-token path",
-            error is au.com.shiftyjelly.pocketcasts.servers.sync.exception.RefreshTokenExpiredException,
+        assertTrue(
+            "a busy Keystore surfaces as a retryable failure, not a missing token",
+            error is RefreshTokenWrapper.TransientFailure,
         )
     }
 

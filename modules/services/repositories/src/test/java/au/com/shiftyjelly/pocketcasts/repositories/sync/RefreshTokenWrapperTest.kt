@@ -11,6 +11,8 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.security.KeyStoreException
+import java.security.UnrecoverableKeyException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
@@ -137,7 +139,7 @@ class RefreshTokenWrapperTest {
 
     @Test
     fun `a key store that cannot be read right now is transient, not permanent`() {
-        val wrapper = RefreshTokenWrapper { throw java.security.KeyStoreException("keystore busy") }
+        val wrapper = RefreshTokenWrapper { throw KeyStoreException("keystore busy") }
         val stored = RefreshTokenWrapper { fakeKey() }.wrap("refresh-secret")
         val error = runCatching { wrapper.unwrap(stored) }.exceptionOrNull()
         assertTrue(error is RefreshTokenWrapper.TransientFailure)
@@ -145,7 +147,7 @@ class RefreshTokenWrapperTest {
 
     @Test
     fun `an unrecoverable key is permanent`() {
-        val wrapper = RefreshTokenWrapper { throw java.security.UnrecoverableKeyException("key gone") }
+        val wrapper = RefreshTokenWrapper { throw UnrecoverableKeyException("key gone") }
         val stored = RefreshTokenWrapper { fakeKey() }.wrap("refresh-secret")
         val error = runCatching { wrapper.unwrap(stored) }.exceptionOrNull()
         assertTrue(error is RefreshTokenWrapper.PermanentFailure)

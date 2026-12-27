@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.watchsync
 
 import android.annotation.SuppressLint
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -41,7 +42,7 @@ constructor(
 
                 val refreshTokenNow = try {
                     syncManager.getRefreshToken()
-                } catch (e: au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure) {
+                } catch (e: RefreshTokenWrapper.TransientFailure) {
                     // The token cannot be unwrapped right now: leave the watch as it is and retry
                     // on the next sync instead of treating the phone as signed out.
                     LogBuffer.w(TAG, "Refresh token not readable right now; skipping this watch sync")

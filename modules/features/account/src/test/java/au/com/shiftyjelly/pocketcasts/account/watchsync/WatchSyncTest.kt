@@ -5,6 +5,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper
 import au.com.shiftyjelly.pocketcasts.servers.model.AuthResultModel
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
@@ -212,7 +213,7 @@ class WatchSyncTest {
     fun `sendAuthToDataLayer leaves the watch alone when the token cannot be unwrapped right now`() = runTest {
         // Given a busy Keystore: the phone is not signed out, so nothing is pushed to Wear.
         whenever(syncManager.getRefreshToken())
-            .thenThrow(au.com.shiftyjelly.pocketcasts.repositories.sync.RefreshTokenWrapper.TransientFailure())
+            .thenThrow(RefreshTokenWrapper.TransientFailure())
 
         // When
         val result = watchSync.sendAuthToDataLayer()

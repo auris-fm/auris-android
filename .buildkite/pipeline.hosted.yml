@@ -64,10 +64,14 @@
 agents:
   queue: linux-la
 
+# Draft PRs take no test capacity: every step below carries `if: "!build.pull_request.draft"`.
+# That only yields a build when the PR is marked ready if the pipeline's Buildkite settings
+# have "build pull requests when marked ready for review" ON and "skip existing build for
+# commit and branch" OFF — a draft flipped to ready with no new push builds only with both.
+# Main, merge-queue and release builds have no draft state, so the condition passes for them.
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests
-    # Draft PRs get no test capacity; Buildkite runs the step when the PR leaves draft.
     if: "!build.pull_request.draft"
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
@@ -114,7 +118,6 @@ steps:
 
   - label: "androidTest compiles"
     key: androidtest-compile
-    # Draft PRs get no test capacity; Buildkite runs the step when the PR leaves draft.
     if: "!build.pull_request.draft"
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
@@ -130,7 +133,6 @@ steps:
 
   - label: "all modules:testDebugUnitTest"
     key: all-module-tests
-    # Draft PRs get no test capacity; Buildkite runs the step when the PR leaves draft.
     if: "!build.pull_request.draft"
     # Runs every module's unit tests in one Gradle invocation on every PR build, --continue
     # so one red module still reports the rest. Replaces the :app-only step: a broken test
@@ -151,7 +153,6 @@ steps:
 
   - label: "lint errors (app + dependencies)"
     key: lint
-    # Draft PRs get no test capacity; Buildkite runs the step when the PR leaves draft.
     if: "!build.pull_request.draft"
     # --info prints the JVM arguments the build actually started with (the proof that
     # the 4g override is live; #12's OOM and #21's 7m51s exit had to be told apart).
@@ -165,7 +166,6 @@ steps:
 
   - label: "repositories:cloud transport tests"
     key: cloud-transport-tests
-    # Draft PRs get no test capacity; Buildkite runs the step when the PR leaves draft.
     if: "!build.pull_request.draft"
     # Plain-JUnit tests that never load an android-all jar: no Robolectric seed, no cache,
     # exactly as the Actions job it replaced. Seeding here would only add a way for this

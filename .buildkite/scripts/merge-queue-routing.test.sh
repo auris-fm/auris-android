@@ -116,25 +116,28 @@ open(dst, "w").write("\n".join(out) + "\n")
 PY
 cat > "$WORK/draft_check.py" <<'PY'
 import sys, re
+# Split on step starts (`  - label:`), not on key lines: a step added without a key must
+# still carry the condition.
 lines = open(sys.argv[1]).read().splitlines()
 missing, label, skipped = [], None, False
+def close():
+    if label is not None and not skipped:
+        missing.append(label)
 for line in lines:
-    m = re.match(r"^    key: (.+)$", line)
+    m = re.match(r"^  - label: (.*)$", line)
     if m:
-        if label and not skipped:
-            missing.append(label)
-        label, skipped = m.group(1).strip(), False
-    if label and re.match(r'^    if: "!build\.pull_request\.draft"$', line):
+        close()
+        label, skipped = m.group(1).strip().strip('"'), False
+    elif label is not None and re.match(r'^    if: "!build\.pull_request\.draft"$', line):
         skipped = True
-if label and not skipped:
-    missing.append(label)
+close()
 if missing:
     print("steps without the draft skip: " + ", ".join(missing)); sys.exit(1)
 PY
 python3 "$WORK/draft_check.py" "$PIPE"
-check "every keyed step skips draft PRs" $?
+check "every step skips draft PRs" $?
 python3 "$WORK/draft_check.py" "$MUT_DRAFT" > "$WORK/mut-draft.out" 2>&1
-[ $? -eq 1 ] && grep -q "steps without the draft skip: voice-tests" "$WORK/mut-draft.out"
+[ $? -eq 1 ] && grep -q "steps without the draft skip: voice:testDebugUnitTest" "$WORK/mut-draft.out"
 check "mutation: a step without the draft skip is caught (for the right reason)" $?
 
 # No upload wrapper: the Buildkite upload step is a console setting, and if it still named a

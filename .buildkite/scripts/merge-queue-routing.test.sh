@@ -96,6 +96,47 @@ if missing:
 PY
 check "every hosted step has a timeout_in_minutes" $?
 
+# 5. Every keyed test step skips draft PRs, so a draft takes no test capacity; Buildkite runs
+#    the step when the PR is marked ready. Main, merge-queue and release builds have no draft
+#    state, so the condition passes for them. A step added without it would quietly put draft
+#    builds back in the queue.
+MUT_DRAFT="$WORK/mutated-draft.yml"
+python3 - "$PIPE" "$MUT_DRAFT" <<'PY'
+import sys, re
+src, dst = sys.argv[1], sys.argv[2]
+out, done = [], False
+for line in open(src).read().splitlines():
+    if not done and re.match(r'^    if: "!build\.pull_request\.draft"$', line):
+        done = True
+        continue
+    out.append(line)
+if not done:
+    print("no draft skip to remove"); sys.exit(1)
+open(dst, "w").write("\n".join(out) + "\n")
+PY
+cat > "$WORK/draft_check.py" <<'PY'
+import sys, re
+lines = open(sys.argv[1]).read().splitlines()
+missing, label, skipped = [], None, False
+for line in lines:
+    m = re.match(r"^    key: (.+)$", line)
+    if m:
+        if label and not skipped:
+            missing.append(label)
+        label, skipped = m.group(1).strip(), False
+    if label and re.match(r'^    if: "!build\.pull_request\.draft"$', line):
+        skipped = True
+if label and not skipped:
+    missing.append(label)
+if missing:
+    print("steps without the draft skip: " + ", ".join(missing)); sys.exit(1)
+PY
+python3 "$WORK/draft_check.py" "$PIPE"
+check "every keyed step skips draft PRs" $?
+python3 "$WORK/draft_check.py" "$MUT_DRAFT" > "$WORK/mut-draft.out" 2>&1
+[ $? -eq 1 ] && grep -q "steps without the draft skip: voice-tests" "$WORK/mut-draft.out"
+check "mutation: a step without the draft skip is caught (for the right reason)" $?
+
 # No upload wrapper: the Buildkite upload step is a console setting, and if it still named a
 # script that no longer exists the first build of every branch would fail at upload.
 [ ! -e "$DIR/../upload-pipeline.sh" ]

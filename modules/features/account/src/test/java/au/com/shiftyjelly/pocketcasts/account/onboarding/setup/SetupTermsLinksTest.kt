@@ -7,10 +7,9 @@ import org.junit.Test
 /** The terms line's links sit exactly where the sentence's placeholders stand, in any order. */
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 class SetupTermsLinksTest {
-    private fun urlAt(text: androidx.compose.ui.text.AnnotatedString, at: Int): String? =
-        text.getLinkAnnotations(0, text.length)
-            .firstOrNull { at >= it.start && at < it.end }
-            ?.item?.let { it as? androidx.compose.ui.text.LinkAnnotation.Url }?.url
+    private fun urlAt(text: androidx.compose.ui.text.AnnotatedString, at: Int): String? = text.getLinkAnnotations(0, text.length)
+        .firstOrNull { at >= it.start && at < it.end }
+        ?.item?.let { it as? androidx.compose.ui.text.LinkAnnotation.Url }?.url
 
     @Test
     fun `links land on the placeholder positions in the pattern's order`() {

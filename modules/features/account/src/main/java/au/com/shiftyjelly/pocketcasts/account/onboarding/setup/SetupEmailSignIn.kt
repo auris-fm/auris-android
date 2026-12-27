@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import au.com.shiftyjelly.pocketcasts.account.SignInForm
 import au.com.shiftyjelly.pocketcasts.account.SignInPage
@@ -33,6 +34,7 @@ internal fun SetupEmailSignIn(
     viewModel: SignInViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val connectionError = stringResource(L10nR.string.onboarding_setup_sign_in_connection_error)
     var form by remember { mutableStateOf(SignInForm()) }
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -50,7 +52,7 @@ internal fun SetupEmailSignIn(
             is SignInState.Success -> onSignedIn()
             is SignInState.Failure -> {
                 if (state.errors.contains(SignInError.SERVER)) {
-                    form = form.copy(errorText = state.message ?: context.getString(L10nR.string.onboarding_setup_sign_in_connection_error))
+                    form = form.copy(errorText = state.message ?: connectionError)
                     viewModel.clearServerError()
                 }
             }

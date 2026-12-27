@@ -35,6 +35,7 @@ const val SETUP_LISTENING_WAVE_TEST_TAG = "setup.wake.wave"
 fun SetupListeningWave(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
+    color: Color? = null,
 ) {
     val phase: Float = if (reduceMotion) {
         0f
@@ -51,7 +52,7 @@ fun SetupListeningWave(
         )
         animated
     }
-    val color: Color = MaterialTheme.theme.colors.primaryText01
+    val waveColor: Color = color ?: MaterialTheme.theme.colors.primaryText01
 
     Canvas(
         modifier = modifier
@@ -71,6 +72,6 @@ fun SetupListeningWave(
             if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
             x += 2f
         }
-        drawPath(path, color, style = Stroke(width = 2.dp.toPx()))
+        drawPath(path, waveColor, style = Stroke(width = 2.dp.toPx()))
     }
 }

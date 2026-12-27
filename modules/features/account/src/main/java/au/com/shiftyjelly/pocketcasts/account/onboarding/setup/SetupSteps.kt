@@ -1,5 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,21 +11,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowButton
 import au.com.shiftyjelly.pocketcasts.compose.buttons.RowTextButton
-import au.com.shiftyjelly.pocketcasts.compose.theme
+import au.com.shiftyjelly.pocketcasts.compose.components.TextP40
 import java.util.Locale
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
@@ -54,8 +59,8 @@ fun SetupHeadsetStep(
                 text = stringResource(L10nR.string.onboarding_language_offer_line),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.theme.colors.primaryText02,
-                textAlign = TextAlign.Center,
+                color = SetupDesign.body,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
 
             Spacer(Modifier.height(16.dp))
@@ -85,7 +90,7 @@ fun SetupHeadsetStep(
 
             Spacer(Modifier.weight(1f))
 
-            RowTextButton(
+            SetupAlt(
                 text = stringResource(L10nR.string.onboarding_setup_listen_without_voice),
                 onClick = onListenWithoutVoice,
             )
@@ -98,24 +103,16 @@ fun SetupHeadsetStep(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Text(
-            text = stringResource(L10nR.string.onboarding_setup_headset_title),
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.theme.colors.primaryText01,
-        )
+        SetupHeadline(text = stringResource(L10nR.string.onboarding_setup_headset_title))
 
-        Spacer(Modifier.height(12.dp))
-
-        Text(
+        SetupBodyText(
             text = stringResource(L10nR.string.onboarding_setup_headset_body),
-            fontSize = 17.sp,
-            color = MaterialTheme.theme.colors.primaryText02,
+            modifier = Modifier.padding(top = 12.dp),
         )
 
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(24.dp))
 
         if (externalMicrophoneName != null) {
             Text(
@@ -126,25 +123,36 @@ fun SetupHeadsetStep(
                 },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.theme.colors.primaryText01,
+                color = SetupDesign.navy,
                 modifier = Modifier.padding(bottom = 24.dp),
             )
+        } else {
+            SetupPanel(
+                label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
+            ) {
+                Text(
+                    text = stringResource(L10nR.string.onboarding_setup_headset_waiting_body),
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
 
-            RowButton(
+            SetupBodyText(
+                text = stringResource(L10nR.string.onboarding_setup_headset_no_mic_hint),
+                modifier = Modifier.padding(top = 20.dp),
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        if (externalMicrophoneName != null) {
+            SetupCta(
                 text = stringResource(L10nR.string.onboarding_setup_continue),
                 onClick = onContinue,
-                modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            Text(
-                text = stringResource(L10nR.string.onboarding_setup_headset_waiting),
-                fontSize = 15.sp,
-                color = MaterialTheme.theme.colors.primaryText02,
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            RowTextButton(
+            SetupAlt(
                 text = stringResource(L10nR.string.onboarding_setup_listen_without_voice),
                 onClick = onListenWithoutVoice,
             )
@@ -167,45 +175,44 @@ fun SetupMicrophoneStep(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Text(
-            text = stringResource(L10nR.string.onboarding_setup_microphone_title),
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.theme.colors.primaryText01,
+        SetupHeadline(text = stringResource(L10nR.string.onboarding_setup_microphone_title))
+
+        SetupBodyText(
+            text = stringResource(L10nR.string.onboarding_setup_microphone_body),
+            modifier = Modifier.padding(top = 12.dp),
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
 
-        Text(
-            text = stringResource(L10nR.string.onboarding_setup_microphone_external),
-            fontSize = 17.sp,
-            color = MaterialTheme.theme.colors.primaryText01,
+        SetupNumberedPoint(
+            number = 1,
+            title = stringResource(L10nR.string.onboarding_setup_microphone_external_title),
+            body = stringResource(L10nR.string.onboarding_setup_microphone_external),
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
 
-        Text(
-            text = stringResource(L10nR.string.onboarding_setup_microphone_on_device),
-            fontSize = 17.sp,
-            color = MaterialTheme.theme.colors.primaryText01,
+        SetupNumberedPoint(
+            number = 2,
+            title = stringResource(L10nR.string.onboarding_setup_microphone_on_device_title),
+            body = stringResource(L10nR.string.onboarding_setup_microphone_on_device),
         )
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
 
-        Text(
-            text = stringResource(L10nR.string.onboarding_setup_microphone_router),
-            fontSize = 17.sp,
-            color = MaterialTheme.theme.colors.primaryText01,
+        SetupNumberedPoint(
+            number = 3,
+            title = stringResource(L10nR.string.onboarding_setup_microphone_router_title),
+            body = stringResource(L10nR.string.onboarding_setup_microphone_router),
         )
 
         Spacer(Modifier.weight(1f))
 
-        RowButton(
+        SetupCta(
             text = stringResource(L10nR.string.onboarding_setup_allow_microphone),
             onClick = onAllowTap,
-            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(Modifier.height(24.dp))
@@ -235,101 +242,222 @@ fun SetupWakeWordStep(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Text(
+        SetupHeadline(
             text = if (didHearYou) {
                 stringResource(L10nR.string.onboarding_setup_heard_you)
             } else {
                 stringResource(L10nR.string.onboarding_setup_wake_title)
             },
-            fontSize = 28.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.theme.colors.primaryText01,
         )
 
-        Spacer(Modifier.height(12.dp))
-
-        Text(
+        SetupBodyText(
             text = stringResource(L10nR.string.onboarding_setup_wake_body),
-            fontSize = 17.sp,
-            color = MaterialTheme.theme.colors.primaryText02,
+            modifier = Modifier.padding(top = 12.dp),
         )
-
-        if (showsListeningWave) {
-            Spacer(Modifier.height(12.dp))
-            SetupListeningWave(reduceMotion = reduceMotion)
-        }
 
         Spacer(Modifier.height(24.dp))
 
-        if (externalMicrophoneName != null) {
-            Text(
-                text = if (externalMicrophoneName.isBlank()) {
-                    stringResource(L10nR.string.onboarding_setup_headset_connected)
-                } else {
+        SetupPanel(
+            label = when {
+                didHearYou -> stringResource(L10nR.string.onboarding_setup_wake_word_detected)
+                externalMicrophoneName != null ->
                     stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
-                },
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.theme.colors.primaryText02,
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = if (didHearYou) {
-                stringResource(L10nR.string.onboarding_setup_heard_confirmation)
-            } else {
-                stringResource(L10nR.string.onboarding_setup_listening)
+                else -> stringResource(L10nR.string.onboarding_setup_headset_waiting)
             },
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.theme.colors.primaryText01,
-        )
-
-        if (retryHintShown) {
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = stringResource(L10nR.string.onboarding_setup_wake_hint),
-                fontSize = 15.sp,
-                color = MaterialTheme.theme.colors.primaryText02,
-            )
-        }
-
-        if (didHearYou) {
-            if (!downloadReady) {
-                Spacer(Modifier.height(12.dp))
-
+        ) {
+            if (didHearYou && !downloadReady) {
                 Text(
                     text = stringResource(L10nR.string.onboarding_voice_getting_ready_progress, downloadPercent ?: 0),
-                    fontSize = 17.sp,
+                    fontSize = 23.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.theme.colors.primaryText01,
+                    color = Color.White,
                 )
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    text = stringResource(L10nR.string.onboarding_setup_wake_go_on_while_downloading),
-                    fontSize = 15.sp,
-                    color = MaterialTheme.theme.colors.primaryText02,
-                )
+            } else if (showsListeningWave) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+                    SetupListeningWave(reduceMotion = reduceMotion, color = Color.White)
+                }
             }
+        }
 
-            Spacer(Modifier.height(16.dp))
+        if (didHearYou && !downloadReady) {
+            Text(
+                text = stringResource(L10nR.string.onboarding_setup_wake_go_on_while_downloading),
+                fontSize = 15.sp,
+                color = SetupDesign.body,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
 
-            RowButton(
-                text = stringResource(L10nR.string.onboarding_setup_continue),
-                onClick = onContinue,
-                modifier = Modifier.fillMaxWidth(),
+        if (retryHintShown && !didHearYou) {
+            SetupBodyText(
+                text = stringResource(L10nR.string.onboarding_setup_wake_hint),
+                modifier = Modifier.padding(top = 16.dp),
+                fontSize = 15.sp,
             )
         }
 
         Spacer(Modifier.weight(1f))
 
+        if (didHearYou) {
+            SetupCta(
+                text = stringResource(L10nR.string.onboarding_setup_continue),
+                onClick = onContinue,
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The design's headline style: large, regular weight, navy. */
+@Composable
+private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
+    TextP40(
+        text = text,
+        color = SetupDesign.navy,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.Normal,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SetupBodyText(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 17.sp,
+) {
+    Text(
+        text = text,
+        fontSize = fontSize,
+        lineHeight = 24.sp,
+        color = SetupDesign.body,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The dark demo panel: a rounded navy box whose pale label names what it shows, with the slot
+ * holding the content ("When the mic connects…", the wave, the download progress).
+ */
+@Composable
+private fun SetupPanel(
+    label: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(SetupDesign.panel)
+            .padding(20.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = SetupDesign.panelLabel,
+        )
+
+        Spacer(Modifier.height(36.dp))
+
+        content()
+
+        Spacer(Modifier.height(36.dp))
+    }
+}
+
+/** The design's pill button: full width, navy, white label. */
+@Composable
+private fun SetupCta(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(SetupDesign.navy)
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
+    }
+}
+
+/** The design's secondary action: a centred navy text link under the primary button. */
+@Composable
+private fun SetupAlt(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = SetupDesign.navy,
+        )
+    }
+}
+
+/** One numbered point of the microphone step: pale circle, navy number, bold title, body. */
+@Composable
+private fun SetupNumberedPoint(
+    number: Int,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth()) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(SetupDesign.barTrack),
+        ) {
+            Text(
+                text = number.toString(),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SetupDesign.navy,
+            )
+        }
+
+        Spacer(Modifier.size(16.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SetupDesign.navy,
+            )
+
+            SetupBodyText(
+                text = body,
+                modifier = Modifier.padding(top = 4.dp),
+                fontSize = 15.sp,
+            )
+        }
     }
 }

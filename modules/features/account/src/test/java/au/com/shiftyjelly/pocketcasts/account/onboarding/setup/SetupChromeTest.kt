@@ -11,8 +11,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The progress bar's segments follow the step count and the step the fraction stands for; the
- * chrome names the app and says "Step N of 5".
+ * The progress bar's fill follows the step the fraction stands for; the chrome names the app and
+ * says "Step N of M".
  */
 @RunWith(RobolectricTestRunner::class)
 class SetupChromeTest {
@@ -20,23 +20,18 @@ class SetupChromeTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `each step fills its own segment`() {
-        assertEquals(1, setupFilledSegments(fraction = 1.0 / 5, stepCount = 5))
-        assertEquals(3, setupFilledSegments(fraction = 3.0 / 5, stepCount = 5))
-        assertEquals(5, setupFilledSegments(fraction = 1.0, stepCount = 5))
-    }
-
-    @Test
-    fun `the segments follow the step count not a fixed five`() {
-        assertEquals(2, setupFilledSegments(fraction = 0.5, stepCount = 4))
-        assertEquals(1, setupFilledSegments(fraction = 1.0 / 3, stepCount = 3))
+    fun `each step fills its own share of the bar`() {
+        assertEquals(0.25, setupFillFraction(stepNumber = 1, stepCount = 4), 1e-9)
+        assertEquals(0.75, setupFillFraction(stepNumber = 3, stepCount = 4), 1e-9)
+        assertEquals(1.0, setupFillFraction(stepNumber = 4, stepCount = 4), 1e-9)
+        assertEquals(0.0, setupFillFraction(stepNumber = 0, stepCount = 4), 1e-9)
     }
 
     @Test
     fun `the chrome shows the app name and the step number out of five`() {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
-                SetupChrome(stepNumber = 3, stepCount = 5) {}
+                SetupChrome(stepNumber = 3, stepCount = 5, eyebrow = "03 · Wake word") {}
             }
         }
 

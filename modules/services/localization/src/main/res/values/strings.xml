@@ -3125,7 +3125,7 @@
     <string name="onboarding_setup_headset_no_mic_hint">You can still listen without a mic.</string>
     <string name="onboarding_setup_listen_without_voice">Listen without voice</string>
     <string name="onboarding_setup_continue">Continue</string>
-    <string name="onboarding_setup_microphone_title">Use your voice while you listen.</string>
+    <string name="onboarding_setup_microphone_title">Use your voice\nwhile you listen.</string>
     <string name="onboarding_setup_microphone_body">Auris needs microphone access for voice control.</string>
     <string name="onboarding_setup_microphone_external_title">External mic required</string>
     <string name="onboarding_setup_microphone_external">Voice control uses your connected microphone.</string>

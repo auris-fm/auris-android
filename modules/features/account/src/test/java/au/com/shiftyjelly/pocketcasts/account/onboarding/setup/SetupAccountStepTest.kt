@@ -54,7 +54,7 @@ class SetupAccountStepTest {
         }
 
         composeTestRule.onNodeWithText(
-            "You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of use and Privacy policy.",
+            "You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of Service and Privacy Policy.",
             substring = true,
         ).assertExists()
     }

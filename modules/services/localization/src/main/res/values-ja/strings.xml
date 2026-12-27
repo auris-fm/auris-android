@@ -2663,6 +2663,8 @@ Language: ja_JP
     <string name="onboarding_setup_account_lead">スマートフォンに手を伸ばさずに、今聞いたことについて質問できます。</string>
     <string name="onboarding_setup_account_example_question">“習慣が身につくまでどのくらいかかる？”</string>
     <string name="onboarding_setup_account_no_account">アカウントがなくても、リスニングと音声再生コントロールを利用できます。</string>
-    <string name="onboarding_setup_account_terms">サインインするには18歳以上である必要があります。初めての場合、Googleまたはメールで続けるとアカウントが作成され、利用規約に同意したことになります。</string>
+    <string name="onboarding_setup_account_terms">サインインするには18歳以上である必要があります。初めての場合、Googleまたはメールで続けるとアカウントが作成され、%1$sおよび%2$sに同意したことになります。</string>
+    <string name="onboarding_setup_terms_link">利用規約</string>
+    <string name="onboarding_setup_privacy_link">プライバシーポリシー</string>
     <string name="onboarding_setup_account_guest">ゲストとして続ける</string>
 </resources>

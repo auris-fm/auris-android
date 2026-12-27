@@ -3154,7 +3154,9 @@
     <string name="onboarding_setup_account_lead">Ask about what you just heard without reaching for your phone.</string>
     <string name="onboarding_setup_account_example_question">“How long does a habit take to stick?”</string>
     <string name="onboarding_setup_account_no_account">You can still listen and use voice playback controls without an account.</string>
-    <string name="onboarding_setup_account_terms">You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our Terms of use and Privacy policy.</string>
+    <string name="onboarding_setup_account_terms">You must be 18 or older to sign in. If you\u2019re new, continuing with Google or email creates an account and means you agree to our %1$s and %2$s.</string>
     <string name="onboarding_setup_account_guest">Continue as guest</string>
+    <string name="onboarding_setup_terms_link">Terms of Service</string>
+    <string name="onboarding_setup_privacy_link">Privacy Policy</string>
     <string name="onboarding_setup_sign_in_connection_error">Check your connection and try again</string>
 </resources>

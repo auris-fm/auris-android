@@ -2703,6 +2703,8 @@ Language: fr
     <string name="onboarding_setup_account_lead">Posez des questions sur ce que vous venez d\'écouter sans toucher à votre téléphone.</string>
     <string name="onboarding_setup_account_example_question">« Combien de temps faut-il pour qu\'une habitude s\'installe ? »</string>
     <string name="onboarding_setup_account_no_account">Vous pouvez toujours écouter et utiliser les commandes vocales de lecture sans compte.</string>
-    <string name="onboarding_setup_account_terms">Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou par courriel crée un compte et signifie que vous acceptez les Conditions d\'utilisation.</string>
+    <string name="onboarding_setup_account_terms">Vous devez avoir 18 ans ou plus pour vous connecter. Si vous êtes nouveau, continuer avec Google ou par courriel crée un compte et signifie que vous acceptez les %1$s et la %2$s.</string>
+    <string name="onboarding_setup_terms_link">Conditions d\'utilisation</string>
+    <string name="onboarding_setup_privacy_link">Politique de confidentialité</string>
     <string name="onboarding_setup_account_guest">Continuer en tant qu\'invité</string>
 </resources>

@@ -14,7 +14,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionMana
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +44,12 @@ class SetupEmailSignInTest {
             subscriptionManager = mock(),
             podcastManager = mock(),
         )
+    }
+
+    @After
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun tearDown() {
+        Dispatchers.resetMain()
     }
 
     private val fallbackError: String

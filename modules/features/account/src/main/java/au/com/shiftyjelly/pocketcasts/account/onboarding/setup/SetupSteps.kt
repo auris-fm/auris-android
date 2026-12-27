@@ -28,11 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -134,7 +133,7 @@ fun SetupHeadsetStep(
                 } else {
                     stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
                 },
-            ) { }
+            )
         } else {
             SetupPanel(
                 label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
@@ -396,7 +395,7 @@ private fun SetupDownloadProgress(fraction: Float, modifier: Modifier = Modifier
 private fun SetupPanel(
     label: String,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -412,11 +411,13 @@ private fun SetupPanel(
             color = SetupDesign.panelLabel,
         )
 
-        Spacer(Modifier.height(SetupDesign.panelLabelGap))
+        if (content != null) {
+            Spacer(Modifier.height(SetupDesign.panelLabelGap))
 
-        content()
+            content()
 
-        Spacer(Modifier.height(SetupDesign.panelLabelGap))
+            Spacer(Modifier.height(SetupDesign.panelLabelGap))
+        }
     }
 }
 
@@ -579,46 +580,30 @@ fun SetupAccountStep(
 @Composable
 private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val termsTag = stringResource(L10nR.string.profile_terms_of_use)
-    val privacyTag = stringResource(L10nR.string.profile_privacy_policy)
-    val sentence = stringResource(L10nR.string.onboarding_setup_account_terms)
+    val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
+    val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
+    val sentence = stringResource(L10nR.string.onboarding_setup_account_terms, termsTag, privacyTag)
     val linkStyle = TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))
 
-    fun linkedTag(url: String, tag: String): AnnotatedString = buildAnnotatedString {
-        withLink(
-            LinkAnnotation.Url(url, linkStyle) { context.openUrl(url) },
-        ) { append(tag) }
-    }
-
-    val termsRange = sentence.indexOf(termsTag).takeIf { it >= 0 }?.let { it until it + termsTag.length }
-    val privacyRange = sentence.indexOf(privacyTag).takeIf { it >= 0 }?.let { it until it + privacyTag.length }
-
-    val text = if (termsRange != null && privacyRange != null) {
-        buildAnnotatedString {
-            // One naming throughout: the linked documents are the words inside the sentence.
-            val ranges = listOf(
-                termsRange to Settings.INFO_TOS_URL,
-                privacyRange to Settings.INFO_PRIVACY_URL,
-            ).sortedBy { it.first.first }
-            var cursor = 0
-            for ((range, url) in ranges) {
+    val text = buildAnnotatedString {
+        // One naming throughout: the sentence's placeholders place the linked document names, so
+        // the links are found in the formatted string at the positions the locale put them.
+        val termsRange = sentence.indexOf(termsTag).takeIf { it >= 0 }?.let { it until it + termsTag.length }
+        val privacyRange = sentence.indexOf(privacyTag).takeIf { it >= 0 }?.let { it until it + privacyTag.length }
+        var cursor = 0
+        listOf(
+            termsRange to Settings.INFO_TOS_URL,
+            privacyRange to Settings.INFO_PRIVACY_URL,
+        ).sortedBy { it.first?.first ?: Int.MAX_VALUE }
+            .forEach { (range, url) ->
+                if (range == null) return@forEach
                 append(sentence.substring(cursor, range.first))
                 withLink(LinkAnnotation.Url(url, linkStyle) { context.openUrl(url) }) {
                     append(sentence.substring(range))
                 }
                 cursor = range.last + 1
             }
-            append(sentence.substring(cursor))
-        }
-    } else {
-        // A translation that doesn't embed the names: sentence, then the linked names.
-        buildAnnotatedString {
-            append(sentence)
-            append(" \u00B7 ")
-            append(linkedTag(Settings.INFO_TOS_URL, termsTag))
-            append(" \u00B7 ")
-            append(linkedTag(Settings.INFO_PRIVACY_URL, privacyTag))
-        }
+        append(sentence.substring(cursor))
     }
     Text(
         text = text,

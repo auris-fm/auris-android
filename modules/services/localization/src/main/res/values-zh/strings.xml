@@ -2663,6 +2663,8 @@ Language: zh_CN
     <string name="onboarding_setup_account_lead">无需拿起手机，就能询问刚听到的内容。</string>
     <string name="onboarding_setup_account_example_question">“一个习惯要多久才能养成？”</string>
     <string name="onboarding_setup_account_no_account">没有账户也可以继续收听并使用语音播放控制。</string>
-    <string name="onboarding_setup_account_terms">登录须年满18岁。如果你是新用户，继续使用 Google 或电子邮件即会创建账户，并表示你同意服务条款。</string>
+    <string name="onboarding_setup_account_terms">登录须年满18岁。如果你是新用户，继续使用 Google 或电子邮件即会创建账户，并表示你同意%1$s和%2$s。</string>
+    <string name="onboarding_setup_terms_link">服务条款</string>
+    <string name="onboarding_setup_privacy_link">隐私政策</string>
     <string name="onboarding_setup_account_guest">以访客身份继续</string>
 </resources>

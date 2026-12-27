@@ -1066,7 +1066,6 @@ class VoiceAsrEngineTest {
             listOf(
                 VoiceIntent.CloudRoute(
                     request = "what did the guests say about sleep and memory",
-                    tier = VoiceIntent.CloudTier.Unknown,
                     // Issued under the open window the helper opened, so handling
                     // it cannot re-arm that window's allowance or reopen a later
                     // one; and marked as the fallback, which must not restore it.
@@ -1939,7 +1938,7 @@ class VoiceAsrEngineTest {
             assertTrue(
                 "Expected source-first log, got: $asrLog",
                 asrLog.matches(
-                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.'"""),
+                    Regex("""\[VoicePipeline\] asr ResultBackend \d+ms lang=yue id=[0-9a-f-]+ '播放。' translate=yue→en 'Play\.' \((\d+)ms\)"""),
                 ),
             )
             assertTrue(recognizer.calls.contains("recognize:Play."))
@@ -2546,7 +2545,6 @@ class VoiceAsrEngineTest {
                 return VoiceRecognizeResult(
                     intent = VoiceIntent.CloudRoute(
                         request = "What is the weather?",
-                        tier = VoiceIntent.CloudTier.Unknown,
                         windowGeneration = null,
                         origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                         logicalRequestId = null, // dialog-completed: no identity
@@ -2630,8 +2628,6 @@ class VoiceAsrEngineTest {
         )
         assertNull(
             dialogManager.resolve(
-                "Ask about weather.",
-                "<start_function_call>call:dialog_control{action:<escape>begin<escape>}<end_function_call>",
                 au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                     name = "dialog_control",
                     action = "begin",
@@ -2656,8 +2652,6 @@ class VoiceAsrEngineTest {
                 engineAdmittedId = logicalRequestId
                 // Complete the real dialog with this utterance (B).
                 val completedIntent = dialogManager.resolve(
-                    "What is the weather?",
-                    "<start_function_call>call:dialog_control{action:<escape>provide_slot<escape>}<end_function_call>",
                     au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall(
                         name = "dialog_control",
                         action = "provide_slot",
@@ -2882,7 +2876,6 @@ class VoiceAsrEngineTest {
             return VoiceRecognizeResult(
                 intent = VoiceIntent.CloudRoute(
                     request = input.routerTranscript,
-                    tier = VoiceIntent.CloudTier.Unknown,
                     windowGeneration = null, // will be overwritten by engine's stamp
                     origin = VoiceIntent.CloudRouteOrigin.ModelCall,
                     logicalRequestId = logicalRequestId,

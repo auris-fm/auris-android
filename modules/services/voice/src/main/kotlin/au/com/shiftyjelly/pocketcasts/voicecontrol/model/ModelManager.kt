@@ -33,6 +33,14 @@ internal data class LfmRelease(
     val quant: String?,
     val routerInputFormat: RouterInputFormat,
     val requiredAssets: List<LfmAsset>,
+    /**
+     * The sha256 of the slot_extraction.json fixture the release was evaluated against
+     * (latest.json field `slot_extraction_fixture_sha256`). Optional: releases predating
+     * the extract-from-transcript freeze omit it. Parsed and carried for a comparison the
+     * release manifest does not currently drive: `SlotExtractionParityTest` pins the
+     * bundled fixture's own sha instead.
+     */
+    val slotExtractionFixtureSha256: String? = null,
 )
 
 internal fun parseLfmManifest(json: String): LfmRelease {
@@ -40,6 +48,11 @@ internal fun parseLfmManifest(json: String): LfmRelease {
     val version = manifest.getString("version")
     val quant = if (manifest.has("quant") && !manifest.isNull("quant")) {
         manifest.getString("quant").takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
+    val fixtureSha = if (manifest.has("slot_extraction_fixture_sha256") && !manifest.isNull("slot_extraction_fixture_sha256")) {
+        manifest.getString("slot_extraction_fixture_sha256").takeIf { it.isNotBlank() }
     } else {
         null
     }
@@ -71,6 +84,7 @@ internal fun parseLfmManifest(json: String): LfmRelease {
         quant = quant,
         routerInputFormat = routerInputFormat,
         requiredAssets = requiredAssets,
+        slotExtractionFixtureSha256 = fixtureSha,
     )
 }
 

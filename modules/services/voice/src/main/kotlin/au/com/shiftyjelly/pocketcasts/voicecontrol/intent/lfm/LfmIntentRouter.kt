@@ -4,7 +4,7 @@ import android.os.SystemClock
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.dialog.VoiceDialogManager
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.LfmPrompt
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotRepair
+import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.SlotExtractor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
@@ -149,10 +149,7 @@ class LfmIntentRouter internal constructor(
             val routerText = input.routerTranscript
             var classifierLabel: String? = null
             try {
-                val prompt = LfmPrompt.render(
-                    transcript = routerText,
-                    history = dialogManager.promptHistory(),
-                )
+                val prompt = LfmPrompt.render(transcript = routerText)
                 val tokenized = base.timed(RouterStageDiagnostic.STAGE_TOKENIZE) {
                     val promptIds = inference.tokenize(prompt, addBos = false)
                         ?: return@timed null
@@ -203,7 +200,6 @@ class LfmIntentRouter internal constructor(
                         base.success(
                             intent = VoiceIntent.CloudRoute(
                                 request = input.sourceTranscript ?: input.routerTranscript,
-                                tier = VoiceIntent.CloudTier.Unknown,
                                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
                             ),
                             classifierLabel = label,
@@ -211,42 +207,30 @@ class LfmIntentRouter internal constructor(
                     )
                 }
 
-                val prefill = LfmCallPrefill.render(tool, action)
-                val generated = base.timed(RouterStageDiagnostic.STAGE_GENERATE) {
-                    inference.generate(prefill)
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_GENERATE,
-                        reason = RouterStageDiagnostic.REASON_GENERATE_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
-                val repaired = base.timed(RouterStageDiagnostic.STAGE_PARSE_REPAIR) {
-                    SlotRepair.repair(
-                        raw = generated,
-                        utterance = routerText,
-                        tool = tool,
-                        action = action,
+                val extracted = base.timed(RouterStageDiagnostic.STAGE_EXTRACT) {
+                    // Classify-then-extract: no sampler, no decode loop. Slot values come
+                    // from the transcript alone (recognition-pipeline.md, "Slot extraction").
+                    // Null is a slot FAILURE: the contract defers it to the cloud with the
+                    // preserved source transcript -- never no_match, never a defaulted local
+                    // execution.
+                    SlotExtractor.extract(tool = tool, action = action, utterance = routerText)
+                } ?: run {
+                    Timber.i("[LfmRouter] slot extraction failed for %s; deferring to cloud", label)
+                    return@withContext finish(
+                        base.success(
+                            intent = VoiceIntent.CloudRoute(
+                                request = input.sourceTranscript ?: input.routerTranscript,
+                                origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
+                            ),
+                            classifierLabel = label,
+                            failedStage = RouterStageDiagnostic.STAGE_EXTRACT,
+                            reason = RouterStageDiagnostic.REASON_SLOT_EXTRACTION_FAILED,
+                        ),
                     )
-                } ?: return@withContext finish(
-                    base.fail(
-                        stage = RouterStageDiagnostic.STAGE_PARSE_REPAIR,
-                        reason = RouterStageDiagnostic.REASON_PARSE_OR_REPAIR_FAILED,
-                        classifierLabel = label,
-                    ),
-                )
+                }
 
                 val intent: VoiceIntent? = base.timed(RouterStageDiagnostic.STAGE_MAPPER_DIALOG) {
-                    if (repaired.name == "dialog_control") {
-                        dialogManager.resolve(
-                            transcript = routerText,
-                            generated = generated,
-                            call = repaired,
-                            admittedId = logicalRequestId,
-                        )
-                    } else {
-                        dialogManager.resolve(repaired, admittedId = logicalRequestId)
-                    }
+                    dialogManager.resolve(extracted, admittedId = logicalRequestId)
                 }
                 if (intent == null) {
                     return@withContext finish(
@@ -397,6 +381,8 @@ class LfmIntentRouter internal constructor(
         fun success(
             intent: VoiceIntent,
             classifierLabel: String,
+            failedStage: String? = null,
+            reason: String? = null,
         ): Routed = Routed(
             result = VoiceRecognizeResult(
                 intent = intent,
@@ -408,8 +394,8 @@ class LfmIntentRouter internal constructor(
                     translationKind = translationKind,
                     classifierLabel = classifierLabel,
                     finalOutcome = RouterStageDiagnostic.OUTCOME_INTENT,
-                    failedStage = null,
-                    reason = null,
+                    failedStage = failedStage,
+                    reason = reason,
                     stageLatencyMs = stageLatencyMs.toMap(),
                     totalLatencyMs = (monoMs() - startedAt).coerceAtLeast(0L),
                     requestId = requestId,

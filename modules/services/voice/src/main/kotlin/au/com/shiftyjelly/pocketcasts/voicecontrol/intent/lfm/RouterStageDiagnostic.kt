@@ -29,8 +29,7 @@ data class RouterStageDiagnostic(
         const val STAGE_TOKENIZE = "tokenize"
         const val STAGE_CLASSIFY = "classify"
         const val STAGE_NO_MATCH = "no_match"
-        const val STAGE_GENERATE = "generate"
-        const val STAGE_PARSE_REPAIR = "parse_repair"
+        const val STAGE_EXTRACT = "extract"
         const val STAGE_MAPPER_DIALOG = "mapper_dialog"
         const val STAGE_EXCEPTION = "exception"
         const val STAGE_UNSUPPORTED_FORMAT = "unsupported_format"
@@ -40,8 +39,7 @@ data class RouterStageDiagnostic(
         const val REASON_TOKENIZE_FAILED = "tokenize_failed"
         const val REASON_CLASSIFY_FAILED = "classify_failed"
         const val REASON_NO_MATCH = "no_match"
-        const val REASON_GENERATE_FAILED = "generate_failed"
-        const val REASON_PARSE_OR_REPAIR_FAILED = "parse_or_repair_failed"
+        const val REASON_SLOT_EXTRACTION_FAILED = "slot_extraction_failed"
         const val REASON_MAPPER_OR_DIALOG_FAILED = "mapper_or_dialog_failed"
         const val REASON_INFERENCE_EXCEPTION = "inference_exception"
         const val REASON_UNSUPPORTED_INPUT_FORMAT = "unsupported_input_format"
@@ -50,8 +48,7 @@ data class RouterStageDiagnostic(
         val STAGE_LATENCY_KEYS = setOf(
             STAGE_TOKENIZE,
             STAGE_CLASSIFY,
-            STAGE_GENERATE,
-            STAGE_PARSE_REPAIR,
+            STAGE_EXTRACT,
             STAGE_MAPPER_DIALOG,
         )
     }

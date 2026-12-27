@@ -123,8 +123,8 @@ private fun SetupProgressBar(
 }
 
 /**
- * The segments shown for a progress fraction: the steps that fraction stands for (step 1 of 5 is
- * 0.2 — the first segment). The epsilon keeps a fraction that rounds just under its step from
+ * The segments shown for a progress fraction: the steps that fraction stands for (step 1 of 4 is
+ * 0.25 — the first segment). The epsilon keeps a fraction that rounds just under its step from
  * losing a segment.
  */
 internal fun setupFilledSegments(fraction: Double, stepCount: Int): Int = (fraction * stepCount + 0.001).toInt().coerceIn(0, stepCount)

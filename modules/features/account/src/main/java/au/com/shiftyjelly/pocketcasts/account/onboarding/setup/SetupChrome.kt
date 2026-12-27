@@ -56,7 +56,7 @@ internal object SetupDesign {
     val brandTracking = (-0.7).sp
 
     /** Headline h1: light, 34, line height 1.1, slightly tight. */
-    val headlineColor = Color(0xFF14263C)
+    val headlineColor = Color(0xFF22385C)
     val headlineSize = 34.sp
     val headlineLineHeight = 37.sp
     val headlineWeight = FontWeight.Light

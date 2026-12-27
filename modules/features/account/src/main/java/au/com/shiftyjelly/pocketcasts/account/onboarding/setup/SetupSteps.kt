@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -126,17 +127,14 @@ fun SetupHeadsetStep(
         Spacer(Modifier.height(24.dp))
 
         if (externalMicrophoneName != null) {
+            // Connected: the panel is just the caption ("name · Connected"), per the iOS 171 flow.
             SetupPanel(
-                label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
-            ) {
-                SetupPanelText(
-                    text = if (externalMicrophoneName.isBlank()) {
-                        stringResource(L10nR.string.onboarding_setup_headset_connected)
-                    } else {
-                        stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
-                    },
-                )
-            }
+                label = if (externalMicrophoneName.isBlank()) {
+                    stringResource(L10nR.string.onboarding_setup_headset_connected)
+                } else {
+                    stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
+                },
+            ) { }
         } else {
             SetupPanel(
                 label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
@@ -583,26 +581,44 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.profile_terms_of_use)
     val privacyTag = stringResource(L10nR.string.profile_privacy_policy)
-    val text = buildAnnotatedString {
-        append(stringResource(L10nR.string.onboarding_setup_account_terms))
-        append(" ")
+    val sentence = stringResource(L10nR.string.onboarding_setup_account_terms)
+    val linkStyle = TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))
+
+    fun linkedTag(url: String, tag: String): AnnotatedString = buildAnnotatedString {
         withLink(
-            LinkAnnotation.Url(
-                Settings.INFO_TOS_URL,
-                TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor)),
-            ) {
-                context.openUrl(Settings.INFO_TOS_URL)
-            },
-        ) { append(termsTag) }
-        append(" ")
-        withLink(
-            LinkAnnotation.Url(
-                Settings.INFO_PRIVACY_URL,
-                TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor)),
-            ) {
-                context.openUrl(Settings.INFO_PRIVACY_URL)
-            },
-        ) { append(privacyTag) }
+            LinkAnnotation.Url(url, linkStyle) { context.openUrl(url) },
+        ) { append(tag) }
+    }
+
+    val termsRange = sentence.indexOf(termsTag).takeIf { it >= 0 }?.let { it until it + termsTag.length }
+    val privacyRange = sentence.indexOf(privacyTag).takeIf { it >= 0 }?.let { it until it + privacyTag.length }
+
+    val text = if (termsRange != null && privacyRange != null) {
+        buildAnnotatedString {
+            // One naming throughout: the linked documents are the words inside the sentence.
+            val ranges = listOf(
+                termsRange to Settings.INFO_TOS_URL,
+                privacyRange to Settings.INFO_PRIVACY_URL,
+            ).sortedBy { it.first.first }
+            var cursor = 0
+            for ((range, url) in ranges) {
+                append(sentence.substring(cursor, range.first))
+                withLink(LinkAnnotation.Url(url, linkStyle) { context.openUrl(url) }) {
+                    append(sentence.substring(range))
+                }
+                cursor = range.last + 1
+            }
+            append(sentence.substring(cursor))
+        }
+    } else {
+        // A translation that doesn't embed the names: sentence, then the linked names.
+        buildAnnotatedString {
+            append(sentence)
+            append(" \u00B7 ")
+            append(linkedTag(Settings.INFO_TOS_URL, termsTag))
+            append(" \u00B7 ")
+            append(linkedTag(Settings.INFO_PRIVACY_URL, privacyTag))
+        }
     }
     Text(
         text = text,

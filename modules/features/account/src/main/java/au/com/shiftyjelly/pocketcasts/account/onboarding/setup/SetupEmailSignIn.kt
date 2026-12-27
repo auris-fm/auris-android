@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import au.com.shiftyjelly.pocketcasts.account.applySignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInError
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInViewModel
+import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 import au.com.shiftyjelly.pocketcasts.utils.Util
 
 /**
@@ -31,7 +33,7 @@ internal fun SetupEmailSignIn(
     viewModel: SignInViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    var form by mutableStateOf(SignInForm())
+    var form by remember { mutableStateOf(SignInForm()) }
     var email by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     val step by viewModel.step.observeAsState()
@@ -48,7 +50,7 @@ internal fun SetupEmailSignIn(
             is SignInState.Success -> onSignedIn()
             is SignInState.Failure -> {
                 if (state.errors.contains(SignInError.SERVER)) {
-                    form = form.copy(errorText = state.message ?: "Check your connection and try again")
+                    form = form.copy(errorText = state.message ?: context.getString(L10nR.string.onboarding_setup_sign_in_connection_error))
                     viewModel.clearServerError()
                 }
             }

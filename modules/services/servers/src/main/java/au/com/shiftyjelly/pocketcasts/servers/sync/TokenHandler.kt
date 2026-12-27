@@ -11,6 +11,15 @@ import kotlinx.coroutines.runBlocking
 interface TokenHandler {
     suspend fun getAccessToken(): AccessToken?
     fun invalidateAccessToken()
+
+    /**
+     * Drops [token] only if it is still the one stored — the token that got the `401`, not
+     * whatever a racing refresh already replaced. Stores that cannot compare fall back to
+     * [invalidateAccessToken].
+     */
+    fun invalidateAccessToken(token: AccessToken) {
+        invalidateAccessToken()
+    }
 }
 
 // OkHttp interceptors are synchronous, so they cannot use the suspending accessor.

@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LfmTokenSpanTest {
@@ -11,13 +13,15 @@ class LfmTokenSpanTest {
         assertEquals(5 to 6, LfmTokenSpan.lastUserTokenSpan(prompt, user))
     }
 
+    // A prompt that does not contain the user tokens is a sample training never
+    // saw: no span exists, so the caller defers instead of pooling over a made-up window.
     @Test
-    fun missingContiguousMatch_fallsBackToTrailingWindow() {
+    fun missingContiguousMatch_throwsRatherThanGuessingAWindow() {
         val prompt = IntArray(80) { it }
         val user = intArrayOf(900, 901) // not present
-        val (start, end) = LfmTokenSpan.lastUserTokenSpan(prompt, user)
-        // window = max(2, 32) = 32
-        assertEquals(48, start)
-        assertEquals(79, end)
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            LfmTokenSpan.lastUserTokenSpan(prompt, user)
+        }
+        assertTrue(error.message!!.contains("user utterance tokens"))
     }
 }

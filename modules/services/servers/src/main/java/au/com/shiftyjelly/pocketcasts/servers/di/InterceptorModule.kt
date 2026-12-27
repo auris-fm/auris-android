@@ -7,12 +7,12 @@ import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.CleanAndRetryInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.PlatformUserAgent
+import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.BasicAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.HttpStatusUrlLoggingInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.InternationalizationInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.UserFileAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
-import au.com.shiftyjelly.pocketcasts.servers.sync.getAccessTokenBlocking
 import au.com.shiftyjelly.pocketcasts.servers.toClientInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.toNetworkInterceptor
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -121,41 +121,11 @@ object InterceptorModule {
 
     @Provides
     @TokenInterceptor
-    fun provideTokenInterceptor(
-        tokenHandler: TokenHandler,
-    ): Interceptor {
-        val unauthenticatedEndpoints = setOf("security") // Don't attach a token to these methods because they get the token
-
-        fun buildRequestWithToken(original: Request, token: AccessToken?): Request {
-            val builder = original.newBuilder()
-            if (token != null) {
-                builder.addHeader("Authorization", "Bearer ${token.value}")
-            }
-            return builder.build()
-        }
-
-        return Interceptor { chain ->
-            val original = chain.request()
-            if (unauthenticatedEndpoints.contains(original.url.encodedPathSegments.firstOrNull())) {
-                chain.proceed(original)
-            } else {
-                val token = tokenHandler.getAccessTokenBlocking()
-                return@Interceptor if (token != null) {
-                    val response = chain.proceed(buildRequestWithToken(original, token))
-                    if (response.code == HttpURLConnection.HTTP_UNAUTHORIZED) {
-                        tokenHandler.invalidateAccessToken()
-                        response.close()
-                        val newToken = tokenHandler.getAccessTokenBlocking()
-                        chain.proceed(buildRequestWithToken(original, newToken))
-                    } else {
-                        response
-                    }
-                } else {
-                    chain.proceed(original)
-                }
-            }
-        }
-    }
+    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor =
+        AurisTokenInterceptor(
+            tokenHandler = tokenHandler,
+            aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
+        )
 
     @Provides
     @UserFileInterceptor

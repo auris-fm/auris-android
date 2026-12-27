@@ -108,6 +108,7 @@ fun SetupRoot(
                                     ContinueWithGoogleButton(
                                         flow = OnboardingFlow.InitialOnboarding,
                                         includePadding = false,
+                                        filled = true,
                                         onComplete = { _, _ -> currentOnTail() },
                                     )
                                 },

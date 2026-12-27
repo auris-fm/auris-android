@@ -5,13 +5,32 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInButtonViewModel
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.GoogleSignInState
@@ -33,6 +52,8 @@ fun ContinueWithGoogleButton(
     onComplete: (GoogleSignInState, Subscription?) -> Unit,
     fontSize: TextUnit? = null,
     includePadding: Boolean = true,
+    filled: Boolean = false,
+    modifier: Modifier = Modifier,
     viewModel: GoogleSignInButtonViewModel = hiltViewModel(),
     label: String = stringResource(LR.string.onboarding_continue_with_google),
 ) {
@@ -75,6 +96,35 @@ fun ContinueWithGoogleButton(
         )
     }
 
+    val onClick = onSignInClick
+    if (filled) {
+        // The setup design's primary slot: Google's dark-theme sign-in style (dark fill, white
+        // text, the standard untinted G mark), which their branding rules allow.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF14263C))
+                .clickable(onClick = onClick),
+        ) {
+            Icon(
+                painter = painterResource(IR.drawable.google_g),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = label,
+                fontSize = fontSize ?: 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+        }
+        return
+    }
     RowOutlinedButton(
         text = label,
         leadingIcon = painterResource(IR.drawable.google_g),
@@ -84,5 +134,6 @@ fun ContinueWithGoogleButton(
         includePadding = includePadding,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.theme.colors.primaryText01),
         onClick = onSignInClick,
+        modifier = modifier,
     )
 }

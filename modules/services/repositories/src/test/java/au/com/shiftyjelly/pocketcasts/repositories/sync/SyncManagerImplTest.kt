@@ -61,6 +61,9 @@ class SyncManagerImplTest {
     private lateinit var syncServiceManager: SyncServiceManager
 
     @Mock
+    private lateinit var sessionRefresher: AurisSessionRefresher
+
+    @Mock
     private lateinit var moshi: Moshi
 
     @Mock
@@ -79,6 +82,7 @@ class SyncManagerImplTest {
             settings = settings,
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
+            sessionRefresher = sessionRefresher,
             moshi = moshi,
             notificationManager = notificationManager,
         )
@@ -202,24 +206,24 @@ class SyncManagerImplTest {
 
     @Test
     fun `deleting the account fires account deleted event when the server reports success`() = runTest {
-        val response = UserChangeResponse(success = true, message = null)
+        val response = retrofit2.Response.success<Unit>(null)
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.deleteAccount(AccessToken("access-token"))).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
 
-        assertEquals(response, syncManager.deleteAccount())
+        assertEquals(true, syncManager.deleteAccount().success)
         assertEquals(UserAccountDeletedEvent, eventSink.pollEvent())
         assertTrue(eventSink.isEmpty())
     }
 
     @Test
     fun `deleting the account fires no event when the server reports failure`() = runTest {
-        val response = UserChangeResponse(success = false, message = "error")
+        val response = retrofit2.Response.error<Unit>(403, "".toResponseBody(null))
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
-        whenever(syncServiceManager.deleteAccount(AccessToken("access-token"))).thenReturn(response)
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(response)
 
-        assertEquals(response, syncManager.deleteAccount())
+        assertEquals(false, syncManager.deleteAccount().success)
         assertTrue(eventSink.isEmpty())
     }
 
@@ -243,9 +247,10 @@ class SyncManagerImplTest {
         whenever(syncServiceManager.getSignedPlaybackUrl(episode, expiredToken))
             .thenThrow(HttpException(Response.error<String>(401, "".toResponseBody())))
         whenever(syncServiceManager.getSignedPlaybackUrl(episode, freshToken)).thenReturn("https://files.example.com/signed")
+        whenever(sessionRefresher.renew(expiredToken)).thenReturn(SessionRenewal.Renewed(freshToken))
 
         assertEquals("https://files.example.com/signed", syncManager.getSignedPlaybackUrl(episode))
-        verify(syncAccountManager).invalidateAccessToken()
+        verify(sessionRefresher).renew(expiredToken)
     }
 
     @Test
@@ -323,9 +328,10 @@ class SyncManagerImplTest {
         whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
         whenever(syncAccountManager.getAccessToken()).thenReturn(null, freshToken)
         whenever(syncServiceManager.getFileUsage(freshToken)).thenReturn(usage)
+        whenever(sessionRefresher.renew(null)).thenReturn(SessionRenewal.Renewed(freshToken))
 
         assertEquals(usage, syncManager.getFileUsage())
-        verify(syncAccountManager).invalidateAccessToken()
+        verify(sessionRefresher).renew(null)
     }
 
     private fun stubResources() {

@@ -11,7 +11,6 @@ import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatRequest
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatResponse
 import au.com.shiftyjelly.pocketcasts.servers.podcast.EpisodeChatStarterQuestionsRequest
 import au.com.shiftyjelly.pocketcasts.servers.podcast.PodcastCacheServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import com.squareup.moshi.Moshi
 import java.io.IOException
@@ -32,7 +31,6 @@ import kotlinx.coroutines.launch
 class ChatManagerImpl @Inject constructor(
     private val episodeChatDao: EpisodeChatDao,
     private val podcastCacheServiceManager: PodcastCacheServiceManager,
-    private val tokenHandler: TokenHandler,
     @ApplicationScope private val scope: CoroutineScope,
     moshi: Moshi,
 ) : ChatManager {
@@ -111,10 +109,7 @@ class ChatManagerImpl @Inject constructor(
             conversationHistory = history,
         )
 
-        return podcastCacheServiceManager.episodeChat(
-            authorization = authorization(),
-            request = request,
-        )
+        return podcastCacheServiceManager.episodeChat(request)
     }
 
     override suspend fun getStarterQuestions(episodeUuid: String, podcastUuid: String): List<String> {
@@ -137,7 +132,6 @@ class ChatManagerImpl @Inject constructor(
     private suspend fun fetchStarterQuestions(episodeUuid: String, podcastUuid: String): List<String> {
         return try {
             podcastCacheServiceManager.episodeChatStarterQuestions(
-                authorization = authorization(),
                 request = EpisodeChatStarterQuestionsRequest(podcastUuid = podcastUuid, episodeUuid = episodeUuid),
             ).suggestedQuestions.map(String::trim).filter(String::isNotEmpty).distinct()
         } catch (e: CancellationException) {
@@ -146,13 +140,6 @@ class ChatManagerImpl @Inject constructor(
             LogBuffer.e(LOG_TAG, e, "Failed to load episode chat starter questions")
             emptyList()
         }
-    }
-
-    private suspend fun authorization(): String {
-        val accessToken = checkNotNull(tokenHandler.getAccessToken()) {
-            "Access token is required for episode chat"
-        }
-        return "Bearer ${accessToken.value}"
     }
 
     override suspend fun discardMessage(uuid: String) {

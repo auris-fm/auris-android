@@ -23,12 +23,25 @@ sealed class LoginIdentity(
         analyticsValue = LoginIdentityType.QrCode,
     )
 
+    /**
+     * An emailed sign-in code. Not the same thing as [PocketCasts], which is a password: reporting
+     * one as the other would put a password sign-in in the analytics that never happened.
+     *
+     * The analytics schema this build compiles against has no code identity, so it maps to
+     * [LoginIdentityType.Unknown] rather than borrowing another value's meaning.
+     */
+    object EmailCode : LoginIdentity(
+        key = "EmailCode",
+        analyticsValue = LoginIdentityType.Unknown,
+    )
+
     companion object {
         fun valueOf(value: String?): LoginIdentity? {
             return when (value) {
                 PocketCasts.key -> PocketCasts
                 Google.key -> Google
                 QrCode.key -> QrCode
+                EmailCode.key -> EmailCode
                 else -> null
             }
         }

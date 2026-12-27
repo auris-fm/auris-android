@@ -23,6 +23,15 @@ interface SyncAccountManager : TokenHandler {
     fun getSignInType(account: Account): AccountConstants.SignInType
     fun getUuid(): String?
     override fun invalidateAccessToken()
+
+    /** Drops [token] only while it is still the stored access token; a racing refresh's token stands. */
+    override fun invalidateAccessToken(token: AccessToken)
+
+    /**
+     * Drops both session tokens, but only while [refreshToken] is still the stored one: a refusal
+     * of a token someone already rotated away must not clear a live session.
+     */
+    fun invalidateSessionIfCurrent(refreshToken: RefreshToken)
     fun isLoggedIn(): Boolean
     fun peekAccessToken(account: Account): AccessToken?
     fun setAccessToken(accessToken: AccessToken)

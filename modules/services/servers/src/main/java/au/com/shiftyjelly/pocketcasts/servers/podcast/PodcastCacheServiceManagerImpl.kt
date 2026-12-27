@@ -83,22 +83,18 @@ class PodcastCacheServiceManagerImpl @Inject constructor(
         return service.suggestedFolders(request).toSuggestedFolders()
     }
 
-    override suspend fun episodeChat(authorization: String, request: EpisodeChatRequest): EpisodeChatResponse {
-        return service.episodeChat(
-            authorization = authorization,
-            request = request,
-        )
+    override suspend fun episodeChat(request: EpisodeChatRequest): EpisodeChatResponse {
+        return service.episodeChat(request)
     }
 
     override suspend fun episodeChatStarterQuestions(
-        authorization: String,
         request: EpisodeChatStarterQuestionsRequest,
     ): EpisodeChatStarterQuestionsResponse {
-        return service.episodeChatStarterQuestions(authorization, request)
+        return service.episodeChatStarterQuestions(request)
     }
 
-    override suspend fun enrichBookmark(authorization: String, request: BookmarkEnrichRequest): BookmarkEnrichResponse {
-        return service.enrichBookmark(authorization, request)
+    override suspend fun enrichBookmark(request: BookmarkEnrichRequest): BookmarkEnrichResponse {
+        return service.enrichBookmark(request)
     }
 
     private fun Map<String, List<String>>.toSuggestedFolders(): List<SuggestedFolder> {

@@ -219,7 +219,9 @@ class VoiceSharingSwitchPutTest {
                     }
                     return owner.token?.value
                 }
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(owner.token?.value)
+                override suspend fun currentTokenForFence(): String? = owner.token?.value
+                // Renewal is a no-op here: these controls never get a 401 that must renew.
+                override suspend fun refreshToken() = Unit
             },
             onCredentialInvalid = { },
             onAurisCredentialRefused = { },

@@ -96,6 +96,51 @@ if missing:
 PY
 check "every hosted step has a timeout_in_minutes" $?
 
+# MAIN SKIP: every keyed test step skips main builds. Every commit on main passed the merge
+# queue, which ran these same five steps on that exact commit, so a main run would only repeat
+# the queue's work. The rule holds for an admin bypass push too, and that gap is accepted.
+# Release and the legacy pipeline are untouched. A step added without the condition would put
+# main runs back in the queue.
+MUT_MAIN="$WORK/mutated-main.yml"
+python3 - "$PIPE" "$MUT_MAIN" <<'PY'
+import sys, re
+src, dst = sys.argv[1], sys.argv[2]
+out, done = [], False
+for line in open(src).read().splitlines():
+    if not done and re.match(r'^    if: "build\.branch != .main."$', line):
+        done = True
+        continue
+    out.append(line)
+if not done:
+    print("no main skip to remove"); sys.exit(1)
+open(dst, "w").write("\n".join(out) + "\n")
+PY
+cat > "$WORK/main_check.py" <<'PY'
+import sys, re
+# Split on step starts (`  - label:`), not on key lines: a step added without a key must
+# still carry the condition.
+lines = open(sys.argv[1]).read().splitlines()
+missing, label, skipped = [], None, False
+def close():
+    if label is not None and not skipped:
+        missing.append(label)
+for line in lines:
+    m = re.match(r"^  - label: (.*)$", line)
+    if m:
+        close()
+        label, skipped = m.group(1).strip().strip('"'), False
+    elif label is not None and re.match(r'^    if: "build\.branch != .main."$', line):
+        skipped = True
+close()
+if missing:
+    print("steps without the main skip: " + ", ".join(missing)); sys.exit(1)
+PY
+python3 "$WORK/main_check.py" "$PIPE"
+check "every step skips main builds" $?
+python3 "$WORK/main_check.py" "$MUT_MAIN" > "$WORK/mut-main.out" 2>&1
+[ $? -eq 1 ] && grep -q "steps without the main skip: voice:testDebugUnitTest" "$WORK/mut-main.out"
+check "mutation: a step without the main skip is caught (for the right reason)" $?
+
 # No upload wrapper: the Buildkite upload step is a console setting, and if it still named a
 # script that no longer exists the first build of every branch would fail at upload.
 [ ! -e "$DIR/../upload-pipeline.sh" ]

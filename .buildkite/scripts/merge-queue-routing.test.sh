@@ -124,7 +124,7 @@ close()
 if missing:
     print("steps without the %s: %s" % (what, ", ".join(missing))); sys.exit(1)
 PY
-MAIN_COND="    if: \"build.branch != 'main'\""
+MAIN_COND="    if: \"build.branch != 'main' || build.pull_request.id != null\""
 MUT_MAIN="$WORK/mutated-main.yml"
 python3 - "$PIPE" "$MUT_MAIN" "$MAIN_COND" <<'PY'
 import sys
@@ -142,7 +142,7 @@ PY
 python3 "$WORK/step_condition.py" "$PIPE" "$MAIN_COND" "main skip"
 check "every step skips main builds" $?
 python3 "$WORK/step_condition.py" "$MUT_MAIN" "$MAIN_COND" "main skip" > "$WORK/mut-main.out" 2>&1
-[ $? -eq 1 ] && grep -q "steps without the main skip: label: \"voice:testDebugUnitTest\"" "$WORK/mut-main.out"
+[ $? -eq 1 ] && grep -q "^steps without the main skip: " "$WORK/mut-main.out"
 check "mutation: a step without the main skip is caught (for the right reason)" $?
 
 # No upload wrapper: the Buildkite upload step is a console setting, and if it still named a

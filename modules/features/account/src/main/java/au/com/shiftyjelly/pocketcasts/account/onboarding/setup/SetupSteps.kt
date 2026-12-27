@@ -114,29 +114,29 @@ fun SetupHeadsetStep(
         Spacer(Modifier.height(24.dp))
 
         if (externalMicrophoneName != null) {
-            Text(
-                text = if (externalMicrophoneName.isBlank()) {
-                    stringResource(L10nR.string.onboarding_setup_headset_connected)
-                } else {
-                    stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
-                },
-                fontSize = SetupDesign.connectedLineSize,
-                fontWeight = SetupDesign.connectedLineWeight,
-                color = SetupDesign.headlineColor,
-                modifier = Modifier.padding(bottom = 24.dp),
-            )
+            SetupPanel(
+                label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
+            ) {
+                SetupPanelText(
+                    text = if (externalMicrophoneName.isBlank()) {
+                        stringResource(L10nR.string.onboarding_setup_headset_connected)
+                    } else {
+                        stringResource(L10nR.string.onboarding_setup_headset_connected_named, externalMicrophoneName)
+                    },
+                )
+            }
         } else {
             SetupPanel(
                 label = stringResource(L10nR.string.onboarding_setup_headset_waiting),
             ) {
                 SetupPanelText(text = stringResource(L10nR.string.onboarding_setup_headset_waiting_body))
             }
-
-            SetupBodyText(
-                text = stringResource(L10nR.string.onboarding_setup_headset_no_mic_hint),
-                modifier = Modifier.padding(top = 20.dp),
-            )
         }
+
+        SetupBodyText(
+            text = stringResource(L10nR.string.onboarding_setup_headset_no_mic_hint),
+            modifier = Modifier.padding(top = 20.dp),
+        )
 
         Spacer(Modifier.weight(1f))
 
@@ -145,12 +145,12 @@ fun SetupHeadsetStep(
                 text = stringResource(L10nR.string.onboarding_setup_continue),
                 onClick = onContinue,
             )
-        } else {
-            SetupAlt(
-                text = stringResource(L10nR.string.onboarding_setup_listen_without_voice),
-                onClick = onListenWithoutVoice,
-            )
         }
+
+        SetupAlt(
+            text = stringResource(L10nR.string.onboarding_setup_listen_without_voice),
+            onClick = onListenWithoutVoice,
+        )
 
         Spacer(Modifier.height(24.dp))
     }
@@ -275,8 +275,6 @@ fun SetupWakeWordStep(
 
                     SetupDownloadProgress(fraction = (downloadPercent ?: 0) / 100f)
                 }
-            } else {
-                SetupPanelText(text = stringResource(L10nR.string.onboarding_setup_wake_prompt))
 
                 if (showsListeningWave) {
                     Spacer(Modifier.height(SetupDesign.panelWaveGap))
@@ -285,6 +283,8 @@ fun SetupWakeWordStep(
                         SetupListeningWave(reduceMotion = reduceMotion, color = SetupDesign.panelText)
                     }
                 }
+            } else {
+                SetupPanelText(text = stringResource(L10nR.string.onboarding_setup_wake_prompt))
             }
         }
 

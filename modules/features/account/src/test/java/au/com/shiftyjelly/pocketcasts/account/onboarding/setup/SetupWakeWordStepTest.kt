@@ -20,31 +20,12 @@ class SetupWakeWordStepTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `the wave shows while step 3 is listening`() {
+    fun `no wave while step 3 listens`() {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
                 SetupWakeWordStep(
                     externalMicrophoneName = "AirPods",
                     didHearYou = false,
-                    retryHintShown = false,
-                    showsListeningWave = true,
-                    downloadReady = true,
-                    downloadPercent = null,
-                    onContinue = {},
-                )
-            }
-        }
-
-        composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertExists()
-    }
-
-    @Test
-    fun `the wave is gone once the name is heard`() {
-        composeTestRule.setContent {
-            AppTheme(Theme.ThemeType.LIGHT) {
-                SetupWakeWordStep(
-                    externalMicrophoneName = "AirPods",
-                    didHearYou = true,
                     retryHintShown = false,
                     showsListeningWave = false,
                     downloadReady = true,
@@ -55,6 +36,26 @@ class SetupWakeWordStepTest {
         }
 
         composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithText("“Auris”").assertExists()
+    }
+
+    @Test
+    fun `the wave shows once the name is heard`() {
+        composeTestRule.setContent {
+            AppTheme(Theme.ThemeType.LIGHT) {
+                SetupWakeWordStep(
+                    externalMicrophoneName = "AirPods",
+                    didHearYou = true,
+                    retryHintShown = false,
+                    showsListeningWave = true,
+                    downloadReady = true,
+                    downloadPercent = null,
+                    onContinue = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(SETUP_LISTENING_WAVE_TEST_TAG).assertExists()
         composeTestRule.onNodeWithText("I heard you.").assertExists()
     }
 
@@ -99,6 +100,7 @@ class SetupWakeWordStepTest {
         composeTestRule.onNodeWithText("You can go on; voice finishes getting ready in the background.").assertDoesNotExist()
         composeTestRule.onNodeWithText("Continue").assertExists()
     }
+
     @Test
     fun `after the name is heard the body says the microphone and wake word work`() {
         composeTestRule.setContent {
@@ -127,7 +129,7 @@ class SetupWakeWordStepTest {
                     externalMicrophoneName = "AirPods",
                     didHearYou = false,
                     retryHintShown = false,
-                    showsListeningWave = true,
+                    showsListeningWave = false,
                     downloadReady = true,
                     downloadPercent = null,
                     onContinue = {},

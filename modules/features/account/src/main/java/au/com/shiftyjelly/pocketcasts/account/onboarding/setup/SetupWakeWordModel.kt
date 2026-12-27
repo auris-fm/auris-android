@@ -17,9 +17,12 @@ class SetupWakeWordModel {
     var retryHintShown: Boolean = false
         private set
 
-    /** The wave step 3 shows while it listens (onboarding.md): up while listening, gone once heard. */
+    /**
+     * The wave appears only once the name is heard (spec ruling): no wave while the step merely
+     * listens, so it needs no new signal -- heard means wave.
+     */
     val showsListeningWave: Boolean
-        get() = isListening
+        get() = didHearYou
 
     /** Active listening accrued so far; the caller only ticks it while capture is running. */
     private var activeListeningSeconds: Double = 0.0

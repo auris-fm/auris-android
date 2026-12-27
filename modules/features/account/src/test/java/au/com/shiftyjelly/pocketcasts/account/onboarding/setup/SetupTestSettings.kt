@@ -25,5 +25,10 @@ internal fun setupTestSettings(prefs: SharedPreferences): Settings = mock {
     on { voiceLanguageOverride } doReturn UserSetting.StringPref("voiceLanguageOverride", "", prefs)
     on { hasCompletedOnboarding() } doAnswer { prefs.getBoolean("CompletedOnboardingKey", false) }
     on { setHasDoneInitialOnboarding() } doAnswer { prefs.edit().putBoolean("CompletedOnboardingKey", true).apply() }
-    on { resetInitialOnboardingDone() } doAnswer { prefs.edit().putBoolean("CompletedOnboardingKey", false).apply() }
+    on { resetOnboardingForReplay() } doAnswer {
+        prefs.edit().putBoolean("CompletedOnboardingKey", false).apply()
+        prefs.edit().putBoolean("onboardingSetupDone", false).apply()
+        prefs.edit().putString("onboardingSetupStep", "").apply()
+        prefs.edit().putBoolean("onboardingSetupOpeningPlayed", false).apply()
+    }
 }

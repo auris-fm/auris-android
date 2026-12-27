@@ -149,18 +149,19 @@ class SetupVoiceStepsTest {
     }
 
     @Test
-    fun `the wave is up while step 3 listens and gone once the name is heard`() {
+    fun `the wave appears only once the name is heard`() {
         val flow = flowAt(SetupStep.WakeWord)
         val wakeWord = SetupWakeWordModel()
 
-        assertTrue(wakeWord.showsListeningWave)
+        // No wave while step 3 merely listens (spec ruling); a miss hint does not raise it either.
+        assertFalse(wakeWord.showsListeningWave)
 
         wakeWord.showRetryHint()
-        assertTrue(wakeWord.showsListeningWave)
+        assertFalse(wakeWord.showsListeningWave)
 
         wakeWord.heardWakeWord(flow)
         assertFalse(wakeWord.isListening)
-        assertFalse(wakeWord.showsListeningWave)
+        assertTrue(wakeWord.showsListeningWave)
     }
 
     @Test

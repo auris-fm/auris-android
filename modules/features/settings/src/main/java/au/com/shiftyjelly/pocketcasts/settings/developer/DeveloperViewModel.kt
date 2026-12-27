@@ -240,10 +240,7 @@ class DeveloperViewModel
 
     /** Developer replay: forget onboarding completed, so setup opens at step 1, keeping the account. */
     fun replayOnboarding() {
-        settings.resetInitialOnboardingDone()
-        settings.onboardingSetupDone.set(false, updateModifiedAt = false)
-        settings.onboardingSetupStep.set("", updateModifiedAt = false)
-        settings.onboardingSetupOpeningPlayed.set(false, updateModifiedAt = false)
+        settings.resetOnboardingForReplay()
     }
 
     fun showAppReviewPrompt() {

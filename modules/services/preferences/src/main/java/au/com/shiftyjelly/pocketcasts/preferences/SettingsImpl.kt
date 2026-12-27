@@ -1545,8 +1545,11 @@ class SettingsImpl @Inject constructor(
         setBoolean(DONE_INITIAL_ONBOARDING_KEY, true)
     }
 
-    override fun resetInitialOnboardingDone() {
+    override fun resetOnboardingForReplay() {
         setBoolean(DONE_INITIAL_ONBOARDING_KEY, false)
+        onboardingSetupDone.set(false, updateModifiedAt = false)
+        onboardingSetupStep.set("", updateModifiedAt = false)
+        onboardingSetupOpeningPlayed.set(false, updateModifiedAt = false)
     }
 
     override val customMediaActionsVisibility = UserSetting.BoolPref(

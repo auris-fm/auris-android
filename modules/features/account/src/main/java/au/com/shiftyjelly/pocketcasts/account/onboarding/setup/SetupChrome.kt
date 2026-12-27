@@ -98,9 +98,7 @@ internal object SetupDesign {
     val panelBarGap = 14.dp
     val panelWaveGap = 24.dp
 
-    /** Lines outside the panel: the connected-mic line, the retry hint, the language offer. */
-    val connectedLineSize = 17.sp
-    val connectedLineWeight = FontWeight.SemiBold
+    /** Lines outside the panel: the retry hint and the language offer. */
     val retryHintSize = 15.sp
     val offerLineSize = 14.sp
 

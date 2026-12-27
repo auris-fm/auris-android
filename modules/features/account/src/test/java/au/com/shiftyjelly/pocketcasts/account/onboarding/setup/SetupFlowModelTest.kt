@@ -125,12 +125,8 @@ class SetupFlowModelTest {
         finished.markDone()
         settings().setHasDoneInitialOnboarding()
 
-        // The developer menu's replay: forget completion and the resume point.
-        val replaySettings = settings()
-        replaySettings.resetInitialOnboardingDone()
-        replaySettings.onboardingSetupDone.set(false, updateModifiedAt = false)
-        replaySettings.onboardingSetupStep.set("", updateModifiedAt = false)
-        replaySettings.onboardingSetupOpeningPlayed.set(false, updateModifiedAt = false)
+        // The developer menu's replay: the one function the view model calls.
+        settings().resetOnboardingForReplay()
 
         // Setup opens from the top, with the account untouched (no sign-out call anywhere).
         assertFalse(settings().hasCompletedOnboarding())

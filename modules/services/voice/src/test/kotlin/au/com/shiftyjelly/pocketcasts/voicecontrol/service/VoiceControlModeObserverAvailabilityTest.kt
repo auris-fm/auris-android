@@ -136,6 +136,7 @@ class VoiceControlModeObserverAvailabilityTest {
     private lateinit var context: Context
     private lateinit var audioManager: AudioManager
     private lateinit var testScheduler: TestCoroutineScheduler
+
     /** The route monitor's OWN clock: its debounce runs on it, advanced freely by the
      * pumps without moving the shared virtual clock the wedge's timed guards live on. */
     private lateinit var monitorScheduler: TestCoroutineScheduler

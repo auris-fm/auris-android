@@ -1,22 +1,22 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
+import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
-import com.google.mlkit.common.model.DownloadConditions
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -34,7 +34,9 @@ import timber.log.Timber
  * fallback (same script, closest supported model) rather than failing.
  */
 @Singleton
-class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shiftyjelly.pocketcasts.voicecontrol.download.TranslationModelAvailability {
+class GoogleMlKitTranslator @Inject constructor() :
+    TranslationStage,
+    au.com.shiftyjelly.pocketcasts.voicecontrol.download.TranslationModelAvailability {
 
     private val translators = ConcurrentHashMap<String, Translator>()
 
@@ -45,7 +47,9 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage, au.com.shi
     // Downloaded models, refreshed at startup and whenever a download completes. Read from the
     // recognition path, which must never wait on a model query, so it is answered from here.
     private val downloaded = ConcurrentHashMap.newKeySet<String>()
+
     @Volatile private var loadedDownloaded = false
+
     // The in-flight download per language: one entry per language by construction (computeIfAbsent
     // is atomic), so repeated unready utterances join it instead of starting a second download.
     private val downloads = ConcurrentHashMap<String, Job>()

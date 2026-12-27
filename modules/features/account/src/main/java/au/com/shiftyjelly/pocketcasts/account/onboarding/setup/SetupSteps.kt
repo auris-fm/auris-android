@@ -582,28 +582,27 @@ private fun SetupTermsLine(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val termsTag = stringResource(L10nR.string.onboarding_setup_terms_link)
     val privacyTag = stringResource(L10nR.string.onboarding_setup_privacy_link)
-    val sentence = stringResource(L10nR.string.onboarding_setup_account_terms, termsTag, privacyTag)
+    // Raw pattern: the placeholders stand where the linked names go, so the parts around them
+    // give exact link positions by construction (the coverage test pins both placeholders).
+    val pattern = stringResource(L10nR.string.onboarding_setup_account_terms)
+    val termsMark = pattern.indexOf("%1\$s")
+    val privacyMark = pattern.indexOf("%2\$s")
     val linkStyle = TextLinkStyles(style = SpanStyle(color = SetupDesign.altColor))
 
-    val text = buildAnnotatedString {
-        // One naming throughout: the sentence's placeholders place the linked document names, so
-        // the links are found in the formatted string at the positions the locale put them.
-        val termsRange = sentence.indexOf(termsTag).takeIf { it >= 0 }?.let { it until it + termsTag.length }
-        val privacyRange = sentence.indexOf(privacyTag).takeIf { it >= 0 }?.let { it until it + privacyTag.length }
-        var cursor = 0
-        listOf(
-            termsRange to Settings.INFO_TOS_URL,
-            privacyRange to Settings.INFO_PRIVACY_URL,
-        ).sortedBy { it.first?.first ?: Int.MAX_VALUE }
-            .forEach { (range, url) ->
-                if (range == null) return@forEach
-                append(sentence.substring(cursor, range.first))
-                withLink(LinkAnnotation.Url(url, linkStyle) { context.openUrl(url) }) {
-                    append(sentence.substring(range))
-                }
-                cursor = range.last + 1
+    val text = if (termsMark >= 0 && privacyMark >= 0) {
+        buildAnnotatedString {
+            append(pattern.substring(0, termsMark))
+            withLink(LinkAnnotation.Url(Settings.INFO_TOS_URL, linkStyle) { context.openUrl(Settings.INFO_TOS_URL) }) {
+                append(termsTag)
             }
-        append(sentence.substring(cursor))
+            append(pattern.substring(termsMark + "%1\$s".length, privacyMark))
+            withLink(LinkAnnotation.Url(Settings.INFO_PRIVACY_URL, linkStyle) { context.openUrl(Settings.INFO_PRIVACY_URL) }) {
+                append(privacyTag)
+            }
+            append(pattern.substring(privacyMark + "%2\$s".length))
+        }
+    } else {
+        buildAnnotatedString { append(pattern) }
     }
     Text(
         text = text,

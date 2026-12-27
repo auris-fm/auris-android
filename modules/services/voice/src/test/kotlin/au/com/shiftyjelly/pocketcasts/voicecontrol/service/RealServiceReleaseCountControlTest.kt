@@ -125,12 +125,11 @@ class RealServiceReleaseCountControlTest {
         controller.destroy()
         val service = controller.get()
         val teardown = service.currentTeardown ?: return
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (!teardown.isCompleted) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (System.currentTimeMillis() > deadline) break
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded(
+            what = "the teardown to finish",
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { teardown.isCompleted },
+        )
         runBlocking { withTimeout(5_000) { teardown.await() } }
         assertEquals(
             "cleanup destroy must not release the recognizer again",
@@ -145,16 +144,14 @@ class RealServiceReleaseCountControlTest {
             .withIntent(Intent(VoiceControlService.STOP_ACTION))
             .startCommand(0, 1)
         // The in-flight stop is the SAME deferred the platform path receives.
-        val teardown = service.currentTeardown
-        assertNotNull("a platform stop must start a teardown", teardown)
+        val teardown = service.currentTeardown ?: error("a platform stop must start a teardown")
         // The releases run on Dispatchers.Main; on Robolectric that is the instrumented looper,
         // which nothing pumps while this test blocks. Pump it until the teardown settles.
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (!teardown!!.isCompleted) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (System.currentTimeMillis() > deadline) break
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded(
+            what = "the teardown to finish",
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { teardown.isCompleted },
+        )
         // Same bounded-await failure behavior as cleanup: a teardown that cannot settle FAILS
         // here instead of hanging on the test thread.
         return runBlocking { withTimeout(5_000) { teardown.await() } }

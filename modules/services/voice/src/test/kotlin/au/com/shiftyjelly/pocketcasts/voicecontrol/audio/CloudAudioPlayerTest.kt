@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.audio
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1519,10 +1520,7 @@ class CloudAudioPlayerTest {
             playerWithRecorder.play()
             // The drain runs on the player's own coroutine; give it a bounded window to reach the
             // recorder rather than assuming it already has.
-            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (recorder.reference().samples.isEmpty() && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20)
-            }
+            awaitWedgeGuarded("the player's drain to reach the recorder") { recorder.reference().samples.isNotEmpty() }
 
             val reference = recorder.reference()
             assertEquals(
@@ -1582,10 +1580,7 @@ class CloudAudioPlayerTest {
         wired.submitFrame(half)
         wired.play()
 
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (recorder.reference().samples.isEmpty() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded("the player's drain to reach the recorder") { recorder.reference().samples.isNotEmpty() }
 
         // REVERSED from its first version, which expected the chunk CLAMPED to the observation's own
         // instant. @spec: a timestamp naming a different frame must not be clamped to the chunk's own
@@ -1662,10 +1657,7 @@ class CloudAudioPlayerTest {
         wired.play()
         Thread.sleep(200)
 
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (recorder.lastRecordedPositionMs() == null && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded("the chunk's position to reach the recorder") { recorder.lastRecordedPositionMs() != null }
 
         // The last chunk's first frame is 48_000, the observed frame is 16_000, so 32_000 frames are
         // queued ahead of it: 666 ms at 48 kHz. Its placement is the observation's instant plus that

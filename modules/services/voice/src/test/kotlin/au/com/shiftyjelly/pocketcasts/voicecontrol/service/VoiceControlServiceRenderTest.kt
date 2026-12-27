@@ -231,26 +231,15 @@ class VoiceControlServiceRenderTest {
 
             // The dispatcher runs on the service's Main scope and the renderer renders on Main
             // too, so Robolectric's looper has to be pumped while the scan runs off-thread.
-            awaitRealTime {
-                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-                tts.lastSpokenLanguage != null
-            }
+            awaitWedgeGuarded(
+                what = "the renderer to speak the response",
+                pump = { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() },
+                condition = { tts.lastSpokenLanguage != null },
+            )
             assertEquals("抱歉，我没能完成这个请求。", tts.lastSpokenText)
             assertEquals("zh", tts.lastSpokenLanguage)
         } finally {
             renderer.release()
-        }
-    }
-
-    /** Poll on real time: the service's scope dispatches off the test scheduler. */
-    private suspend fun awaitRealTime(
-        timeoutMs: Long = WEDGE_GUARD_MS,
-        condition: () -> Boolean,
-    ) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
-            Thread.sleep(20)
         }
     }
 }

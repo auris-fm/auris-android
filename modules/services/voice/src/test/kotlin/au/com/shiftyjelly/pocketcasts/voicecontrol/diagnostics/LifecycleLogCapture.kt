@@ -87,7 +87,11 @@ class LifecycleLogCapture(
         flush()
         directory.deleteRecursively()
     }
-    private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
+
+    // Hang guard like the rest of the waits here: the flush is a condition (the writer drains the
+    // queue), so its bound is the shared ceiling rather than a fixed three seconds a loaded host
+    // could starve.
+    private fun flush() = runBlocking { withTimeout(WEDGE_GUARD_MS) { VoiceLifecycleDiagnostics.flushForTest() } }
 
     companion object {
         private const val AWAIT_GUARD_MS = WEDGE_GUARD_MS

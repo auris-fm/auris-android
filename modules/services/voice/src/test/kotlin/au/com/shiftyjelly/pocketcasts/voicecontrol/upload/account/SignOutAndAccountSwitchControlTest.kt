@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
@@ -147,13 +148,8 @@ class SignOutAndAccountSwitchControlTest {
         )
     }
 
-    private fun awaitFlagCleared(store: SavedSharingChoiceStore, account: String): Boolean {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (System.currentTimeMillis() < deadline) {
-            if (store.read(account)?.pendingOff != true) return true
-            Thread.sleep(20)
-        }
-        return false
+    private fun awaitFlagCleared(what: String, store: SavedSharingChoiceStore, account: String) {
+        awaitWedgeGuarded(what, condition = { store.read(account)?.pendingOff != true })
     }
 
     // ---- The pending off goes BEFORE the account is removed (the sign-out ordering rule) ------------------
@@ -186,7 +182,7 @@ class SignOutAndAccountSwitchControlTest {
         }
         assertEquals("the off left the device during sign-out", "PUT", off?.method)
         assertEquals("/api/v1/account/voice-sharing", off!!.path)
-        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed answer to clear the flag", store, account)
         assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }
@@ -235,7 +231,7 @@ class SignOutAndAccountSwitchControlTest {
         startup.initializeOnAppStart()
 
         assertEquals("the start sends exactly one off PUT", "PUT", server.takeRequest(5, TimeUnit.SECONDS)?.method)
-        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed answer to clear the flag", store, account)
         assertNull("no second request follows", server.takeRequest(1, TimeUnit.SECONDS))
         server.shutdown()
     }
@@ -264,7 +260,7 @@ class SignOutAndAccountSwitchControlTest {
         val confirmed = server.takeRequest(5, TimeUnit.SECONDS)
         assertEquals("the restart resends the off", "PUT", confirmed?.method)
         assertEquals("/api/v1/account/voice-sharing", confirmed!!.path)
-        assertTrue("the confirmed 2xx clears the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed 2xx to clear the flag", store, account)
         assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }

@@ -27,6 +27,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.withLogicalRequest
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import kotlinx.coroutines.CancellationException
@@ -6356,15 +6357,16 @@ class CloudRouteSinkTest {
         what: String,
         predicate: () -> Boolean,
     ) {
-        // Below runTest's own default timeout, so a stall reports THIS message, not runTest's.
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (!predicate()) {
-            if (System.currentTimeMillis() > deadline) error("timed out waiting for $what")
-            scheduler.runCurrent()
-            scheduler.advanceTimeBy(25)
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
+        awaitWedgeGuarded(
+            what = what,
+            pollMs = 5,
+            pump = {
+                scheduler.runCurrent()
+                scheduler.advanceTimeBy(25)
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            },
+            condition = predicate,
+        )
     }
 
     @Test

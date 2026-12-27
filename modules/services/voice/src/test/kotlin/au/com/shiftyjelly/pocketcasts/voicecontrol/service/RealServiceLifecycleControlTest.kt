@@ -104,12 +104,11 @@ class RealServiceLifecycleControlTest {
             // on the coroutine, not the test thread.
             controller.destroy()
             val teardown = controller.get().currentTeardown ?: return@forEach
-            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (!teardown.isCompleted) {
-                shadowOf(Looper.getMainLooper()).idle()
-                if (System.currentTimeMillis() > deadline) break
-                Thread.sleep(20)
-            }
+            awaitWedgeGuarded(
+                what = "the teardown to finish",
+                pump = { shadowOf(Looper.getMainLooper()).idle() },
+                condition = { teardown.isCompleted },
+            )
             runBlocking { withTimeout(5_000) { teardown.await() } }
         }
         controllers.clear()
@@ -300,15 +299,12 @@ class RealServiceLifecycleControlTest {
      * transient count as the answer under load.
      */
     private fun awaitWatcherRegistered(service: VoiceControlService) {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (watcherIsActive(service) && offeredSurfaceSubscribers() > 0) return
-            Thread.sleep(10)
-        }
-        throw AssertionError(
-            "the first start command did not establish a watcher of the offered surface " +
+        awaitWedgeGuarded(
+            what = "the first start command to establish a watcher of the offered surface " +
                 "(watcherActive=${watcherIsActive(service)}, subscribers=${offeredSurfaceSubscribers()})",
+            pollMs = 10,
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { watcherIsActive(service) && offeredSurfaceSubscribers() > 0 },
         )
     }
 
@@ -321,15 +317,16 @@ class RealServiceLifecycleControlTest {
      * commands posted has run. Ends on the queue's state, never on a duration; the bound throws.
      */
     private fun drainMainQueue() {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         var emptyReads = 0
-        while (System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            emptyReads = if (shadowOf(Looper.getMainLooper()).isIdle) emptyReads + 1 else 0
-            if (emptyReads >= 3) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("the main queue never drained after the later start commands")
+        awaitWedgeGuarded(
+            what = "the main queue to drain after the later start commands",
+            pollMs = 10,
+            pump = {
+                shadowOf(Looper.getMainLooper()).idle()
+                emptyReads = if (shadowOf(Looper.getMainLooper()).isIdle) emptyReads + 1 else 0
+            },
+            condition = { emptyReads >= 3 },
+        )
     }
 
     /**
@@ -338,15 +335,12 @@ class RealServiceLifecycleControlTest {
      * is a failure, not a stale reading reported as the answer.
      */
     private fun awaitFailedAttemptSurfaceLeft(service: VoiceControlService) {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (failedAttemptSurfaceLeft(service)) return
-            Thread.sleep(10)
-        }
-        throw AssertionError(
-            "after a repeated start the watcher never noticed the offered surface leaving the " +
+        awaitWedgeGuarded(
+            what = "after a repeated start the watcher to notice the offered surface leaving the " +
                 "one a failed attempt was recorded against",
+            pollMs = 10,
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { failedAttemptSurfaceLeft(service) },
         )
     }
 
@@ -359,12 +353,11 @@ class RealServiceLifecycleControlTest {
 
     /** Let the monitor's own debounced read publish [expected]; the debounce runs on real threads. */
     private fun awaitOfferedSurface(expected: AudioRoute) {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (System.currentTimeMillis() < deadline && routeMonitor.availability.value != expected) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(20)
-        }
-        assertEquals("the offered surface did not settle", expected, routeMonitor.availability.value)
+        awaitWedgeGuarded(
+            what = "the offered surface to settle on $expected",
+            pump = { shadowOf(Looper.getMainLooper()).idle() },
+            condition = { routeMonitor.availability.value == expected },
+        )
     }
 
     private fun setFailedAttemptSurface(service: VoiceControlService, surface: AudioRoute) {

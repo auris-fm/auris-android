@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -397,12 +398,12 @@ class AndroidPlatformTtsEngineTest {
         // The engine steps onto Dispatchers.Main (setLanguage), so the Robolectric looper has to
         // run for the utterance to make progress; idling also lets the in-call completion land
         // while the engine's synthesis setup block is still executing.
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (job.isActive && System.currentTimeMillis() < deadline) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue("the utterance must finish within the bound", !job.isActive)
+        awaitWedgeGuarded(
+            what = "the utterance to finish",
+            pollMs = 10,
+            pump = { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() },
+            condition = { !job.isActive },
+        )
         runBlocking { job.join() }
         // The completion must still be a completion: playback fails truthfully as everywhere else.
         assertTrue(

@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -129,17 +130,14 @@ class LifecycleCaptureLossTest {
      * asserting immediately would race the writer and pass for the wrong reason.
      */
     private fun awaitEviction(capture: LifecycleLogCapture) {
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (System.currentTimeMillis() < deadline) {
-            val written = capture.lines()
-            if (written.any { Regex("dropped_before=([1-9][0-9]*)").containsMatchIn(it) } ||
-                VoiceLifecycleDiagnostics.unreportedDropsForTest() > 0
-            ) {
-                return
-            }
-            Thread.sleep(50)
-        }
-        throw AssertionError("the queue never filled, so this test could not exercise a loss")
+        awaitWedgeGuarded(
+            what = "the queue to fill so this test could exercise a loss",
+            pollMs = 50,
+            condition = {
+                capture.lines().any { Regex("dropped_before=([1-9][0-9]*)").containsMatchIn(it) } ||
+                    VoiceLifecycleDiagnostics.unreportedDropsForTest() > 0
+            },
+        )
     }
 
     /** Runs the capture's own accounting over a line list, without touching the shared log. */

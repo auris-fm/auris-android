@@ -141,8 +141,7 @@ class SignOutAndAccountSwitchControlTest {
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
-                override suspend fun currentTokenForFence(): String? =
-                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+                override suspend fun currentTokenForFence(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
                 override suspend fun refreshToken() {}
             },

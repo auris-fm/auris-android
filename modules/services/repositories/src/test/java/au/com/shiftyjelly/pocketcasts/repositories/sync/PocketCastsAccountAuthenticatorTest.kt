@@ -32,6 +32,7 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -226,8 +227,8 @@ class PocketCastsAccountAuthenticatorTest {
 
     @Test
     fun anOfflineRefreshStillArrivesAsAnIOException() {
-        // The same path for the generic failure the authenticator reports as a network error.
-        mockWebServer.enqueue(MockResponse().setResponseCode(HttpURLConnection.HTTP_INTERNAL_ERROR))
+        // The connection never answers: the refresh fails the way an offline device does.
+        mockWebServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
 
         val error = accountManagerErrorFor(authenticator)
 

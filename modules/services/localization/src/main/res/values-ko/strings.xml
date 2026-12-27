@@ -2630,10 +2630,6 @@ Language: ko_KR
     <string name="onboarding_voice_channel">음성</string>
     <string name="onboarding_guided_try_instruction">이어폰을 착용하고 “Auris, 일시정지”라고 말해 보세요.</string>
     <string name="onboarding_setup_step_of">단계 %1$d / %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">인식됨</string>
-    <string name="onboarding_setup_eyebrow_wake_word">웨이크 워드</string>
-    <string name="onboarding_setup_eyebrow_microphone">마이크</string>
-    <string name="onboarding_setup_eyebrow_headset">헤드셋</string>
     <string name="onboarding_setup_slogan">일상 속에서 듣는</string>
     <string name="onboarding_setup_headset_title">헤드셋 확인</string>
     <string name="onboarding_setup_headset_body">이어폰, 헤드셋 또는 다른 외부 마이크를 연결하세요.</string>

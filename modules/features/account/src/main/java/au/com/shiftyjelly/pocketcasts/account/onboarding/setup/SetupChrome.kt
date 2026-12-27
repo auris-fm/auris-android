@@ -33,102 +33,121 @@ import au.com.shiftyjelly.pocketcasts.account.R as AccountR
 import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 
 /**
- * The setup design's colours (docs/design/onboarding/setup.html in the core repo). The screens
- * keep them in both themes: the design is light-only, and a half-matched dark variant would
- * match nothing.
+ * The setup design's values, read straight from setup.html's stylesheets (docs/design/
+ * onboarding/setup.html in the core repo; the later stylesheet wins). The screens keep them in
+ * both themes: the design is light-only, and a half-matched dark variant would match nothing.
  */
 internal object SetupDesign {
-    val pageBackground = Color(0xFFF3EDDE)
-    val cardBackground = Color(0xFFFAF5EC)
-    val navy = Color(0xFF14263C)
-    val body = Color(0xFF41546B)
+    /** The gallery page colour in setup.html; the phone screens themselves sit on [screen]. */
+    val galleryPage = Color(0xFFF3EDDE)
+
+    /** Each article is one phone screen: this fills it edge to edge. */
+    val screen = Color(0xFFFAF5EC)
+
+    /** The screen's padding: top 32, sides 22, bottom 22. */
+    val screenPaddingTop = 32.dp
+    val screenPaddingX = 22.dp
+    val screenPaddingBottom = 22.dp
+
+    /** Brand: the mark at 32dp and "Auris" at 21sp bold. */
+    val brand = Color(0xFF0B1324)
+    val brandSymbolSize = 32.dp
+    val brandTextSize = 21.sp
+    val brandTracking = (-0.7).sp
+
+    /** Headline h1: light, 34, line height 1.1, slightly tight. */
+    val headlineColor = Color(0xFF14263C)
+    val headlineSize = 34.sp
+    val headlineLineHeight = 37.sp
+    val headlineWeight = FontWeight.Light
+    val headlineTracking = (-0.7).sp
+
+    /** Body p: 16, line height 1.4, no extra tracking. */
+    val bodyColor = Color(0xFF4A5B76)
+    val bodySize = 16.sp
+    val bodyLineHeight = 22.sp
+
+    /** The step meter: a 5dp fill on the pale track, "Step N of 4" at 12sp beside it. */
     val barTrack = Color(0xFFC4D6E4)
-    val panel = Color(0xFF1B2B44)
+    val barFill = Color(0xFF2A4E77)
+    val barHeight = 5.dp
+    val barLabelSize = 12.sp
+
+    /** The dark demo panel: label at 13sp bold on the pale panel blue. */
+    val panel = Color(0xFF14263C)
+    val panelRadius = 22.dp
     val panelLabel = Color(0xFFC4D6E4)
+    val panelLabelSize = 13.sp
+
+    /** The primary button: a rounded rectangle, not a pill, with a bold label. */
+    val ctaRadius = 16.dp
+    val ctaWeight = FontWeight.Bold
+    val ctaSize = 16.sp
+
+    /** The secondary action text under it. */
+    val altColor = Color(0xFF2A4E77)
+    val altWeight = FontWeight.SemiBold
+    val altSize = 16.sp
 }
 
 /**
- * The shared chrome of every setup screen, matching the design: the "NN · WORD" eyebrow on the
- * page background, then the rounded card with the progress bar and the mark with "Auris". No
- * Skip or Not now exists anywhere in setup.
+ * The shared chrome of every setup screen: the design's screen background with the step meter
+ * and the mark with "Auris" at the top. No Skip or Not now exists anywhere in setup.
  */
 @Composable
 fun SetupChrome(
     stepNumber: Int,
     stepCount: Int,
-    eyebrow: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SetupDesign.pageBackground),
+            .background(SetupDesign.screen)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(
+                top = SetupDesign.screenPaddingTop,
+                start = SetupDesign.screenPaddingX,
+                end = SetupDesign.screenPaddingX,
+                bottom = SetupDesign.screenPaddingBottom,
+            ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 16.dp),
+        SetupProgressBar(
+            stepNumber = stepNumber,
+            stepCount = stepCount,
+        )
+
+        Spacer(Modifier.height(28.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = eyebrow.uppercase(),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = SetupDesign.navy.copy(alpha = 0.55f),
-                letterSpacing = 2.sp,
+            Icon(
+                painter = painterResource(AccountR.drawable.ic_auris_symbol_small),
+                contentDescription = null,
+                tint = SetupDesign.brand,
+                modifier = Modifier.size(SetupDesign.brandSymbolSize),
             )
+            Text(
+                text = "Auris",
+                fontSize = SetupDesign.brandTextSize,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = SetupDesign.brandTracking,
+                color = SetupDesign.brand,
+            )
+        }
 
-            Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(SetupDesign.cardBackground)
-                    .padding(horizontal = 24.dp),
-            ) {
-                Spacer(Modifier.height(24.dp))
-
-                SetupProgressBar(
-                    stepNumber = stepNumber,
-                    stepCount = stepCount,
-                )
-
-                Spacer(Modifier.height(32.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(AccountR.drawable.ic_auris_symbol_small),
-                        contentDescription = null,
-                        tint = SetupDesign.navy,
-                        modifier = Modifier.size(width = 22.dp, height = 22.dp),
-                    )
-                    Text(
-                        text = "Auris",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SetupDesign.navy,
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                Box(
-                    contentAlignment = Alignment.TopStart,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    content()
-                }
-            }
+        Box(
+            contentAlignment = Alignment.TopStart,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            content()
         }
     }
 }
@@ -143,16 +162,16 @@ private fun SetupProgressBar(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(6.dp)
+                .height(SetupDesign.barHeight)
                 .clip(RoundedCornerShape(50))
                 .background(SetupDesign.barTrack),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(setupFillFraction(stepNumber = stepNumber, stepCount = stepCount).toFloat())
-                    .height(6.dp)
+                    .height(SetupDesign.barHeight)
                     .clip(RoundedCornerShape(50))
-                    .background(SetupDesign.navy),
+                    .background(SetupDesign.barFill),
             )
         }
 
@@ -160,8 +179,8 @@ private fun SetupProgressBar(
 
         Text(
             text = stringResource(L10nR.string.onboarding_setup_step_of, stepNumber, stepCount),
-            fontSize = 13.sp,
-            color = SetupDesign.body,
+            fontSize = SetupDesign.barLabelSize,
+            color = SetupDesign.bodyColor,
             textAlign = TextAlign.Right,
         )
     }

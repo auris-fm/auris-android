@@ -59,7 +59,7 @@ fun SetupHeadsetStep(
                 text = stringResource(L10nR.string.onboarding_language_offer_line),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = SetupDesign.body,
+                color = SetupDesign.bodyColor,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
 
@@ -123,7 +123,7 @@ fun SetupHeadsetStep(
                 },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SetupDesign.navy,
+                color = SetupDesign.headlineColor,
                 modifier = Modifier.padding(bottom = 24.dp),
             )
         } else {
@@ -285,7 +285,7 @@ fun SetupWakeWordStep(
             Text(
                 text = stringResource(L10nR.string.onboarding_setup_wake_go_on_while_downloading),
                 fontSize = 15.sp,
-                color = SetupDesign.body,
+                color = SetupDesign.bodyColor,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
@@ -316,10 +316,11 @@ fun SetupWakeWordStep(
 private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
     TextP40(
         text = text,
-        color = SetupDesign.navy,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
-        fontWeight = FontWeight.Normal,
+        color = SetupDesign.headlineColor,
+        fontSize = SetupDesign.headlineSize,
+        lineHeight = SetupDesign.headlineLineHeight,
+        fontWeight = SetupDesign.headlineWeight,
+        letterSpacing = SetupDesign.headlineTracking,
         modifier = modifier,
     )
 }
@@ -328,13 +329,13 @@ private fun SetupHeadline(text: String, modifier: Modifier = Modifier) {
 private fun SetupBodyText(
     text: String,
     modifier: Modifier = Modifier,
-    fontSize: TextUnit = 17.sp,
+    fontSize: TextUnit = SetupDesign.bodySize,
 ) {
     Text(
         text = text,
         fontSize = fontSize,
-        lineHeight = 24.sp,
-        color = SetupDesign.body,
+        lineHeight = SetupDesign.bodyLineHeight,
+        color = SetupDesign.bodyColor,
         modifier = modifier,
     )
 }
@@ -352,13 +353,13 @@ private fun SetupPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(SetupDesign.panelRadius))
             .background(SetupDesign.panel)
             .padding(20.dp),
     ) {
         Text(
             text = label,
-            fontSize = 15.sp,
+            fontSize = SetupDesign.panelLabelSize,
             fontWeight = FontWeight.Bold,
             color = SetupDesign.panelLabel,
         )
@@ -383,14 +384,14 @@ private fun SetupCta(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(SetupDesign.navy)
+            .clip(RoundedCornerShape(SetupDesign.ctaRadius))
+            .background(SetupDesign.panel)
             .clickable(onClick = onClick),
     ) {
         Text(
             text = text,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = SetupDesign.ctaSize,
+            fontWeight = SetupDesign.ctaWeight,
             color = Color.White,
         )
     }
@@ -412,9 +413,9 @@ private fun SetupAlt(
     ) {
         Text(
             text = text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = SetupDesign.navy,
+            fontSize = SetupDesign.altSize,
+            fontWeight = SetupDesign.altWeight,
+            color = SetupDesign.altColor,
         )
     }
 }
@@ -439,7 +440,7 @@ private fun SetupNumberedPoint(
                 text = number.toString(),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SetupDesign.navy,
+                color = SetupDesign.headlineColor,
             )
         }
 
@@ -450,7 +451,7 @@ private fun SetupNumberedPoint(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = SetupDesign.navy,
+                color = SetupDesign.headlineColor,
             )
 
             SetupBodyText(

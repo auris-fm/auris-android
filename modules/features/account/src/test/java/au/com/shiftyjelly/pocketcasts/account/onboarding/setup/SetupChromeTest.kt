@@ -31,7 +31,7 @@ class SetupChromeTest {
     fun `the chrome shows the app name and the step number out of five`() {
         composeTestRule.setContent {
             AppTheme(Theme.ThemeType.LIGHT) {
-                SetupChrome(stepNumber = 3, stepCount = 5, eyebrow = "03 · Wake word") {}
+                SetupChrome(stepNumber = 3, stepCount = 5) {}
             }
         }
 

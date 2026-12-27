@@ -1381,10 +1381,6 @@ Language: nb_NO
     <string name="onboarding_voice_channel">Tale</string>
     <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
     <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Oppdaget</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Vekkeord</string>
-    <string name="onboarding_setup_eyebrow_microphone">Mikrofon</string>
-    <string name="onboarding_setup_eyebrow_headset">Headset</string>
     <string name="onboarding_setup_slogan">Lytt mens livet skjer</string>
     <string name="onboarding_setup_headset_title">Sjekk headsettet</string>
     <string name="onboarding_setup_headset_body">Koble til ørepropper, et headset eller en annen ekstern mikrofon.</string>

@@ -2714,10 +2714,6 @@ Language: ru
     <string name="onboarding_voice_channel">Голос</string>
     <string name="onboarding_guided_try_instruction">Наденьте наушники и скажите: «Auris, пауза.»</string>
     <string name="onboarding_setup_step_of">Шаг %1$d из %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Распознано</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Кодовое слово</string>
-    <string name="onboarding_setup_eyebrow_microphone">Микрофон</string>
-    <string name="onboarding_setup_eyebrow_headset">Гарнитура</string>
     <string name="onboarding_setup_slogan">Слушайте, пока идёт жизнь</string>
     <string name="onboarding_setup_headset_title">Проверьте гарнитуру</string>
     <string name="onboarding_setup_headset_body">Подключите наушники, гарнитуру или другой внешний микрофон.</string>

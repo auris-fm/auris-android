@@ -2671,10 +2671,6 @@ Language: nl
     <string name="onboarding_voice_channel">Spraak</string>
     <string name="onboarding_guided_try_instruction">Doe je oortjes in en zeg: “Auris, pauze.”</string>
     <string name="onboarding_setup_step_of">Stap %1$d van %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Gedetecteerd</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Activeringswoord</string>
-    <string name="onboarding_setup_eyebrow_microphone">Microfoon</string>
-    <string name="onboarding_setup_eyebrow_headset">Headset</string>
     <string name="onboarding_setup_slogan">Luister terwijl het leven gebeurt</string>
     <string name="onboarding_setup_headset_title">Controleer je headset</string>
     <string name="onboarding_setup_headset_body">Verbind oordopjes, een headset of een andere externe microfoon.</string>

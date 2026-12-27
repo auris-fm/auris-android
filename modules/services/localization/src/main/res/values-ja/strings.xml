@@ -2630,10 +2630,6 @@ Language: ja_JP
     <string name="onboarding_voice_channel">ボイス</string>
     <string name="onboarding_guided_try_instruction">イヤホンをつけて「Auris、一時停止」と話してみてください。</string>
     <string name="onboarding_setup_step_of">ステップ %1$d / %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">検出</string>
-    <string name="onboarding_setup_eyebrow_wake_word">ウェイクワード</string>
-    <string name="onboarding_setup_eyebrow_microphone">マイク</string>
-    <string name="onboarding_setup_eyebrow_headset">ヘッドセット</string>
     <string name="onboarding_setup_slogan">暮らしながら聴ける</string>
     <string name="onboarding_setup_headset_title">ヘッドセットを確認</string>
     <string name="onboarding_setup_headset_body">イヤホン、ヘッドセット、または他の外付けマイクを接続してください。</string>

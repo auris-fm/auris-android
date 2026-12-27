@@ -2672,10 +2672,6 @@ Language: de
     <string name="onboarding_voice_channel">Stimme</string>
     <string name="onboarding_guided_try_instruction">Stecke deine Ohrhörer ein und sag: „Auris, pausieren.“</string>
     <string name="onboarding_setup_step_of">Schritt %1$d von %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Erkannt</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Aktivierungswort</string>
-    <string name="onboarding_setup_eyebrow_microphone">Mikrofon</string>
-    <string name="onboarding_setup_eyebrow_headset">Headset</string>
     <string name="onboarding_setup_slogan">Hören, während das Leben läuft</string>
     <string name="onboarding_setup_headset_title">Headset prüfen</string>
     <string name="onboarding_setup_headset_body">Verbinde Ohrhörer, ein Headset oder ein anderes externes Mikrofon.</string>
@@ -2700,7 +2696,7 @@ Language: de
     <string name="onboarding_setup_wake_word_detected">Aktivierungswort erkannt</string>
     <string name="onboarding_setup_listening">Hört zu…</string>
     <string name="onboarding_setup_heard_you">Ich habe dich gehört.</string>
-    <string name="onboarding_setup_heard_confirmation">Mikrofon und Schlüsselwort funktionieren.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofon und Aktivierungswort funktionieren.</string>
     <string name="onboarding_setup_wake_hint">Noch nichts? Bring das Mikrofon näher und versuche es noch einmal.</string>
     <string name="onboarding_setup_say_pause">Sag „Auris, Pause“</string>
     <string name="onboarding_setup_say_play">Sag „Auris, abspielen“</string>

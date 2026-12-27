@@ -2808,10 +2808,6 @@ Language: ar
     <string name="onboarding_voice_channel">صوتي</string>
     <string name="onboarding_guided_try_instruction">ضع سماعاتك وقل: “Auris، إيقاف مؤقت.”</string>
     <string name="onboarding_setup_step_of">الخطوة %1$d من %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">تم الاكتشاف</string>
-    <string name="onboarding_setup_eyebrow_wake_word">كلمة التنشيط</string>
-    <string name="onboarding_setup_eyebrow_microphone">ميكروفون</string>
-    <string name="onboarding_setup_eyebrow_headset">سماعة رأس</string>
     <string name="onboarding_setup_slogan">استمع بينما تمضي الحياة</string>
     <string name="onboarding_setup_headset_title">تحقق من سماعة الرأس</string>
     <string name="onboarding_setup_headset_body">وصّل سماعات الأذن أو سماعة رأس أو ميكروفونًا خارجيًا آخر.</string>

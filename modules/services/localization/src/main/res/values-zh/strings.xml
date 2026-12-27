@@ -2630,10 +2630,6 @@ Language: zh_CN
     <string name="onboarding_voice_channel">语音</string>
     <string name="onboarding_guided_try_instruction">戴上耳机，说：“Auris，暂停。”</string>
     <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
-    <string name="onboarding_setup_eyebrow_heard">已检测</string>
-    <string name="onboarding_setup_eyebrow_wake_word">唤醒词</string>
-    <string name="onboarding_setup_eyebrow_microphone">麦克风</string>
-    <string name="onboarding_setup_eyebrow_headset">耳机</string>
     <string name="onboarding_setup_slogan">边生活，边聆听</string>
     <string name="onboarding_setup_headset_title">检查耳机</string>
     <string name="onboarding_setup_headset_body">连接耳机、耳麦或其他外接麦克风。</string>

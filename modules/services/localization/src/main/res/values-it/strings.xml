@@ -2671,10 +2671,6 @@ Language: it
     <string name="onboarding_voice_channel">Voce</string>
     <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
     <string name="onboarding_setup_step_of">Passo %1$d di %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Rilevata</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Parola di attivazione</string>
-    <string name="onboarding_setup_eyebrow_microphone">Microfono</string>
-    <string name="onboarding_setup_eyebrow_headset">Cuffie</string>
     <string name="onboarding_setup_slogan">Ascolta mentre la vita accade</string>
     <string name="onboarding_setup_headset_title">Controlla le cuffie</string>
     <string name="onboarding_setup_headset_body">Collega auricolari, una cuffia o un altro microfono esterno.</string>

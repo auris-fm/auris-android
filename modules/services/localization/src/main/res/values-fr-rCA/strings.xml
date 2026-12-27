@@ -2670,10 +2670,6 @@ Language: fr
     <string name="onboarding_voice_channel">Voix</string>
     <string name="onboarding_guided_try_instruction">Mets tes écouteurs et dis : « Auris, pause. »</string>
     <string name="onboarding_setup_step_of">Étape %1$d sur %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Détecté</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Mot d\'activation</string>
-    <string name="onboarding_setup_eyebrow_microphone">Micro</string>
-    <string name="onboarding_setup_eyebrow_headset">Casque</string>
     <string name="onboarding_setup_slogan">Écoutez pendant que la vie continue</string>
     <string name="onboarding_setup_headset_title">Vérifiez votre casque</string>
     <string name="onboarding_setup_headset_body">Connectez des écouteurs, un casque ou un autre microphone externe.</string>

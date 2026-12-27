@@ -2672,10 +2672,6 @@ Language: ca
     <string name="onboarding_voice_channel">Veu</string>
     <string name="onboarding_guided_try_instruction">Posa\'t els auriculars i digues: “Auris, pausa.”</string>
     <string name="onboarding_setup_step_of">Pas %1$d de %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Detectat</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Paraula d\'activació</string>
-    <string name="onboarding_setup_eyebrow_microphone">Micròfon</string>
-    <string name="onboarding_setup_eyebrow_headset">Auriculars</string>
     <string name="onboarding_setup_slogan">Escolta mentre la vida passa</string>
     <string name="onboarding_setup_headset_title">Comprova els auriculars</string>
     <string name="onboarding_setup_headset_body">Connecta auriculars, una diadema o un altre micròfon extern.</string>

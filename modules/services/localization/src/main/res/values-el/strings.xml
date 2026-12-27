@@ -2644,10 +2644,6 @@ Language: el_GR
     <string name="onboarding_voice_channel">Φωνή</string>
     <string name="onboarding_guided_try_instruction">Βάλε τα ακουστικά σου και πες: “Auris, παύση.”</string>
     <string name="onboarding_setup_step_of">Βήμα %1$d από %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Εντοπίστηκε</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Λέξη ενεργοποίησης</string>
-    <string name="onboarding_setup_eyebrow_microphone">Μικρόφωνο</string>
-    <string name="onboarding_setup_eyebrow_headset">Ακουστικά</string>
     <string name="onboarding_setup_slogan">Άκου ενώ η ζωή κυλάει</string>
     <string name="onboarding_setup_headset_title">Έλεγχος ακουστικών</string>
     <string name="onboarding_setup_headset_body">Συνδέστε ακουστικά, headset ή άλλο εξωτερικό μικρόφωνο.</string>

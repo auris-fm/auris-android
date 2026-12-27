@@ -2672,10 +2672,6 @@ Language: pt_BR
     <string name="onboarding_voice_channel">Voz</string>
     <string name="onboarding_guided_try_instruction">Coloque seus fones e diga: “Auris, pausa.”</string>
     <string name="onboarding_setup_step_of">Etapa %1$d de %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Detectada</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Palavra de ativação</string>
-    <string name="onboarding_setup_eyebrow_microphone">Microfone</string>
-    <string name="onboarding_setup_eyebrow_headset">Fones</string>
     <string name="onboarding_setup_slogan">Ouça enquanto a vida acontece</string>
     <string name="onboarding_setup_headset_title">Verifique seus fones</string>
     <string name="onboarding_setup_headset_body">Conecte fones de ouvido, um headset ou outro microfone externo.</string>

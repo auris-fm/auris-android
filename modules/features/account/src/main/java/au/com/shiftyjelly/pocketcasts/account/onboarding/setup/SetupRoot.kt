@@ -10,9 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import au.com.shiftyjelly.pocketcasts.localization.R as L10nR
 import au.com.shiftyjelly.pocketcasts.preferences.voice.SetupStep
 
 /**
@@ -41,7 +39,7 @@ fun SetupRoot(
     when (val step = viewModel.step) {
         SetupStep.Headset -> {
             val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, eyebrow = stringResource(L10nR.string.onboarding_setup_eyebrow_headset), modifier = modifier) {
+            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
                 SetupHeadsetStep(
                     externalMicrophoneName = externalMicrophoneName,
                     offerShows = viewModel.offerShows,
@@ -59,7 +57,7 @@ fun SetupRoot(
             ) { granted ->
                 viewModel.microphoneResolved(granted)
             }
-            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, eyebrow = stringResource(L10nR.string.onboarding_setup_eyebrow_microphone), modifier = modifier) {
+            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
                 SetupMicrophoneStep(
                     onAllowTap = {
                         if (viewModel.microphoneAllowTapped()) {
@@ -72,16 +70,7 @@ fun SetupRoot(
 
         SetupStep.WakeWord -> {
             val externalMicrophoneName by viewModel.externalMicrophoneName.collectAsState()
-            SetupChrome(
-                stepNumber = step.number,
-                stepCount = SetupStep.count,
-                eyebrow = if (viewModel.didHearYou) {
-                    stringResource(L10nR.string.onboarding_setup_eyebrow_heard)
-                } else {
-                    stringResource(L10nR.string.onboarding_setup_eyebrow_wake_word)
-                },
-                modifier = modifier,
-            ) {
+            SetupChrome(stepNumber = step.number, stepCount = SetupStep.count, modifier = modifier) {
                 SetupWakeWordStep(
                     externalMicrophoneName = externalMicrophoneName,
                     didHearYou = viewModel.didHearYou,

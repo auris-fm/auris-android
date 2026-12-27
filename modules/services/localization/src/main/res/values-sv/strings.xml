@@ -2672,10 +2672,6 @@ Language: sv_SE
     <string name="onboarding_voice_channel">Röst</string>
     <string name="onboarding_guided_try_instruction">Sätt på dig hörlurarna och säg: ”Auris, pausa.”</string>
     <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
-    <string name="onboarding_setup_eyebrow_heard">Identifierat</string>
-    <string name="onboarding_setup_eyebrow_wake_word">Aktiveringsord</string>
-    <string name="onboarding_setup_eyebrow_microphone">Mikrofon</string>
-    <string name="onboarding_setup_eyebrow_headset">Headset</string>
     <string name="onboarding_setup_slogan">Lyssna medan livet händer</string>
     <string name="onboarding_setup_headset_title">Kontrollera headsetet</string>
     <string name="onboarding_setup_headset_body">Anslut hörlurar, ett headset eller en annan extern mikrofon.</string>

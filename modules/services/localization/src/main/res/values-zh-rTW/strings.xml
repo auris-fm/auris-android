@@ -2628,10 +2628,6 @@ Language: zh_TW
     <string name="onboarding_voice_channel">語音</string>
     <string name="onboarding_guided_try_instruction">戴上耳機，說：“Auris，暫停。”</string>
     <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
-    <string name="onboarding_setup_eyebrow_heard">已偵測</string>
-    <string name="onboarding_setup_eyebrow_wake_word">喚醒詞</string>
-    <string name="onboarding_setup_eyebrow_microphone">麥克風</string>
-    <string name="onboarding_setup_eyebrow_headset">耳機</string>
     <string name="onboarding_setup_slogan">邊生活，邊聆聽</string>
     <string name="onboarding_setup_headset_title">檢查耳機</string>
     <string name="onboarding_setup_headset_body">連接耳機、耳麥或其他外接麥克風。</string>

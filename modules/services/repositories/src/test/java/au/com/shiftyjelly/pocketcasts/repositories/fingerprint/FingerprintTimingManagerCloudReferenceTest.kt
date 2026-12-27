@@ -69,12 +69,7 @@ class FingerprintTimingManagerCloudReferenceTest {
     }
 
     /** No credential at all: every fetchReference is fail-closed Unavailable, no request leaves. */
-    private fun noCredentialProvider() = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-        clientProvider = { null },
-        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-            override fun credential(): String? = null
-        },
-    )
+    private fun noCredentialProvider() = FakeAurisSession(null).asTokenProvider()
 
     private fun compactV3Payload(format: String = ReferenceFingerprint.AURIS_FORMAT): ByteArray {
         // Placeholder values: these cases pin the revalidation fallback, not the scores.
@@ -177,14 +172,7 @@ class FingerprintTimingManagerCloudReferenceTest {
         try {
             // A manager whose fetcher carries a real provider: the token comes from the auth
             // server, so the request really leaves with a bearer.
-            val tokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                clientProvider = {
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                },
-                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                    override fun credential(): String = credential
-                },
-            )
+            val tokenProvider = FakeAurisSession(credential).asTokenProvider()
             val tokenFetcher = CloudFingerprintReferenceFetcher(tokenProvider)
             val playbackManager = mock(PlaybackManager::class.java).also {
                 whenever(it.playbackStateFlow).thenReturn(MutableStateFlow(PlaybackState()))
@@ -222,8 +210,8 @@ class FingerprintTimingManagerCloudReferenceTest {
                 val request = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
                 assertNotNull("the request must have left", request)
                 assertTrue(
-                    "the request must carry the minted bearer",
-                    request!!.getHeader("Authorization") == "Bearer $minted",
+                    "the request must carry the session bearer",
+                    request!!.getHeader("Authorization") == "Bearer $credential",
                 )
                 val decisions = logs.lines.filter { it.startsWith("fingerprint ") }
                 assertEquals("a resolve logs exactly one decision: $decisions", 1, decisions.size)
@@ -253,8 +241,8 @@ class FingerprintTimingManagerCloudReferenceTest {
         server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
         server.start()
         val auth = MockWebServer()
-        // A verified token needs the account exchange to answer; the fetch path is what is
-        // under test, so the exchange mints a token that never expires.
+        // The route's bearer is the account session directly; the fetch path is what is
+        // under test, so the session holds a token that never expires.
         auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
                 MockResponse().setResponseCode(200)
@@ -262,14 +250,7 @@ class FingerprintTimingManagerCloudReferenceTest {
         }
         auth.start()
         val fetcher = CloudFingerprintReferenceFetcher(
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                clientProvider = {
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                },
-                credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                    override fun credential(): String = "session"
-                },
-            ),
+            FakeAurisSession("access-1").asTokenProvider(),
             client = okhttp3.OkHttpClient.Builder().connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build(),
             fetchBudgetMs = 300L,
         )
@@ -330,14 +311,7 @@ class FingerprintTimingManagerCloudReferenceTest {
                 )
                 auth.start()
                 val fetcher = CloudFingerprintReferenceFetcher(
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                        clientProvider = {
-                            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                        },
-                        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                            override fun credential(): String = "session"
-                        },
-                    ),
+                    FakeAurisSession("session").asTokenProvider(),
                 )
                 val managerWithServer = FingerprintTimingManager(
                     playbackManager = playbackManager,
@@ -390,14 +364,7 @@ class FingerprintTimingManagerCloudReferenceTest {
                 )
                 auth.start()
                 val fetcher = CloudFingerprintReferenceFetcher(
-                    au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-                        clientProvider = {
-                            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(auth.url("/").toString().trimEnd('/'))
-                        },
-                        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-                            override fun credential(): String = "session"
-                        },
-                    ),
+                    FakeAurisSession("session").asTokenProvider(),
                 )
                 val managerWithServer = FingerprintTimingManager(
                     playbackManager = playbackManager,

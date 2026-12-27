@@ -35,25 +35,24 @@ class ListRepository(
         }
     }
 
+    /**
+     * [authenticated] no longer selects a token-carrying request: lists are served by Pocket Casts,
+     * which has no Auris account, and the account session never leaves the Auris API host. The
+     * parameter stays so callers keep their existing notion of which lists need a signed-in user.
+     */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun getListFeed(url: String, authenticated: Boolean? = false): ListFeed? {
-        return getListFeedResult(url, authenticated)
+        return getListFeedResult(url)
             .onFailure { exception ->
                 Timber.e(exception, "Failed to fetch list feed $url")
             }
             .getOrNull()
     }
 
-    suspend fun getListFeedResult(url: String, authenticated: Boolean? = false): Result<ListFeed?> {
+    suspend fun getListFeedResult(url: String): Result<ListFeed?> {
+        // Lists are served by Pocket Casts, which has no Auris account, so no token is attached.
         return runCatching {
-            if (authenticated == true) {
-                checkNotNull(syncManager) { "Sync Manager is null" }
-                check(syncManager.isLoggedIn()) { "User is not logged in" }
-                syncManager.getCacheTokenOrLogin { token ->
-                    listWebService.getListFeedAuthenticated(url, "Bearer ${token.value}")
-                }
-            } else {
-                listWebService.getListFeed(url)
-            }
+            listWebService.getListFeed(url)
         }
     }
 

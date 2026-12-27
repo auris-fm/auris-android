@@ -101,12 +101,15 @@ class SyncManagerImpl @Inject constructor(
     private val settings: Settings,
     private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
+    private val sessionRefresher: AurisSessionRefresher,
     private val moshi: Moshi,
     private val notificationManager: NotificationManager,
 ) : NamedSettingsCaller,
     SyncManager {
 
     private companion object {
+        /** The account service's error code for a wrong or expired emailed code. */
+        const val AURIS_INVALID_CODE = "invalid_code"
         const val MAX_POLL_ATTEMPTS = 20
         const val NO_REDIRECT_PATH = "none"
     }
@@ -129,11 +132,29 @@ class SyncManagerImpl @Inject constructor(
     }
 
     override suspend fun deleteAccount(): UserChangeResponse {
-        val result = getCacheTokenOrLogin { token ->
-            syncServiceManager.deleteAccount(token)
+        // The Auris account service owns this account: /user/delete would ask Pocket Casts to
+        // delete an account it does not have, leaving the real one alive. The route answers 204,
+        // so the outcome is the status code and not a body. A refusal status is thrown as an
+        // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
+        // must not surface as "HTTP 401".
+        val outcome = getCacheTokenOrLogin { token ->
+            val response = syncServiceManager.aurisDeleteAccount(token)
+            if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
+            response
         }
+        val result = UserChangeResponse(
+            success = outcome.isSuccessful,
+            message = if (outcome.isSuccessful) null else "HTTP ${outcome.code()}",
+        )
         if (result.success == true) {
             eventHorizon.track(UserAccountDeletedEvent)
+            // The account no longer exists on the server, so the app must go through the whole
+            // sign-out path — not only the AccountManager removal — whatever screen is in front:
+            // the session-end path also tears down the voice-sharing consent and local data for
+            // this account, the same way a switch or a manual sign-out does. A refusal deliberately
+            // does NOT reach here — signing out on a failed deletion would destroy a session
+            // without having deleted anything.
+            signOut(action = {})
         }
         return result
     }
@@ -164,27 +185,16 @@ class SyncManagerImpl @Inject constructor(
     override fun getRefreshToken(): RefreshToken? = syncAccountManager.getRefreshToken()
 
     private suspend fun fetchAccessToken(account: Account): AccessToken {
-        val refreshToken = syncAccountManager.getRefreshToken(account) ?: throw RefreshTokenExpiredException()
-        return try {
-            val signInType = syncAccountManager.getSignInType(account)
-            LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Fetching the access token, SignInType: $signInType")
-            val tokenResponse = downloadTokens(
-                email = account.name,
-                refreshToken = refreshToken,
-                signInType = signInType,
-            )
-
-            // update the refresh token as the expiry may have been increased
-            syncAccountManager.setRefreshToken(tokenResponse.refreshToken)
-
-            syncAccountManager.setAccessToken(tokenResponse.accessToken)
-            tokenResponse.accessToken
-        } catch (ex: Exception) {
-            LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, ex, "Unable to fetch access token.")
-            if (isHttpClientError(ex)) {
-                throw RefreshTokenExpiredException()
-            } else {
-                throw ex
+        // The single refresher owns the /refresh: the lock, the raced-refresh early return and the
+        // one refusal decision (401 on /refresh) all live there (docs/specs/accounts.md#tokens).
+        LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refreshing the account session")
+        return when (val outcome = sessionRefresher.renew(syncAccountManager.peekAccessToken(account))) {
+            is SessionRenewal.Renewed -> outcome.accessToken
+            is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+            is SessionRenewal.Unavailable -> {
+                val cause = outcome.cause ?: Exception("The account service did not answer the refresh")
+                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, cause, "Unable to fetch access token.")
+                throw cause
             }
         }
     }
@@ -210,6 +220,108 @@ class SyncManagerImpl @Inject constructor(
         signInSource: SignInSource,
     ): LoginResult = handleLogin(signInSource, loginIdentity) {
         syncServiceManager.loginToken(token)
+    }
+
+    override suspend fun aurisRequestEmailCode(email: String): CodeRequestResult = try {
+        syncServiceManager.aurisEmailCode(email)
+        // The service answers 202 for a known and an unknown address alike, on purpose. Reporting
+        // "sent" for both is not a guess; it is the only thing the service told us.
+        CodeRequestResult.Requested
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "Failed to request an Auris sign-in code")
+        // A raw exception message is transport vocabulary ("Unable to resolve host…"); the user
+        // gets the fixed wording.
+        CodeRequestResult.Failed("Could not send the code. Check your connection and try again.")
+    }
+
+    /**
+     * The session the account service returns is already everything the app stores: the account id,
+     * both tokens and the expiry. Unlike the Pocket Casts login there is no user record to fetch on
+     * top, so the session is committed straight to [SyncAccountManager] and the app is signed in
+     * when this returns.
+     */
+    override suspend fun aurisSignInWithEmailCode(
+        email: String,
+        code: String,
+        signInSource: SignInSource,
+    ): LoginResult {
+        val loginResult = try {
+            val session = syncServiceManager.aurisEmailSignIn(email = email, code = code)
+            syncAccountManager.addAccount(
+                email = session.account.email ?: email,
+                uuid = session.account.id,
+                refreshToken = session.refreshToken,
+                accessToken = session.accessToken,
+                loginIdentity = LoginIdentity.EmailCode,
+            )
+            isLoggedInObservable.accept(true)
+            settings.setFullySignedOut(false)
+            settings.setLastModified(null)
+            LoginResult.Success(
+                AuthResultModel(
+                    token = session.accessToken,
+                    uuid = session.account.id,
+                    // Sign-in and sign-up are one call and the answer does not say which
+                    // happened, so nothing downstream may treat this as a known-account fact.
+                    isNewAccount = false,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            Timber.e(e, "The Auris account service refused the emailed code")
+            LoginResult.Failed(message = aurisSignInFailureMessage(e), messageId = null)
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to sign in to the Auris account with an email code")
+            LoginResult.Failed(message = "Could not sign in. Check your connection and try again.", messageId = null)
+        }
+        trackSignIn(loginResult, signInSource, LoginIdentity.EmailCode)
+        return loginResult
+    }
+
+    /**
+     * Google sign-in through the account service.
+     *
+     * Same commit as the emailed code: the session is the account, with no `/user/…` record on top.
+     */
+    override suspend fun aurisSignInWithGoogle(
+        idToken: String,
+        signInSource: SignInSource,
+        flow: OnboardingFlowType,
+    ): LoginResult {
+        val loginResult = try {
+            val session = syncServiceManager.aurisGoogleSignIn(idToken)
+            syncAccountManager.addAccount(
+                // The spec leaves email optional on a Google sign-in; Account("") throws, so the
+                // account is named by its id when no email came with the session.
+                email = session.account.email ?: session.account.id,
+                uuid = session.account.id,
+                refreshToken = session.refreshToken,
+                accessToken = session.accessToken,
+                loginIdentity = LoginIdentity.Google,
+            )
+            isLoggedInObservable.accept(true)
+            settings.setFullySignedOut(false)
+            settings.setLastModified(null)
+            LoginResult.Success(
+                AuthResultModel(
+                    token = session.accessToken,
+                    uuid = session.account.id,
+                    // The service does not say whether this created the account; a Google sign-in
+                    // that created one is still a first sign-in, which is what this flag drives.
+                    isNewAccount = false,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to sign in to the Auris account with Google")
+            LoginResult.Failed(message = "Could not sign in with Google. Check your connection and try again.", messageId = null)
+        }
+        trackSignIn(loginResult, signInSource, LoginIdentity.Google, flow = flow)
+        return loginResult
     }
 
     override suspend fun loginWithEmailAndPassword(
@@ -572,6 +684,27 @@ class SyncManagerImpl @Inject constructor(
 
 // private methods
 
+    /**
+     * The account service answers a rejected code with `401 invalid_code`
+     * (docs/specs/cloud-api.md#conventions). A user who mistyped a digit gets told to check the code,
+     * not a generic login failure — and every other answer stays generic, because the only thing
+     * they share is that sign-in did not happen.
+     */
+    private fun aurisSignInFailureMessage(exception: HttpException): String {
+        val error = try {
+            exception.response()?.errorBody()?.string()
+        } catch (e: Exception) {
+            null
+        }
+        // Match on the code, not the status: a 401 is also what a bad token gets, and only
+        // `invalid_code` says the code itself is wrong or expired.
+        return if (error?.contains(AURIS_INVALID_CODE) == true) {
+            "That code is not right, or it has expired. Request a new one."
+        } else {
+            "Could not sign in. Check your connection and try again."
+        }
+    }
+
     private fun exceptionToAuthResult(exception: Exception, fallbackMessage: Int): LoginResult.Failed {
         val resources = context.resources
         var message: String? = null
@@ -684,23 +817,37 @@ class SyncManagerImpl @Inject constructor(
 
     override suspend fun <T> getCacheTokenOrLogin(serverCall: suspend (token: AccessToken) -> T): T {
         if (isLoggedIn()) {
+            val token = syncAccountManager.getAccessToken() ?: renewSession(null)
             return try {
-                val token = syncAccountManager.getAccessToken() ?: refreshTokenSuspend()
                 serverCall(token)
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
-                // refresh invalid
+                // The stored token was refused. One retry through the refresher: if another path
+                // already rotated, the refresher hands back the fresh token without a second call.
                 if (isHttpUnauthorized(ex)) {
-                    val token = refreshTokenSuspend()
-                    serverCall(token)
+                    serverCall(renewSession(token))
                 } else {
                     throw ex
                 }
             }
         } else {
-            val token = refreshTokenSuspend()
-            return serverCall(token)
+            return serverCall(renewSession(null))
         }
     }
+
+    /**
+     * The one renew every retry path goes through, so a sync call and a cloud call that both hit a
+     * `401` queue on the refresher instead of each spending the stored refresh token (whose
+     * rotation makes the second spender a replay the service answers by revoking the chain).
+     */
+    private suspend fun renewSession(observedAccessToken: AccessToken?): AccessToken =
+        when (val outcome = sessionRefresher.renew(observedAccessToken)) {
+            is SessionRenewal.Renewed -> outcome.accessToken
+            is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+            is SessionRenewal.Unavailable -> throw outcome.cause
+                ?: Exception("The account service did not answer the refresh")
+        }
 
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {
@@ -736,11 +883,6 @@ class SyncManagerImpl @Inject constructor(
         }.doOnError {
             LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, it, "Refresh token threw an error.")
         }
-    }
-
-    private suspend fun refreshTokenSuspend(): AccessToken {
-        syncAccountManager.invalidateAccessToken()
-        return syncAccountManager.getAccessToken() ?: throw Exception("Failed to get access token")
     }
 
     private fun isHttpUnauthorized(throwable: Throwable?): Boolean {

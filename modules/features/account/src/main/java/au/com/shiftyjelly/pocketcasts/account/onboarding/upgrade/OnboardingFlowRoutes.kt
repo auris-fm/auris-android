@@ -139,12 +139,8 @@ object OnboardingFlowRoutes {
                 },
                 onSignUpClick = { navController.navigate(CREATE_FREE_ACCOUNT) },
                 onLoginClick = { navController.navigate(LOG_IN) },
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
                 onUpdateSystemBars = onUpdateSystemBars,
             )
@@ -202,12 +198,8 @@ object OnboardingFlowRoutes {
                     navController.navigate(CREATE_FREE_ACCOUNT)
                 },
                 onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
                 onClickLogin = {
                     viewModel.onLogInPressed(flow)
@@ -240,12 +232,8 @@ object OnboardingFlowRoutes {
                 },
                 onForgotPasswordClick = { navController.navigate(FORGOT_PASSWORD) },
                 onUpdateSystemBars = onUpdateSystemBars,
-                onContinueWithGoogleComplete = { state, subscription ->
-                    if (state.isNewAccount) {
-                        onAccountCreated()
-                    } else {
-                        onLoginToExistingAccount(flow, subscription, exitOnboarding)
-                    }
+                onContinueWithGoogleComplete = { _, subscription ->
+                    onLoginToExistingAccount(flow, subscription, exitOnboarding)
                 },
             )
         }

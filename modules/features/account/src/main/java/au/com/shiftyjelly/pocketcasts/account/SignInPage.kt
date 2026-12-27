@@ -12,19 +12,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,7 +49,10 @@ internal data class SignInPageState(
     val isCar: Boolean,
     val isLandscape: Boolean,
     val email: String,
-    val password: String,
+    /** The code the user is typing. Empty on the email step. */
+    val code: String = "",
+    /** The code step, shown once a code has been requested. */
+    val isCodeStep: Boolean = false,
     val isEmailValid: Boolean,
     val isFormValid: Boolean,
     val isLoading: Boolean,
@@ -55,36 +64,55 @@ internal data class SignInPageState(
 internal fun SignInPage(
     state: SignInPageState,
     onEmailChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
     onSignInClick: () -> Unit,
-    onForgotPasswordClick: () -> Unit,
+    onChangeEmailClick: () -> Unit,
+    onResendClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fields = @Composable {
-        AccountFields(
-            email = state.email,
-            password = state.password,
-            isEmailValid = state.isEmailValid,
-            requestFocus = !state.isCar,
-            spacing = when {
-                state.isCar && !state.isLandscape -> 56.dp
-                state.isLandscape -> 16.dp
-                else -> 8.dp
-            },
-            onEmailChange = onEmailChange,
-            onPasswordChange = onPasswordChange,
-            onPasswordImeAction = onSignInClick,
-        )
+        if (state.isCodeStep) {
+            CodeEntryFields(
+                email = state.email,
+                code = state.code,
+                requestFocus = !state.isCar,
+                spacing = when {
+                    state.isCar && !state.isLandscape -> 56.dp
+                    state.isLandscape -> 16.dp
+                    else -> 8.dp
+                },
+                onCodeChange = onCodeChange,
+                onCodeImeAction = onSignInClick,
+            )
+        } else {
+            AccountEmailField(
+                email = state.email,
+                isEmailValid = state.isEmailValid,
+                requestFocus = !state.isCar,
+                onEmailChange = onEmailChange,
+                onImeAction = onSignInClick,
+                imeAction = ImeAction.Done,
+            )
+        }
     }
     val errorText = @Composable {
         TextH40(text = state.errorText.orEmpty(), color = MaterialTheme.theme.colors.support05, modifier = Modifier.padding(top = 8.dp))
     }
-    val forgotPassword = @Composable {
-        RowTextButton(text = stringResource(LR.string.profile_forgot_your_password), onClick = onForgotPasswordClick, includePadding = false, fullWidth = false)
+    // The code step offers a resend (which invalidates the previous code) and the way back to the
+    // email field. The email step has no second link: there is no separate sign-up and no password.
+    val secondaryAction = @Composable {
+        if (state.isCodeStep) {
+            RowTextButton(text = stringResource(LR.string.sign_in_email_code_resend), onClick = onResendClick, includePadding = false, fullWidth = false)
+            RowTextButton(text = stringResource(LR.string.sign_in_email_code_change_email), onClick = onChangeEmailClick, includePadding = false, fullWidth = false)
+        }
     }
     val signIn = @Composable { buttonModifier: Modifier ->
         RowLoadingButton(
-            text = stringResource(LR.string.sign_in),
+            text = if (state.isCodeStep) {
+                stringResource(LR.string.sign_in_email_code_submit)
+            } else {
+                stringResource(LR.string.onboarding_login_continue_with_email)
+            },
             onClick = onSignInClick,
             enabled = state.isFormValid && !state.isLoading,
             isLoading = state.isProgressVisible,
@@ -122,7 +150,7 @@ internal fun SignInPage(
                     }
                 }
                 Spacer(Modifier.height(if (state.isLandscape) 8.dp else 120.dp))
-                forgotPassword()
+                secondaryAction()
                 Spacer(Modifier.height(if (state.isLandscape) 32.dp else 54.dp))
                 signIn(Modifier.width(591.dp))
             }
@@ -139,7 +167,7 @@ internal fun SignInPage(
                 fields()
                 errorText()
                 Spacer(Modifier.height(32.dp))
-                Column(Modifier.align(Alignment.CenterHorizontally)) { forgotPassword() }
+                Column(Modifier.align(Alignment.CenterHorizontally)) { secondaryAction() }
             }
             signIn(Modifier)
         }
@@ -153,10 +181,54 @@ internal fun SignInPage(
             fields()
             errorText()
             Spacer(Modifier.height(8.dp))
-            Column(Modifier.align(Alignment.CenterHorizontally)) { forgotPassword() }
+            Column(Modifier.align(Alignment.CenterHorizontally)) { secondaryAction() }
             Spacer(Modifier.height(8.dp))
             signIn(Modifier)
         }
+    }
+}
+
+/**
+ * The email step's lead-in on the code step: which address to look in, and the code field.
+ *
+ * The copy cannot promise a code arrived. The account service answers its request the same way when
+ * a send limit stopped it mailing anything, so the screen asks the user to check and to ask again.
+ */
+@Composable
+internal fun CodeEntryFields(
+    email: String,
+    code: String,
+    requestFocus: Boolean,
+    spacing: Dp,
+    onCodeChange: (String) -> Unit,
+    onCodeImeAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (requestFocus) {
+            focusRequester.requestFocus()
+        }
+    }
+    Column(modifier = modifier) {
+        TextH40(
+            text = stringResource(LR.string.sign_in_email_code_sent, email),
+            modifier = Modifier.padding(bottom = spacing),
+        )
+        OutlinedTextField(
+            value = code,
+            onValueChange = onCodeChange,
+            label = { Text(stringResource(LR.string.sign_in_email_code_field)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onCodeImeAction() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester),
+        )
     }
 }
 

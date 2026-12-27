@@ -1718,10 +1718,9 @@ class VoiceControlModeObserverAvailabilityTest {
             // expires and the fallback attempts the start, which must refuse without opening a
             // stream and must SAY so.
             testScheduler.advanceTimeBy(2_000.milliseconds)
-            // Twice the bound, real and virtual time: if the attempt is going to report, it
-            // reports within this window. NOT a hang guard: this wait's expiry is the EXPECTED
-            // pass path (observing that no log appears), so it always terminates on its own.
-            val deadline = System.currentTimeMillis() + 10_000
+            // WEDGE GUARD: the loop waits FOR the report, and expiry means the failed fallback
+            // start was never logged -- a failure, and on a loaded host it can only be a stall.
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (withheldLogs[0] < 1 && System.currentTimeMillis() < deadline) {
                 testScheduler.runCurrent()
                 testScheduler.advanceTimeBy(100.milliseconds)
@@ -2197,7 +2196,7 @@ class VoiceControlModeObserverAvailabilityTest {
             )
             lateDial.join()
             runCatching {
-                openerExecutor.submit { }.get(30, java.util.concurrent.TimeUnit.SECONDS)
+                openerExecutor.submit { }.get(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
             }.onFailure {
                 org.junit.Assert.fail("fixture: the opener queue never drained: $it")
             }

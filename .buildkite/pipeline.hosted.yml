@@ -69,9 +69,10 @@ agents:
 # work the queue just passed. The rule holds for an admin bypass push too, and that gap is
 # accepted. A pull request is never skipped, whatever its branch is named:
 # `build.pull_request.id != null` keeps a fork PR from a branch called `main` building.
-# Release builds (`auris-pipeline.yml`) and the legacy `android` pipeline are untouched. A skipped step gets no job, so a main build posts no per-step status: the
-# required checks stay green because the queue build posted all five on that exact commit
-# before main moved to it.
+# Release builds (`auris-pipeline.yml`) and the legacy `android` pipeline are untouched. A
+# skipped step gets no job, so a main build posts no per-step status: the required checks
+# stay green because the queue build posted all five on that exact commit before main moved
+# to it.
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests

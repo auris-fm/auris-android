@@ -1,12 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Reads the production writer's support-bundle buffer, without replacing its producer or sink. */
 class LifecycleLogCapture(
@@ -28,6 +29,7 @@ class LifecycleLogCapture(
         return ByteArrayOutputStream().also(LogBuffer::output).toString(Charsets.UTF_8)
             .lines().filter { it.contains("event=") }
     }
+
     /**
      * Fails when the queue discarded a record, for tests that WAIT for a specific line.
      *
@@ -88,7 +90,7 @@ class LifecycleLogCapture(
     private fun flush() = runBlocking { withTimeout(3_000) { VoiceLifecycleDiagnostics.flushForTest() } }
 
     companion object {
-        private const val AWAIT_GUARD_MS = 120_000L
+        private const val AWAIT_GUARD_MS = WEDGE_GUARD_MS
 
         val DROPPED_BEFORE = Regex("""dropped_before=(\d+)""")
 

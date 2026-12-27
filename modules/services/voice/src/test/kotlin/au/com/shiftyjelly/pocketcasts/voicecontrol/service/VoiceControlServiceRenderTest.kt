@@ -244,7 +244,7 @@ class VoiceControlServiceRenderTest {
 
     /** Poll on real time: the service's scope dispatches off the test scheduler. */
     private suspend fun awaitRealTime(
-        timeoutMs: Long = 5_000,
+        timeoutMs: Long = WEDGE_GUARD_MS,
         condition: () -> Boolean,
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs

@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -123,13 +124,12 @@ class LifecycleCaptureLossTest {
         }
     }
 
-
     /**
      * Waits, bounded, for the writer to have recorded an eviction — the flood is asynchronous, so
      * asserting immediately would race the writer and pass for the wrong reason.
      */
     private fun awaitEviction(capture: LifecycleLogCapture) {
-        val deadline = System.currentTimeMillis() + 10_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline) {
             val written = capture.lines()
             if (written.any { Regex("dropped_before=([1-9][0-9]*)").containsMatchIn(it) } ||
@@ -143,6 +143,5 @@ class LifecycleCaptureLossTest {
     }
 
     /** Runs the capture's own accounting over a line list, without touching the shared log. */
-    private fun captureFailureFor(lines: List<String>, pending: Long = 0): String? =
-        runCatching { LifecycleLogCapture.checkNothingWasLost(lines, pending) }.exceptionOrNull()?.message
+    private fun captureFailureFor(lines: List<String>, pending: Long = 0): String? = runCatching { LifecycleLogCapture.checkNothingWasLost(lines, pending) }.exceptionOrNull()?.message
 }

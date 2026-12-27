@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
@@ -135,11 +136,9 @@ class SignOutAndAccountSwitchControlTest {
             context = context,
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
-                override suspend fun currentToken(): String? =
-                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+                override suspend fun currentToken(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
-                override suspend fun currentTokenForFence(): String? =
-                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+                override suspend fun currentTokenForFence(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
                 override suspend fun refreshToken() {}
             },
@@ -149,7 +148,7 @@ class SignOutAndAccountSwitchControlTest {
     }
 
     private fun awaitFlagCleared(store: SavedSharingChoiceStore, account: String): Boolean {
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline) {
             if (store.read(account)?.pendingOff != true) return true
             Thread.sleep(20)
@@ -271,6 +270,8 @@ class SignOutAndAccountSwitchControlTest {
     }
 
     private fun awaitFlagStillSet(store: SavedSharingChoiceStore, account: String): Boolean {
+        // EXPECTED-EXPIRY negative observation: the pass path is the flag staying set while it
+        // runs out, so it stays small.
         val deadline = System.currentTimeMillis() + 2_000
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(20)

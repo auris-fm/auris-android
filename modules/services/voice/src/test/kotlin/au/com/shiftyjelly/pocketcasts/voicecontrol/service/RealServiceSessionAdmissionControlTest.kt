@@ -89,6 +89,8 @@ class RealServiceSessionAdmissionControlTest {
         routeMonitorScope.cancel()
         controllers.forEach { controller ->
             runCatching { controller.destroy() }
+            // FIXED DRAIN WINDOW, not a hang guard: it idles the looper for a set time and cannot
+            // wait longer than that, so the shared guard would only make teardown take 10 minutes.
             val deadline = System.currentTimeMillis() + 5_000
             while (System.currentTimeMillis() < deadline) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -133,7 +135,7 @@ class RealServiceSessionAdmissionControlTest {
         val teardown = service.currentTeardown
         assertNotNull("a platform stop must start a teardown", teardown)
         // Above the engine's own worst-case join: it retries up to eight rounds of five seconds.
-        val deadline = System.currentTimeMillis() + 60_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (!teardown!!.isCompleted) {
             shadowOf(Looper.getMainLooper()).idle()
             if (System.currentTimeMillis() > deadline) break
@@ -147,6 +149,7 @@ class RealServiceSessionAdmissionControlTest {
     }
 
     private fun pump(ms: Long) {
+        // SUBJECT-SIZED: the caller's chosen pump duration, not a guard on anything.
         val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -259,7 +262,7 @@ class RealServiceSessionAdmissionControlTest {
             service.onStartCommand(Intent(VoiceControlService.STOP_ACTION), 0, 1)
             val teardown = service.currentTeardown
             assertNotNull("a platform stop must start a teardown", teardown)
-            val deadline = System.currentTimeMillis() + 30_000
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (!teardown!!.isCompleted) {
                 shadowOf(Looper.getMainLooper()).idle()
                 if (System.currentTimeMillis() > deadline) break

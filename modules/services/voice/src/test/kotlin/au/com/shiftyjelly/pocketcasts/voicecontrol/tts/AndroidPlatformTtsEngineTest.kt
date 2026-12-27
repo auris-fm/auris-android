@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintPcmTap
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackBufferRecorder
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -75,11 +76,10 @@ class AndroidPlatformTtsEngineTest {
      * A test-owned scope on [Dispatchers.Default] whose uncaught failures are recorded on
      * [uncaught] and rethrown by [reportUncaught] — the test's own failure, not the next test's.
      */
-    private fun testScope(): CoroutineScope =
-        CoroutineScope(
-            kotlinx.coroutines.SupervisorJob() + Dispatchers.Default +
-                kotlinx.coroutines.CoroutineExceptionHandler { _, e -> uncaught.add(e) },
-        ).also { scopes.add(it) }
+    private fun testScope(): CoroutineScope = CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.Default +
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> uncaught.add(e) },
+    ).also { scopes.add(it) }
 
     @Test
     fun `release disposes resources without crash`() {
@@ -397,7 +397,7 @@ class AndroidPlatformTtsEngineTest {
         // The engine steps onto Dispatchers.Main (setLanguage), so the Robolectric looper has to
         // run for the utterance to make progress; idling also lets the in-call completion land
         // while the engine's synthesis setup block is still executing.
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (job.isActive && System.currentTimeMillis() < deadline) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             Thread.sleep(10)

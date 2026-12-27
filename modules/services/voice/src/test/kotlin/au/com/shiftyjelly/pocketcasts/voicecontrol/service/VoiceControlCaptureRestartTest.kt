@@ -247,7 +247,7 @@ class VoiceControlCaptureRestartTest {
         // Device truth: once the HFP link is up, the opened stream selects the SCO input device.
         override fun deviceType(deviceId: Int): Int? = if (deviceId == SCO_INPUT_ID) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else null
 
-            override fun hasUsbOutput(): Boolean = false
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int = microphoneCapture.openStreamForAcquisition()
 
@@ -301,6 +301,7 @@ class VoiceControlCaptureRestartTest {
         override fun waitForVadEvent(timeoutMs: Int, generationOut: LongArray, raisedAtMsOut: LongArray): Int {
             // Block while capture is live so the collected flow stays alive; return "no event"
             // once capture has ended so a disposed engine's loop exits promptly.
+            // SUBJECT-SIZED: timeoutMs is the engine API's own argument; the fake honours what it is asked.
             val deadline = System.currentTimeMillis() + timeoutMs
             while (capturing && System.currentTimeMillis() < deadline) {
                 Thread.sleep(5)
@@ -506,39 +507,37 @@ class VoiceControlCaptureRestartTest {
     }
 
 /**
- * The full-service harness shared by the stop-restart cycle tests: production conditions and
- * observer, a real acquisition and engine, every injected field supplied by hand.
- */
-private class CycleHarness {
-    lateinit var modelsReady: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
-    lateinit var otherAppRule: FakeRule
-    lateinit var hardware: FakeHardware
-    lateinit var scoPlatform: FakeScoPlatform
-    lateinit var monitor: AndroidAudioRouteMonitor
-    lateinit var acquisition: RouteAcquisition
-    lateinit var policy: ListeningModePolicy
-    lateinit var service: VoiceControlService
-    lateinit var microphoneCapture: MicrophoneCapture
+     * The full-service harness shared by the stop-restart cycle tests: production conditions and
+     * observer, a real acquisition and engine, every injected field supplied by hand.
+     */
+    private class CycleHarness {
+        lateinit var modelsReady: au.com.shiftyjelly.pocketcasts.voicecontrol.gate.conditions.ModelsReadyCondition
+        lateinit var otherAppRule: FakeRule
+        lateinit var hardware: FakeHardware
+        lateinit var scoPlatform: FakeScoPlatform
+        lateinit var monitor: AndroidAudioRouteMonitor
+        lateinit var acquisition: RouteAcquisition
+        lateinit var policy: ListeningModePolicy
+        lateinit var service: VoiceControlService
+        lateinit var microphoneCapture: MicrophoneCapture
 
-    /** The device set the monitor enumerates (injected source): the blip is published through it. */
-    val deviceSet = java.util.concurrent.atomic.AtomicReference(
-        AndroidAudioRouteMonitor.EnumeratedDevices(
-            outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
-            inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
-            inputIds = listOf(SCO_INPUT_ID),
-        ),
-    )
+        /** The device set the monitor enumerates (injected source): the blip is published through it. */
+        val deviceSet = java.util.concurrent.atomic.AtomicReference(
+            AndroidAudioRouteMonitor.EnumeratedDevices(
+                outputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+                inputs = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+                inputIds = listOf(SCO_INPUT_ID),
+            ),
+        )
 
-    fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
-        deviceSet.set(devices)
+        fun publishDevices(devices: AndroidAudioRouteMonitor.EnumeratedDevices) {
+            deviceSet.set(devices)
+        }
     }
 
-
-}
-
-private suspend fun buildCycleHarness(): CycleHarness {
-    val h = CycleHarness()
-    // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
+    private suspend fun buildCycleHarness(): CycleHarness {
+        val h = CycleHarness()
+        // Connected-but-unrouted AirPods seeded in h.deviceSet (the monitor's injected source).
 
         // The REAL condition: ensureModelsReady() flips it, and the gate must see models_loading ->
         // Allowed for the observer's composite to recompute. A mock's no-op update left the gate in
@@ -653,16 +652,16 @@ private suspend fun buildCycleHarness(): CycleHarness {
         // when Main is not a TestDispatcher -- and that executor does not run while the Robolectric
         // main thread sits inside runBlocking. With the shared scheduler, acquisition's poll-delay
         // resumes on this thread during idle().
-    h.modelsReady = modelsReady
-    h.otherAppRule = otherAppRule
-    h.hardware = hardware
-    h.scoPlatform = scoPlatform
-    h.monitor = monitor
-    h.acquisition = acquisition
-    h.policy = policy
-    h.microphoneCapture = microphoneCapture
-    return h
-}
+        h.modelsReady = modelsReady
+        h.otherAppRule = otherAppRule
+        h.hardware = hardware
+        h.scoPlatform = scoPlatform
+        h.monitor = monitor
+        h.acquisition = acquisition
+        h.policy = policy
+        h.microphoneCapture = microphoneCapture
+        return h
+    }
 
     @Test
     fun `the observed stop-restart cycle reproduces and is pinned`() = runBlocking {
@@ -674,7 +673,7 @@ private suspend fun buildCycleHarness(): CycleHarness {
         val policy = h.policy
         val otherAppRule = h.otherAppRule
         val microphoneCapture = h.microphoneCapture
-        try {            // onStartCommand is package-private in android.app.Service; call it reflectively.
+        try { // onStartCommand is package-private in android.app.Service; call it reflectively.
             VoiceControlService::class.java.getDeclaredMethod(
                 "onStartCommand",
                 Intent::class.java,
@@ -768,7 +767,6 @@ private suspend fun buildCycleHarness(): CycleHarness {
             runCatching { microphoneCapture.stopCapture() }
         }
     }
-
 
     /**
      * A failed attempt is recorded against the surface it was tried on, and the next attempt is

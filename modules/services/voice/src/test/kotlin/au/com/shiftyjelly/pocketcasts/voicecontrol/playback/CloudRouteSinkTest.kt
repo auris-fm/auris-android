@@ -26,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.withLogicalRequest
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import com.automattic.eventhorizon.EventHorizon
 import dagger.Lazy
 import kotlinx.coroutines.CancellationException
@@ -187,6 +188,7 @@ class CloudRouteSinkTest {
         }, what).apply { isDaemon = true } // a stuck preparation must never keep the JVM alive
         val first = prepare("first retained wire identity")
         val second = prepare("second retained wire identity")
+
         // ORDER-DRIVEN, NOT DEADLINE-DRIVEN: the test HOLDS the context-state monitor, so each
         // callback provably reaches it and blocks -- the wait below can only be waiting for the
         // scheduler to actually schedule the thread, which CI load makes slow but never prevents.
@@ -212,7 +214,9 @@ class CloudRouteSinkTest {
                 val atFrame = stack.any { it.className == className.java.name && it.methodName.startsWith(methodName) }
                 when {
                     atFrame && t.state == Thread.State.BLOCKED -> return
+
                     t.state == Thread.State.TERMINATED -> throw AssertionError("$what finished without $arrived")
+
                     else -> {
                         if (System.nanoTime() > safety) throw AssertionError("$what never $arrived within the safety bound")
                         Thread.sleep(2)
@@ -456,7 +460,6 @@ class CloudRouteSinkTest {
             assertEquals(listOf(CloudRouteAnalyticsCall(if (terminal == CloudRouteEvent.Outcome.Completed) "done" else "interrupted", 3, 4)), deps.analytics.calls)
         }
     }
-
 
     @Test
     fun `an ordinary request is retryable while its window lives and retired once it is superseded`() = runTest {
@@ -1591,8 +1594,6 @@ class CloudRouteSinkTest {
         )
     }
 
-
-
     @Test
     fun `a superseding turn stops the predecessor's buffered audio AT TRANSFER, not at its own exit`() = runTest {
         val player = mock<au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer>()
@@ -2543,9 +2544,6 @@ class CloudRouteSinkTest {
         )
     }
 
-
-
-
     @Test
     fun `a mapping that never converges gives up after sixty seconds of playing time`() = runTest {
         // timeline-alignment step 3 / plan step 6: the give-up case. With the host playing the
@@ -2988,7 +2986,7 @@ class CloudRouteSinkTest {
             decodePolicy = mock<FingerprintDecodePolicy>(),
             generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
                 on { isAllowed() } doReturn true
-            }
+            },
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 160.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 164.0, referenceTime = 104.0))
@@ -3056,7 +3054,7 @@ class CloudRouteSinkTest {
             decodePolicy = mock<FingerprintDecodePolicy>(),
             generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
                 on { isAllowed() } doReturn true
-            }
+            },
         )
         // THE ESTIMATE MAP: a stale 60-second offset, so the target takes the estimate path and the
         // seek lands at playback 140 s for a reference target of 200 s.
@@ -3125,7 +3123,7 @@ class CloudRouteSinkTest {
             decodePolicy = mock<FingerprintDecodePolicy>(),
             generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
                 on { isAllowed() } doReturn true
-            }
+            },
         )
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 100.0, referenceTime = 100.0))
         fingerprint.insert(FingerprintTimingManager.TimeMappingEntry(playbackTime = 104.0, referenceTime = 104.0))
@@ -3231,15 +3229,15 @@ class CloudRouteSinkTest {
         val deps = TestDeps(
             clientPositionMs = 60_000L,
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Action(
-                    tool = "playback",
-                    action = "seek_to",
-                    params = mapOf("reference_position_ms" to 900_000L),
-                ),
-                CloudRouteEvent.Done(1, 0),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 900_000L),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                )
+            },
         )
         val sink = deps.sink()
 
@@ -3259,12 +3257,12 @@ class CloudRouteSinkTest {
     fun `unknown tool and action are ignored, so a blank done still reports the turn`() = runTest {
         val deps = TestDeps(
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Action("effects", "set_speed", mapOf("speed" to 2.0)),
-                CloudRouteEvent.Action("playback", "next_episode", emptyMap()),
-                CloudRouteEvent.Done(1, 0),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Action("effects", "set_speed", mapOf("speed" to 2.0)),
+                    CloudRouteEvent.Action("playback", "next_episode", emptyMap()),
+                    CloudRouteEvent.Done(1, 0),
+                )
+            },
         )
         val sink = deps.sink()
 
@@ -3303,11 +3301,11 @@ class CloudRouteSinkTest {
     fun `error restores auto pause and speaks the client line`() = runTest {
         val deps = TestDeps(
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Connected("pcm_s16le@24k"),
-                CloudRouteEvent.Error(code = "connection_lost", message = "Connection lost"),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Connected("pcm_s16le@24k"),
+                    CloudRouteEvent.Error(code = "connection_lost", message = "Connection lost"),
+                )
+            },
         )
         val sink = deps.sink()
 
@@ -3532,16 +3530,16 @@ class CloudRouteSinkTest {
     fun `failed mixed stream keeps executed actions and reports the client error`() = runTest {
         val deps = TestDeps(
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Action(
-                    tool = "playback",
-                    action = "seek_to",
-                    params = mapOf("reference_position_ms" to 500_000L),
-                ),
-                CloudRouteEvent.Connected("pcm_s16le@24k"),
-                CloudRouteEvent.Error(code = "provider_error", message = "The assistant hit an error."),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "seek_to",
+                        params = mapOf("reference_position_ms" to 500_000L),
+                    ),
+                    CloudRouteEvent.Connected("pcm_s16le@24k"),
+                    CloudRouteEvent.Error(code = "provider_error", message = "The assistant hit an error."),
+                )
+            },
         )
 
         val response = deps.sink().routeToCloud("x", playbackContext, admitted = testWireId).feedback
@@ -3594,7 +3592,7 @@ class CloudRouteSinkTest {
     @Test
     fun `cancellation during the initial pause still restores audio`() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
-        val deps = TestDeps(routeInvoker = { flowOf(CloudRouteEvent.Done(1, 1)) },)
+        val deps = TestDeps(routeInvoker = { flowOf(CloudRouteEvent.Done(1, 1)) })
         deps.playback.pauseGate = gate
         val sink = deps.sink()
 
@@ -3614,15 +3612,15 @@ class CloudRouteSinkTest {
         val gate = CompletableDeferred<Unit>()
         val deps = TestDeps(
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Action(
-                    tool = "playback",
-                    action = "resume",
-                    params = emptyMap(),
-                ),
-                CloudRouteEvent.Done(1, 0),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Action(
+                        tool = "playback",
+                        action = "resume",
+                        params = emptyMap(),
+                    ),
+                    CloudRouteEvent.Done(1, 0),
+                )
+            },
         )
         deps.playback.resumeGate = gate
         val sink = deps.sink()
@@ -3644,11 +3642,9 @@ class CloudRouteSinkTest {
         )
     }
 
-
-
     @Test
     fun `a newer turn cannot pause while an older turn's restore is suspended`() = runTest(UnconfinedTestDispatcher()) {
-        val deps = TestDeps(routeInvoker = { flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)) },)
+        val deps = TestDeps(routeInvoker = { flowOf(CloudRouteEvent.Connected("pcm_s16le@24k"), CloudRouteEvent.Done(1, 1)) })
         val gate = CompletableDeferred<Unit>()
         deps.playback.resumeGate = gate
         val sink = deps.sink()
@@ -3670,7 +3666,6 @@ class CloudRouteSinkTest {
             deps.playback.calls.filter { it == "pause" || it == "resume" },
         )
     }
-
 
     @Test
     fun `a refusal with no detected language speaks the default line whatever the device locale`() = runTest {
@@ -3822,11 +3817,11 @@ class CloudRouteSinkTest {
     fun `a throwing pause does not leave a stale obligation to resume`() = runTest {
         val deps = TestDeps(
             routeInvoker = {
-            flowOf(
-                CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
-                CloudRouteEvent.Done(1, 0),
-            )
-        },
+                flowOf(
+                    CloudRouteEvent.Action(tool = "playback", action = "pause", params = emptyMap()),
+                    CloudRouteEvent.Done(1, 0),
+                )
+            },
         )
         // Call 1 is the turn's own auto-pause; call 2 is the explicit action.
         deps.playback.throwOnPauseCall = 2
@@ -3884,7 +3879,7 @@ class CloudRouteSinkTest {
         // the window, and the sink's own pause is the stop an observer would see. Because the sink
         // declared that stop as turn-owned, no playback-stop closure is recorded, so the completed
         // answer releases its own hold and resumes the playback that was previously running.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
         val sink = deps.sink()
 
@@ -3910,7 +3905,7 @@ class CloudRouteSinkTest {
         // completes, unless playback actually stopped or a user pause superseded it. A visibility
         // closure -- backgrounding -- ends grace without touching playback, so it must not strand
         // the pause: the answer finished, the hold is the turn's, and playback was running before.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
         val sink = deps.sink()
 
@@ -3935,7 +3930,7 @@ class CloudRouteSinkTest {
     fun `a closure WITH an observed playback stop still withholds the resume`() = runTest {
         // The other half: when the host's audio genuinely stopped during the closure, the hold is
         // not released -- resuming would start audio the user's environment ended.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
         val sink = deps.sink()
 
@@ -3960,7 +3955,7 @@ class CloudRouteSinkTest {
     fun `a turn while the host is playing pauses and restores it`() = runTest {
         // The hold is the client's own, taken at commitment before any answer frame, so the pause
         // happens for every cloud turn that finds the host playing.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
 
         deps.sink().routeToCloud("a question", playbackContext, admitted = testWireId).feedback
 
@@ -3973,7 +3968,7 @@ class CloudRouteSinkTest {
         // The interleaving a post-pause sample would swallow: the user acts while
         // the turn's own pause is still in flight, so the sample taken afterwards
         // would already include their command and the restore would pass.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
 
         val route = launch { deps.sink().routeToCloud("a question", playbackContext, admitted = testWireId).feedback }
@@ -4054,8 +4049,7 @@ class CloudRouteSinkTest {
             hostPlaying = true,
             transportFactory = { _, _, _ ->
                 object : CloudTurnTransport {
-                    override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> =
-                        kotlinx.coroutines.flow.flow { throw java.io.IOException("route refused") }
+                    override fun exchange(frame: CloudTurnFrame): kotlinx.coroutines.flow.Flow<CloudRouteEvent> = kotlinx.coroutines.flow.flow { throw java.io.IOException("route refused") }
                 }
             },
         )
@@ -4270,7 +4264,6 @@ class CloudRouteSinkTest {
         )
     }
 
-
     // ===== The hold's own contract =====
 
     @Test
@@ -4409,6 +4402,7 @@ class CloudRouteSinkTest {
                 when (turn.request) {
                     // Predecessor: holds at commitment, then stays in flight until superseded.
                     "first" -> kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
+
                     else -> error("successor failed during setup")
                 }
             },
@@ -4628,7 +4622,6 @@ class CloudRouteSinkTest {
             )
         }
     }
-
 
     @Test
     fun `a prepared resume planned for A is refused when the selection has moved to B`() = runTest {
@@ -4989,7 +4982,6 @@ class CloudRouteSinkTest {
          * without one records them against nothing and a later read cannot find them.
          */
 
-
         private val playbackContextProvider = object : PlaybackContextProvider {
             override fun current(): PlaybackContext = PlaybackContext(
                 episodeId = liveEpisodeId,
@@ -5300,7 +5292,7 @@ class CloudRouteSinkTest {
         // A privacy event (route loss, backgrounding) closes the voice window and does NOT pass
         // through the playback layer, so it cannot advance the command revision. The turn must still
         // decline to resume: restoring would restart playback the user's privacy action ended.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
 
         val route = launch { deps.sink().routeToCloud("a question", playbackContext, admitted = testWireId).feedback }
@@ -5324,7 +5316,7 @@ class CloudRouteSinkTest {
     fun `a later turn is not blocked by an old closure flag once privacy reopens`() = runTest(UnconfinedTestDispatcher()) {
         // The guard is scoped to whether the window is closed NOW, not to whether it ever was: a
         // stale flag must not become a blanket ban on an unrelated later turn's cleanup.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         // The closure was EARLIER -- a real closure history the count records -- and privacy has
         // since reopened (a wake clears the flag). Setting only the flag false here would make the
         // case indistinguishable from never-closed; the count is what gives "reopened" a past.
@@ -5356,7 +5348,7 @@ class CloudRouteSinkTest {
         // registers. `activeTurnId` is still A's, so ownership alone would let A through, and the live
         // flag has been cleared. Only a latch on A itself can hold. The closure carried an observed
         // playback stop, which is the fact that survives the wake.
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         deps.playback.pauseGate = kotlinx.coroutines.CompletableDeferred()
         val sink = deps.sink()
 
@@ -5395,9 +5387,7 @@ class CloudRouteSinkTest {
      *
      * The turn id is READ FROM THE TURN THE SINK BUILT (`routeInvoker` receives it), never written into
      * the fixture: a hand-written id could pass by matching something the sink never issued.
-     */
-
-    /**
+     *
      * The CONTROL: with no frame, the reservation is released unsent.
      *
      * Without this, "the hold stands" is satisfiable by never having had the choice -- so this is the
@@ -5405,7 +5395,7 @@ class CloudRouteSinkTest {
      */
     @Test
     fun `without the frame the reservation is released unsent`() = runTest(UnconfinedTestDispatcher()) {
-        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) },)
+        val deps = TestDeps(hostPlaying = true, routeInvoker = { flowOf(CloudRouteEvent.Done(1, 0)) })
         val sink = deps.sink()
 
         sink.routeToCloud("a question", playbackContext, admitted = testWireId).feedback
@@ -5421,11 +5411,9 @@ class CloudRouteSinkTest {
     }
 
     /**
-     * A frame for a DIFFERENT turn must not confirm this one -- the attribution rule.
-     */
-
-    /**
      * The CONFIRMED half, built so the ONLY difference from the unconfirmed half is the confirmation.
+     *
+     * A frame for a DIFFERENT turn must not confirm this one -- the attribution rule.
      *
      * Both variants deliver the SAME user pause; `withConfirmation` decides whether the server's
      * delivery-commitment frame arrives first. Anything else that differed would be the asserted
@@ -5482,7 +5470,6 @@ class CloudRouteSinkTest {
         turn.join()
         return deps.playback.calls.filter { it == "pause" || it == "resume" }
     }
-
 
     @Test
     fun `dialog-completed cloud route dispatches the completing utterance identity through CloudTurnRoute`() = runTest {
@@ -6317,20 +6304,19 @@ class CloudRouteSinkTest {
     private fun startWireDriver(
         client: CapturingWebSocketClient,
         frames: (okhttp3.WebSocketListener, okhttp3.WebSocket) -> Unit,
-    ): Thread =
-        Thread {
-            try {
-                kotlinx.coroutines.runBlocking {
-                    kotlinx.coroutines.withTimeout(30_000) { client.listenerSet.await() }
-                    val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
-                    client.listener!!.onOpen(client.socket, upgrading)
-                    kotlinx.coroutines.withTimeout(30_000) { client.firstSend.await() }
-                    frames(client.listener!!, client.socket)
-                }
-            } catch (t: Throwable) {
-                client.driverFailure = t
+    ): Thread = Thread {
+        try {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(30_000) { client.listenerSet.await() }
+                val upgrading = mock<okhttp3.Response>().also { whenever(it.code).thenReturn(101) }
+                client.listener!!.onOpen(client.socket, upgrading)
+                kotlinx.coroutines.withTimeout(30_000) { client.firstSend.await() }
+                frames(client.listener!!, client.socket)
             }
+        } catch (t: Throwable) {
+            client.driverFailure = t
         }
+    }
 
     private fun joinWireDriver(driver: Thread, client: CapturingWebSocketClient) {
         driver.join()
@@ -6371,7 +6357,7 @@ class CloudRouteSinkTest {
         predicate: () -> Boolean,
     ) {
         // Below runTest's own default timeout, so a stall reports THIS message, not runTest's.
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (!predicate()) {
             if (System.currentTimeMillis() > deadline) error("timed out waiting for $what")
             scheduler.runCurrent()
@@ -6773,7 +6759,6 @@ class CloudRouteSinkTest {
         }
     }
 
-
     @Test
     fun `a prepared pause still executes when the selection has moved`() = runTest {
         // PAUSE IS BINDING-INDEPENDENT BY DESIGN: stopping whatever is playing is safe under any
@@ -6998,7 +6983,6 @@ class CloudRouteSinkTest {
         }
     }
 
-
     @Test
     fun `the seek dispatch boundary is traced before the owner is invoked`() = runTest {
         val capture = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture()
@@ -7191,7 +7175,7 @@ class CloudRouteSinkTest {
                 deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
                 deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
                 val scope = kotlinx.coroutines.CoroutineScope(
-                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
                 )
                 val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
                 try {
@@ -7330,7 +7314,7 @@ class CloudRouteSinkTest {
                 deps.playback.seekGate = kotlinx.coroutines.CompletableDeferred()
                 deps.playback.seekEntered = kotlinx.coroutines.CompletableDeferred()
                 val scope = kotlinx.coroutines.CoroutineScope(
-                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default
+                    kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
                 )
                 val turn = scope.launch { deps.sink().routeToCloud("jump", playbackContext, admitted = testWireId) }
                 try {
@@ -7413,6 +7397,7 @@ class CloudRouteSinkTest {
     private class CapturingWebSocketClient : okhttp3.OkHttpClient() {
         var listener: okhttp3.WebSocketListener? = null
             private set
+
         // CONDITION-DRIVEN DRIVER SURFACE: completed when the listener is set / first send lands,
         // so the driver thread waits on conditions, never on wall deadlines.
         val listenerSet = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -7744,7 +7729,6 @@ class CloudRouteSinkTest {
         )
     }
 
-
     @Test
     fun `a turn logs which conversation it asks the worker to create or resume`() = runTest {
         // A resume of a conversation the worker no longer has is refused, and until now the phone
@@ -7824,7 +7808,8 @@ class CloudRouteSinkTest {
         )
         assertTrue("the published table carries the committed outcome: '$text'", text.contains("outcome=committed"))
     }
-@Test
+
+    @Test
     fun `a server resume ending a long pause still leaves the correction alive`() = runTest {
         // THE OTHER RELEASE PATH. A turn does not only hand the player back when it ends: a server
         // `resume` action clears the pause in the middle of the turn. That clear has to stamp the
@@ -7942,6 +7927,7 @@ class CloudRouteSinkTest {
             deps.playback.calls.count { it.startsWith("resume") },
         )
     }
+
     /** A server `pause` over a turn with NO hold (nothing was playing, so no hold was taken)
      *  must not mark the sink for the NEXT turn: the stale suppression flag would eat the next
      *  hold's normal release and strand the episode paused after a normal answer. */

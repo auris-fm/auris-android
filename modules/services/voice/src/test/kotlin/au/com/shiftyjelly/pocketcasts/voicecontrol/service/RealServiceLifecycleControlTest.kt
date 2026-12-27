@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Looper
 import android.provider.Settings
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -103,7 +104,7 @@ class RealServiceLifecycleControlTest {
             // on the coroutine, not the test thread.
             controller.destroy()
             val teardown = controller.get().currentTeardown ?: return@forEach
-            val deadline = System.currentTimeMillis() + 30_000
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (!teardown.isCompleted) {
                 shadowOf(Looper.getMainLooper()).idle()
                 if (System.currentTimeMillis() > deadline) break
@@ -299,7 +300,7 @@ class RealServiceLifecycleControlTest {
      * transient count as the answer under load.
      */
     private fun awaitWatcherRegistered(service: VoiceControlService) {
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             if (watcherIsActive(service) && offeredSurfaceSubscribers() > 0) return
@@ -312,16 +313,15 @@ class RealServiceLifecycleControlTest {
     }
 
     /** The watcher job this service recorded, read from its own state. */
-    private fun watcherJob(service: VoiceControlService): kotlinx.coroutines.Job? =
-        service.javaClass.getDeclaredField("offeredSurfaceJob")
-            .apply { isAccessible = true }.get(service) as kotlinx.coroutines.Job?
+    private fun watcherJob(service: VoiceControlService): kotlinx.coroutines.Job? = service.javaClass.getDeclaredField("offeredSurfaceJob")
+        .apply { isAccessible = true }.get(service) as kotlinx.coroutines.Job?
 
     /**
      * Drain the main queue until it stays empty across consecutive idles, so work the later start
      * commands posted has run. Ends on the queue's state, never on a duration; the bound throws.
      */
     private fun drainMainQueue() {
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         var emptyReads = 0
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -338,7 +338,7 @@ class RealServiceLifecycleControlTest {
      * is a failure, not a stale reading reported as the answer.
      */
     private fun awaitFailedAttemptSurfaceLeft(service: VoiceControlService) {
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             if (failedAttemptSurfaceLeft(service)) return
@@ -359,7 +359,7 @@ class RealServiceLifecycleControlTest {
 
     /** Let the monitor's own debounced read publish [expected]; the debounce runs on real threads. */
     private fun awaitOfferedSurface(expected: AudioRoute) {
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline && routeMonitor.availability.value != expected) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(20)

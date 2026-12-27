@@ -125,7 +125,7 @@ class RealServiceReleaseCountControlTest {
         controller.destroy()
         val service = controller.get()
         val teardown = service.currentTeardown ?: return
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (!teardown.isCompleted) {
             shadowOf(Looper.getMainLooper()).idle()
             if (System.currentTimeMillis() > deadline) break
@@ -149,7 +149,7 @@ class RealServiceReleaseCountControlTest {
         assertNotNull("a platform stop must start a teardown", teardown)
         // The releases run on Dispatchers.Main; on Robolectric that is the instrumented looper,
         // which nothing pumps while this test blocks. Pump it until the teardown settles.
-        val deadline = System.currentTimeMillis() + 30_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (!teardown!!.isCompleted) {
             shadowOf(Looper.getMainLooper()).idle()
             if (System.currentTimeMillis() > deadline) break

@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -182,7 +183,6 @@ class VoiceSharingAccountOperationsTest {
         override suspend fun getVoiceSharing(bearer: String?): Response<ResponseBody> = fail()
 
         override suspend fun putVoiceSharing(bearer: String?, body: okhttp3.RequestBody): Response<ResponseBody> = fail()
-
     }
 
     @Test
@@ -599,12 +599,12 @@ class VoiceSharingAccountOperationsTest {
 
         val refresh = async(Dispatchers.IO) { ops.refreshProjection() }
         withContext(Dispatchers.IO) {
-            val deadline = System.currentTimeMillis() + 5_000
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (requests.size < 1 && System.currentTimeMillis() < deadline) Thread.sleep(10)
         }
         val enroll = async(Dispatchers.IO) { ops.enroll(acceptedDisclosureVersion = "v3") }
         withContext(Dispatchers.IO) {
-            val deadline = System.currentTimeMillis() + 5_000
+            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
             while (requests.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(10)
         }
         assertTrue("PREMISE: the tap's PUT is issued while the refresh reply is still parked", requests.toList() == listOf("GET", "PUT"))

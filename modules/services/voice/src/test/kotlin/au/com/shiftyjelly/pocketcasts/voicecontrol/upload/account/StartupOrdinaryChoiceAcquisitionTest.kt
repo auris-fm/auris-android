@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
@@ -87,7 +88,7 @@ class StartupOrdinaryChoiceAcquisitionTest {
     private fun awaitSavedChoice(store: SavedSharingChoiceStore, account: String): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice? {
         // The acquisition runs on its own dispatcher; the SERVER REQUEST is awaited deterministically
         // (takeRequest), so this poll only covers the local apply, which follows it directly.
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
         while (System.currentTimeMillis() < deadline) {
             store.read(account)?.let { return it }
             Thread.sleep(20)

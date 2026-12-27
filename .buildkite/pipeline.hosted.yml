@@ -68,8 +68,9 @@ agents:
 # queue, which ran the same five steps on that exact commit, so a main run would only repeat
 # work the queue just passed. The rule holds for an admin bypass push too, and that gap is
 # accepted. Release builds (`auris-pipeline.yml`) and the legacy `android` pipeline are
-# untouched. The five statuses are still posted on main, so the ruleset's required checks
-# keep their green.
+# untouched. A skipped step gets no job, so a main build posts no per-step status: the
+# required checks stay green because the queue build posted all five on that exact commit
+# before main moved to it.
 steps:
   - label: "voice:testDebugUnitTest"
     key: voice-tests

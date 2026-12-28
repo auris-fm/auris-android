@@ -199,9 +199,8 @@ class SlotExtractorTest {
         assertEquals(-600.0, (r?.params?.get("delta_seconds") as? Number)?.toDouble()!!, 0.0)
     }
 
-    private fun extractedDelta(params: Map<String, Any?>?): Double =
-        (params?.get("delta") as? Number)?.toDouble()
-            ?: error("no extracted delta in $params")
+    private fun extractedDelta(params: Map<String, Any?>?): Double = (params?.get("delta") as? Number)?.toDouble()
+        ?: error("no extracted delta in $params")
 
     @Test
     fun spokenAmountOverBoundIsSlotFailure() {

@@ -215,6 +215,11 @@ dependencies {
     // The staging debug-log transport test asserts the real request carries no
     // Authorization header (docs/specs/debug-log-upload.md).
     testImplementation(libs.okHttp.mockwebserver)
+    // MainActivity is an @AndroidEntryPoint: the foreground terms notice wiring is
+    // exercised against the real activity under Robolectric with Hilt's test application.
+    testImplementation(libs.dagger.hilt.android.testing)
+    kspTest(libs.dagger.hilt.compiler)
+    testImplementation(libs.work.test)
 
     testImplementation(projects.modules.services.sharedtest)
     testImplementation(projects.modules.services.analytics.testing)

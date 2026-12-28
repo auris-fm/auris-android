@@ -39,9 +39,10 @@ import org.robolectric.shadows.ShadowDialog
  * guard to the stale dialog), and what a cancel or Not now does.
  *
  * [TermsForegroundDialogGuardTest] only flips the flag itself; the wiring that decides when
- * the flag moves lives in `MainActivity.showTermsForegroundDialog`, and this is the control
- * that fails if that wiring regresses (the dismissal listener releasing unconditionally, or
- * a STALE hand-off dropping the guard, each fail here).
+ * the flag moves lives in `MainActivity.showTermsForegroundDialog`, and the signed-out
+ * check in `MainActivity`'s collector, and this is the control that fails if that wiring
+ * regresses (the dismissal listener releasing unconditionally, a STALE hand-off dropping
+ * the guard, or the signed-in check being dropped, each fail here).
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -153,6 +154,18 @@ class TermsForegroundDialogWiringTest {
         idleMainLooper()
         controller.foregroundReturn()
         assertEquals(1, termsDialogs().size)
+    }
+
+    @Test
+    fun `a stale flag while signed out shows no notice`() {
+        whenever(syncManager.isLoggedIn()).thenReturn(false)
+        activity()
+        outdated.value = true
+        idleMainLooper()
+
+        // The gate is cleared on sign-out; a stale persisted flag must not put the notice
+        // up over the sign-in screen.
+        assertTrue(termsDialogs().isEmpty())
     }
 
     @Test

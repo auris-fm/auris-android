@@ -4,7 +4,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
@@ -19,7 +18,7 @@ import retrofit2.Response
 class AurisDeleteAccountHeaderTest {
 
     @Test
-    fun `the delete account call sends the real token as the bearer header`() = runBlocking {
+    fun `the delete account call sends the real token as the bearer header`() = runBlocking<Unit> {
         val accountService = mock<AurisAccountService>()
         whenever(accountService.aurisDeleteAccount(any())).thenReturn(Response.success(null))
         val manager = SyncServiceManager(
@@ -33,6 +32,5 @@ class AurisDeleteAccountHeaderTest {
         manager.aurisDeleteAccount(AccessToken("auris-token-7"))
 
         verify(accountService).aurisDeleteAccount("Bearer auris-token-7")
-        assertEquals(Unit, Unit)
     }
 }

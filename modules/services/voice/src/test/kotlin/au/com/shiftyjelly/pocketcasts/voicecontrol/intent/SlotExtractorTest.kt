@@ -168,7 +168,7 @@ class SlotExtractorTest {
         return SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
     }
 
-    private val ADJUST_DELTA_FIXTURES = listOf(
+    private val adjustDeltaFixtures = listOf(
         // Stated amount riding a unit or sitting next to the direction word.
         Pair("volume", "Bump the volume up 10 percent") to 10.0,
         Pair("volume", "Drop the volume down 7.") to -7.0,
@@ -199,9 +199,8 @@ class SlotExtractorTest {
         assertEquals(-600.0, (r?.params?.get("delta_seconds") as? Number)?.toDouble()!!, 0.0)
     }
 
-    private fun extractedDelta(params: Map<String, Any?>?): Double =
-        (params?.get("delta") as? Number)?.toDouble()
-            ?: error("no extracted delta in $params")
+    private fun extractedDelta(params: Map<String, Any?>?): Double = (params?.get("delta") as? Number)?.toDouble()
+        ?: error("no extracted delta in $params")
 
     @Test
     fun spokenAmountOverBoundIsSlotFailure() {
@@ -230,7 +229,7 @@ class SlotExtractorTest {
 
     @Test
     fun sharedAdjustDeltaFixtures() {
-        for ((key, expected) in ADJUST_DELTA_FIXTURES) {
+        for ((key, expected) in adjustDeltaFixtures) {
             val (tool, utterance) = key
             val extracted = extractAdjust(tool, utterance)
             if (expected == null) {
@@ -281,15 +280,46 @@ class SlotExtractorTest {
     }
 
     @Test
-    fun extract_compoundWinner_neverBorrowsTheAbandonedUnit() {
-        // A multi-span compound winner is kept exactly as spoken and never borrows the
-        // abandoned unit: "skip two minutes or one minute thirty" must not become "one
-        // minute thirty minutes" (31 minutes). Core currently reads the bare tail as
-        // ignored (60); the planned core bare-tail rule will make it 90, and this follows
-        // it then. A single-span unitless winner still borrows.
+    fun extract_bareTailCoversArticlesAndPointDecimals() {
+        // The bare-tail quantity matches core's _QUANTITY: a lone "a"/"an" before the unit
+        // ("skip a minute thirty" is 90), and "point" decimals count as amounts both as the
+        // tail ("skip one point five minutes ten" is 100) and as a second step ("skip thirty
+        // seconds then two point five" refuses).
+        val sleeps = SlotExtractor.extract("sleep", "set", "set a sleep timer for an hour ten")
+        assertEquals("sleep", 70.0, (sleeps!!.params["minutes"] as Number).toDouble(), 0.0)
         for ((utterance, expected) in listOf(
-            "skip two minutes or one minute thirty" to 60.0,
-            "skip two minutes or one minute and thirty" to 60.0,
+            "sleep in an hour and ten minutes" to 70.0,
+            "sleep in half an hour" to 30.0,
+        )) {
+            val call = SlotExtractor.extract("sleep", "set", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["minutes"] as Number).toDouble(), 0.0)
+        }
+        for ((utterance, expected) in listOf(
+            "skip a minute thirty" to 90.0,
+            "skip a minute thirty seconds" to 90.0,
+            "skip a minute and thirty seconds" to 90.0,
+            "rewind a minute ten" to -70.0,
+            "skip one point five minutes ten" to 100.0,
+        )) {
+            val call = SlotExtractor.extract("playback", "seek_relative", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        }
+        assertEquals(
+            "a second step with a point decimal is a slot failure",
+            null,
+            SlotExtractor.extract("playback", "seek_relative", "skip thirty seconds then two point five"),
+        )
+    }
+
+    @Test
+    fun extract_compoundWinner_bareTailIsTheSmallerUnit() {
+        // A multi-span compound winner keeps its bare tail as the next smaller unit (core
+        // main a2d0dbfa): "skip two minutes or one minute thirty" is 90 — the winner's bare
+        // "thirty" is seconds, never the abandoned "minutes". A single-span unitless winner
+        // still borrows.
+        for ((utterance, expected) in listOf(
+            "skip two minutes or one minute thirty" to 90.0,
+            "skip two minutes or one minute and thirty" to 90.0,
             "rewind one minute thirty or two minutes" to -120.0,
             "skip ten seconds or twenty" to 20.0,
             "rewind two minutes or three" to -180.0,

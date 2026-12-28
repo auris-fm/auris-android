@@ -1,7 +1,7 @@
 # PR checks on GitHub Actions: the per-push gate for pull requests, on the free
 # standard ubuntu runners (the repo is public; standard runners cost nothing).
 #
-# Scope (#core:#224, Merlin-approved): one plain job — unit tests everywhere, lint,
+# Scope: one plain job — unit tests everywhere, lint,
 # and the restricted spotless check. No changed-module detection: the parallel free
 # runners absorb the cost, and the merge queue (Buildkite, on gh-readonly-queue/* and
 # main) remains the full gate unchanged.
@@ -29,8 +29,9 @@ name: "PR checks"
 on:
   pull_request:
   # A required check must report on the merge group or the queue stalls waiting for
-  # it. The queue's full gate is Buildkite, so the job skips the check steps here (checkout and the setup actions still run, and a job whose check steps all skip
-  # counts as passing); the "Trigger + keystore controls" control pins this shape.
+  # it. The queue's full gate is Buildkite, so the job skips the check steps here —
+  # checkout and the setup actions still run, and a job whose check steps all skip
+  # counts as passing; the "Trigger + keystore controls" control pins this shape.
   merge_group:
 
 concurrency:

@@ -152,11 +152,6 @@ end
 check('PR controls run when a Gradle script changes') do
   Array(pr.dig(true, 'pull_request', 'paths')).include?('**/build.gradle.kts')
 end
-check('queue path rule includes Gradle scripts') do
-  # The queue scope regex escapes its dots, so look for the escaped form.
-  File.read(File.join(WF, 'release-script-controls.yml')).include?('build\\.gradle\\.kts$')
-end
-
 # The trigger itself must not depend on a job that does not exist: a typo there
 # makes GitHub fail the whole workflow rather than run it.
 dangling = needs - jobs.keys

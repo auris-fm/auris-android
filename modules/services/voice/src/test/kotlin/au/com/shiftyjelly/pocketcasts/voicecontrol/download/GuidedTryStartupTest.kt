@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import java.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -214,12 +215,10 @@ class GuidedTryStartupTest {
     }
 
     private fun awaitNotification(expected: Int) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            if (notifications.activeNotifications.size == expected) return
-            Thread.sleep(20)
-        }
-        assertEquals(expected, notifications.activeNotifications.size)
+        awaitWedgeGuarded(
+            "the notification to reach $expected active notification(s)",
+            detail = { "active=${notifications.activeNotifications.size}" },
+        ) { notifications.activeNotifications.size == expected }
     }
 
     private class FakeBoolSetting(private val initial: Boolean) :

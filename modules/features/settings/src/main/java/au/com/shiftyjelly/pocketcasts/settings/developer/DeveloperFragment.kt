@@ -10,6 +10,7 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.shiftyjelly.pocketcasts.compose.AppThemeWithBackground
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
+import au.com.shiftyjelly.pocketcasts.localization.BuildConfig
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.settings.notificationstesting.NotificationsTestingFragment
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
@@ -61,6 +62,8 @@ class DeveloperFragment : BaseFragment() {
                 onResetEpisodeChatSurvey = viewModel::resetEpisodeChatSurvey,
                 onTriggerPlaybackError = viewModel::triggerPlaybackError,
                 onTriggerConnectionError = viewModel::triggerConnectionError,
+                isDebug = BuildConfig.DEBUG,
+                onReplayOnboarding = ::onReplayOnboarding,
                 mockBillingState = mockBillingState,
                 mockBillingActions = MockBillingActions(
                     onMockEnabledChange = viewModel::setMockBillingEnabled,
@@ -84,6 +87,12 @@ class DeveloperFragment : BaseFragment() {
     private fun onOpenPaywallClick(source: OnboardingUpgradeSource) {
         val activity = activity ?: return
         OnboardingLauncher.openOnboardingFlow(activity, OnboardingFlow.Upsell(source))
+    }
+
+    private fun onReplayOnboarding() {
+        viewModel.replayOnboarding()
+        val activity = activity ?: return
+        OnboardingLauncher.openOnboardingFlow(activity, OnboardingFlow.InitialOnboarding)
     }
 
     private fun onShowNotificationsTestingClick() {

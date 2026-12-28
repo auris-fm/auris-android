@@ -117,6 +117,21 @@ class SettingsImplTest {
     }
 
     @Test
+    fun `replaying onboarding clears completion, the resume point and the opening`() {
+        settings.setHasDoneInitialOnboarding()
+        settings.onboardingSetupStep.set("WakeWord", updateModifiedAt = false)
+        settings.onboardingSetupDone.set(true, updateModifiedAt = false)
+        settings.onboardingSetupOpeningPlayed.set(true, updateModifiedAt = false)
+
+        settings.resetOnboardingForReplay()
+
+        assertFalse(settings.hasCompletedOnboarding())
+        assertFalse(settings.onboardingSetupDone.value)
+        assertEquals("", settings.onboardingSetupStep.value)
+        assertTrue(settings.onboardingSetupOpeningPlayed.value.not())
+    }
+
+    @Test
     fun `clearUserPreferences keeps the analytics consent preferences`() {
         settings.collectAnalytics.set(false, updateModifiedAt = false)
         settings.sendCrashReports.set(false, updateModifiedAt = false)

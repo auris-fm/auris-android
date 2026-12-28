@@ -2658,4 +2658,55 @@ Language: de
         <item quantity="one">%1$d Jahr</item>
         <item quantity="other">%1$d Jahre</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Sprache wird bereitgemacht</string>
+    <string name="onboarding_voice_getting_ready_progress">Sprache wird bereitgemacht · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Du kannst fortfahren; die Sprachsteuerung wird im Hintergrund fertig bereitgestellt.</string>
+    <string name="onboarding_voice_needs_free_space">Braucht %1$s freien Speicher</string>
+    <string name="onboarding_voice_download_failed">Download des Sprachmodells fehlgeschlagen</string>
+    <string name="onboarding_sign_in_to_ask">Anmelden zum Fragen</string>
+    <string name="onboarding_language_offer_line">Sprache ist in der Sprache deines Telefons nicht verfügbar. Sprache in einer dieser Sprachen verwenden?</string>
+
+    <string name="onboarding_guided_try_title">Teste deine Stimme</string>
+    <string name="onboarding_voice_channel">Stimme</string>
+    <string name="onboarding_guided_try_instruction">Stecke deine Ohrhörer ein und sag: „Auris, pausieren.“</string>
+    <string name="onboarding_setup_step_of">Schritt %1$d von %2$d</string>
+    <string name="onboarding_setup_slogan">Hören, während das Leben läuft</string>
+    <string name="onboarding_setup_headset_title">Headset prüfen</string>
+    <string name="onboarding_setup_headset_body">Verbinde Ohrhörer, ein Headset oder ein anderes externes Mikrofon.</string>
+    <string name="onboarding_setup_headset_connected">Externes Mikrofon verbunden</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Verbunden</string>
+    <string name="onboarding_setup_headset_waiting">Warten auf ein externes Mikrofon</string>
+    <string name="onboarding_setup_headset_no_mic_hint">Du kannst auch ohne Mikrofon hören.</string>
+    <string name="onboarding_setup_headset_waiting_body">Sobald das Mikrofon verbunden ist, siehst du hier seinen Namen.</string>
+    <string name="onboarding_setup_listen_without_voice">Ohne Sprache hören</string>
+    <string name="onboarding_setup_continue">Weiter</string>
+    <string name="onboarding_setup_microphone_title">Nutze deine Stimme beim Hören.</string>
+    <string name="onboarding_setup_microphone_router_title">Wenn du eine Frage stellst</string>
+    <string name="onboarding_setup_microphone_on_device_title">Erkennung auf dem Gerät</string>
+    <string name="onboarding_setup_microphone_external_title">Externes Mikrofon erforderlich</string>
+    <string name="onboarding_setup_microphone_body">Auris braucht Mikrofonzugriff für die Sprachsteuerung.</string>
+    <string name="onboarding_setup_microphone_external">Die Sprachsteuerung verwendet dein verbundenes Mikrofon.</string>
+    <string name="onboarding_setup_microphone_on_device">Dein Telefon wandelt Sprache in Text um.</string>
+    <string name="onboarding_setup_microphone_router">Ein lokaler Router auf deinem Telefon prüft, ob er deine Anfrage beantworten kann. Braucht er dafür die Cloud, sendet Auris den Text und was gerade läuft.</string>
+    <string name="onboarding_setup_allow_microphone">Mikrofonzugriff erlauben</string>
+    <string name="onboarding_setup_wake_title">Sag „Auris“</string>
+    <string name="onboarding_setup_wake_prompt">„Auris“</string>
+    <string name="onboarding_setup_wake_body">Nur der Name. Achte auf die Welle, wenn Auris dich hört.</string>
+    <string name="onboarding_setup_wake_word_detected">Aktivierungswort erkannt</string>
+    <string name="onboarding_setup_listening">Hört zu…</string>
+    <string name="onboarding_setup_heard_you">Ich habe dich gehört.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofon und Aktivierungswort funktionieren.</string>
+    <string name="onboarding_setup_wake_hint">Noch nichts? Bring das Mikrofon näher und versuche es noch einmal.</string>
+    <string name="onboarding_setup_say_pause">Sag „Auris, Pause“</string>
+    <string name="onboarding_setup_say_play">Sag „Auris, abspielen“</string>
+    <string name="onboarding_setup_say_skip">Sag „Auris, 30 Sekunden vorspulen“</string>
+    <string name="onboarding_setup_account_lead">Frag nach, was du gerade gehört hast – ganz ohne dein Handy.</string>
+    <string name="onboarding_setup_account_example_question">„Wie lange dauert es, bis eine Gewohnheit sitzt?“</string>
+    <string name="onboarding_setup_account_no_account">Du kannst weiterhin zuhören und die Sprachwiedergabesteuerung ohne Konto verwenden.</string>
+    <string name="onboarding_setup_account_terms">Du musst mindestens 18 Jahre alt sein, um dich anzumelden. Wenn du neu bist, erstellt die Anmeldung mit Google oder E-Mail ein Konto und bedeutet, dass du unsere %1$s und unsere %2$s akzeptierst.</string>
+    <string name="onboarding_setup_terms_link">Nutzungsbedingungen</string>
+    <string name="onboarding_setup_privacy_link">Datenschutzerklärung</string>
+    <string name="onboarding_setup_account_guest">Als Gast fortfahren</string>
 </resources>

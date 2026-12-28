@@ -29,7 +29,7 @@ name: "PR checks"
 on:
   pull_request:
   # A required check must report on the merge group or the queue stalls waiting for
-  # it. The queue's full gate is Buildkite, so the job skips here (a skipped job
+  # it. The queue's full gate is Buildkite, so the job skips the check steps here (checkout and the setup actions still run, and a job whose check steps all skip
   # counts as passing); the "Trigger + keystore controls" control pins this shape.
   merge_group:
 
@@ -42,8 +42,8 @@ jobs:
   pr-checks:
     # No job-level condition: a required check must report on a merge group (the control
     # merge-queue.test.sh pins this, both ways). The queue's gate is Buildkite, so the
-    # job runs there by skipping every step — a fully skipped job reports success, and
-    # the queue gets its check without duplicating the full gate.
+    # job skips the check steps there — the setup actions still run — and reports
+    # success, so the queue gets its check without duplicating the full gate.
     runs-on: ubuntu-latest
     # Cold-cache worst case on one 4-core runner: full dependency download, the
     # all-module suite, and lint. Generous on purpose; a hung job fails, not hangs.
@@ -72,9 +72,13 @@ jobs:
         # The whole-suite run needs the derived SDK set, not just the default one —
         # same loop as the hosted all-modules step; any missing SDK is the
         # rate-limited Maven path at test time, which the seeding exists to avoid.
+        # The derivation is captured first: inside $( ) a failure would not trip
+        # set -e, and a silently empty set means every SDK hits Maven at test time.
         run: |
           set -euo pipefail
-          for sdk in $(bash .buildkite/commands/derive-test-sdk-list.sh .); do
+          SDKS="$(bash .buildkite/commands/derive-test-sdk-list.sh .)"
+          [ -n "$SDKS" ] || { echo "FAIL: derived an empty SDK set" >&2; exit 1; }
+          for sdk in $SDKS; do
             ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
           done
       - name: List the PR's own .kt files for the restricted spotless run

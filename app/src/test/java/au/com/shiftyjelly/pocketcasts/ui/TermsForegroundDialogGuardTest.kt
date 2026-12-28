@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.ui
 
-import au.com.shiftyjelly.pocketcasts.ui.TermsForegroundDialogGuard
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,24 +22,25 @@ class TermsForegroundDialogGuardTest {
     }
 
     @Test
-    fun `dismissing by either button lets the notice show again`() {
-        listOf("agree", "not now").forEach { how ->
-            val guard = TermsForegroundDialogGuard()
-            guard.onShown()
-            guard.onDismissed()
-            assertTrue("after $how, the notice may show again", guard.canShow())
-        }
+    fun `a cancel by back or a tap outside re-allows the notice`() {
+        // The dialog can be cancelled without either button firing; the dismiss listener
+        // is what clears the guard, and the notice must come back on the next foreground.
+        val guard = TermsForegroundDialogGuard()
+        guard.onShown()
+        guard.onDismissed()
+        assertTrue(guard.canShow())
     }
 
     @Test
-    fun `the stale follow-up dialog is not blocked`() {
-        // Agree can open the stale variant after the first dialog has gone; the guard
-        // must already be clear by then.
+    fun `the stale follow-up dialog blocks stacking too`() {
+        // Agree with a stale outcome shows the stale variant while the gate is still
+        // outdated; it must hold the guard until its own dismissal.
         val guard = TermsForegroundDialogGuard()
         guard.onShown()
         guard.onDismissed() // Agree's own dialog closes before the outcome lands
-        assertTrue(guard.canShow())
         guard.onShown() // the stale variant
         assertFalse(guard.canShow())
+        guard.onDismissed()
+        assertTrue(guard.canShow())
     }
 }

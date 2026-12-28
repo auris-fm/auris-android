@@ -2400,22 +2400,29 @@ class MainActivity :
      */
     private fun showTermsForegroundDialog() {
         termsForegroundDialogGuard.onShown()
+        // The dismiss listener, not the buttons, clears the guard: back or a tap outside
+        // cancels the dialog without invoking either button, and every close must re-allow
+        // the notice on the next foreground.
         TermsUpdatedDialog.show(
             context = this,
             stale = false,
             onAgree = {
-                termsForegroundDialogGuard.onDismissed()
                 lifecycleScope.launch {
                     when (termsAcceptanceGate.accept()) {
                         TermsAcceptanceOutcome.ACCEPTED -> Unit
 
-                        TermsAcceptanceOutcome.STALE ->
+                        TermsAcceptanceOutcome.STALE -> {
+                            // The stale variant holds the guard too: the gate is still
+                            // outdated, so an unguarded variant would itself be stacked
+                            // onto by the next foreground return.
+                            termsForegroundDialogGuard.onShown()
                             TermsUpdatedDialog.show(
                                 context = this@MainActivity,
                                 stale = true,
                                 onAgree = {},
                                 onNotNow = {},
-                            )
+                            ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
+                        }
 
                         // The service did not answer or the commit was dropped; the notice
                         // returns on the next foreground.
@@ -2423,10 +2430,7 @@ class MainActivity :
                     }
                 }
             },
-            onNotNow = {
-                termsForegroundDialogGuard.onDismissed()
-                termsNoticeDismissedThisLaunch = true
-            },
-        )
+            onNotNow = { termsNoticeDismissedThisLaunch = true },
+        ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
     }
 }

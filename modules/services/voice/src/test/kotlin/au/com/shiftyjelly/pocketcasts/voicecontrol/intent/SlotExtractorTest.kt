@@ -289,7 +289,16 @@ class SlotExtractorTest {
         val sleeps = SlotExtractor.extract("sleep", "set", "set a sleep timer for an hour ten")
         assertEquals("sleep", 70.0, (sleeps!!.params["minutes"] as Number).toDouble(), 0.0)
         for ((utterance, expected) in listOf(
+            "sleep in an hour and ten minutes" to 70.0,
+            "sleep in half an hour" to 30.0,
+        )) {
+            val call = SlotExtractor.extract("sleep", "set", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["minutes"] as Number).toDouble(), 0.0)
+        }
+        for ((utterance, expected) in listOf(
             "skip a minute thirty" to 90.0,
+            "skip a minute thirty seconds" to 90.0,
+            "skip a minute and thirty seconds" to 90.0,
             "rewind a minute ten" to -70.0,
             "skip one point five minutes ten" to 100.0,
         )) {

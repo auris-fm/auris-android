@@ -1179,9 +1179,6 @@ object SlotExtractor {
      *  thirty seconds") is not the amount. */
     private fun statesBareAmount(segment: String): Boolean = SEEK_VERB_REGEX.containsMatchIn(segment) && hasBareAmount(segment)
 
-    // The bare-tail reader: a quantity in hours or minutes followed by a bare number that
-    // carries no unit of its own and counts nothing (core _BARE_TAIL_RE). Seconds have no
-    // smaller unit to lend, so they never match.
     // The bare-tail reader: a quantity — or a lone "a"/"an" — in hours or minutes followed
     // by a bare number that carries no unit of its own and counts nothing (core
     // _BARE_TAIL_RE). Seconds have no smaller unit to lend, so they never match.

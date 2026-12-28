@@ -230,10 +230,10 @@ open class SyncServiceManager @Inject constructor(
      * Deletes the Auris account (`DELETE /api/v1/account`, docs/specs/accounts.md).
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
+     * The Auris origin is the session's audience, so the explicit header is allowed here.
+     * The token comes from getCacheTokenOrLogin, the one retry path.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = // The Auris origin is the session's audience, so the explicit header is allowed here.
-        // The token comes from getCacheTokenOrLogin, the one retry path.
-        accountService.aurisDeleteAccount("Bearer ${token.value}")
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount("Bearer ${'$'}{token.value}")
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)

@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.refresh
 
+import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -7,7 +8,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
@@ -34,10 +34,10 @@ class PinnedDeviceFieldsTest {
     }
 
     /** Settings stub: reports the app version the servers have never seen (Auris 1.0). */
-    private fun appVersionSettings(): au.com.shiftyjelly.pocketcasts.preferences.Settings {
+    private fun appVersionSettings(): Settings {
         return Proxy.newProxyInstance(
             javaClass.classLoader,
-            arrayOf(au.com.shiftyjelly.pocketcasts.preferences.Settings::class.java),
+            arrayOf(Settings::class.java),
         ) { _, method, _ ->
             when (method.name) {
                 "getVersion" -> "1.0"
@@ -49,7 +49,7 @@ class PinnedDeviceFieldsTest {
                     null
                 }
             }
-        } as au.com.shiftyjelly.pocketcasts.preferences.Settings
+        } as Settings
     }
 
     @Test
@@ -70,6 +70,5 @@ class PinnedDeviceFieldsTest {
         val ac = Regex("\"ac\":\"([^\"]*)\"").find(body)!!.groupValues[1]
         assertEquals("the device fields carry the pinned version name", "8.26.3", av)
         assertEquals("the device fields carry the pinned version code", "9475", ac)
-        assertNotEquals("the device fields must not carry the app version", "1.0", av)
     }
 }

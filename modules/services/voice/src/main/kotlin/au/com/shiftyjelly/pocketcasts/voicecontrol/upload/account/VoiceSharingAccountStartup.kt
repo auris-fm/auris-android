@@ -92,6 +92,9 @@ class VoiceSharingAccountStartup @Inject constructor(
             currentAccountName = ::currentAccountName,
             currentSession = ::ownerSessionGeneration,
             aurisToken = aurisToken, // the bearer SOURCE (Auris-issued only, no fallback branch)
+            // Sharing OFF is an account route: it must keep working while the terms hold stands,
+            // so its bearer reads the session token directly, not the held cloud provider.
+            directBearer = { syncAccountManager.getAccessToken()?.value },
             // A 401 here revokes only the AURIS credential (force a re-mint from the same account).
             // The upstream session is left alone -- clearing it would sign the user out of the
             // account that minted the token, which is a worse failure than the one we fixed.

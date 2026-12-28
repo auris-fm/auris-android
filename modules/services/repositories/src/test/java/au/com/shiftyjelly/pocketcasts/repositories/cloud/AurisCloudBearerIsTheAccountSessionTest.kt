@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNeverOutdated
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,14 +26,14 @@ class AurisCloudBearerIsTheAccountSessionTest {
     @Test
     fun `the cloud bearer is the account session's access token`() = runTest {
         val tokens = FakeAccountTokens(access = "account-access")
-        val provider = AurisAccountSessionTokenProvider(tokens)
+        val provider = AurisAccountSessionTokenProvider(tokens, TermsNeverOutdated)
 
         assertEquals("account-access", provider.currentToken())
     }
 
     @Test
     fun `nothing is sent when there is no session`() = runTest {
-        val provider = AurisAccountSessionTokenProvider(FakeAccountTokens(access = null))
+        val provider = AurisAccountSessionTokenProvider(FakeAccountTokens(access = null), TermsNeverOutdated)
 
         assertNull("no session, no bearer: callers fail closed", provider.currentToken())
     }
@@ -40,7 +41,7 @@ class AurisCloudBearerIsTheAccountSessionTest {
     @Test
     fun `a refusal asks the account to refresh once, never to exchange a credential`() = runTest {
         val tokens = FakeAccountTokens(access = "account-access")
-        val provider = AurisAccountSessionTokenProvider(tokens)
+        val provider = AurisAccountSessionTokenProvider(tokens, TermsNeverOutdated)
 
         provider.refreshToken()
 
@@ -49,7 +50,7 @@ class AurisCloudBearerIsTheAccountSessionTest {
 
     @Test
     fun `a blank token counts as no session`() = runTest {
-        val provider = AurisAccountSessionTokenProvider(FakeAccountTokens(access = "   "))
+        val provider = AurisAccountSessionTokenProvider(FakeAccountTokens(access = "   "), TermsNeverOutdated)
 
         assertNull(provider.currentToken())
     }

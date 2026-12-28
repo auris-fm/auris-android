@@ -9,7 +9,6 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings as AndroidProviderSettings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -131,7 +130,6 @@ import au.com.shiftyjelly.pocketcasts.endofyear.StoriesActivity.StoriesSource
 import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026
 import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026LaunchBottomSheet
 import au.com.shiftyjelly.pocketcasts.endofyear.ui.EndOfYearLaunchBottomSheet
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
 import au.com.shiftyjelly.pocketcasts.localization.helper.tryToLocalise
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
@@ -187,6 +185,8 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -202,6 +202,7 @@ import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
@@ -211,7 +212,6 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.utils.observeOnce
 import au.com.shiftyjelly.pocketcasts.view.LockableBottomSheetBehavior
-import au.com.shiftyjelly.pocketcasts.views.R as VR
 import au.com.shiftyjelly.pocketcasts.views.activity.WebViewActivity
 import au.com.shiftyjelly.pocketcasts.views.extensions.showAllowingStateLoss
 import au.com.shiftyjelly.pocketcasts.views.extensions.spring
@@ -263,6 +263,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import android.provider.Settings as AndroidProviderSettings
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
+import au.com.shiftyjelly.pocketcasts.views.R as VR
 
 private const val SAVEDSTATE_BOTTOM_SHEET_TAG = "bottom_sheet_tag"
 private const val EXTRA_LONG_SNACKBAR_DURATION_MS: Int = 5000
@@ -330,6 +333,9 @@ class MainActivity :
     lateinit var warningsHelper: WarningsHelper
 
     @Inject
+    lateinit var termsAcceptanceGate: TermsAcceptanceGate
+
+    @Inject
     lateinit var eventHorizon: EventHorizon
 
     @Inject
@@ -363,6 +369,9 @@ class MainActivity :
     private val viewModel: MainActivityViewModel by viewModels()
     private val disposables = CompositeDisposable()
     private var videoPlayerShown: Boolean = false
+
+    /** "Not now" on the foreground terms notice dismisses it until the next launch. */
+    private var termsNoticeDismissedThisLaunch = false
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -619,6 +628,20 @@ class MainActivity :
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The updated-terms notice follows the app into the foreground once per launch
+                // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
+                // told before uploads and cloud requests quietly sit on hold. Collected, not read
+                // once: an outdated answer from a refresh mid-session shows it too. "Not now"
+                // only dismisses this visit; the account-screen notice remains.
+                launch {
+                    termsAcceptanceGate.outdated.collect { outdated ->
+                        // Only while signed in: the gate is cleared on sign-out, and a stale
+                        // persisted flag must not put the notice up over the sign-in screen.
+                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn()) {
+                            showTermsForegroundDialog()
+                        }
+                    }
+                }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->
                     val isProfileShown = isProfileRootShown()
                     if (hasUnseen && isProfileShown) {
@@ -2362,5 +2385,39 @@ class MainActivity :
 
     private fun FragmentManager.isNoDialogShown(): Boolean {
         return fragments.none { it is DialogFragment }
+    }
+
+    /**
+     * The updated-terms notice as a foreground dialog (docs/specs/accounts.md#accounts): the
+     * shared dialog, with Agree posting through the gate and Not now setting
+     * [termsNoticeDismissedThisLaunch] and nothing else — the hold is the gate's, and it stands
+     * until an acceptance lands. The errors are the account screen's handling: a 409 shows the
+     * stale variant, and anything else leaves the notice to come back on the next foreground.
+     */
+    private fun showTermsForegroundDialog() {
+        TermsUpdatedDialog.show(
+            context = this,
+            stale = false,
+            onAgree = {
+                lifecycleScope.launch {
+                    when (termsAcceptanceGate.accept()) {
+                        TermsAcceptanceOutcome.ACCEPTED -> Unit
+
+                        TermsAcceptanceOutcome.STALE ->
+                            TermsUpdatedDialog.show(
+                                context = this@MainActivity,
+                                stale = true,
+                                onAgree = {},
+                                onNotNow = {},
+                            )
+
+                        // The service did not answer or the commit was dropped; the notice
+                        // returns on the next foreground.
+                        TermsAcceptanceOutcome.FAILED -> Unit
+                    }
+                }
+            },
+            onNotNow = { termsNoticeDismissedThisLaunch = true },
+        )
     }
 }

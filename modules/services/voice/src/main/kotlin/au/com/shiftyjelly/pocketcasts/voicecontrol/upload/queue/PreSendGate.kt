@@ -57,11 +57,6 @@ class AccountPreSendGate(
         val account = currentAccount()
             ?: return GateVerdict.Refuse("nobody is signed in")
 
-        // The terms hold keeps data rather than destroying it: the account is signed in and
-        // sharing is on, so once the updated-terms notice is accepted the queue drains as it
-        // would have. That is exactly why this is a Hold, not a Refuse.
-        if (!termsAccepted()) return GateVerdict.Hold("the account has not accepted the current terms")
-
         if (now() - recording.publishedAtMs > maxAgeMs) {
             return GateVerdict.Refuse("older than the retention limit")
         }
@@ -90,6 +85,13 @@ class AccountPreSendGate(
         if (!recording.audio.isFile || recording.audio.length() <= 0L) {
             return GateVerdict.Refuse("its audio could not be read")
         }
+
+        // The terms hold keeps data rather than destroying it, so every Refuse runs before it: a
+        // recording that is already too old (or otherwise unsendable) is deleted even while the
+        // hold stands, instead of sitting on the phone for as long as the hold lasts. The
+        // account is signed in and sharing is on, so once the notice is accepted the rest of
+        // the queue drains as it would have — that is what makes this a Hold, not a Refuse.
+        if (!termsAccepted()) return GateVerdict.Hold("the account has not accepted the current terms")
 
         return GateVerdict.Send
     }

@@ -257,9 +257,6 @@ class SyncManagerImpl @Inject constructor(
     ): LoginResult {
         val loginResult = try {
             val session = syncServiceManager.aurisEmailSignIn(email = email, code = code, termsVersion = TermsOfService.CURRENT_VERSION)
-            // The session is also the terms answer: an existing account on older terms signs
-            // in but reads outdated, and the notice follows from the gate, not from here.
-            termsAcceptanceGate.updateFromSession(session.account)
             syncAccountManager.addAccount(
                 email = session.account.email ?: email,
                 uuid = session.account.id,
@@ -267,6 +264,10 @@ class SyncManagerImpl @Inject constructor(
                 accessToken = session.accessToken,
                 loginIdentity = LoginIdentity.EmailCode,
             )
+            // The session is also the terms answer: an existing account on older terms signs
+            // in but reads outdated. Only after the account is committed — a failed commit
+            // would otherwise leave the hold saved on a device that is still signed out.
+            termsAcceptanceGate.updateFromSession(session.account)
             isLoggedInObservable.accept(true)
             settings.setFullySignedOut(false)
             settings.setLastModified(null)
@@ -304,7 +305,6 @@ class SyncManagerImpl @Inject constructor(
     ): LoginResult {
         val loginResult = try {
             val session = syncServiceManager.aurisGoogleSignIn(idToken, termsVersion = TermsOfService.CURRENT_VERSION)
-            termsAcceptanceGate.updateFromSession(session.account)
             syncAccountManager.addAccount(
                 // The spec leaves email optional on a Google sign-in; Account("") throws, so the
                 // account is named by its id when no email came with the session.
@@ -314,6 +314,7 @@ class SyncManagerImpl @Inject constructor(
                 accessToken = session.accessToken,
                 loginIdentity = LoginIdentity.Google,
             )
+            termsAcceptanceGate.updateFromSession(session.account)
             isLoggedInObservable.accept(true)
             settings.setFullySignedOut(false)
             settings.setLastModified(null)

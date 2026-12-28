@@ -22,6 +22,18 @@ data class AurisSession(
     @Json(name = "account") val account: AurisAccount,
 )
 
+/**
+ * The answer to `POST /api/v1/account/terms`: a fresh access token and the account, and
+ * deliberately no refresh token — the accept route mints none, so the stored refresh token stays
+ * the one live chain (docs/specs/accounts.md#routes).
+ */
+@JsonClass(generateAdapter = true)
+data class AurisTermsAcceptance(
+    @Json(name = "access_token") val accessToken: AccessToken,
+    @Json(name = "expires_in") val expiresIn: Long,
+    @Json(name = "account") val account: AurisAccount,
+)
+
 @JsonClass(generateAdapter = true)
 data class AurisAccount(
     @Json(name = "id") val id: String,

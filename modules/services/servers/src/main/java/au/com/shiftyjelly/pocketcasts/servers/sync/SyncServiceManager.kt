@@ -15,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
@@ -199,7 +200,7 @@ open class SyncServiceManager @Inject constructor(
      * version than the server's current one is refused `409 terms_outdated`, which the caller
      * surfaces rather than retries.
      */
-    suspend fun aurisAcceptTerms(accessToken: AccessToken, termsVersion: String): AurisSession = accountService.aurisAcceptTerms(
+    suspend fun aurisAcceptTerms(accessToken: AccessToken, termsVersion: String): AurisTermsAcceptance = accountService.aurisAcceptTerms(
         authorization = "Bearer ${accessToken.value}",
         request = AurisTermsRequest(termsVersion = termsVersion),
     )

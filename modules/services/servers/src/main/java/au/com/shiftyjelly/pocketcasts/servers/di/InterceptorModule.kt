@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.CleanAndRetryInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.PlatformUserAgent
+import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTermsOutdatedInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.BasicAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.HttpStatusUrlLoggingInterceptor
@@ -121,11 +122,10 @@ object InterceptorModule {
 
     @Provides
     @TokenInterceptor
-    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor =
-        AurisTokenInterceptor(
-            tokenHandler = tokenHandler,
-            aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
-        )
+    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor = AurisTokenInterceptor(
+        tokenHandler = tokenHandler,
+        aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
+    )
 
     @Provides
     @UserFileInterceptor
@@ -197,12 +197,16 @@ object InterceptorModule {
     fun provideNoCacheTokenedInterceptors(
         @TokenInterceptor interceptor: Interceptor,
         @I18nInterceptor i18nInterceptor: Interceptor,
+        termsOutdatedSignalling: au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling,
     ): List<OkHttpInterceptor> {
         return buildList {
             add(httpStatusUrlLoggingInterceptor)
             add(internalUserAgentInterceptor.toClientInterceptor())
             add(i18nInterceptor.toClientInterceptor())
             add(interceptor.toClientInterceptor())
+            // AFTER the token interceptor, so a request reaching this point carried the account
+            // session bearer and a 403 terms_outdated is the signed-in answer, not a stray.
+            add(AurisTermsOutdatedInterceptor.asClientInterceptor(termsOutdatedSignalling::onTermsOutdated))
             add(crashLoggingInterceptor.toClientInterceptor())
 
             if (BuildConfig.DEBUG) {

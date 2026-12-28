@@ -55,6 +55,24 @@ class UploaderLoopTest {
     }
 
     @Test
+    fun `403 terms_outdated keeps the recording and starts the hold`() = runTest {
+        val q = queue()
+        publish(q, "held")
+        var signalled = 0
+        val loop = UploaderLoop(
+            q,
+            { UploadAnswer(403, termsOutdated = true) },
+            {},
+            onTermsOutdated = { signalled++ },
+            now = { 10_000 },
+        )
+        val r = loop.runOnce()
+        assertEquals(0, r.deleted)
+        assertEquals("a terms hold must NOT delete the recording", 1, q.count())
+        assertEquals(1, signalled)
+    }
+
+    @Test
     fun `a failing recording does not stall the ones behind it`() = runTest {
         // This is the property the owner singled out: occasional loss is fine, a stall is not.
         val q = queue()

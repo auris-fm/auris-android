@@ -187,7 +187,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldException
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
@@ -204,6 +203,7 @@ import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
@@ -636,7 +636,9 @@ class MainActivity :
                 // only dismisses this visit; the account-screen notice remains.
                 launch {
                     termsAcceptanceGate.outdated.collect { outdated ->
-                        if (outdated && !termsNoticeDismissedThisLaunch) {
+                        // Only while signed in: the gate is cleared on sign-out, and a stale
+                        // persisted flag must not put the notice up over the sign-in screen.
+                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn()) {
                             showTermsForegroundDialog()
                         }
                     }
@@ -2386,45 +2388,34 @@ class MainActivity :
         return fragments.none { it is DialogFragment }
     }
 
-    /** The stale variant: the app's version is older than the server's; only an update fixes it. */
-    private fun showTermsStaleDialog() {
-        AlertDialog.Builder(this)
-            .setTitle(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title))
-            .setMessage(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_stale))
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
-    }
-
     /**
-     * The updated-terms notice as a foreground dialog. Agree posts the acceptance through the
-     * gate; Not now sets [termsNoticeDismissedThisLaunch] and nothing else — the hold is the
-     * gate's, and it stands until an acceptance lands.
+     * The updated-terms notice as a foreground dialog (docs/specs/accounts.md#accounts): the
+     * shared dialog, with Agree posting through the gate and Not now setting
+     * [termsNoticeDismissedThisLaunch] and nothing else — the hold is the gate's, and it stands
+     * until an acceptance lands. The errors are the account screen's handling: a 409 shows the
+     * stale variant, and anything else leaves the notice to come back on the next foreground.
      */
     private fun showTermsForegroundDialog() {
-        AlertDialog.Builder(this)
-            .setTitle(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title))
-            .setMessage(
-                getString(
-                    au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message,
-                    au.com.shiftyjelly.pocketcasts.preferences.TermsOfService.TERMS_URL,
-                ),
-            )
-            .setPositiveButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_agree) { _, _ ->
+        TermsUpdatedDialog.show(
+            context = this,
+            stale = false,
+            onAgree = {
                 lifecycleScope.launch {
                     try {
                         termsAcceptanceGate.accept()
                     } catch (e: TermsStaleException) {
-                        showTermsStaleDialog()
-                    } catch (e: TermsHoldException) {
-                        throw e
+                        TermsUpdatedDialog.show(
+                            context = this@MainActivity,
+                            stale = true,
+                            onAgree = {},
+                            onNotNow = {},
+                        )
                     } catch (e: Exception) {
                         // The service did not answer; the notice returns on the next foreground.
                     }
                 }
-            }
-            .setNegativeButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_not_now) { _, _ ->
-                termsNoticeDismissedThisLaunch = true
-            }
-            .show()
+            },
+            onNotNow = { termsNoticeDismissedThisLaunch = true },
+        )
     }
 }

@@ -83,9 +83,11 @@ internal abstract class CloudPrefetchModule {
         fun providePrefetchHinter(
             cloudConfig: CloudConfig,
             tokenProvider: CloudTokenProviding,
+            termsOutdatedSignalling: au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling,
         ): CloudPrefetchHinter = CloudPrefetchClient(
             baseUrlProvider = { cloudConfig.baseUrl() },
             tokenProvider = tokenProvider,
+            onTermsOutdated = termsOutdatedSignalling::onTermsOutdated,
         )
     }
 }

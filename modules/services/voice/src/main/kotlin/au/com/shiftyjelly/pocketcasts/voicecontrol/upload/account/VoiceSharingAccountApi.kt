@@ -61,9 +61,10 @@ class VoiceSharingAccountOperations(
     private val currentSession: () -> Long = { 0L },
     private val aurisToken: au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding,
     /**
-     * The bearer source that bypasses the terms hold: turning sharing OFF is an account route
-     * the server does not gate (docs/specs/accounts.md#accounts), so it reads the session's
-     * token directly — renewal and sign-out still work while the hold stands.
+     * The bearer source that bypasses the terms hold, used ONLY by the withdraw path: turning
+     * sharing OFF is an account route the server does not gate (docs/specs/accounts.md#accounts),
+     * so it reads the session's token directly — renewal and sign-out still work while the hold
+     * stands. Turning sharing ON stays held, because the server gates that request.
      */
     private val directBearer: (suspend () -> String?)? = null,
     private val onCredentialInvalid: () -> Unit = {},
@@ -157,7 +158,7 @@ class VoiceSharingAccountOperations(
         // The account binding is REFUSED, not rebased (the account-binding rule): a resend launched for one
         // account must never put another account's credential on the wire — withdrawing their
         // sharing on their behalf.
-        val request = issue(Route.SWITCH, null, admittedAccount, admittedSession) ?: return VoiceSharingMutationResult.Failure
+        val request = issue(Route.SWITCH, null, admittedAccount, admittedSession, direct = true) ?: return VoiceSharingMutationResult.Failure
         val outcome = execute(request.op) { b, payload -> api.putVoiceSharing(b, payload) }
         // The answer is the server's new state; an unparsable body fails closed without applying.
         if (outcome !is Outcome.Body || state.parseProjection(outcome.json) == null) return VoiceSharingMutationResult.Failure
@@ -284,8 +285,10 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult = withdraw(applyUnderGuard, admittedAccount = account, admittedSession = admittedSession)
 
-    private suspend fun aurisBearer(): String? {
-        directBearer?.let { return it()?.takeIf { b -> b.isNotBlank() } }
+    private suspend fun aurisBearer(direct: Boolean = false): String? {
+        if (direct) {
+            directBearer?.let { return it()?.takeIf { b -> b.isNotBlank() } }
+        }
         return aurisToken.currentToken()?.takeIf { it.isNotBlank() }
     }
 
@@ -299,6 +302,7 @@ class VoiceSharingAccountOperations(
         disclosureVersion: String?,
         admittedAccount: String? = null,
         admittedSession: Long? = null,
+        direct: Boolean = false,
     ): IssuedRequest? {
         // ONE identity snapshot for the whole issue: the admitted account AND session (when bound)
         // must match the snapshot BEFORE credential acquisition, and the snapshot must still be
@@ -312,7 +316,7 @@ class VoiceSharingAccountOperations(
 
         val accountName = currentAccountName()
         if (stale(accountName)) return null
-        val bearer = aurisBearer() ?: return null
+        val bearer = aurisBearer(direct) ?: return null
         // The account can change while the bearer is being obtained; never rebind one account's
         // credential to another.
         if (currentAccountName() != accountName || stale(accountName)) return null

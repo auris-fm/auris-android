@@ -1,11 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
-import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
+import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -41,8 +42,9 @@ class TermsAcceptanceGate @Inject constructor(
     @ApplicationContext private val context: Context,
     private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
+    private val syncManager: Lazy<SyncManager>,
     /** Lazy: the refresher feeds this gate, so the edge gate → refresher must not be eager. */
-    private val sessionRefresher: dagger.Lazy<AurisSessionRefresher>,
+    private val sessionRefresher: Lazy<AurisSessionRefresher>,
 ) : TermsOutdatedReading,
     TermsSessionFeeding {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -70,33 +72,32 @@ class TermsAcceptanceGate @Inject constructor(
 
     /**
      * The notice's "Agree to updated Terms": post the version the notice showed, with the
-     * session's bearer — the stored token, renewed if the service has none. The answer is `200`
-     * with a fresh session: the token the call carried is refused until it expires, so the new
-     * access token is adopted and the session's account (now current) feeds the gate. `409
-     * terms_outdated` means the app's shown version is older than the server's — the hold stands
-     * and the caller tells the user the app needs updating, because retrying cannot succeed.
+     * session's bearer — through the one token path, `getCacheTokenOrLogin(accountRoute = true)`,
+     * so an expired stored token is renewed on a 401 like every account route. The answer is
+     * `200` with a fresh access token (no refresh token); the token the call carried is refused
+     * until it expires, so the new token is adopted and the account (now current) feeds the gate.
+     * The commit runs under the refresher's lock and only onto the account the call started
+     * from: a sign-out or account switch mid-call drops the answer. `409 terms_outdated` means
+     * the app's shown version is older than the server's — the hold stands and the caller tells
+     * the user the app needs updating, because retrying cannot succeed.
      */
     suspend fun accept(version: String = TermsOfService.CURRENT_VERSION) {
-        val token = currentSessionToken()
-        val session = try {
-            syncServiceManager.aurisAcceptTerms(token, version)
+        val account = syncAccountManager.getAccount()
+        val acceptance = try {
+            syncManager.get().getCacheTokenOrLogin(accountRoute = true) { token ->
+                syncServiceManager.aurisAcceptTerms(token, version)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
             if (e.code() == 409) throw TermsStaleException(version)
             throw e
         }
-        syncAccountManager.setAccessToken(session.accessToken)
-        updateFromSession(session.account)
-    }
-
-    /** The stored access token, renewed if the session has none — never the held cloud bearer. */
-    private suspend fun currentSessionToken(): AccessToken {
-        syncAccountManager.getAccessToken()?.let { return it }
-        return when (val outcome = sessionRefresher.get().renew(null)) {
-            is SessionRenewal.Renewed -> outcome.accessToken
-            is SessionRenewal.Refused -> throw IllegalStateException("The session is gone; the terms cannot be accepted")
-            is SessionRenewal.Unavailable -> throw outcome.cause ?: IllegalStateException("The account service did not answer the refresh")
+        val committed = sessionRefresher.get().commitAcceptedTerms(account, acceptance.accessToken)
+        // Only the account the call started from is fed: a sign-out or switch mid-call dropped
+        // the commit, and its answer must not land on whatever account is current now.
+        if (committed) {
+            updateFromSession(acceptance.account)
         }
     }
 
@@ -120,4 +121,4 @@ class TermsAcceptanceGate @Inject constructor(
 class TermsStaleException(val shownVersion: String) : Exception("terms_outdated for $shownVersion")
 
 /** Signed-in requests held because the account still owes a terms acceptance. */
-class TermsHoldException : java.io.IOException("held: the account has not accepted the current terms")
+class TermsHoldException : IOException("held: the account has not accepted the current terms")

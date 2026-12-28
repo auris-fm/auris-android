@@ -147,6 +147,10 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindsTermsOutdatedSignalling(impl: au.com.shiftyjelly.pocketcasts.repositories.sync.GateTermsOutdatedSignalling): au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
+
+    @Binds
+    @Singleton
     abstract fun bindsCloudReferenceStore(impl: FileCloudReferenceStore): CloudReferenceStore
 
     @Binds

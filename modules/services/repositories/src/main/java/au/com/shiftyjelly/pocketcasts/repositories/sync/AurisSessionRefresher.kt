@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
+import android.accounts.Account
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import javax.inject.Inject
@@ -90,6 +91,18 @@ class AurisSessionRefresher @Inject constructor(
         } catch (e: Exception) {
             SessionRenewal.Unavailable(e)
         }
+    }
+
+    /**
+     * Commit the access token a `POST /api/v1/account/terms` answer carried, under the same lock
+     * renewals take and only onto the account the call started from: a sign-out or account switch
+     * that happened while the call was in flight must not have the old account's token land on the
+     * new session. Returns whether the token was stored.
+     */
+    suspend fun commitAcceptedTerms(startedAccount: Account?, accessToken: AccessToken): Boolean = mutex.withLock {
+        if (startedAccount == null || syncAccountManager.getAccount() != startedAccount) return@withLock false
+        syncAccountManager.setAccessToken(accessToken)
+        true
     }
 
     private companion object {

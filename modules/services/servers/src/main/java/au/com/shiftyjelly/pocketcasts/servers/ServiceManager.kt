@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.to.Share
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.di.NoCacheTokened
 import au.com.shiftyjelly.pocketcasts.servers.discover.PodcastSearch
 import au.com.shiftyjelly.pocketcasts.servers.refresh.RefreshPodcastBatcher
@@ -121,8 +122,10 @@ open class ServiceManager @Inject constructor(
     private fun addDeviceParameters(parameters: Parameters) {
         parameters
             .add("v", Settings.PARSER_VERSION)
-            .add("av", settings.getVersion())
-            .add("ac", "" + settings.getVersionCode())
+            // Pocket Casts' servers read the version pair from these fields (same pin as the
+            // user agent), so they stay at the pair those servers have always seen.
+            .add("av", InterceptorModule.PC_PINNED_VERSION_NAME)
+            .add("ac", InterceptorModule.PC_PINNED_VERSION_CODE)
             .add("dt", "2")
             .add("c", Locale.getDefault().country)
             .add("l", Locale.getDefault().language)

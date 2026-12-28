@@ -11,8 +11,9 @@
 #   TAG="auris-android-sdk:$(sha256sum docker/android-sdk.Dockerfile | cut -c1-12)"   # macOS: shasum -a 256
 #   DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f docker/android-sdk.Dockerfile -t "$TAG" .
 #
-# A change here must change the tag in `.buildkite/pipeline.hosted.yml` with it, so the
-# steps never point at an image they did not build.
+# `merge-queue-routing.test.sh` recomputes the tag and fails the step if the pipeline's
+# image does not match this file, so a change here can never leave the steps pointing at
+# an image they did not build.
 FROM ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
 
 RUN yes | sdkmanager "ndk;27.0.12077973" "platforms;android-37.0" \

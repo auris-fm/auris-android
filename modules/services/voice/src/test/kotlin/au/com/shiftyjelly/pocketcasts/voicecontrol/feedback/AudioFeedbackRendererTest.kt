@@ -1907,13 +1907,34 @@ class AudioFeedbackRendererTest {
     @Test
     fun `superseded render records a drop against the dropped request`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
-            val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
+            // The first render must still be IN FLIGHT when the second arrives: without a pin, a
+            // fast or loaded host can settle A before B is rendered, and then there is legitimately
+            // no supersession drop to wait for (the timing bet this test used to make).
+            val reachedSpeak = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var speakCalls = 0
+            val gatedTts = object : TtsEngine {
+                override suspend fun warmUp(language: String) {}
+                override suspend fun speak(text: String, language: String): Boolean {
+                    if (speakCalls++ == 0) {
+                        reachedSpeak.complete(Unit)
+                        gate.await()
+                    }
+                    return true
+                }
+                override fun release() {}
+            }
+            val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("first answer", "en"), requestId = turnRequestId)
+            kotlinx.coroutines.runBlocking { reachedSpeak.await() }
             val secondId = "22222222-2222-4222-8222-222222222222"
             localRenderer.render(VoiceResponse.Spoken("second answer", "en"), requestId = secondId)
 
+            // The drop is recorded synchronously when B supersedes the still-active A, so the wait
+            // here is only for the writer, not for a race the test cannot control.
             val dropped = awaitLine(capture, { it.contains("reason=TurnFeedbackDropped") && it.contains("request_id=$turnRequestId") }, "drop")
             assertTrue("supersession must be a bounded drop: $dropped", dropped.contains("superseded"))
+            gate.complete(Unit)
             localRenderer.release()
         }
     }

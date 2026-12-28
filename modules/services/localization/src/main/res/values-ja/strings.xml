@@ -2616,4 +2616,55 @@ Language: ja_JP
     <plurals name="year_with_count">
         <item quantity="other">%1$d年</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">音声を準備しています</string>
+    <string name="onboarding_voice_getting_ready_progress">音声を準備しています · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">このまま続行できます。音声の準備はバックグラウンドで完了します。</string>
+    <string name="onboarding_voice_needs_free_space">空き容量 %1$s が必要です</string>
+    <string name="onboarding_voice_download_failed">音声モデルのダウンロードに失敗しました</string>
+    <string name="onboarding_sign_in_to_ask">質問にはサインイン</string>
+    <string name="onboarding_language_offer_line">お使いのスマホの言語では音声を利用できません。これらの言語のいずれかで音声を使用しますか？</string>
+
+    <string name="onboarding_guided_try_title">音声を試してみましょう</string>
+    <string name="onboarding_voice_channel">ボイス</string>
+    <string name="onboarding_guided_try_instruction">イヤホンをつけて「Auris、一時停止」と話してみてください。</string>
+    <string name="onboarding_setup_step_of">ステップ %1$d / %2$d</string>
+    <string name="onboarding_setup_slogan">暮らしながら聴ける</string>
+    <string name="onboarding_setup_headset_title">ヘッドセットを確認</string>
+    <string name="onboarding_setup_headset_body">イヤホン、ヘッドセット、または他の外付けマイクを接続してください。</string>
+    <string name="onboarding_setup_headset_connected">外付けマイクが接続されました</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 接続済み</string>
+    <string name="onboarding_setup_headset_waiting">外付けマイクを待っています</string>
+    <string name="onboarding_setup_headset_no_mic_hint">マイクがなくても再生できます。</string>
+    <string name="onboarding_setup_headset_waiting_body">マイクを接続すると、ここに名前が表示されます。</string>
+    <string name="onboarding_setup_listen_without_voice">音声なしで聴く</string>
+    <string name="onboarding_setup_continue">続ける</string>
+    <string name="onboarding_setup_microphone_title">聴きながら、声で操作。</string>
+    <string name="onboarding_setup_microphone_router_title">質問するとき</string>
+    <string name="onboarding_setup_microphone_on_device_title">端末内で認識</string>
+    <string name="onboarding_setup_microphone_external_title">外付けマイクが必要</string>
+    <string name="onboarding_setup_microphone_body">音声コントロールにはマイクへのアクセスが必要です。</string>
+    <string name="onboarding_setup_microphone_external">音声コントロールは接続したマイクを使用します。</string>
+    <string name="onboarding_setup_microphone_on_device">電話が音声をテキストに変換します。</string>
+    <string name="onboarding_setup_microphone_router">端末上のローカルルーターが応答できるか判断します。クラウドが必要な場合、Auris はテキストと再生中の内容を送信します。</string>
+    <string name="onboarding_setup_allow_microphone">マイクへのアクセスを許可</string>
+    <string name="onboarding_setup_wake_title">「Auris」と言ってみましょう</string>
+    <string name="onboarding_setup_wake_body">名前だけで大丈夫。Auris が聞き取ると波が表示されます。</string>
+    <string name="onboarding_setup_wake_prompt">「Auris」</string>
+    <string name="onboarding_setup_wake_word_detected">ウェイクワードを検出</string>
+    <string name="onboarding_setup_listening">聞き取り中…</string>
+    <string name="onboarding_setup_heard_you">聞こえました。</string>
+    <string name="onboarding_setup_heard_confirmation">マイクとウェイクワードが機能しました。</string>
+    <string name="onboarding_setup_wake_hint">まだ反応がありませんか？マイクに近づいてもう一度試してください。</string>
+    <string name="onboarding_setup_say_pause">「Auris、一時停止」と言う</string>
+    <string name="onboarding_setup_say_play">「Auris、再生」と言う</string>
+    <string name="onboarding_setup_say_skip">「Auris、30秒進む」と言う</string>
+    <string name="onboarding_setup_account_lead">スマートフォンに手を伸ばさずに、今聞いたことについて質問できます。</string>
+    <string name="onboarding_setup_account_example_question">“習慣が身につくまでどのくらいかかる？”</string>
+    <string name="onboarding_setup_account_no_account">アカウントがなくても、リスニングと音声再生コントロールを利用できます。</string>
+    <string name="onboarding_setup_account_terms">サインインするには18歳以上である必要があります。初めての場合、Googleまたはメールで続けるとアカウントが作成され、%1$sおよび%2$sに同意したことになります。</string>
+    <string name="onboarding_setup_terms_link">利用規約</string>
+    <string name="onboarding_setup_privacy_link">プライバシーポリシー</string>
+    <string name="onboarding_setup_account_guest">ゲストとして続ける</string>
 </resources>

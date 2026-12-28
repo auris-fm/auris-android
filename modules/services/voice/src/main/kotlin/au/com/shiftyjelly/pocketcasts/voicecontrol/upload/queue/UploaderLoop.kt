@@ -17,7 +17,7 @@ import kotlin.math.pow
  */
 class UploaderLoop(
     private val queue: FolderQueue,
-    private val send: suspend (FolderQueue.Recording) -> Int?,
+    private val send: suspend (FolderQueue.Recording) -> UploadAnswer?,
     private val refreshSignIn: suspend () -> Unit,
     /**
      * Establishes whether this recording may be sent right now, and why not when it may not.
@@ -33,6 +33,8 @@ class UploaderLoop(
      * to the socket, so only cancelling the call stops it from being delivered.
      */
     private val cancelInFlightOnce: () -> Unit = {},
+    /** Called when the server itself says the terms are outdated, so the hold starts at once. */
+    private val onTermsOutdated: () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
     private val baseBackoffMs: Long = DEFAULT_BASE_BACKOFF_MS,
     private val maxBackoffMs: Long = DEFAULT_MAX_BACKOFF_MS,
@@ -93,6 +95,14 @@ class UploaderLoop(
                     continue
                 }
 
+                is GateVerdict.Hold -> {
+                    // A held condition resolves by waiting: the recording keeps its place and
+                    // its data, and accepting the terms later lets the queue drain normally.
+                    cancelInFlightOnce()
+                    log("upload: ${recording.captureId} held: ${verdict.reason}")
+                    continue
+                }
+
                 GateVerdict.Send -> Unit
             }
 
@@ -103,19 +113,29 @@ class UploaderLoop(
                 continue
             }
 
-            val status = runCatching { send(recording) }
+            val outcome = runCatching { send(recording) }
                 .onFailure { log("upload: request failed (${it.javaClass.simpleName})") }
                 .getOrNull()
+            val status = outcome?.statusCode
 
             // One line per attempt, so a loop that is running and a loop that is stuck can be told
             // apart from the outside. Without this the two are identical in the log.
             log("upload: ${recording.captureId} answered ${status ?: "no answer"}")
 
-            when (AnswerTable.classify(status)) {
+            when (AnswerTable.classify(status, outcome?.termsOutdated == true)) {
                 Answer.Accepted -> {
                     queue.delete(recording, "accepted")
                     clearBackoff(recording.captureId)
                     accepted++
+                }
+
+                Answer.Hold -> {
+                    // The server learned of the terms change before the app did: hold the
+                    // recording — it must not be deleted for a condition that resolves by
+                    // accepting — and start the hold now, not at the next session answer.
+                    onTermsOutdated()
+                    log("upload: ${recording.captureId} held: the server refused it as terms_outdated")
+                    continue
                 }
 
                 Answer.Delete -> {

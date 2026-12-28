@@ -281,6 +281,29 @@ class SlotExtractorTest {
     }
 
     @Test
+    fun extract_bareTailCoversArticlesAndPointDecimals() {
+        // The bare-tail quantity matches core's _QUANTITY: a lone "a"/"an" before the unit
+        // ("skip a minute thirty" is 90), and "point" decimals count as amounts both as the
+        // tail ("skip one point five minutes ten" is 100) and as a second step ("skip thirty
+        // seconds then two point five" refuses).
+        val sleeps = SlotExtractor.extract("sleep", "set", "set a sleep timer for an hour ten")
+        assertEquals("sleep", 70.0, (sleeps!!.params["minutes"] as Number).toDouble(), 0.0)
+        for ((utterance, expected) in listOf(
+            "skip a minute thirty" to 90.0,
+            "rewind a minute ten" to -70.0,
+            "skip one point five minutes ten" to 100.0,
+        )) {
+            val call = SlotExtractor.extract("playback", "seek_relative", utterance)
+            assertEquals("[$utterance]", expected, (call!!.params["delta_seconds"] as Number).toDouble(), 0.0)
+        }
+        assertEquals(
+            "a second step with a point decimal is a slot failure",
+            null,
+            SlotExtractor.extract("playback", "seek_relative", "skip thirty seconds then two point five"),
+        )
+    }
+
+    @Test
     fun extract_compoundWinner_bareTailIsTheSmallerUnit() {
         // A multi-span compound winner keeps its bare tail as the next smaller unit (core
         // main a2d0dbfa): "skip two minutes or one minute thirty" is 90 — the winner's bare

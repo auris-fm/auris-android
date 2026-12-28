@@ -743,7 +743,7 @@ object SlotExtractor {
 
     // An alternative may ride its unit word between the two amounts ("40 percent or 50
     // percent", "ten seconds or 20") — the last amount stated is the one acted on.
-    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent\b|%|chapters?\b)\s*)?(?:,\s*)?or\b\s*""")
+    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent\b|%)\s*)?(?:,\s*)?or\b\s*""")
     private val UNIT_ONLY_BETWEEN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b)?\s*""")
 
     /** One parsed amount: the number words plus the duration unit attached right after them. */
@@ -1149,9 +1149,17 @@ object SlotExtractor {
 
     private val NUMBER_WORDS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|oh)"
     private val DIGITS = "(?:one|two|three|four|five|six|seven|eight|nine|zero|oh)"
+
+    // Core's _BASE_NUMBER / _QUANTITY, built once so every regex that reads an amount uses
+    // the same vocabulary: digits, spelled words with their "point" decimals, couples and
+    // fractions.
+    private val BASE_NUMBER =
+        "(?:\\d+(?:\\.\\d+)?|(?:$NUMBER_WORDS)(?:[-\\s](?:$DIGITS))?(?:\\s+point(?:\\s+$DIGITS)+)?)"
+    private val QUANTITY =
+        "(?:(?:a\\s+)?couple|$BASE_NUMBER\\s+(?:halves|quarters|thirds)|$BASE_NUMBER\\s+and\\s+(?:a\\s+)?(?:half|quarter)|(?:a\\s+)?(?:half|quarter)|$BASE_NUMBER)"
+
     private val CONTINUES_AMOUNT_REGEX = Regex(
-        """(?:another\s+)?(?:\d+(?:\.\d+)?|(?:$NUMBER_WORDS)(?:[-\s](?:$DIGITS))?)""" +
-            """(?:\s+(?:seconds?|minutes?|hours?))?(?:\s+more)?""",
+        """(?:another\s+)?$BASE_NUMBER(?:\s+(?:seconds?|minutes?|hours?))?(?:\s+more)?""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1174,14 +1182,17 @@ object SlotExtractor {
     // The bare-tail reader: a quantity in hours or minutes followed by a bare number that
     // carries no unit of its own and counts nothing (core _BARE_TAIL_RE). Seconds have no
     // smaller unit to lend, so they never match.
+    // The bare-tail reader: a quantity — or a lone "a"/"an" — in hours or minutes followed
+    // by a bare number that carries no unit of its own and counts nothing (core
+    // _BARE_TAIL_RE). Seconds have no smaller unit to lend, so they never match.
     private val BARE_TAIL_REGEX = Regex(
         "(?<![A-Za-z])" +
-            "(?:\\d+(?:\\.\\d+)?|(?:$NUMBER_WORDS)(?:[-\\s](?:$DIGITS))?|(?:a\\s+)?couple|(?:a\\s+)?(?:half|quarter))" +
+            "(?:$QUANTITY|an?)" +
             "\\s*" +
             "((?:of\\s+)?(?:an?\\s+)?(?:more\\s+)?)" +
             "(hours?|hrs?|minutes?|mins?)\\b" +
             "(\\s+(?:and\\s+)?)" +
-            "((?:\\d+(?:\\.\\d+)?|(?:$NUMBER_WORDS)(?:[-\\s](?:$DIGITS))?))(?!\\d)" +
+            "($BASE_NUMBER)(?!\\d)" +
             "(?!\\s*(?:of\\s+)?(?:an?\\s+)?(?:more\\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\\b)" +
             "(?![-\\s]*$COUNT_NOUN\\b)",
         RegexOption.IGNORE_CASE,
@@ -1195,7 +1206,7 @@ object SlotExtractor {
     private fun normalizeBareTails(utterance: String): String = BARE_TAIL_REGEX.replace(utterance) { m ->
         // Key on the unit's first letter so every spelling matches: h is hours (the smaller
         // unit is minutes), m is minutes (seconds).
-        val smaller = when (m.groupValues[3].first().lowercaseChar()) {
+        val smaller = when (m.groupValues[2].first().lowercaseChar()) {
             'h' -> "minutes"
             else -> "seconds"
         }
@@ -1255,7 +1266,7 @@ object SlotExtractor {
     }
 
     private val CONTINUATION_REGEX = Regex(
-        """\s*(?:and\s+)?((?:\d+(?:\.\d+)?|(?:$NUMBER_WORDS)(?:[-\s](?:$DIGITS))?|(?:a\s+)?couple|(?:a\s+)?(?:half|quarter)|an?))\s*""" +
+        """\s*(?:and\s+)?($QUANTITY|an?)\s*""" +
             """(?:of\s+)?(?:an?\s+)?(?:more\s+)?""" +
             """(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""",
         RegexOption.IGNORE_CASE,
@@ -1276,20 +1287,21 @@ object SlotExtractor {
         // A bare number right after a stated unit is the next smaller unit (core main
         // a2d0dbfa _normalize_bare_tails): "two minutes ten" is two minutes ten seconds.
         val bareTailed = normalizeBareTails(normalized)
-        // A bare article immediately before its unit is a quantity of one ("an hour",
-        // "a minute" — core _duration_pairs); articles elsewhere never match.
-        val pairs = mutableListOf<Pair<Number, String>>()
+        // Quantity-unit pairs, plus a bare article before its unit as a quantity of one
+        // ("an hour"; core _duration_pairs matches articles inline). A pair only when the
+        // ranges do not overlap: "half an hour" is one pair, its article not a second one.
+        val matches = mutableListOf<Triple<IntRange, Number, String>>()
         for (match in NUMBER_REGEX.findAll(bareTailed)) {
             val value = parseNumberPhrase(match.value) ?: continue
             val unitMatch = UNIT_REGEX.matchAt(bareTailed, match.range.last + 1) ?: continue
-            pairs.add(value to unitMatch.groupValues[1].lowercase())
+            matches.add(Triple(match.range.first..unitMatch.range.last, value, unitMatch.groupValues[1].lowercase()))
         }
-        if (pairs.isEmpty()) {
-            for (match in ARTICLE_UNIT_REGEX.findAll(bareTailed)) {
-                pairs.add(1 to match.groupValues[1].lowercase())
-            }
+        for (article in ARTICLE_UNIT_REGEX.findAll(bareTailed)) {
+            val overlaps = matches.any { it.first.intersects(article.range) }
+            if (!overlaps) matches.add(Triple(article.range, 1, article.groupValues[1].lowercase()))
         }
-        return pairs
+        matches.sortBy { it.first.first }
+        return matches.map { it.second to it.third }
     }
 
     private val ARTICLE_UNIT_REGEX = Regex(

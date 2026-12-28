@@ -304,7 +304,7 @@ git config user.email t@example.invalid; git config user.name t; git config comm
 } > Old.kt
 git add -A && git commit -qm base
 git mv Old.kt Renamed.kt
-{ cat Old.kt.orig 2>/dev/null || git show HEAD:Old.kt; echo; } > Renamed.kt
+{ git show HEAD:Old.kt; echo; } > Renamed.kt
 expect pass "a rename whose content is only reformatted is checked through the old path"
 {
   echo 'fun f(): Int {'

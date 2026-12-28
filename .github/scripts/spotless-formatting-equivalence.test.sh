@@ -292,6 +292,27 @@ printf 'val added = 2\n' > Added.kt
 git add Added.kt
 expect pass "a file the change adds is skipped (it has no before-side)"
 
+# --- a renamed file is compared against its old path ----------------------------------------
+R="$WORK/renamed"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+{
+  echo 'fun f(): Int {'
+  echo '    return 1'
+  for i in 2 3 4 5 6 7 8 9 10; do echo "    g($i)"; done
+  echo '}'
+} > Old.kt
+git add -A && git commit -qm base
+git mv Old.kt Renamed.kt
+{ cat Old.kt.orig 2>/dev/null || git show HEAD:Old.kt; echo; } > Renamed.kt
+expect pass "a rename whose content is only reformatted is checked through the old path"
+{
+  echo 'fun f(): Int {'
+  echo '    return 2'
+  for i in 2 3 4 5 6 7 8 9 10; do echo "    g($i)"; done
+  echo '}'
+} > Renamed.kt
+expect fail "a rename that also changes behaviour is not formatting"
 # --- root .kts is in scope ------------------------------------------------------------------
 R="$WORK/kts"; mkdir -p "$R"; cd "$R" || exit 1
 git init -q -b main .

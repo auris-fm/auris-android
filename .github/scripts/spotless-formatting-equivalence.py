@@ -307,22 +307,29 @@ def main():
     # Modified or renamed files only: a file the change adds does not exist on the base, so
     # `git show base:path` would fail, and a new file has no before-side to compare anyway.
     # Deletions are not formatting questions.
-    names = git("diff", "--name-only", "--diff-filter=MR", base)
-    files = [
-        f
-        for f in names.split("\n")
-        if f.endswith(".kt") or (f.endswith(".kts") and "/" not in f)
+    # A rename's new path does not exist on the base, so the name-status form is used and the
+    # before-side is read from the old path.
+    entries = [
+        line.split("\t")
+        for line in git("diff", "--name-status", "-M", "--diff-filter=MR", base).split("\n")
+        if line
     ]
+
+    def in_scope(path: str) -> bool:
+        return path.endswith(".kt") or (path.endswith(".kts") and "/" not in path)
+
+    files = [status[-1] for status in entries if in_scope(status[-1])]
     if not files:
         print("no Kotlin files changed")
         return 0
     unexplained = []
-    for path in files:
-        before = git("show", f"{base}:{path}")
-        with open(path, encoding="utf-8") as handle:
+    for status in entries:
+        new = status[-1]
+        before = git("show", f"{base}:{status[1] if status[0].startswith('R') else new}")
+        with open(new, encoding="utf-8") as handle:
             after = handle.read()
         if not equivalent(before, after):
-            unexplained.append(path)
+            unexplained.append(new)
     print(f"{len(files)} Kotlin file(s) checked, {len(unexplained)} not accounted for")
     for path in unexplained:
         print(f"  NOT FORMATTING-ONLY: {path}")

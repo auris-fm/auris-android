@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintConstants
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -64,7 +65,7 @@ class CloudFingerprintReferenceFetcher(
     @Inject
     constructor(
         tokenProvider: AurisAccountSessionTokenProvider,
-        termsOutdatedSignalling: au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling,
+        termsOutdatedSignalling: TermsOutdatedSignalling,
     ) : this(
         tokenProvider = tokenProvider,
         client = OkHttpClient.Builder()
@@ -81,7 +82,7 @@ class CloudFingerprintReferenceFetcher(
         ignore: Unit = Unit,
     ) : this(
         tokenProvider = tokenProvider,
-        termsOutdatedSignalling = au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling { },
+        termsOutdatedSignalling = TermsOutdatedSignalling { },
     )
 
     /**

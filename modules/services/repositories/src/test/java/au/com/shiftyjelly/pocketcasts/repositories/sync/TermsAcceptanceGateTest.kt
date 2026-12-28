@@ -6,6 +6,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -50,15 +51,15 @@ class TermsAcceptanceGateTest {
      * (renewal, retry) is SyncManagerImpl's, covered there — the gate's contract starts at what
      * the path RETURNS or THROWS.
      */
-    private suspend fun tokenPathAnswers(acceptance: au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance? = null) {
+    private suspend fun tokenPathAnswers(acceptance: AurisTermsAcceptance? = null) {
         whenever(
-            syncManager.getCacheTokenOrLogin<au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance>(any(), any()),
+            syncManager.getCacheTokenOrLogin<AurisTermsAcceptance>(any(), any()),
         ).thenAnswer { acceptance ?: throw AssertionError("no acceptance configured") }
     }
 
     private suspend fun tokenPathThrows(code: Int) {
         whenever(
-            syncManager.getCacheTokenOrLogin<au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance>(any(), any()),
+            syncManager.getCacheTokenOrLogin<AurisTermsAcceptance>(any(), any()),
         ).thenThrow(
             HttpException(
                 Response.error<Any>(code, """{"error":"terms_outdated"}""".toResponseBody("application/json".toMediaType())),
@@ -66,7 +67,7 @@ class TermsAcceptanceGateTest {
         )
     }
 
-    private fun acceptance(accessToken: String = "access-new", termsCurrent: Boolean = true) = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance(
+    private fun acceptance(accessToken: String = "access-new", termsCurrent: Boolean = true) = AurisTermsAcceptance(
         accessToken = AccessToken(accessToken),
         expiresIn = 900,
         account = account(termsCurrent = termsCurrent),
@@ -121,7 +122,7 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
-        g.accept()
+        assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
 
         verify(accounts).setAccessToken(AccessToken("access-new"))
         assertFalse("the acceptance said terms_current true", g.outdated.value)
@@ -140,7 +141,7 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
-        g.accept()
+        assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
 
         verify(accounts, org.mockito.kotlin.never()).setAccessToken(any())
         assertTrue("a dropped commit leaves the hold standing", g.outdated.value)
@@ -152,7 +153,7 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
-        assertThrows(TermsStaleException::class.java) { runBlocking { g.accept() } }
+        assertEquals(TermsAcceptanceOutcome.STALE, g.accept())
         assertTrue("a refused acceptance does not lift the hold", g.outdated.value)
     }
 
@@ -162,7 +163,7 @@ class TermsAcceptanceGateTest {
         val g = gate()
         g.updateFromSession(account(termsCurrent = false))
 
-        assertThrows(HttpException::class.java) { runBlocking { g.accept() } }
+        assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
         assertTrue(g.outdated.value)
     }
 

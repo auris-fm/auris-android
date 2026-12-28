@@ -81,7 +81,7 @@ class TermsAcceptanceGate @Inject constructor(
      * the app's shown version is older than the server's — the hold stands and the caller tells
      * the user the app needs updating, because retrying cannot succeed.
      */
-    suspend fun accept(version: String = TermsOfService.CURRENT_VERSION) {
+    suspend fun accept(version: String = TermsOfService.CURRENT_VERSION): TermsAcceptanceOutcome {
         val account = syncAccountManager.getAccount()
         val acceptance = try {
             syncManager.get().getCacheTokenOrLogin(accountRoute = true) { token ->
@@ -90,15 +90,20 @@ class TermsAcceptanceGate @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            if (e.code() == 409) throw TermsStaleException(version)
-            throw e
+            // 409 terms_outdated: the app's shown version is older than the server's — only an
+            // update fixes it, so the caller tells the user rather than retrying.
+            return if (e.code() == 409) TermsAcceptanceOutcome.STALE else TermsAcceptanceOutcome.FAILED
+        } catch (e: Exception) {
+            // The service did not answer; the notice stays and the user can try again.
+            return TermsAcceptanceOutcome.FAILED
         }
         val committed = sessionRefresher.get().commitAcceptedTerms(account, acceptance.accessToken)
         // Only the account the call started from is fed: a sign-out or switch mid-call dropped
-        // the commit, and its answer must not land on whatever account is current now.
-        if (committed) {
-            updateFromSession(acceptance.account)
-        }
+        // the commit, and its answer must not land on whatever account is current now. A dropped
+        // commit reads as a failure — the hold stands and the notice returns.
+        if (!committed) return TermsAcceptanceOutcome.FAILED
+        updateFromSession(acceptance.account)
+        return TermsAcceptanceOutcome.ACCEPTED
     }
 
     /** Signing out ends the account's terms state; the next sign-in is a new server answer. */
@@ -115,6 +120,18 @@ class TermsAcceptanceGate @Inject constructor(
         const val PREFS_NAME = "TermsAcceptance"
         const val KEY_OUTDATED = "terms_outdated"
     }
+}
+
+/** What posting the acceptance came to — the one mapping both notice callers switch on. */
+enum class TermsAcceptanceOutcome {
+    /** The acceptance landed: the new token is adopted, the gate reads current. */
+    ACCEPTED,
+
+    /** The app's shown version is older than the server's current one; retrying cannot succeed. */
+    STALE,
+
+    /** The service did not answer, or the commit was dropped; the hold stands, retry makes sense. */
+    FAILED,
 }
 
 /** The app's shown version is older than the server's current one; retrying cannot succeed. */

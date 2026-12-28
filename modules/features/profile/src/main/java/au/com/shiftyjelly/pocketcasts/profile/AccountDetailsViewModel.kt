@@ -15,7 +15,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
@@ -65,12 +65,14 @@ class AccountDetailsViewModel @Inject constructor(
     /** The notice's Agree: accept the current terms, or report that the app is stale. */
     fun acceptUpdatedTerms() {
         viewModelScope.launch {
-            try {
-                termsAcceptanceGate.accept()
-            } catch (e: TermsStaleException) {
-                termsStale.value = true
-            } catch (e: Exception) {
-                // The service did not answer; the notice stays and the user can try again.
+            when (termsAcceptanceGate.accept()) {
+                TermsAcceptanceOutcome.ACCEPTED -> Unit
+
+                TermsAcceptanceOutcome.STALE -> termsStale.value = true
+
+                // The service did not answer or the commit was dropped; the notice stays and the
+                // user can try again.
+                TermsAcceptanceOutcome.FAILED -> Unit
             }
         }
     }

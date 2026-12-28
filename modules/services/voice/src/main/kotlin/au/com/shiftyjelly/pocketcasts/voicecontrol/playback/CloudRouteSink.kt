@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudIdentity
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
@@ -194,7 +195,7 @@ class CloudRouteSink internal constructor(
         // Production wiring for [onTermsOutdated]: the gate is reached lazily, so the sink never
         // forces the gate's graph edge on construction and tests construct without Hilt. The
         // callback is derived here, not injected as a lambda — Dagger cannot provide one.
-        termsAcceptanceGate: dagger.Lazy<au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate>? = null,
+        termsAcceptanceGate: dagger.Lazy<TermsAcceptanceGate>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,

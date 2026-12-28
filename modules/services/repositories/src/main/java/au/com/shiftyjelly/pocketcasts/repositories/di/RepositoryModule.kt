@@ -89,6 +89,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.subscription.MockAwarePurchas
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AccountManagerStatusInfo
+import au.com.shiftyjelly.pocketcasts.repositories.sync.GateTermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.repositories.sync.PodcastRefresher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.PodcastRefresherImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
@@ -110,6 +111,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.user.UserManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserSettingsCrashReportPermission
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManagerImpl
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.providers.RemoteConfigFetchSettings
 import com.google.android.play.core.review.ReviewManager
 import com.google.android.play.core.review.ReviewManagerFactory
@@ -147,7 +149,7 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindsTermsOutdatedSignalling(impl: au.com.shiftyjelly.pocketcasts.repositories.sync.GateTermsOutdatedSignalling): au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
+    abstract fun bindsTermsOutdatedSignalling(impl: GateTermsOutdatedSignalling): TermsOutdatedSignalling
 
     @Binds
     @Singleton

@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.servers.interceptors.BasicAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.HttpStatusUrlLoggingInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.InternationalizationInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.UserFileAuthInterceptor
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.toClientInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.toNetworkInterceptor
@@ -197,7 +198,7 @@ object InterceptorModule {
     fun provideNoCacheTokenedInterceptors(
         @TokenInterceptor interceptor: Interceptor,
         @I18nInterceptor i18nInterceptor: Interceptor,
-        termsOutdatedSignalling: au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling,
+        termsOutdatedSignalling: TermsOutdatedSignalling,
     ): List<OkHttpInterceptor> {
         return buildList {
             add(httpStatusUrlLoggingInterceptor)

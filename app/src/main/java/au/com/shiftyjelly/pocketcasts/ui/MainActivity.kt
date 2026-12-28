@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
@@ -187,7 +186,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -2401,17 +2400,20 @@ class MainActivity :
             stale = false,
             onAgree = {
                 lifecycleScope.launch {
-                    try {
-                        termsAcceptanceGate.accept()
-                    } catch (e: TermsStaleException) {
-                        TermsUpdatedDialog.show(
-                            context = this@MainActivity,
-                            stale = true,
-                            onAgree = {},
-                            onNotNow = {},
-                        )
-                    } catch (e: Exception) {
-                        // The service did not answer; the notice returns on the next foreground.
+                    when (termsAcceptanceGate.accept()) {
+                        TermsAcceptanceOutcome.ACCEPTED -> Unit
+
+                        TermsAcceptanceOutcome.STALE ->
+                            TermsUpdatedDialog.show(
+                                context = this@MainActivity,
+                                stale = true,
+                                onAgree = {},
+                                onNotNow = {},
+                            )
+
+                        // The service did not answer or the commit was dropped; the notice
+                        // returns on the next foreground.
+                        TermsAcceptanceOutcome.FAILED -> Unit
                     }
                 }
             },

@@ -5,6 +5,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -83,7 +84,7 @@ internal abstract class CloudPrefetchModule {
         fun providePrefetchHinter(
             cloudConfig: CloudConfig,
             tokenProvider: CloudTokenProviding,
-            termsOutdatedSignalling: au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling,
+            termsOutdatedSignalling: TermsOutdatedSignalling,
         ): CloudPrefetchHinter = CloudPrefetchClient(
             baseUrlProvider = { cloudConfig.baseUrl() },
             tokenProvider = tokenProvider,

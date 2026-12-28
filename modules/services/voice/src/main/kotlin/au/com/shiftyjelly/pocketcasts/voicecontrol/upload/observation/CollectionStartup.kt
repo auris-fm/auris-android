@@ -92,11 +92,7 @@ class CollectionStartup @Inject constructor(
         accountStartup.authorityMovedListener = wakes::wake
         // Terms wake: held recordings have no retry deadline, so nothing else wakes the loop
         // when the hold lifts — the acceptance does (docs/specs/accounts.md#accounts).
-        appScope.launch {
-            termsAcceptanceGate.outdated.collect { outdated ->
-                if (!outdated) wakes.wake()
-            }
-        }
+        startTermsWake(appScope, termsAcceptanceGate, wakes::wake)
         // Foreground wake: every foreground arrival drains.
         appScope.launch {
             foregroundStateMonitor.isInForeground.collect { inForeground ->
@@ -137,5 +133,16 @@ class CollectionStartup @Inject constructor(
             }
             manager.registerDefaultNetworkCallback(callback)
         }
+    }
+}
+
+/**
+ * THE TERMS WAKE: held recordings have no retry deadline, so nothing else wakes the upload loop
+ * when the hold lifts — the acceptance does (docs/specs/accounts.md#accounts). Top-level so the
+ * wake-on-lift rule is testable without the whole composition.
+ */
+internal fun startTermsWake(scope: CoroutineScope, terms: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading, wake: () -> Unit): kotlinx.coroutines.Job = scope.launch {
+    terms.outdated.collect { outdated ->
+        if (!outdated) wake()
     }
 }

@@ -248,9 +248,7 @@ open class SyncServiceManager @Inject constructor(
      * The Auris origin is the session's audience, so the explicit header is allowed here.
      * The token comes from getCacheTokenOrLogin, the one retry path.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = // The Auris origin is the session's audience, so the explicit header is allowed here.
-        // The token comes from getCacheTokenOrLogin, the one retry path.
-        accountService.aurisDeleteAccount("Bearer ${token.value}")
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount("Bearer ${token.value}")
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)

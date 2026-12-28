@@ -70,6 +70,13 @@ internal fun SignInPage(
     onResendClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The keyboard's Done follows the button's own rule: an incomplete form or a request already
+    // in flight must not submit, or the page shows a spinner the view model never clears.
+    val onSubmitFromKeyboard = {
+        if (state.isFormValid && !state.isLoading) {
+            onSignInClick()
+        }
+    }
     val fields = @Composable {
         if (state.isCodeStep) {
             CodeEntryFields(
@@ -82,7 +89,7 @@ internal fun SignInPage(
                     else -> 8.dp
                 },
                 onCodeChange = onCodeChange,
-                onCodeImeAction = onSignInClick,
+                onCodeImeAction = onSubmitFromKeyboard,
             )
         } else {
             AccountEmailField(
@@ -90,7 +97,7 @@ internal fun SignInPage(
                 isEmailValid = state.isEmailValid,
                 requestFocus = !state.isCar,
                 onEmailChange = onEmailChange,
-                onImeAction = onSignInClick,
+                onImeAction = onSubmitFromKeyboard,
                 imeAction = ImeAction.Done,
             )
         }

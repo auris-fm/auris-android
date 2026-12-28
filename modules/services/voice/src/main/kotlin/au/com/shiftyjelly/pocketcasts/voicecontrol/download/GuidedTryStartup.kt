@@ -25,7 +25,7 @@ import timber.log.Timber
  * background (spec onboarding.md, guided first try): the notification only
  * says voice is ready and opens the app — it NEVER spends the guided-try
  * offer, and the sheet comes only at the next playback start over the player.
- * Posts at most once per process; without notification permission nothing
+ * Posts at most once per install; without notification permission nothing
  * posts, and the try is offered in the app at the next qualifying start.
  */
 @Singleton

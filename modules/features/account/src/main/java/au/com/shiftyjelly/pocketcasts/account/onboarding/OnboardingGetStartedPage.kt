@@ -126,7 +126,7 @@ internal fun OnboardingLoginOrSignUpPage(
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
     modifier: Modifier = Modifier,
-    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    /** "Not now" — the signed-out path: leaves the intro flow into the app; null hides the button. */
     onNotNow: (() -> Unit)? = null,
     viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel(),
 ) {
@@ -181,7 +181,7 @@ private fun Content(
     onSignUpClick: () -> Unit,
     onLoginClick: () -> Unit,
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
-    /** "Not now" — the intro flow's step-6 skip; null hides the button. */
+    /** "Not now" — the signed-out path: leaves the intro flow into the app; null hides the button. */
     onNotNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -246,7 +246,7 @@ private fun Content(
             Spacer(Modifier.weight(1f))
 
             if (flow is OnboardingFlow.InitialOnboarding) {
-                // Intro flow step 6: titled "Sign in to ask".
+                // Intro flow: titled "Sign in to ask".
                 TextH10(
                     text = stringResource(LR.string.onboarding_sign_in_to_ask),
                     modifier = Modifier

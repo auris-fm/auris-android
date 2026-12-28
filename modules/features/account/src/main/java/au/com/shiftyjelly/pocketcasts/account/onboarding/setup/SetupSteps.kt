@@ -224,8 +224,8 @@ fun SetupMicrophoneStep(
 }
 
 /**
- * Step 3 — the wake word. Says "Auris" and watches for the wave while the microphone listens;
- * hearing the name confirms it and shows "Continue", which is the only way to step 4. While the
+ * Step 3 — the wake word. Says "Auris" while the microphone listens; hearing the name shows
+ * "I heard you" and the wave, and "Continue", which is the only way to step 4. While the
  * models are still downloading, the download's progress sits under "I heard you" with the note
  * that voice finishes getting ready in the background.
  */

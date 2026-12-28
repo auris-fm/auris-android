@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Auris symbol, small cut (docs/misc/brand/symbol-navy-small.svg): the mark beside
+     the "Auris" name in setup chrome and the opening's still lockup. Tinted by the caller. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="18dp"
+    android:viewportWidth="128"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M16,83 C27,72 35,54 45,31 C50,20 57,13 64,13 C72,13 78,21 84,33 C92,51 99,68 112,83 C100,81 91,75 84,66 C77,56 73,46 67,35 C66,33 65,32 63,32 C61,32 60,34 58,38 C52,53 46,67 38,78 C35,82 31,83 28,83 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M28,83 C40,76 50,66 60,57 C66,51 72,49 78,52 C86,57 96,70 112,83 C98,82 88,79 80,74 C74,70 70,68 64,68 C58,68 54,71 48,75 C42,79 36,82 28,83 Z" />
+</vector>

@@ -18,4 +18,5 @@ android {
 
 dependencies {
     compileOnly(libs.androidx.annotation)
+    testImplementation(libs.junit)
 }

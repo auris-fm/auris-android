@@ -1367,4 +1367,55 @@ Language: nb_NO
     <string name="archive">Arkiver</string>
     <string name="add_to_up_next">Legg til i Neste</string>
     <string name="in_progress">Pågår</string>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Gjør talen klar</string>
+    <string name="onboarding_voice_getting_ready_progress">Gjør talen klar · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Du kan fortsette; talen fullfører forberedelsene i bakgrunnen.</string>
+    <string name="onboarding_voice_needs_free_space">Trenger %1$s ledig plass</string>
+    <string name="onboarding_voice_download_failed">Nedlasting av talemodellen mislyktes</string>
+    <string name="onboarding_sign_in_to_ask">Logg inn for å spørre</string>
+    <string name="onboarding_language_offer_line">Stemmen er ikke tilgjengelig på telefonens språk. Bruke stemmen på ett av disse språkene?</string>
+
+    <string name="onboarding_guided_try_title">Prøv stemmen din</string>
+    <string name="onboarding_voice_channel">Tale</string>
+    <string name="onboarding_guided_try_instruction">Sett på ørepluggene og si: “Auris, pause.”</string>
+    <string name="onboarding_setup_step_of">Steg %1$d av %2$d</string>
+    <string name="onboarding_setup_slogan">Lytt mens livet skjer</string>
+    <string name="onboarding_setup_headset_title">Sjekk headsettet</string>
+    <string name="onboarding_setup_headset_body">Koble til ørepropper, et headset eller en annen ekstern mikrofon.</string>
+    <string name="onboarding_setup_headset_connected">Ekstern mikrofon tilkoblet</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Tilkoblet</string>
+    <string name="onboarding_setup_headset_waiting">Venter på en ekstern mikrofon</string>
+    <string name="onboarding_setup_headset_no_mic_hint">Du kan fortsatt lytte uten mikrofon.</string>
+    <string name="onboarding_setup_headset_waiting_body">Når mikrofonen kobles til, vises navnet her.</string>
+    <string name="onboarding_setup_listen_without_voice">Lytt uten stemme</string>
+    <string name="onboarding_setup_continue">Fortsett</string>
+    <string name="onboarding_setup_microphone_title">Bruk stemmen mens du lytter.</string>
+    <string name="onboarding_setup_microphone_router_title">Når du stiller et spørsmål</string>
+    <string name="onboarding_setup_microphone_on_device_title">Gjenkjenning på enheten</string>
+    <string name="onboarding_setup_microphone_external_title">Ekstern mikrofon kreves</string>
+    <string name="onboarding_setup_microphone_body">Auris trenger mikrofontilgang for talestyring.</string>
+    <string name="onboarding_setup_microphone_external">Talestyringen bruker den tilkoblede mikrofonen.</string>
+    <string name="onboarding_setup_microphone_on_device">Telefonen gjør tale om til tekst.</string>
+    <string name="onboarding_setup_microphone_router">En lokal ruter på telefonen sjekker om den kan håndtere forespørselen. Hvis den trenger skyen, sender Auris teksten og det som spilles.</string>
+    <string name="onboarding_setup_allow_microphone">Tillat mikrofontilgang</string>
+    <string name="onboarding_setup_wake_title">Si «Auris»</string>
+    <string name="onboarding_setup_wake_body">Bare navnet. Se etter bølgen når Auris hører deg.</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
+    <string name="onboarding_setup_wake_word_detected">Vekkeord oppdaget</string>
+    <string name="onboarding_setup_listening">Lytter…</string>
+    <string name="onboarding_setup_heard_you">Jeg hørte deg.</string>
+    <string name="onboarding_setup_heard_confirmation">Mikrofonen og vekkeordet fungerer.</string>
+    <string name="onboarding_setup_wake_hint">Ingenting ennå? Flytt mikrofonen nærmere og prøv igjen.</string>
+    <string name="onboarding_setup_say_pause">Si «Auris, pause»</string>
+    <string name="onboarding_setup_say_play">Si «Auris, spill av»</string>
+    <string name="onboarding_setup_say_skip">Si «Auris, hopp 30 sekunder frem»</string>
+    <string name="onboarding_setup_account_lead">Spør om det du nettopp hørte, uten å ta fram telefonen.</string>
+    <string name="onboarding_setup_account_example_question">“Hvor lang tid tar det før en vane sitter?”</string>
+    <string name="onboarding_setup_account_no_account">Du kan fortsatt lytte og bruke stemmekontrollene for avspilling uten en konto.</string>
+    <string name="onboarding_setup_account_terms">Du må være 18 år eller eldre for å logge inn. Hvis du er ny, oppretter fortsettelse med Google eller e-post en konto og betyr at du godtar %1$s og %2$s.</string>
+    <string name="onboarding_setup_terms_link">Bruksvilkårene</string>
+    <string name="onboarding_setup_privacy_link">Personvernerklæringen</string>
+    <string name="onboarding_setup_account_guest">Fortsett som gjest</string>
 </resources>

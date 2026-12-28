@@ -35,6 +35,8 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
+import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController
+import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.WakeOnlyRoutingEmission
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext
@@ -48,8 +50,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.EarlyWakeScore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeTranscriptTrimmer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
-import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController
-import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
@@ -316,9 +316,23 @@ class VoiceAsrEngine @Inject constructor(
     @Volatile
     private var currentMode: ListeningMode = ListeningMode.Off
 
+    /**
+     * Onboarding step 3 (voice-control-core.md: the `ModelsReady` exception): only the bundled
+     * wake-word stage runs. A detection is reported through [onWakeWordHeard] and the turn ends
+     * there — nothing is passed to recognition, routing or the cloud, and the ASR backend (its
+     * models may not be downloaded yet) is never consulted.
+     */
+    @Volatile
+    var wakeWordStageOnly: Boolean = false
+
+    /** Called once per detection, from the wake-word stage: setup's step 3 waits for this. */
+    @Volatile
+    var onWakeWordHeard: (() -> Unit)? = null
+
     /** Route CLASS frozen into each capture context; set synchronously at start()/stop(). */
     @Volatile
     private var currentRouteClass: String = AudioRoute.Unknown::class.simpleName!!
+
     /** The sharing route identification frozen at attach (the Voice Sharing spec); fail-closed false. */
     private var currentRouteShareable: Boolean = false
 
@@ -338,7 +352,7 @@ class VoiceAsrEngine @Inject constructor(
     /** THE HANDOVER CLAIM'S OWN ID SPACE, independent of invocation tokens: a refused admission
      *  produces no token, but its dispatch still claims — and must settle — the handed-over hold. */
     private val nextHandoverClaimId = java.util.concurrent.atomic.AtomicLong(0L)
-    private val NO_HANDOVER_CLAIM_ID = 0L
+    private val noHandoverClaimId = 0L
 
     /** THE DISPATCH'S PENDING HANDOVER CLAIMS, keyed by the utterance's admitted request id (the
      *  dispatcher's timingRequestId): every dispatcher exit settles its claim by that id, the
@@ -473,6 +487,7 @@ class VoiceAsrEngine @Inject constructor(
                 // during the utterance, it stays changed even if the input returns to the id it
                 // started with, so an A -> B -> A segment is not mistaken for an untouched one.
                 var inputChangedDuringUtterance = false
+
                 // REPORT A MID-SPEECH INPUT CHANGE (Voice Sharing, collection): run on EVERY
                 // collected result, not only at the segment's end, because an input that changes
                 // away and back within one utterance is invisible to a start-versus-end compare.
@@ -887,7 +902,7 @@ class VoiceAsrEngine @Inject constructor(
     }
 
     private fun releaseHandoverClaim(claimId: Long, captureId: java.util.UUID?) {
-        if (claimId == NO_HANDOVER_CLAIM_ID) return
+        if (claimId == noHandoverClaimId) return
         synchronized(invocationLock) {
             pendingHandoverClaims.entries.removeAll { it.value.first == claimId }
         }
@@ -987,7 +1002,7 @@ class VoiceAsrEngine @Inject constructor(
         // handed-over hold (voice-intents.md, "A barge-in takes over the hold"); another
         // capture's dispatch runs without touching it. The claiming INVOCATION is recorded, so
         // its settlement can release an un-adopted claim.
-        var handoverClaimId = NO_HANDOVER_CLAIM_ID
+        var handoverClaimId = noHandoverClaimId
         val claimCaptureId = identityCaptureId ?: capture?.captureId
         // THE CLAIM SETTLES BY THE DISPATCH'S ADMITTED REQUEST ID: each dispatcher exit settles
         // its claim by that id, so a claim can never outlive its dispatch; the stop drain is
@@ -1159,6 +1174,8 @@ class VoiceAsrEngine @Inject constructor(
      */
     private fun openEarlyConnectionIfAddressed() {
         val opener = earlyConnectionOpener ?: return
+        // Nothing past the wake word runs on setup step 3, so no connection is opened there.
+        if (wakeWordStageOnly) return
         val addressed = currentMode == ListeningMode.Continuous || wakePositiveForCurrentUtterance
         if (!addressed) return
         val tag = inFlightUtteranceId ?: java.util.UUID.randomUUID().toString().also { inFlightUtteranceId = it }
@@ -1289,6 +1306,7 @@ class VoiceAsrEngine @Inject constructor(
         earlyWakeAcknowledged = true
         gracePeriodSignal.onWakeWordDetected()
         audioFeedbackRenderer.submitEarcon(EarconId.WAKE_WORD)
+        onWakeWordHeard?.invoke()
     }
 
     private suspend fun shouldTranscribe(
@@ -1354,6 +1372,19 @@ class VoiceAsrEngine @Inject constructor(
             wwResult.threshold.isNaN() -> if (wwResult.detected) "hit" else "miss"
             wwResult.detected -> "%.3f >= %.3f".format(wwResult.confidence, wwResult.threshold)
             else -> "%.3f < %.3f".format(wwResult.confidence, wwResult.threshold)
+        }
+
+        // ONBOARDING STEP 3: the bundled wake-word stage is the whole turn. A detection is
+        // reported to the screen and the turn ends here — before the early cloud connection, the
+        // recognition slot, admission, ASR, routing or anything that needs the models.
+        if (wakeWordStageOnly) {
+            if (wwResult.detected) {
+                acknowledgeEarlyWake()
+                Timber.i("[VoicePipeline] wake %s → setup step 3: wake-word stage only (no recognition)", wakeCmp)
+            } else {
+                Timber.i("[VoicePipeline] wake %s → drop (setup step 3: wake-word stage only)", wakeCmp)
+            }
+            return null
         }
 
         if (wwResult.detected) {

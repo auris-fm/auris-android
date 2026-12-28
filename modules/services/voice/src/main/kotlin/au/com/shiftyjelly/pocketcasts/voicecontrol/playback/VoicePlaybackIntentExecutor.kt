@@ -2,12 +2,14 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.playback
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudRouteHint
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryStateMachine
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.PlaybackContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceResponse
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
@@ -32,6 +34,8 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
      */
     private val playbackManager: PlaybackManager,
     private val playbackContextMonitor: PlaybackContextMonitor,
+    private val guidedTryObserver: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver =
+        au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryObserver(),
 ) {
     /** The turn retained for [logicalRequestId], if any. Delegates to the sink's store. */
     private fun retainedForLogical(
@@ -427,9 +431,32 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
         // DISPATCH, not effect: the suspend call returning proves the manager was asked, and these
         // sinks render Silent either way. Reporting Dispatched (not Performed) keeps the fact to
         // what this call site actually observes (spec 3ed49695).
-        VoiceIntent.Playback.Pause -> playbackSink.pause().also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
+        VoiceIntent.Playback.Pause -> {
+            // The guided first try confirms when its phrase's command ("Auris,
+            // pause") ACTUALLY RUNS (spec onboarding.md): report after the sink
+            // returns, not on recognition — a pause that fails or throws must
+            // not confirm the try.
+            // Snapshot BEFORE the call; after it returns, wait bounded for the
+            // player's CURRENT state to be paused. A state the player applied
+            // inside the call counts, and so does a later emission: Android
+            // posts playback state asynchronously, so a caught event would be
+            // a thread race.
+            val snapshot = playbackManager.playbackStateFlow.first()
+            val response = playbackSink.pause()
+            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.Pause, snapshot, playbackManager.playbackStateFlow)
+            response.also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
+        }
 
-        VoiceIntent.Playback.Resume -> playbackSink.resume().asLocalResponse().also { onOutcome?.invoke(VoiceActionOutcome.Dispatched) }
+        // The sheet's second line: the resume that actually ran confirms it —
+        // the sink returning proves the manager was asked, the same standard
+        // the pause line uses.
+        VoiceIntent.Playback.Resume -> {
+            val snapshot = playbackManager.playbackStateFlow.first()
+            val response = playbackSink.resume().asLocalResponse()
+            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.Play, snapshot, playbackManager.playbackStateFlow)
+            onOutcome?.invoke(VoiceActionOutcome.Dispatched)
+            response
+        }
 
         is VoiceIntent.Playback.SeekRelative -> {
             // deltaSeconds in seconds; null means "no amount stated — sink
@@ -440,7 +467,17 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                     // Pass null so the sink uses the app's configured interval.
                     when (intent.direction) {
                         "backward" -> playbackSink.skipBackward(null).asLocalResponse()
-                        else -> playbackSink.skipForward(null).asLocalResponse()
+
+                        else -> {
+                            // No amount stated: the sink applies its configured
+                            // interval — the sheet's 30-second line when that
+                            // interval is 30 seconds, which the position check
+                            // decides by the actual movement.
+                            val snapshot = playbackManager.playbackStateFlow.first()
+                            val response = playbackSink.skipForward(null).asLocalResponse()
+                            guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.SkipAhead, snapshot, playbackManager.playbackStateFlow)
+                            response
+                        }
                     }
                 }
 
@@ -449,7 +486,18 @@ open class VoicePlaybackIntentExecutor @Inject constructor(
                 // explicit "stay put"
                 in Int.MIN_VALUE..-1 -> playbackSink.skipBackward(abs(delta)).asLocalResponse()
 
-                else -> playbackSink.skipForward(delta).asLocalResponse()
+                else -> {
+                    // The sheet's third line: only a stated 30-second jump
+                    // matches it; other amounts are the listener's own business.
+                    if (delta == 30) {
+                        val snapshot = playbackManager.playbackStateFlow.first()
+                        val response = playbackSink.skipForward(delta).asLocalResponse()
+                        guidedTryObserver.confirmAsync(GuidedTryStateMachine.Command.SkipAhead, snapshot, playbackManager.playbackStateFlow)
+                        response
+                    } else {
+                        playbackSink.skipForward(delta).asLocalResponse()
+                    }
+                }
             }
         }
 

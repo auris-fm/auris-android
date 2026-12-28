@@ -34,8 +34,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.mockito.Mockito.mock
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.robolectric.RuntimeEnvironment
 import uniffi.fingerprint_uniffi.CheckpointMatcher

@@ -73,7 +73,7 @@ class RouteAcquisitionTest {
 
         override fun deviceType(deviceId: Int): Int? = deviceTypes[deviceId]
 
-            override fun hasUsbOutput(): Boolean = false
+        override fun hasUsbOutput(): Boolean = false
 
         override fun openInputStream(): Int {
             openCalls++
@@ -618,7 +618,9 @@ class RouteAcquisitionTest {
         // confirmCaptureStream already closed the stream; a following release must be a no-op.
         acquisition.release()
         assertEquals(1, platform.closeCalls)
-    }    @Test
+    }
+
+    @Test
     fun `a USB headset mic confirms acquisition`() {
         assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = true))
         assertTrue(RouteAcquisition.isConfirmedExternalMicrophone(AudioDeviceInfo.TYPE_USB_HEADSET, hasUsbOutput = false))

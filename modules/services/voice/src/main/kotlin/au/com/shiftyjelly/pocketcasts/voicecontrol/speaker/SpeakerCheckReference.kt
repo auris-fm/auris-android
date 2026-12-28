@@ -28,10 +28,13 @@ class SpeakerCheckReference(private val threshold: Float) {
     enum class Decision {
         /** Score at or above the threshold: the utterance proceeds as any grace-period utterance. */
         Same,
+
         /** Score below the threshold: dropped silently, before routing; the timer keeps its last reset. */
         Different,
+
         /** Under 1.2 seconds of speech: not checked; proceeds. */
         TooShort,
+
         /** A check error, a missed deadline or a failed model load: proceeds as if the check did not exist. */
         Error,
     }
@@ -157,7 +160,6 @@ class SpeakerCheckReference(private val threshold: Float) {
     fun onGraceEnded() {
         drop()
     }
-
 
     private fun drop() {
         // Overwrite before release, so no stale floats linger in a reused buffer.

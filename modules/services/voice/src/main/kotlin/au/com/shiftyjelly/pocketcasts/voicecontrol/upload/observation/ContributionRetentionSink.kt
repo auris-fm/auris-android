@@ -120,8 +120,10 @@ class RetainedCandidate internal constructor(
 ) {
     var pcm: ShortArray? = null
     var sampleRateHz: Int = 16000
+
     /** The frozen speech-onset index within [pcm] (see [SealedCapture.speechOnsetSample]). */
     var speechOnsetSample: Int = 0
+
     /** The selected capture input changed while this segment was spoken (see noteCaptureInputChanged). */
     var routeInputChanged: Boolean = false
     var wakeState: SegmentObservation.WakeState = SegmentObservation.WakeState.NotDetected
@@ -804,8 +806,7 @@ open class ContributionRetentionSink(
      * actual ASR invocation, independently of the invocation's result. Same ownership rule as
      * [noteTranslation]; refused after sealing. A backend replaced between the SpeechStarted
      * selection and this call cannot misattribute: THIS value is what the record claims.
-     */
-    /**
+     *
      * Flags the OPEN capture whose selected input changed while it was spoken. The publication
      * snapshot then reads the sharing route stage as discarded, whatever the identification said
      * at segment start; a sealed capture is refused like any late observation.
@@ -836,7 +837,6 @@ open class ContributionRetentionSink(
      * holds a capture that is no longer open — the only way it could grow without bound.
      */
     internal fun forgetCapture(captureId: UUID): Boolean = synchronized(lock) { midSpeechInputChanges.remove(captureId) }
-
 
     open fun noteAsrInvocation(captureId: UUID, ref: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef): Boolean = synchronized(lock) {
         val candidate = candidates.firstOrNull { it.context.captureId == captureId } ?: return false

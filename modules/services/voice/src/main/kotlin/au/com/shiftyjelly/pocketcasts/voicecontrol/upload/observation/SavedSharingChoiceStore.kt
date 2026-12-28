@@ -81,8 +81,7 @@ class SavedSharingChoiceStore(
      * Record an EXPLICIT stop. The epoch is RETAINED: a retired epoch is a server-refusal matter
      * under ordinary record construction, not grounds for this client to erase provenance. Only the
      * consent state changes, which is the single fact the user actually decided.
-     */
-    /**
+     *
      * [clearPendingOff] is true ONLY on the off's own confirmed answer (the [withdraw] path in the
      * account operations): that confirmation is the single event the spec lets clear the marker.
      * Every other withdrawn write — a refresh echoing the server's state — keeps it, so an

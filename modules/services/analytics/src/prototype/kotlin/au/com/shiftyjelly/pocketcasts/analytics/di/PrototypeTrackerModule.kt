@@ -14,7 +14,4 @@ abstract class PrototypeTrackerModule {
     @Binds
     @IntoSet
     abstract fun bindFirebaseTracker(tracker: FirebaseAnalyticsTracker): AnalyticsTracker
-
-    @Binds
-    @IntoSet
 }

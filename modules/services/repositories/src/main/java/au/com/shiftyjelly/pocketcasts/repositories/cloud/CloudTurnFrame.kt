@@ -30,6 +30,7 @@ sealed interface CloudTurnFrame {
         /** How far into the answer playback the user's speech landed. Omitted when unknown. */
         val playbackPositionMs: Long? = null,
     ) : CloudTurnFrame
+
     /**
      * The first frame on a turn, carrying the whole request. The access token travels here rather
      * than in a header, because the request is part of the socket's first message.

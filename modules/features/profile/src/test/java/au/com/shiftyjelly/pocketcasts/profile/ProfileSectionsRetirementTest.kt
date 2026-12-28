@@ -22,13 +22,12 @@ class ProfileSectionsRetirementTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private fun label(section: ProfileSection): String =
-        when (section) {
-            ProfileSection.CloudFiles -> "Files"
-            ProfileSection.Stats -> "Stats"
-            ProfileSection.Downloads -> "Downloads"
-            else -> error("no label wired for $section")
-        }
+    private fun label(section: ProfileSection): String = when (section) {
+        ProfileSection.CloudFiles -> "Files"
+        ProfileSection.Stats -> "Stats"
+        ProfileSection.Downloads -> "Downloads"
+        else -> error("no label wired for $section")
+    }
 
     @Test
     fun `the visible list never contains cloud files`() {

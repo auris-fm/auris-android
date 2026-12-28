@@ -1,9 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.ui.rename
 
 import java.io.File
-import org.junit.Test
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * The app-referential name was renamed to Auris. Where "Pocket Casts" names
@@ -47,11 +47,10 @@ class AppNameRenameTest {
         private val WRONG_ARTICLE = Regex("\\ba Auris\\b", RegexOption.IGNORE_CASE)
 
         /** Parses `include(":path")` entries from a settings.gradle.kts body. */
-        fun includedModules(settingsText: String): List<String> =
-            Regex("""include\(":(.+?)"\)""").findAll(settingsText)
-                .map { it.groupValues[1] }
-                .filter { it != "buildSrc" }
-                .toList()
+        fun includedModules(settingsText: String): List<String> = Regex("""include\(":(.+?)"\)""").findAll(settingsText)
+            .map { it.groupValues[1] }
+            .filter { it != "buildSrc" }
+            .toList()
 
         /**
          * Sweeps every res/values* XML of the given modules under [repoRoot].
@@ -71,7 +70,7 @@ class AppNameRenameTest {
                         fun flag(key: String, value: String) {
                             if (key in heldKeys) return
                             if (OLD_NAME.containsMatchIn(value)) {
-                                offenders += "${module}/${file.relativeTo(repoRoot)}: $key"
+                                offenders += "$module/${file.relativeTo(repoRoot)}: $key"
                             }
                         }
                         for (match in STRING_ENTRY.findAll(text)) flag(match.groupValues[1], match.groupValues[2])

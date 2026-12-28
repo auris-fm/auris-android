@@ -99,7 +99,6 @@ dependencyAnalysis {
                 exclude("org.jetbrains.kotlin:kotlin-stdlib")
             }
         }
-
     }
 }
 
@@ -641,7 +640,6 @@ fun Project.applyCommonSentryConfiguration() {
         includeDependenciesReport = false
         ignoredBuildTypes = setOf("debug", "debugProd", "prototype")
     }
-
 }
 
 tasks.register("aggregatedLintRelease") {

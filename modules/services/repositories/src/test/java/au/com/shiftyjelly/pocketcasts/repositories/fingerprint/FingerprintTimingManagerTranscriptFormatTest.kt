@@ -39,9 +39,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
-import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -70,6 +70,7 @@ class FingerprintTimingManagerTranscriptFormatTest {
     private lateinit var audioFile: File
     private lateinit var episode: PodcastEpisode
     private val eventHorizon = mock(EventHorizon::class.java)
+
     /**
      * Set when the preparation reaches the native library, which no JVM host can load. The handler
      * lives in the scope so the failure is handled inside the coroutine: an uncaught throwable is
@@ -137,7 +138,7 @@ class FingerprintTimingManagerTranscriptFormatTest {
             scope = scope,
             generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
                 on { isAllowed() } doReturn true
-            }
+            },
         )
     }
 

@@ -23,8 +23,7 @@ abstract class ObservingCloudRouteTestAdapter : VoiceCloudRouteSink by mock<Voic
         speechStartedAtMs = speechStartedAtMs,
     )
 
-    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult =
-        dispatchPreparedReporting(prepared, isRetry, null)
+    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult = dispatchPreparedReporting(prepared, isRetry, null)
 
     /** The executor's auxiliary channel for the hold pause, captured at dispatch like production's. */
     var holdChannel: ((VoiceActionOutcome) -> Unit)? = null

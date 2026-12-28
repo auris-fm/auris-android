@@ -19,9 +19,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.times
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 
@@ -88,7 +88,9 @@ class PlaybackManagerPlaybackSinkTest {
             .requestAudioFocus(org.mockito.kotlin.any(), org.mockito.kotlin.eq(android.media.AudioManager.STREAM_MUSIC), org.mockito.kotlin.eq(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK))
         // And the episode must not be paused: ducking is the answer's own in-app volume change.
         org.mockito.kotlin.verify(manager, org.mockito.kotlin.never()).pauseSuspend(
-            org.mockito.kotlin.any(), org.mockito.kotlin.any(), org.mockito.kotlin.any(),
+            org.mockito.kotlin.any(),
+            org.mockito.kotlin.any(),
+            org.mockito.kotlin.any(),
         )
     }
 
@@ -617,8 +619,7 @@ class PlaybackManagerPlaybackSinkTest {
             override suspend fun seekToTimeMsIfEpisode(
                 positionMs: Int,
                 expectedEpisodeUuid: String,
-            ): au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome =
-                au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome.accepted(0L)
+            ): au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome = au.com.shiftyjelly.pocketcasts.repositories.playback.Player.EpisodeSeekOutcome.accepted(0L)
         }
         val fields = PlaybackManager::class.java
         fields.getDeclaredField("_playerFlow").apply { isAccessible = true }.set(

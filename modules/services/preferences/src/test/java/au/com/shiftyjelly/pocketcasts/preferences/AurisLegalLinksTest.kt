@@ -1,9 +1,9 @@
 package au.com.shiftyjelly.pocketcasts.preferences
 
+import java.net.URI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
-import java.net.URI
 
 /**
  * The legal links point at Auris's own terms and privacy pages.

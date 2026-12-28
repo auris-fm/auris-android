@@ -43,6 +43,5 @@ class NativeInProgressUtteranceReader(
 ) : InProgressUtteranceReader {
     override fun sampleRateHz(): Int = sampleRateHz
     override fun readSnapshot(buffer: ShortArray, header: LongArray): Int = hardware.getInProgressSnapshot(buffer, header)
-    override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int =
-        hardware.getInProgressRange(utteranceGeneration, fromSample, out)
+    override fun readRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = hardware.getInProgressRange(utteranceGeneration, fromSample, out)
 }

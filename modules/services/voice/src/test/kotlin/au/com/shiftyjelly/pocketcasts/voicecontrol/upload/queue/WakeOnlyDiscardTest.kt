@@ -209,13 +209,15 @@ class WakeOnlyDiscardTest {
     }
 }
 
-class FakeDailyKeptCounters() : KeptRecordingCounters {
+class FakeDailyKeptCounters : KeptRecordingCounters {
     private var day = 0
     private val keptPerDay = mutableMapOf<Int, Int>()
 
     var kept: Int
         get() = keptPerDay.getOrDefault(day, 0)
-        set(value) { keptPerDay[day] = value }
+        set(value) {
+            keptPerDay[day] = value
+        }
 
     fun rollDay() {
         day += 1

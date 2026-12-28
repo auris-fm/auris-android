@@ -156,8 +156,10 @@ class EnrollmentController(
         if (!fence.isCurrent(attempt, ownerSession)) return EnrollmentOutcome.Superseded
         val settled = when (result) {
             is VoiceSharingMutationResult.Applied -> EnrollmentState.Applied
+
             // Unreachable from enroll (the off is the withdrawal's answer), exhaustive anyway.
             is VoiceSharingMutationResult.OffApplied -> EnrollmentState.Applied
+
             VoiceSharingMutationResult.Failure -> EnrollmentState.Failed
         }
         mutableState.value = settled
@@ -285,7 +287,6 @@ class EnrollmentController(
             VoiceSharingMutationResult.Failure -> EnrollmentOutcome.Failed(settled, attempt)
         }
     }
-
 }
 
 /** A tap-time withdrawal admission: the fence attempt the request must carry, its session, and whether the durable WITHDRAWN record landed. */

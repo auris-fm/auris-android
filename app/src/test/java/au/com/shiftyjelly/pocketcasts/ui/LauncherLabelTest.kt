@@ -20,10 +20,9 @@ class LauncherLabelTest {
         .firstOrNull { File(it, "settings.gradle.kts").exists() }
         ?: error("repo root not found")
 
-    private fun appNameValue(path: String): String =
-        File(repoRoot, path).readLines()
-            .first { "name=\"app_name\"" in it }
-            .let { Regex(">([^<]+)</string>").find(it)!!.groupValues[1] }
+    private fun appNameValue(path: String): String = File(repoRoot, path).readLines()
+        .first { "name=\"app_name\"" in it }
+        .let { Regex(">([^<]+)</string>").find(it)!!.groupValues[1] }
 
     @Test
     fun `main app_name is Auris`() {

@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
-import org.mockito.kotlin.mock
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
@@ -27,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
 class DriftFilterTest {

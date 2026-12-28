@@ -91,7 +91,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: >-
           ./gradlew --no-daemon --max-workers=2 --continue
-          --init-script=.github/scripts/pr-checks-mirror.init.gradle.kts
+          --init-script=.buildkite/commands/hosted-mirror-init.gradle
           testDebugUnitTest :app:lintDebug
           spotlessCheck -PspotlessPreCommitFiles=/tmp/pr-kt-files.txt
       # The evidence is the JUnit XML, not BUILD SUCCESSFUL (see the header).

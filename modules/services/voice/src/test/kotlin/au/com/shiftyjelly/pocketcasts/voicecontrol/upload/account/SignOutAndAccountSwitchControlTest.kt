@@ -185,7 +185,9 @@ class SignOutAndAccountSwitchControlTest {
         when (count) {
             // Either the PUT is already on the wire (the GET plus the PUT, nothing else)…
             2 -> {
-                val off = server.takeRequest(0, TimeUnit.SECONDS)!!
+                // A small bounded wait rather than 0: the request count increments just before the
+                // request enters the queue, so a non-blocking take can race that window.
+                val off = server.takeRequest(1, TimeUnit.SECONDS)!!
                 assertEquals("PUT", off.method)
                 assertEquals("/api/v1/account/voice-sharing", off.path)
                 awaitFlagCleared("the confirmed answer to clear the flag", store, account)
@@ -201,6 +203,9 @@ class SignOutAndAccountSwitchControlTest {
                 val late = server.takeRequest(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS, TimeUnit.MILLISECONDS)
                 assertEquals("PUT", late?.method)
                 assertEquals("/api/v1/account/voice-sharing", late?.path)
+                // The late PUT's own answer must land the same end state as the early one.
+                awaitFlagCleared("the late PUT's answer to clear the flag", store, account)
+                assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
             }
 
             else -> fail("unexpected requests after the hooks returned: $count")

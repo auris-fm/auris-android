@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTokenProviding
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.servers.di.Raw
 import au.com.shiftyjelly.pocketcasts.servers.di.SyncServiceRetrofit
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -95,6 +96,7 @@ object VoiceUploadQueueModule {
         aurisToken: AurisAccountSessionTokenProvider,
         accountStartup: VoiceSharingAccountStartup,
         savedSharingChoice: SavedSharingChoiceStore,
+        termsAcceptanceGate: TermsAcceptanceGate,
         @Raw rawClient: OkHttpClient,
     ): UploaderLoop {
         // Resolved against the same gateway origin the account routes use, so the endpoint is never
@@ -120,6 +122,9 @@ object VoiceUploadQueueModule {
                 val account = accountStartup.currentAccountName()
                 savedSharingChoice.enrolledChoiceFor(account) != null
             },
+            // Until the updated-terms notice is accepted the queue holds rather than sends;
+            // it also holds rather than deletes, so accepting later loses nothing.
+            termsAccepted = { !termsAcceptanceGate.outdated.value },
         )
 
         val uploader = buildUploader(

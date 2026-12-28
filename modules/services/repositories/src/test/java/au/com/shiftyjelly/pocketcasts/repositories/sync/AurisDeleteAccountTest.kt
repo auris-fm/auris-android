@@ -55,6 +55,7 @@ class AurisDeleteAccountTest {
             syncAccountManager = accountManager,
             syncServiceManager = service,
             sessionRefresher = refresher,
+            termsAcceptanceGate = NoTermsFeeding,
             moshi = Moshi.Builder().build(),
             notificationManager = mock(),
         )
@@ -145,5 +146,4 @@ class AurisDeleteAccountTest {
         assertTrue("the renewed attempt is the outcome", result.success == true)
         verify(service, times(2)).aurisDeleteAccount(any())
     }
-
 }

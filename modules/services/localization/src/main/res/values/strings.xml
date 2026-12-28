@@ -3107,4 +3107,9 @@
     <string name="device_approve_expired_message">Please go back to your device to generate a new one.</string>
     <string name="device_approve_error_title">Device approval failed</string>
     <string name="device_approve_error_message">Please try again later.</string>
+    <string name="terms_updated_title">Terms of Service updated</string>
+    <string name="terms_updated_message">Please agree to the updated Terms of Service. Until you do, uploads are paused and some account features will not work.</string>
+    <string name="terms_updated_agree">Agree</string>
+    <string name="terms_updated_not_now">Not now</string>
+    <string name="terms_updated_stale">These terms are out of date. Update the app to continue.</string>
 </resources>

@@ -47,10 +47,12 @@ class PreSendGateTest {
         account: String? = "a@example.test",
         epoch: String? = "epoch-1",
         sharing: Boolean = true,
+        termsAccepted: Boolean = true,
     ) = AccountPreSendGate(
         currentAccount = { account },
         currentEpoch = { epoch },
         sharingEnabled = { sharing },
+        termsAccepted = { termsAccepted },
         now = { now },
     )
 
@@ -212,6 +214,25 @@ class PreSendGateTest {
      * The gate is re-read on every pass, not cached: a recording that was sendable stays sendable,
      * and one that stops being sendable is dropped by the same loop.
      */
+    @Test
+    fun `an account that still owes a terms acceptance holds the recording`() {
+        val (q, _) = queueWith()
+        assertEquals(
+            GateVerdict.Hold("the account has not accepted the current terms"),
+            gate(termsAccepted = false).verdictFor(q.recordings().single()),
+        )
+    }
+
+    @Test
+    fun `sharing off still refuses while the terms hold would only wait`() {
+        val (q, _) = queueWith()
+        assertEquals(
+            "off is off: a held recording must not survive a withdrawn sharing choice",
+            GateVerdict.Refuse("recording sharing is off"),
+            gate(sharing = false, termsAccepted = false).verdictFor(q.recordings().single()),
+        )
+    }
+
     @Test
     fun `the verdict is re-read each pass`() {
         val (q, _) = queueWith()

@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
@@ -88,7 +89,7 @@ class AccountDetailsFragment : BaseFragment() {
 
     @Inject lateinit var syncManager: SyncManager
 
-    private val accountViewModel by viewModels<AccountDetailsViewModel>()
+    internal val accountViewModel by viewModels<AccountDetailsViewModel>()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -102,6 +103,13 @@ class AccountDetailsFragment : BaseFragment() {
             recommendedPlan = accountViewModel.recommendedPlanState.collectAsState().value,
             sectionsState = accountViewModel.sectionsState.collectAsState().value,
         )
+
+        val termsNotice = accountViewModel.termsNotice.collectAsState(initial = TermsNotice.Hidden).value
+        LaunchedEffect(termsNotice) {
+            if (termsNotice != TermsNotice.Hidden) {
+                showTermsUpdatedDialog(stale = termsNotice is TermsNotice.Stale)
+            }
+        }
 
         AccountDetailsPage(
             state = state,
@@ -311,4 +319,36 @@ class AccountDetailsFragment : BaseFragment() {
         userManager.signOut(playbackManager, wasInitiatedByUser = true)
         activity?.onBackPressedDispatcher?.onBackPressed()
     }
+}
+
+/**
+ * The updated-terms notice (docs/specs/accounts.md#accounts), shown while the account still owes
+ * an acceptance. Agree posts the version the notice showed; Not now only dismisses this visit —
+ * the hold itself is the gate's, and it stands until an acceptance lands.
+ */
+private fun AccountDetailsFragment.showTermsUpdatedDialog(stale: Boolean) {
+    val context = requireContext()
+    val title = context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title)
+    val message = context.getString(
+        if (stale) {
+            au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_stale
+        } else {
+            au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message
+        },
+    )
+    val builder = AlertDialog.Builder(context)
+        .setTitle(title)
+        .setMessage(message)
+    if (stale) {
+        builder.setPositiveButton(android.R.string.ok, null)
+    } else {
+        builder
+            .setPositiveButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_agree) { _, _ ->
+                accountViewModel.acceptUpdatedTerms()
+            }
+            .setNegativeButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_not_now) { _, _ ->
+                accountViewModel.dismissTermsNotice()
+            }
+    }
+    builder.show()
 }

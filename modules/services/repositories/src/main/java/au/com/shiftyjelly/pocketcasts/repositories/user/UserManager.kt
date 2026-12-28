@@ -85,6 +85,7 @@ class UserManagerImpl @Inject constructor(
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val crashLogging: CrashLogging,
     private val endOfYearSync: EndOfYearSync,
+    private val termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
     private val notificationScheduler: NotificationScheduler,
     private val whatsNewManager: Lazy<WhatsNewManager>,
     private val chatManager: Lazy<ChatManager>,
@@ -211,6 +212,8 @@ class UserManagerImpl @Inject constructor(
             }
         }
         settings.setFullySignedOut(true)
+        // The account's terms state is the account's; the next sign-in is a new server answer.
+        termsAcceptanceGate.clear()
         if (isSigningOut && !wasInitiatedByUser) {
             _onServerSignOut.tryEmit(Unit)
         }

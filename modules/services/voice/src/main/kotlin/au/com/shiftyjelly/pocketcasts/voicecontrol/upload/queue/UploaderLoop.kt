@@ -93,6 +93,14 @@ class UploaderLoop(
                     continue
                 }
 
+                is GateVerdict.Hold -> {
+                    // A held condition resolves by waiting: the recording keeps its place and
+                    // its data, and accepting the terms later lets the queue drain normally.
+                    cancelInFlightOnce()
+                    log("upload: ${recording.captureId} held: ${verdict.reason}")
+                    continue
+                }
+
                 GateVerdict.Send -> Unit
             }
 

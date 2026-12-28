@@ -45,6 +45,7 @@ sealed interface SessionRenewal {
 class AurisSessionRefresher @Inject constructor(
     private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
+    private val termsAcceptanceGate: TermsSessionFeeding,
 ) {
     private val mutex = Mutex()
 
@@ -73,6 +74,9 @@ class AurisSessionRefresher @Inject constructor(
             val session = syncServiceManager.aurisRefresh(refreshToken)
             syncAccountManager.setRefreshToken(session.refreshToken)
             syncAccountManager.setAccessToken(session.accessToken)
+            // A refresh is also a terms answer: the notice follows the session, wherever it
+            // came from, so a version change reaches an already-signed-in account here.
+            termsAcceptanceGate.updateFromSession(session.account)
             SessionRenewal.Renewed(session.accessToken)
         } catch (e: CancellationException) {
             throw e

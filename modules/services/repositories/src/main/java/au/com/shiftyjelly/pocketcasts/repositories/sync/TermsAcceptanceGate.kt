@@ -1,0 +1,104 @@
+package au.com.shiftyjelly.pocketcasts.repositories.sync
+
+import android.content.Context
+import androidx.annotation.VisibleForTesting
+import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
+import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import retrofit2.HttpException
+
+/** The write half of the gate: feed one session's terms answer. */
+interface TermsSessionFeeding {
+    fun updateFromSession(account: AurisAccount)
+}
+
+/** The read half of the gate: whether the signed-in account still owes a terms acceptance. */
+interface TermsOutdatedReading {
+    val outdated: StateFlow<Boolean>
+}
+
+/** A reading that never holds — for callers and controls that bypass the terms rule. */
+object TermsNeverOutdated : TermsOutdatedReading {
+    override val outdated = MutableStateFlow(false)
+}
+
+/**
+ * Whether the signed-in account still has to accept the current Terms
+ * (docs/specs/accounts.md#accounts), and the one way it stops having to: the
+ * updated-terms notice posting `POST /api/v1/account/terms`.
+ *
+ * The server answers `terms_current` on every session — sign-in and refresh alike — so the
+ * gate is fed from both, and the latest answer wins: `false` only ever comes from the server.
+ * The state persists, because the refusal to upload must survive an app restart: until the
+ * notice's "Agree" lands, automatic uploads pause and signed-in Auris requests are held.
+ *
+ * Signing out clears the state; a fresh sign-in is a new answer from the server.
+ */
+@Singleton
+class TermsAcceptanceGate @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val syncServiceManager: SyncServiceManager,
+) : TermsOutdatedReading,
+    TermsSessionFeeding {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _outdated = MutableStateFlow(prefs.getBoolean(KEY_OUTDATED, false))
+
+    /** True while the account has not accepted the server's current terms. */
+    override val outdated: StateFlow<Boolean> = _outdated
+
+    /**
+     * Feed one session's account. `terms_current` absent (a server predating the rule) reads
+     * as current: there is nothing to accept and nothing to hold.
+     */
+    override fun updateFromSession(account: AurisAccount) {
+        setOutdated(account.termsCurrent == false)
+    }
+
+    /**
+     * The notice's "Agree to updated Terms": post the version the notice showed. `204` lifts
+     * the hold; `409 terms_outdated` means the app's version is older than the server's — the
+     * hold stands and the caller tells the user the app needs updating, because retrying
+     * cannot succeed.
+     */
+    suspend fun accept(version: String = TermsOfService.CURRENT_VERSION) {
+        try {
+            syncServiceManager.aurisAcceptTerms(version)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            if (e.code() == 409) {
+                throw TermsStaleException(version)
+            }
+            throw e
+        }
+        setOutdated(false)
+    }
+
+    /** Signing out ends the account's terms state; the next sign-in is a new server answer. */
+    fun clear() {
+        setOutdated(false)
+    }
+
+    private fun setOutdated(value: Boolean) {
+        prefs.edit().putBoolean(KEY_OUTDATED, value).apply()
+        _outdated.value = value
+    }
+
+    @VisibleForTesting
+    fun seedForTest(value: Boolean) = setOutdated(value)
+
+    private companion object {
+        const val PREFS_NAME = "TermsAcceptance"
+        const val KEY_OUTDATED = "terms_outdated"
+    }
+}
+
+/** The app's shown version is older than the server's current one; retrying cannot succeed. */
+class TermsStaleException(val shownVersion: String) : Exception("terms_outdated for $shownVersion")

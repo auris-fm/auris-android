@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNeverOutdated
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -79,7 +80,7 @@ class UploadBearerAfterRefreshTest {
         val uploader = RecordingUploader(
             endpoint = server.url("/api/v1/voice-recordings").toString(),
             client = OkHttpClient.Builder().build(),
-            authorization = { AurisAccountSessionTokenProvider(session).currentToken() },
+            authorization = { AurisAccountSessionTokenProvider(session, TermsNeverOutdated).currentToken() },
             eligible = { true },
             deleteRefused = { _ -> },
         )
@@ -118,7 +119,7 @@ class UploadBearerAfterRefreshTest {
             client = OkHttpClient.Builder().build(),
             authorization = {
                 asks.incrementAndGet()
-                AurisAccountSessionTokenProvider(session).currentToken()
+                AurisAccountSessionTokenProvider(session, TermsNeverOutdated).currentToken()
             },
             eligible = { true },
             deleteRefused = { _ -> },

@@ -83,6 +83,7 @@ class SyncManagerImplTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = sessionRefresher,
+            termsAcceptanceGate = NoTermsFeeding,
             moshi = moshi,
             notificationManager = notificationManager,
         )

@@ -26,6 +26,11 @@ internal abstract class CloudPrefetchModule {
     @Binds
     abstract fun bindPrefetchFlag(impl: CloudPrefetchSettings): CloudPrefetchFlag
 
+    @Binds
+    abstract fun bindTermsSessionFeeding(
+        impl: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
+    ): au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
+
     companion object {
         /**
          * The account session, as cloud code depends on it.
@@ -38,8 +43,7 @@ internal abstract class CloudPrefetchModule {
         fun provideAccountTokenProviding(
             syncAccountManager: SyncAccountManager,
             sessionRefresher: au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher,
-        ): AurisAccountTokenProviding =
-            SyncAccountTokenProviding(syncAccountManager, sessionRefresher)
+        ): AurisAccountTokenProviding = SyncAccountTokenProviding(syncAccountManager, sessionRefresher)
 
         /**
          * The bearer every cloud call presents: the account session's own token.
@@ -52,7 +56,8 @@ internal abstract class CloudPrefetchModule {
         @Singleton
         fun provideAurisAccountSessionTokenProvider(
             tokens: AurisAccountTokenProviding,
-        ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens)
+            termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
+        ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens, termsAcceptanceGate)
 
         /**
          * The credential every cloud call presents: the account session, with no legacy

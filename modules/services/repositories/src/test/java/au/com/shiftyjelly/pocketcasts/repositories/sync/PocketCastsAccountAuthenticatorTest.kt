@@ -74,7 +74,7 @@ class PocketCastsAccountAuthenticatorTest {
         val tokenErrorNotification = mock<TokenErrorNotification>()
         val syncAccountManager = SyncAccountManagerImpl(tokenErrorNotification, accountManager)
         val syncServiceManager = SyncServiceManager(retrofit.create(), retrofit.create(), mock(), Lazy { okhttpCache }, AppPlatform.Phone)
-        val sessionRefresher = AurisSessionRefresher(syncAccountManager, syncServiceManager)
+        val sessionRefresher = AurisSessionRefresher(syncAccountManager, syncServiceManager, NoTermsFeeding)
 
         val syncManager = SyncManagerImpl(
             eventHorizon = EventHorizon(TestEventSink()),
@@ -83,6 +83,7 @@ class PocketCastsAccountAuthenticatorTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = sessionRefresher,
+            termsAcceptanceGate = NoTermsFeeding,
             moshi = moshi,
             notificationManager = mock(),
         )

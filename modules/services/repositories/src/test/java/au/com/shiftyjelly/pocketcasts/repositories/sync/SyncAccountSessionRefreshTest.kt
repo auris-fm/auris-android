@@ -34,10 +34,15 @@ import org.mockito.kotlin.whenever
 @RunWith(MockitoJUnitRunner::class)
 class SyncAccountSessionRefreshTest {
     @Mock private lateinit var settings: Settings
+
     @Mock private lateinit var syncAccountManager: SyncAccountManager
+
     @Mock private lateinit var syncServiceManager: SyncServiceManager
+
     @Mock private lateinit var moshi: Moshi
+
     @Mock private lateinit var notificationManager: NotificationManager
+
     @Mock private lateinit var context: android.content.Context
 
     private lateinit var syncManager: SyncManagerImpl
@@ -46,7 +51,7 @@ class SyncAccountSessionRefreshTest {
     // The real refresher over the mocked store and service: the wiring under test is the
     // refresher's, not a stub of it. Lazy: the mocks exist only once the runner has set them.
     private val refresher: AurisSessionRefresher by lazy {
-        AurisSessionRefresher(syncAccountManager, syncServiceManager)
+        AurisSessionRefresher(syncAccountManager, syncServiceManager, NoTermsFeeding)
     }
 
     @Before
@@ -59,6 +64,7 @@ class SyncAccountSessionRefreshTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = refresher,
+            termsAcceptanceGate = NoTermsFeeding,
             moshi = moshi,
             notificationManager = notificationManager,
         )

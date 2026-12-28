@@ -44,8 +44,40 @@ class AccountDetailsViewModel @Inject constructor(
     private val settings: Settings,
     private val eventHorizon: EventHorizon,
     private val crashLogging: CrashLogging,
+    private val termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
 ) : ViewModel() {
     internal val deleteAccountState = MutableStateFlow<DeleteAccountState>(DeleteAccountState.Empty)
+
+    /** True once the server refused an acceptance with `terms_outdated`: only an update fixes it. */
+    private val termsStale = MutableStateFlow(false)
+
+    /** The updated-terms notice, driven by the acceptance gate the whole app reads. */
+    internal val termsNotice = combine(termsAcceptanceGate.outdated, termsStale) { outdated, stale ->
+        when {
+            stale -> TermsNotice.Stale
+            outdated -> TermsNotice.Updated
+            else -> TermsNotice.Hidden
+        }
+    }
+
+    /** The notice's Agree: accept the current terms, or report that the app is stale. */
+    fun acceptUpdatedTerms() {
+        viewModelScope.launch {
+            try {
+                termsAcceptanceGate.accept()
+            } catch (e: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException) {
+                termsStale.value = true
+            } catch (e: Exception) {
+                // The service did not answer; the notice stays and the user can try again.
+            }
+        }
+    }
+
+    fun dismissTermsNotice() {
+        // Dismissing hides the notice for this visit; the hold itself is the gate's, and it
+        // stands until an acceptance lands. A stale notice comes back on the next screen.
+        termsStale.value = false
+    }
     internal val signInState = userManager.getSignInState()
     internal val marketingOptIn = settings.marketingOptIn.flow
 
@@ -208,4 +240,15 @@ sealed class DeleteAccountState {
     object Empty : DeleteAccountState()
     data class Success(val result: String) : DeleteAccountState()
     data class Failure(val message: String?) : DeleteAccountState()
+}
+
+/** States of the updated-terms notice on the account screen. */
+internal sealed interface TermsNotice {
+    data object Hidden : TermsNotice
+
+    /** The account owes an acceptance; Agree posts the version the notice showed. */
+    data object Updated : TermsNotice
+
+    /** The app's shown version is older than the server's; only an update fixes it. */
+    data object Stale : TermsNotice
 }

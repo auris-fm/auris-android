@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNeverOutdated
 
 /**
  * A stand-in for the signed-in account, for tests that only need a bearer on the wire.
@@ -23,5 +24,5 @@ class FakeAurisSession(var access: String?) : AurisAccountTokenProviding {
         return access
     }
 
-    fun asTokenProvider(): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(this)
+    fun asTokenProvider(): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(this, TermsNeverOutdated)
 }

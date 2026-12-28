@@ -396,6 +396,10 @@ class MainActivity :
 
     /** "Not now" on the foreground terms notice dismisses it until the next launch. */
     private var termsNoticeDismissedThisLaunch = false
+
+    // One terms dialog at a time: the STARTED collector re-sees the gate's current value on
+    // every foreground return, and a copy still on screen must not be stacked onto.
+    private val termsForegroundDialogGuard = TermsForegroundDialogGuard()
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -726,7 +730,7 @@ class MainActivity :
                     termsAcceptanceGate.outdated.collect { outdated ->
                         // Only while signed in: the gate is cleared on sign-out, and a stale
                         // persisted flag must not put the notice up over the sign-in screen.
-                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn()) {
+                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
                         }
                     }
@@ -2484,29 +2488,52 @@ class MainActivity :
      * stale variant, and anything else leaves the notice to come back on the next foreground.
      */
     private fun showTermsForegroundDialog() {
+        var answered = false
+        termsForegroundDialogGuard.onShown()
+        // The guard stays held across the whole Agree path: the dialog is gone the moment
+        // Agree is tapped, but accept() is still in flight, and a foreground return during
+        // the call must not show the notice again on top of that one. So the dismissal of
+        // an answered dialog clears nothing; back or a tap outside (no answer) does.
+        fun onAnswer() {
+            answered = true
+        }
         TermsUpdatedDialog.show(
             context = this,
             stale = false,
             onAgree = {
+                onAnswer()
                 lifecycleScope.launch {
                     when (termsAcceptanceGate.accept()) {
-                        TermsAcceptanceOutcome.ACCEPTED -> Unit
+                        // Accepted: the gate is current now, so the notice may show again
+                        // if it ever goes outdated anew.
+                        TermsAcceptanceOutcome.ACCEPTED -> termsForegroundDialogGuard.onDismissed()
 
-                        TermsAcceptanceOutcome.STALE ->
+                        TermsAcceptanceOutcome.STALE -> {
+                            // Hand the guard to the stale variant, which keeps it until
+                            // it is closed: the gate is still outdated, and an unguarded
+                            // variant would itself be stacked onto by the next foreground return.
                             TermsUpdatedDialog.show(
                                 context = this@MainActivity,
                                 stale = true,
                                 onAgree = {},
                                 onNotNow = {},
-                            )
+                            ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
+                        }
 
                         // The service did not answer or the commit was dropped; the notice
-                        // returns on the next foreground.
-                        TermsAcceptanceOutcome.FAILED -> Unit
+                        // returns on the next foreground, so release it now.
+                        TermsAcceptanceOutcome.FAILED -> termsForegroundDialogGuard.onDismissed()
                     }
                 }
             },
-            onNotNow = { termsNoticeDismissedThisLaunch = true },
-        )
+            onNotNow = {
+                onAnswer()
+                termsNoticeDismissedThisLaunch = true
+                termsForegroundDialogGuard.onDismissed()
+            },
+        ).setOnDismissListener {
+            // Only an unanswered dismissal reaches here: back, or a tap outside.
+            if (!answered) termsForegroundDialogGuard.onDismissed()
+        }
     }
 }

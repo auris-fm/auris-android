@@ -28,6 +28,10 @@ name: "PR checks"
 
 on:
   pull_request:
+  # A required check must report on the merge group or the queue stalls waiting for
+  # it. The queue's full gate is Buildkite, so the job skips here (a skipped job
+  # counts as passing); the "Trigger + keystore controls" control pins this shape.
+  merge_group:
 
 concurrency:
   # One run per PR head; a new push cancels the stale one instead of queueing behind it.
@@ -36,6 +40,8 @@ concurrency:
 
 jobs:
   pr-checks:
+    # Pull requests only: on a merge group the job reports (see `on:` above) by skipping.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     # Cold-cache worst case on one 4-core runner: full dependency download, the
     # all-module suite, and lint. Generous on purpose; a hung job fails, not hangs.
@@ -59,14 +65,23 @@ jobs:
         env:
           # The Google mirror the hosted steps use: Maven Central rate-limits shared egress.
           ROBOLECTRIC_MAVEN_REPO: "https://maven-central.storage-download.googleapis.com/maven2"
-        run: bash .github/scripts/robolectric-seed.sh
+        # The whole-suite run needs the derived SDK set, not just the default one —
+        # same loop as the hosted all-modules step; any missing SDK is the
+        # rate-limited Maven path at test time, which the seeding exists to avoid.
+        run: |
+          set -euo pipefail
+          for sdk in $(bash .buildkite/commands/derive-test-sdk-list.sh .); do
+            ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
+          done
       - name: List the PR's own .kt files for the restricted spotless run
         run: |
           set -euo pipefail
           base="${{ github.event.pull_request.base.sha }}"
           git fetch --no-tags origin "$base"
-          git diff --name-only "$(git merge-base "$base" HEAD)" HEAD \
-            | grep -E '\.kt$' > /tmp/pr-kt-files.txt || true
+          # HEAD is GitHub's PR merge commit, so this diff is exactly the PR's files
+          # (no merge-base: the checkout is shallow and the base's history is absent).
+          # Only the grep is tolerant: a git failure must fail the step.
+          git diff --name-only "$base" HEAD | { grep -E '\.kt$' || true; } > /tmp/pr-kt-files.txt
       - name: Unit tests, lint, spotless
         run: >-
           ./gradlew --no-daemon --max-workers=2

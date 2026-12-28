@@ -372,6 +372,10 @@ class MainActivity :
 
     /** "Not now" on the foreground terms notice dismisses it until the next launch. */
     private var termsNoticeDismissedThisLaunch = false
+
+    // One terms dialog at a time: the STARTED collector re-sees the gate's current value on
+    // every foreground return, and a copy still on screen must not be stacked onto.
+    private val termsForegroundDialogGuard = TermsForegroundDialogGuard()
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -637,7 +641,7 @@ class MainActivity :
                     termsAcceptanceGate.outdated.collect { outdated ->
                         // Only while signed in: the gate is cleared on sign-out, and a stale
                         // persisted flag must not put the notice up over the sign-in screen.
-                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn()) {
+                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
                             showTermsForegroundDialog()
                         }
                     }
@@ -2395,10 +2399,12 @@ class MainActivity :
      * stale variant, and anything else leaves the notice to come back on the next foreground.
      */
     private fun showTermsForegroundDialog() {
+        termsForegroundDialogGuard.onShown()
         TermsUpdatedDialog.show(
             context = this,
             stale = false,
             onAgree = {
+                termsForegroundDialogGuard.onDismissed()
                 lifecycleScope.launch {
                     when (termsAcceptanceGate.accept()) {
                         TermsAcceptanceOutcome.ACCEPTED -> Unit
@@ -2417,7 +2423,10 @@ class MainActivity :
                     }
                 }
             },
-            onNotNow = { termsNoticeDismissedThisLaunch = true },
+            onNotNow = {
+                termsForegroundDialogGuard.onDismissed()
+                termsNoticeDismissedThisLaunch = true
+            },
         )
     }
 }

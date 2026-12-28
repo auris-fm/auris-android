@@ -2616,4 +2616,55 @@ Language: zh_CN
     <plurals name="year_with_count">
         <item quantity="other">%1$d 年</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">正在准备语音</string>
+    <string name="onboarding_voice_getting_ready_progress">正在准备语音 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">可以继续，语音会在后台完成准备。</string>
+    <string name="onboarding_voice_needs_free_space">需要 %1$s 可用空间</string>
+    <string name="onboarding_voice_download_failed">语音模型下载失败</string>
+    <string name="onboarding_sign_in_to_ask">登录即可提问</string>
+    <string name="onboarding_language_offer_line">语音不支持你手机的语言。用以下语言之一使用语音吗？</string>
+
+    <string name="onboarding_guided_try_title">试试语音</string>
+    <string name="onboarding_voice_channel">语音</string>
+    <string name="onboarding_guided_try_instruction">戴上耳机，说：“Auris，暂停。”</string>
+    <string name="onboarding_setup_step_of">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_setup_slogan">边生活，边聆听</string>
+    <string name="onboarding_setup_headset_title">检查耳机</string>
+    <string name="onboarding_setup_headset_body">连接耳机、耳麦或其他外接麦克风。</string>
+    <string name="onboarding_setup_headset_connected">外接麦克风已连接</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 已连接</string>
+    <string name="onboarding_setup_headset_waiting">正在等待外接麦克风</string>
+    <string name="onboarding_setup_headset_no_mic_hint">没有麦克风也可以继续收听。</string>
+    <string name="onboarding_setup_headset_waiting_body">麦克风连接后，这里会显示它的名称。</string>
+    <string name="onboarding_setup_listen_without_voice">不使用语音收听</string>
+    <string name="onboarding_setup_continue">继续</string>
+    <string name="onboarding_setup_microphone_title">边听边用语音操作。</string>
+    <string name="onboarding_setup_microphone_router_title">当你提问时</string>
+    <string name="onboarding_setup_microphone_on_device_title">设备端识别</string>
+    <string name="onboarding_setup_microphone_external_title">需要外接麦克风</string>
+    <string name="onboarding_setup_microphone_body">Auris 需要麦克风权限来进行语音控制。</string>
+    <string name="onboarding_setup_microphone_external">语音控制使用已连接的麦克风。</string>
+    <string name="onboarding_setup_microphone_on_device">手机将语音转换为文字。</string>
+    <string name="onboarding_setup_microphone_router">手机上的本地路由会先判断能否自行处理。如果需要云端，Auris 会发送文字和正在播放的内容。</string>
+    <string name="onboarding_setup_allow_microphone">允许访问麦克风</string>
+    <string name="onboarding_setup_wake_title">说“Auris”</string>
+    <string name="onboarding_setup_wake_body">只需说出名字。Auris 听到时会显示声波。</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
+    <string name="onboarding_setup_wake_word_detected">已检测到唤醒词</string>
+    <string name="onboarding_setup_listening">正在聆听…</string>
+    <string name="onboarding_setup_heard_you">我听到了。</string>
+    <string name="onboarding_setup_heard_confirmation">麦克风和唤醒词都能用了。</string>
+    <string name="onboarding_setup_wake_hint">还没反应？把麦克风靠近一些再试一次。</string>
+    <string name="onboarding_setup_say_pause">说“Auris，暂停”</string>
+    <string name="onboarding_setup_say_play">说“Auris，播放”</string>
+    <string name="onboarding_setup_say_skip">说“Auris，快进 30 秒”</string>
+    <string name="onboarding_setup_account_lead">无需拿起手机，就能询问刚听到的内容。</string>
+    <string name="onboarding_setup_account_example_question">“一个习惯要多久才能养成？”</string>
+    <string name="onboarding_setup_account_no_account">没有账户也可以继续收听并使用语音播放控制。</string>
+    <string name="onboarding_setup_account_terms">登录须年满18岁。如果你是新用户，继续使用 Google 或电子邮件即会创建账户，并表示你同意%1$s和%2$s。</string>
+    <string name="onboarding_setup_terms_link">服务条款</string>
+    <string name="onboarding_setup_privacy_link">隐私政策</string>
+    <string name="onboarding_setup_account_guest">以访客身份继续</string>
 </resources>

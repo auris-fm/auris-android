@@ -100,6 +100,8 @@ class OnboardingActivityViewModelTest {
         )
         viewModel = OnboardingActivityViewModel(
             userManager = userManager,
+            settings = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.preferences.Settings>(lenient = true) {
+            },
         )
     }
 }

@@ -70,6 +70,13 @@ internal fun SignInPage(
     onResendClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The keyboard's Done follows the button's own rule: an incomplete form or a request already
+    // in flight must not submit, or the page shows a spinner the view model never clears.
+    val onSubmitFromKeyboard = {
+        if (state.isFormValid && !state.isLoading) {
+            onSignInClick()
+        }
+    }
     val fields = @Composable {
         if (state.isCodeStep) {
             CodeEntryFields(
@@ -82,7 +89,7 @@ internal fun SignInPage(
                     else -> 8.dp
                 },
                 onCodeChange = onCodeChange,
-                onCodeImeAction = onSignInClick,
+                onCodeImeAction = onSubmitFromKeyboard,
             )
         } else {
             AccountEmailField(
@@ -90,7 +97,7 @@ internal fun SignInPage(
                 isEmailValid = state.isEmailValid,
                 requestFocus = !state.isCar,
                 onEmailChange = onEmailChange,
-                onImeAction = onSignInClick,
+                onImeAction = onSubmitFromKeyboard,
                 imeAction = ImeAction.Done,
             )
         }
@@ -100,10 +107,14 @@ internal fun SignInPage(
     }
     // The code step offers a resend (which invalidates the previous code) and the way back to the
     // email field. The email step has no second link: there is no separate sign-up and no password.
+    // The two actions are centred as a column of their own: single buttons wrap their label,
+    // and a wider neighbour must not pin the narrower one to the left.
     val secondaryAction = @Composable {
         if (state.isCodeStep) {
-            RowTextButton(text = stringResource(LR.string.sign_in_email_code_resend), onClick = onResendClick, includePadding = false, fullWidth = false)
-            RowTextButton(text = stringResource(LR.string.sign_in_email_code_change_email), onClick = onChangeEmailClick, includePadding = false, fullWidth = false)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                RowTextButton(text = stringResource(LR.string.sign_in_email_code_resend), onClick = onResendClick, includePadding = false, fullWidth = false)
+                RowTextButton(text = stringResource(LR.string.sign_in_email_code_change_email), onClick = onChangeEmailClick, includePadding = false, fullWidth = false)
+            }
         }
     }
     val signIn = @Composable { buttonModifier: Modifier ->
@@ -121,9 +132,12 @@ internal fun SignInPage(
             modifier = buttonModifier,
         )
     }
-    val background = modifier
+    // The page fills the window with its own background; the caller's modifier insets the
+    // content (from the host's window, status bar and keyboard).
+    val background = Modifier
         .fillMaxSize()
         .background(MaterialTheme.theme.colors.primaryUi01)
+        .then(modifier)
     when {
         state.isCar -> BoxWithConstraints(modifier = background) {
             val viewportHeight = maxHeight

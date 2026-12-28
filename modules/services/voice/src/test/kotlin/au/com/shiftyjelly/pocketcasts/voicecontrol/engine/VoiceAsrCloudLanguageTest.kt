@@ -36,6 +36,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -55,6 +56,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -240,8 +242,16 @@ class VoiceAsrCloudLanguageTest {
             elapsedNowMs = { 0L },
             onsetClockNowMs = { 0L },
         )
+        val playbackManager = mock<au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager> {
+            on { playbackStateFlow } doReturn MutableStateFlow(
+                au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState(
+                    state = au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState.State.PLAYING,
+                    positionMs = 10_000,
+                ),
+            )
+        }
         val executor = VoicePlaybackIntentExecutor(
-            playback, mock(), mock(), mock(), mock(), mock(), sink, provider, mock(), mock(), mock(), signal, mock(), mock(),
+            playback, mock(), mock(), mock(), mock(), mock(), sink, provider, mock(), mock(), mock(), signal, playbackManager, mock(),
         )
         val inputs = mutableListOf<IntentRoutingInput>()
         val recognizer = object : VoiceRecognizer {
@@ -332,7 +342,7 @@ class VoiceAsrCloudLanguageTest {
                         finishedTurns.trySend(Unit)
                     }
                 }
-                    true
+                true
             },
         )
         return Fixture(engine, signal, client, inputs, intents, executor, playback, completed)

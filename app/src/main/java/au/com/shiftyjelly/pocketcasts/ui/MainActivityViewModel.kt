@@ -25,14 +25,17 @@ import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.settings.whatsnew.WhatsNewFragment
 import au.com.shiftyjelly.pocketcasts.views.multiselect.MultiSelectBookmarksHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
 import com.automattic.eventhorizon.BookmarkDeletedEvent
 import com.automattic.eventhorizon.EventHorizon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import javax.inject.Inject
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -57,6 +60,7 @@ class MainActivityViewModel
     private val bookmarkManager: BookmarkManager,
     private val eventHorizon: EventHorizon,
     private val whatsNewManager: WhatsNewManager,
+    private val guidedTryInAppOffer: GuidedTryInAppOffer,
 ) : ViewModel() {
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
@@ -74,6 +78,7 @@ class MainActivityViewModel
         set(value) {
             _isPlayerOpen.value = value
         }
+
     var lastPlaybackState: PlaybackState? = null
 
     val playbackNoticeFlow: StateFlow<PlaybackNoticeInfo?> = playbackNoticeManager.playbackNotice
@@ -87,6 +92,45 @@ class MainActivityViewModel
             showWhatsNewIfNeeded()
             if (!state.value.shouldShowWhatsNew) {
                 updateStoriesModalShowState(settings.getEndOfYearShowModal())
+            }
+        }
+    }
+
+    // The guided first try's in-app surface (spec onboarding.md, guided first
+    // try): decided and spent AT PLAYBACK START — the not-playing → playing
+    // edge — over the OPEN player with at least a minute remaining. A start
+    // that cannot show the sheet spends nothing. The activity collects
+    // [showGuidedTry] and launches the try; this is the only place the offer
+    // is spent.
+    private var lastGuidedTryPlaybackPlaying = false
+    private val _showGuidedTry = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val showGuidedTry: SharedFlow<Unit> = _showGuidedTry.asSharedFlow()
+
+    init {
+        viewModelScope.launch {
+            playbackManager.playbackStateFlow.collect { state ->
+                val playing = state.isPlaying
+                if (playing && !lastGuidedTryPlaybackPlaying) {
+                    val minuteRemaining = state.durationMs - state.positionMs >= 60_000
+                    // A start can only show the sheet while the activity's
+                    // RESUMED collector is on [showGuidedTry]; without it —
+                    // the activity paused or stopped — this is one of the
+                    // starts that spends nothing (spec onboarding.md l96).
+                    if (_showGuidedTry.subscriptionCount.value > 0 &&
+                        guidedTryInAppOffer.decideAtPlaybackStart(
+                            // The sheet shows over the OPEN player only. The
+                            // fragment list can't tell (PlayerContainerFragment
+                            // is declared statically, so it is "in" every
+                            // screen); the view model owns the real state.
+                            playerOnScreen = isPlayerOpen,
+                            minuteRemaining = minuteRemaining,
+                        ) &&
+                        guidedTryInAppOffer.spend()
+                    ) {
+                        _showGuidedTry.tryEmit(Unit)
+                    }
+                }
+                lastGuidedTryPlaybackPlaying = playing
             }
         }
     }

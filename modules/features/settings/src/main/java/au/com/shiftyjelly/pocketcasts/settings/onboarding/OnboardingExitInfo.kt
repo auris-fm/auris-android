@@ -3,6 +3,9 @@ package au.com.shiftyjelly.pocketcasts.settings.onboarding
 sealed interface OnboardingExitInfo {
     data object Simple : OnboardingExitInfo
 
+    /** Into the app: onboarding finishes and the player opens. */
+    data object IntoApp : OnboardingExitInfo
+
     data object ShowPlusPromotion : OnboardingExitInfo
 
     data object ShowReferralWelcome : OnboardingExitInfo

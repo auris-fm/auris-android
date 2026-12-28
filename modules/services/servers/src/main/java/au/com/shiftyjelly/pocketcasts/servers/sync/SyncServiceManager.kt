@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
@@ -244,10 +245,10 @@ open class SyncServiceManager @Inject constructor(
      * Deletes the Auris account (`DELETE /api/v1/account`, docs/specs/accounts.md).
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
+     * The Auris origin is the session's audience, so the explicit header is allowed here.
+     * The token comes from getCacheTokenOrLogin, the one retry path.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = // The Auris origin is the session's audience, so the explicit header is allowed here.
-        // The token comes from getCacheTokenOrLogin, the one retry path.
-        accountService.aurisDeleteAccount("Bearer ${token.value}")
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount("Bearer ${token.value}")
 
     suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
         val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)
@@ -476,8 +477,10 @@ open class SyncServiceManager @Inject constructor(
         with(fields) {
             put("device", settings.getUniqueDeviceId())
             put("v", Settings.PARSER_VERSION)
-            put("av", settings.getVersion())
-            put("ac", settings.getVersionCode().toString())
+            // Pocket Casts' servers read the version pair from these fields (same pin as the
+            // user agent), so they stay at the pair those servers have always seen.
+            put("av", InterceptorModule.PC_PINNED_VERSION_NAME)
+            put("ac", InterceptorModule.PC_PINNED_VERSION_CODE)
             put("dt", "2")
             put("c", Locale.getDefault().country)
             put("l", Locale.getDefault().language)

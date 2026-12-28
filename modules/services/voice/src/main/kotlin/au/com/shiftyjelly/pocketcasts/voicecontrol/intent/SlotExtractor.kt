@@ -18,6 +18,11 @@ object SlotExtractor {
         utterance: String,
     ): ToolCall? {
         if (tool.isEmpty() || tool == "no_match") return null
+        // Core main a2d0dbfa: a second step after a stated duration is a slot FAILURE — the
+        // contract has no summing rule, and acting on the first amount alone is not what was
+        // said ("skip thirty seconds then two minutes"). Checked on the raw transcript,
+        // before the correction and alternatives rules collapse it.
+        if (readsDurations(tool, action) && statesASecondStep(utterance, tool, action)) return null
         // Shared slot-extraction rules (recognition-pipeline.md, "Slot extraction"): a stated amount or
         // direction that extraction cannot read is a slot FAILURE, never a direction-only
         // seek or a default step; alternatives and self-corrections take the LAST stated
@@ -492,7 +497,8 @@ object SlotExtractor {
     private fun matchedPeriod(utterance: String): String? = PERIOD_PATTERNS.firstOrNull { (pattern, _) -> pattern.containsMatchIn(utterance) }?.second
 
     private fun extractMinutes(utterance: String): Double? {
-        val pairs = durationPairs(utterance)
+        val clause = durationClause(utterance)
+        val pairs = durationPairs(clause)
         if (pairs.isEmpty()) return null
         var total = 0.0
         for ((value, unit) in pairs) total += toMinutes(value, unit)
@@ -521,15 +527,16 @@ object SlotExtractor {
     }
 
     private fun extractVolume(utterance: String): Double? {
-        var found: Double? = null
+        // Core _extract_volume reads the FIRST in-range number: the correction and
+        // alternatives rules have already collapsed the utterance to the value that counts,
+        // so an amount belonging to a later command ("volume to 5 then skip ten" is 5, the
+        // "ten" is the seek's) never wins.
         for (match in iterNumbers(utterance)) {
             if (quantityContextAt(utterance, match.range.last + 1) in setOf("duration", "rate")) continue
             val value = parseNumberPhrase(match.value)?.toDouble() ?: continue
-            if (value in 0.0..100.0) found = value
+            if (value in 0.0..100.0) return value
         }
-        // Alternatives and corrections take the LAST stated magnitude ("volume 40% or 50%"
-        // → 50); a single statement keeps its only magnitude.
-        return found
+        return null
     }
 
     // An absolute position stated as a count of minutes ("go to minute ten", "go to minute
@@ -569,28 +576,11 @@ object SlotExtractor {
             return if (FROM_END_REGEX.containsMatchIn(lower)) -seconds else seconds
         }
         val seconds = secondsFromPairs(durationPairs(utterance)) ?: return null
-        // A bare number after a unit word is the next smaller unit: ("the ten minute thirty
-        // mark" → 10 m 30 s = 630), the same reading the compound durations get. Only a
-        // number that is not itself a duration pair (no unit after it) counts.
-        val lastUnit = UNIT_REGEX.findAll(lower).lastOrNull()
-        var total = seconds
-        if (lastUnit != null) {
-            val after = lower.substring(minOf(lastUnit.range.last + 1, lower.length))
-            BARE_NUMBER_ONLY_REGEX.find(after)?.let { m ->
-                val extra = parseNumberPhrase(m.groupValues[1])?.toDouble() ?: 0.0
-                // UNIT_REGEX includes the leading whitespace in the match; the unit word
-                // is the last token of it.
-                val unitWord = lastUnit.value.trim().substringAfterLast(" ").lowercase()
-                // "the ten minute thirty mark": after "minute" the bare number is seconds.
-                total += when (unitWord) {
-                    "hour", "hours", "hr", "hrs" -> extra * 60.0
-                    "min", "mins", "minute", "minutes" -> extra
-                    else -> 0.0
-                }
-            }
-        }
-        if (FROM_END_REGEX.containsMatchIn(lower)) return -total
-        return total
+        // "the ten minute thirty mark" is 630 through durationPairs directly: the bare-tail
+        // rule (core main a2d0dbfa) lends the 30 the seconds unit there, so no second pass
+        // here — it would count the seconds twice.
+        if (FROM_END_REGEX.containsMatchIn(lower)) return -seconds
+        return seconds
     }
 
     private fun extractChapterIndex(utterance: String): Int? {
@@ -613,11 +603,6 @@ object SlotExtractor {
     private val ATTACHED_X_REGEX = Regex("""(\d+(?:\.\d+)?)\s*x\b""")
     private val MAX_SPEED_REGEX = Regex("""\b(maximum|max(?:imum)? speed)\b""")
     private val NORMAL_SPEED_REGEX = Regex("""\bnormal speed\b""")
-    private val BARE_NUMBER_ONLY_REGEX = Regex(
-        """^\s+((?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|forty\s+five|fifty|sixty|ninety|\d+)(?:\s+(?:one|two|three|four|five|six|seven|eight|nine))?)(?!\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)""",
-        RegexOption.IGNORE_CASE,
-    )
-
     private val RESTART_REGEX = Regex("""\b(restart|beginning|start of)\b""")
     private val FROM_END_REGEX = Regex("""\b((before|from)\s+(the\s+)?(end|last)|from the end)\b""")
     private val CHAPTER_WORD_REGEX = Regex("""\bchapter\s+""", RegexOption.IGNORE_CASE)
@@ -656,7 +641,10 @@ object SlotExtractor {
     // 4. Contrast phrasing ("rather than", "instead of") names REJECTED values, stripped
     //    first so it never reads as a correction.
     internal fun applyAmountRules(utterance: String): String {
-        val stripped = CONTRAST_REGEX.replace(utterance, " ")
+        // The bare-tail unit lending happens before the amount rules read spans (core main
+        // a2d0dbfa normalizes bare tails before the alternatives reduction): "two minutes ten
+        // or thirty" then borrows "seconds" for the winner, not "minutes".
+        val stripped = CONTRAST_REGEX.replace(normalizeBareTails(utterance), " ")
         val spans = amountSpans(stripped)
         if (spans.isEmpty()) return stripped
 
@@ -755,7 +743,7 @@ object SlotExtractor {
 
     // An alternative may ride its unit word between the two amounts ("40 percent or 50
     // percent", "ten seconds or 20") — the last amount stated is the one acted on.
-    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b\s*)?(?:,\s*)?or\b\s*""")
+    private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent\b|%)\s*)?(?:,\s*)?or\b\s*""")
     private val UNIT_ONLY_BETWEEN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b)?\s*""")
 
     /** One parsed amount: the number words plus the duration unit attached right after them. */
@@ -963,12 +951,12 @@ object SlotExtractor {
     }
 
     private val COUNTING_WORD_BEFORE_REGEX =
-        Regex("""\b(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|speed)\s+\z""")
+        Regex("""\b$COUNT_NOUN\s+\z""", RegexOption.IGNORE_CASE)
 
     // A number that counts things — before or after it — states no seek amount: "rewind two
     // chapters" and "skip ahead two episodes" are direction-only seeks, not ±2 seconds.
     private val COUNTING_NOUN_AFTER_REGEX =
-        Regex("""^[\s-]*(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|x|speed)\b""")
+        Regex("""^[\s-]*$COUNT_NOUN\b""", RegexOption.IGNORE_CASE)
 
     private fun isCountedNounAfter(utterance: String, start: Int): Boolean = start <= utterance.length && COUNTING_NOUN_AFTER_REGEX.containsMatchIn(utterance.substring(start))
 
@@ -1011,8 +999,12 @@ object SlotExtractor {
     private val DEFAULT_POSITIVE_DELTA_REGEX = Regex("""\b(up|louder|faster|increase|higher|raise|speed up|too quiet|too soft)\b""")
 
     private fun extractDeltaSeconds(utterance: String): Double? {
-        val lower = utterance.lowercase()
-        val pairs = durationPairs(utterance)
+        // The amount is read from the duration clause only (core main a2d0dbfa): comma
+        // segments up to and including the first duration-bearing one; a later clause is a
+        // different statement, not more amount.
+        val clause = durationClause(utterance)
+        val lower = clause.lowercase()
+        val pairs = durationPairs(clause)
         val seconds = if (pairs.isEmpty() && A_MINUTE_REGEX.containsMatchIn(lower)) {
             60.0
         } else {
@@ -1020,7 +1012,7 @@ object SlotExtractor {
         } ?: run {
             // A bare number on a seek is seconds (core rule): "skip ten" → +10, the last
             // stated amount after the alternatives rule has collapsed the utterance.
-            amountCandidates(utterance).lastOrNull()?.let { parseNumberPhrase(it.value)?.toDouble() }
+            amountCandidates(clause).lastOrNull()?.let { parseNumberPhrase(it.value)?.toDouble() }
         } ?: return null
         return if (seekDirection(lower) == "backward") -seconds else seconds
     }
@@ -1096,8 +1088,186 @@ object SlotExtractor {
     }
 
     private val A_MINUTE_REGEX = Regex("""\ba\s+minute\b""")
-    private val BACK_REGEX = Regex("""\b(back|backward|backwards|rewind|behind)\b""")
-    private val FORWARD_REGEX = Regex("""\b(forward|ahead)\b""")
+
+    // One shared seek vocabulary (core main a2d0dbfa): every word any seek path matches
+    // lives here, so the verb lists cannot fall behind the fixture.
+    private const val SEEK_BACKWARD_PATTERN = "(?:back|backward|backwards|rewind|behind)"
+    private const val SEEK_FORWARD_PATTERN = "(?:forward|forwards|ahead|advance|fast\\s*forward)"
+    private val SEEK_VERB_REGEX = Regex(
+        """\b(?:skip|jump|$SEEK_BACKWARD_PATTERN|$SEEK_FORWARD_PATTERN)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BACK_REGEX = Regex("""\b$SEEK_BACKWARD_PATTERN\b""")
+    private val FORWARD_REGEX = Regex("""\b$SEEK_FORWARD_PATTERN\b""")
+
+    // ---- Core main a2d0dbfa: the duration clause, bare tails, the second-step refusal ----
+
+    // The counting nouns in one place (core _COUNT_NOUN): the counted-noun guards and the
+    // bare-tail lookahead all build from it, so the lists cannot fall behind each other.
+    private const val COUNT_NOUN =
+        "(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|x|speed)"
+
+    private val THEN_REGEX = Regex("""(?:[,.]?\s*(?:and\s+)?)\bthen\b""", RegexOption.IGNORE_CASE)
+
+    /** True when the action's slots include a duration (the seeks' delta_seconds, the sleep timer's
+     *  minutes): only those actions can hit a second-step utterance. */
+    private fun readsDurations(tool: String, action: String): Boolean = allowedParams(tool, action).intersect(setOf("delta_seconds", "minutes")).isNotEmpty()
+
+    private fun readsDeltaSeconds(tool: String, action: String): Boolean = "delta_seconds" in allowedParams(tool, action)
+
+    /** True for a second step: a "then" (with or without "and", after a comma or a period, or
+     *  bare) that comes after a stated duration and introduces another amount ("skip thirty
+     *  seconds then two minutes"). A "then" before the first duration ("ok, then skip thirty
+     *  seconds") or one that leads a command for a different slot ("then play episode two",
+     *  "then turn the volume to 5", "pause, then resume") is not a second step: the first
+     *  command stands. */
+    private fun statesASecondStep(transcript: String, tool: String, action: String): Boolean {
+        for (match in THEN_REGEX.findAll(transcript)) {
+            val before = transcript.substring(0, match.range.first)
+            val after = transcript.substring(match.range.last + 1)
+            if (!statesDuration(before)) continue
+            // A seek after "then" is a command of the seek's slot. When this call is not a
+            // seek, whatever follows the "then" — even a stated duration — is that seek's
+            // business, not more amount for this slot: the first command stands.
+            if (!readsDeltaSeconds(tool, action) && SEEK_VERB_REGEX.containsMatchIn(after)) continue
+            if (durationPairs(after).isNotEmpty() || continuesAmount(after)) return true
+            // A "then" that leads another command for the SAME slot, where that command
+            // states a bare amount ("skip thirty, then go back ten"), is also a second step:
+            // one command per request, no guessing which one. Same slot means a delta_seconds
+            // seek — the verb vocabulary is seek vocabulary, so the check only applies when
+            // this call itself is a seek.
+            if (readsDeltaSeconds(tool, action) && SEEK_VERB_REGEX.containsMatchIn(after) && hasBareAmount(after)) return true
+        }
+        return false
+    }
+
+    /** True when the text states an amount: a duration with a unit, or a bare amount ("skip ten
+     *  then twenty"). The bare half is seek-verb only: a bare number that is not a seek's
+     *  amount ("ok so 3 things, then skip thirty seconds", "at 10, then skip thirty seconds")
+     *  is a lead-in, not a stated amount before the "then". */
+    private fun statesDuration(text: String): Boolean = durationPairs(text).isNotEmpty() || statesBareAmount(text)
+
+    private val NUMBER_WORDS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|oh)"
+    private val DIGITS = "(?:one|two|three|four|five|six|seven|eight|nine|zero|oh)"
+
+    // Core's _BASE_NUMBER / _QUANTITY, built once so every regex that reads an amount uses
+    // the same vocabulary: digits, spelled words with their "point" decimals, couples and
+    // fractions.
+    private val BASE_NUMBER =
+        "(?:\\d+(?:\\.\\d+)?|(?:$NUMBER_WORDS)(?:[-\\s](?:$DIGITS))?(?:\\s+point(?:\\s+$DIGITS)+)?)"
+    private val QUANTITY =
+        "(?:(?:a\\s+)?couple|$BASE_NUMBER\\s+(?:halves|quarters|thirds)|$BASE_NUMBER\\s+and\\s+(?:a\\s+)?(?:half|quarter)|(?:a\\s+)?(?:half|quarter)|$BASE_NUMBER)"
+
+    private val CONTINUES_AMOUNT_REGEX = Regex(
+        """(?:another\s+)?$BASE_NUMBER(?:\s+(?:seconds?|minutes?|hours?))?(?:\s+more)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when the text is just a bare amount — an optional "another", the number, an optional
+     *  unit, an optional "more", and nothing else ("then twenty", "then another twenty
+     *  seconds"). Only then does the amount borrow the earlier unit the way the alternatives
+     *  rule reads it; a number inside a different command ("then play episode two") is not a
+     *  second step. */
+    private fun continuesAmount(text: String): Boolean = CONTINUES_AMOUNT_REGEX.matchEntire(text.trim(' ', '\t', '\r', '\n', ',', '.', '!', '?')) != null
+
+    /** True when the segment states a number that is an amount, not a count ("skip ten" yes,
+     *  "episode five" no). */
+    private fun hasBareAmount(segment: String): Boolean = amountCandidates(segment).isNotEmpty()
+
+    /** True when the segment holds the seek command and states a bare amount. Segments before
+     *  the command's own segment never end the clause: a number in a lead-in ("at 10, skip
+     *  thirty seconds") is not the amount. */
+    private fun statesBareAmount(segment: String): Boolean = SEEK_VERB_REGEX.containsMatchIn(segment) && hasBareAmount(segment)
+
+    // The bare-tail reader: a quantity — or a lone "a"/"an" — in hours or minutes followed
+    // by a bare number that carries no unit of its own and counts nothing (core
+    // _BARE_TAIL_RE). Seconds have no smaller unit to lend, so they never match.
+    private val BARE_TAIL_REGEX = Regex(
+        "(?<![A-Za-z])" +
+            "(?:$QUANTITY|an?)" +
+            "\\s*" +
+            "((?:of\\s+)?(?:an?\\s+)?(?:more\\s+)?)" +
+            "(hours?|hrs?|minutes?|mins?)\\b" +
+            "(\\s+(?:and\\s+)?)" +
+            "($BASE_NUMBER)(?!\\d)" +
+            "(?!\\s*(?:of\\s+)?(?:an?\\s+)?(?:more\\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\\b)" +
+            "(?![-\\s]*$COUNT_NOUN\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A bare number right after a stated unit is the next smaller unit: "two minutes ten" is
+     *  two minutes ten seconds, "one hour ten" is one hour ten minutes. A number that already
+     *  carries a unit is not bare, and seconds have no smaller unit to lend. A number that
+     *  counts something ("30 minutes 2 episodes") is not bare either. Idempotent: normalized
+     *  text no longer matches. */
+    private fun normalizeBareTails(utterance: String): String = BARE_TAIL_REGEX.replace(utterance) { m ->
+        // Key on the unit's first letter so every spelling matches: h is hours (the smaller
+        // unit is minutes), m is minutes (seconds).
+        val smaller = when (m.groupValues[2].first().lowercaseChar()) {
+            'h' -> "minutes"
+            else -> "seconds"
+        }
+        m.value + " $smaller"
+    }
+
+    /** The command's duration clause: the comma-separated segments up to and including the
+     *  first one that states a duration. A later clause is a different statement, not part of
+     *  the amount ("rewind two minutes or thirty seconds, the intro is one minute long" seeks
+     *  thirty seconds). Clauses before the amount still count ("when you get a chance, skip
+     *  thirty seconds"). */
+    private fun durationClause(utterance: String): String {
+        // A "then" that leads a seek command starts that seek's clause, even without a comma:
+        // "sleep in 30 minutes then skip ahead 2 minutes" is sleep 30. Only when this part
+        // already states a duration, so the cut leaves an amount behind ("ok, then skip thirty
+        // seconds" keeps its clause).
+        val then = THEN_REGEX.find(utterance)
+        var work = utterance
+        if (then != null &&
+            durationPairs(utterance.substring(0, then.range.first)).isNotEmpty() &&
+            SEEK_VERB_REGEX.containsMatchIn(utterance.substring(then.range.last + 1))
+        ) {
+            work = utterance.substring(0, then.range.first)
+        }
+        val segments = work.split(",").filter { it.isNotBlank() }
+        if (segments.size <= 1) return work
+        val kept = mutableListOf<String>()
+        var index = 0
+        while (index < segments.size) {
+            val segment = segments[index]
+            kept.add(segment)
+            val pairs = durationPairs(segment)
+            // A bare number states an amount too ("skip ten, the intro is one minute long" is
+            // +10): a seek's bare number is seconds, so it ends the clause like a stated
+            // duration does.
+            if (pairs.isEmpty() && !statesBareAmount(segment)) {
+                index++
+                continue
+            }
+            // A following segment that is only a duration in a smaller unit than the one just
+            // stated continues the same amount, not a new statement: ASR commas often split a
+            // compound ("skip one minute, thirty seconds" is 90). Anything else ends the
+            // amount.
+            val rank = mapOf('h' to 2, 'm' to 1, 's' to 0)
+            var last = if (pairs.isNotEmpty()) rank[pairs.last().second.first()] ?: 0 else rank['s']!!
+            while (index + 1 < segments.size) {
+                val continuation = CONTINUATION_REGEX.matchAt(segments[index + 1], 0) ?: break
+                val contRank = rank[continuation.groupValues[2].first().lowercaseChar()] ?: break
+                if (contRank >= last) break
+                kept.add(segments[index + 1])
+                last = contRank
+                index++
+            }
+            break
+        }
+        return kept.joinToString(",")
+    }
+
+    private val CONTINUATION_REGEX = Regex(
+        """\s*(?:and\s+)?($QUANTITY|an?)\s*""" +
+            """(?:of\s+)?(?:an?\s+)?(?:more\s+)?""" +
+            """(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun durationPairs(utterance: String): List<Pair<Number, String>> {
         // Normalize compound durations first ("two minutes and a half" -> "2.5 minutes",
@@ -1111,20 +1281,24 @@ object SlotExtractor {
             val fraction = if (m.groupValues[3].lowercase() == "half") 0.5 else 0.25
             "${whole + fraction} ${m.groupValues[2]}"
         }
-        // A bare article immediately before its unit is a quantity of one ("an hour",
-        // "a minute" — core _duration_pairs); articles elsewhere never match.
-        val pairs = mutableListOf<Pair<Number, String>>()
-        for (match in NUMBER_REGEX.findAll(normalized)) {
+        // A bare number right after a stated unit is the next smaller unit (core main
+        // a2d0dbfa _normalize_bare_tails): "two minutes ten" is two minutes ten seconds.
+        val bareTailed = normalizeBareTails(normalized)
+        // Quantity-unit pairs, plus a bare article before its unit as a quantity of one
+        // ("an hour"; core _duration_pairs matches articles inline). A pair only when the
+        // ranges do not overlap: "half an hour" is one pair, its article not a second one.
+        val matches = mutableListOf<Triple<IntRange, Number, String>>()
+        for (match in NUMBER_REGEX.findAll(bareTailed)) {
             val value = parseNumberPhrase(match.value) ?: continue
-            val unitMatch = UNIT_REGEX.matchAt(normalized, match.range.last + 1) ?: continue
-            pairs.add(value to unitMatch.groupValues[1].lowercase())
+            val unitMatch = UNIT_REGEX.matchAt(bareTailed, match.range.last + 1) ?: continue
+            matches.add(Triple(match.range.first..unitMatch.range.last, value, unitMatch.groupValues[1].lowercase()))
         }
-        if (pairs.isEmpty()) {
-            for (match in ARTICLE_UNIT_REGEX.findAll(normalized)) {
-                pairs.add(1 to match.groupValues[1].lowercase())
-            }
+        for (article in ARTICLE_UNIT_REGEX.findAll(bareTailed)) {
+            val overlaps = matches.any { it.first.intersects(article.range) }
+            if (!overlaps) matches.add(Triple(article.range, 1, article.groupValues[1].lowercase()))
         }
-        return pairs
+        matches.sortBy { it.first.first }
+        return matches.map { it.second to it.third }
     }
 
     private val ARTICLE_UNIT_REGEX = Regex(
@@ -1158,8 +1332,6 @@ object SlotExtractor {
     // branch comes BEFORE the plain word branch so "five halves" is not parsed as "five";
     // digits ride an attached unit ("10minutes"); number words stay word-bounded so
     // "listen" never matches "ten" (core _NUMBER_RE quantity alternatives).
-    private val NUMBER_WORDS = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|oh)"
-    private val DIGITS = "(?:one|two|three|four|five|six|seven|eight|nine|zero|oh)"
 
     private val NUMBER_REGEX = Regex(
         // Order matters: compound quantities (plural fractions, "X and a half", "X point Y")

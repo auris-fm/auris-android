@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNeverOutdated
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -47,6 +48,7 @@ class CloudFingerprintReferenceFetcherTest {
 
     private fun providerFor(credential: String?, access: String, authServer: MockWebServer?): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(
         FakeSession(if (credential == null) null else access),
+        TermsNeverOutdated,
     )
 
     /** A session that holds a stale token first, then a fresh one — the turn route's 401 posture. */
@@ -69,7 +71,7 @@ class CloudFingerprintReferenceFetcherTest {
             return "fresh-token"
         }
 
-        fun asTokenProvider(): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(this)
+        fun asTokenProvider(): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(this, TermsNeverOutdated)
     }
 
     private fun rotatingSession() = RotatingSession()
@@ -89,7 +91,7 @@ class CloudFingerprintReferenceFetcherTest {
                 return "fresh-token"
             }
         }
-        return au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(session)
+        return au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider(session, TermsNeverOutdated)
     }
 
     /** Convenience: fetch and unwrap Fresh's payload, else null. */

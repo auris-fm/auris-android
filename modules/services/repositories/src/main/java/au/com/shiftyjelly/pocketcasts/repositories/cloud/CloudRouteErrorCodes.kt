@@ -20,6 +20,13 @@ object CloudRouteErrorCodes {
     const val INVALID_REQUEST = "invalid_request"
 
     /**
+     * The turn was refused because the account has not accepted the current terms
+     * (docs/specs/accounts.md#accounts). The app answers it by starting the hold and raising
+     * the updated-terms notice, not by retrying.
+     */
+    const val TERMS_OUTDATED = "terms_outdated"
+
+    /**
      * A resume named a conversation the worker no longer holds (it keeps one for a limited time after
      * its last turn). The refused request is never resubmitted; the client says so and starts afresh.
      */

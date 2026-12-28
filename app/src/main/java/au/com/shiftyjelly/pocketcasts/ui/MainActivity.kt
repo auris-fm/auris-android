@@ -68,6 +68,7 @@ import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
+import au.com.shiftyjelly.pocketcasts.account.onboarding.setup.SetupLaunch
 import au.com.shiftyjelly.pocketcasts.account.watchsync.WatchSync
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.appreview.AppReviewDialogFragment
@@ -185,6 +186,8 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -200,6 +203,7 @@ import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.NavigationBarColor
 import au.com.shiftyjelly.pocketcasts.ui.helper.StatusBarIconColor
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
@@ -219,6 +223,8 @@ import au.com.shiftyjelly.pocketcasts.views.helper.HasBackstack
 import au.com.shiftyjelly.pocketcasts.views.helper.OffsettingBottomSheetCallback
 import au.com.shiftyjelly.pocketcasts.views.helper.UiUtil
 import au.com.shiftyjelly.pocketcasts.views.helper.WarningsHelper
+import au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryOffer
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import com.automattic.android.tracks.crashlogging.CrashLogging
 import com.automattic.eventhorizon.DiscoverTabOpenedEvent
 import com.automattic.eventhorizon.EndOfYearModalDismissedEvent
@@ -277,6 +283,18 @@ class MainActivity :
     CoroutineScope,
     NotificationPermissionChecker {
 
+    private fun Int.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
+
+    /** The one place onboarding is marked finished: the setting, and the
+     *  guided-try in-app offer's completed flag (its flow re-seeds from the
+     *  setting at each collection, but MainActivity can short-circuit the
+     *  step-7 landing where the collector already ran with the flag false and
+     *  the download state never re-emits). */
+    private fun finishInitialOnboarding() {
+        settings.setHasDoneInitialOnboarding()
+        guidedTryInAppOffer.markOnboardingCompleted()
+    }
+
     companion object {
         private const val INITIAL_KEY = "initial"
         private const val SOURCE_KEY = "source"
@@ -324,10 +342,22 @@ class MainActivity :
     lateinit var settings: Settings
 
     @Inject
+    lateinit var guidedTryInAppOffer: au.com.shiftyjelly.pocketcasts.voicecontrol.download.GuidedTryInAppOffer
+
+    @Inject
+    lateinit var modelDownloadController: au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController
+
+    @Inject
+    lateinit var voiceLanguageSupport: au.com.shiftyjelly.pocketcasts.voicecontrol.download.VoiceLanguageSupport
+
+    @Inject
     lateinit var userEpisodeManager: UserEpisodeManager
 
     @Inject
     lateinit var warningsHelper: WarningsHelper
+
+    @Inject
+    lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -363,6 +393,13 @@ class MainActivity :
     private val viewModel: MainActivityViewModel by viewModels()
     private val disposables = CompositeDisposable()
     private var videoPlayerShown: Boolean = false
+
+    /** "Not now" on the foreground terms notice dismisses it until the next launch. */
+    private var termsNoticeDismissedThisLaunch = false
+
+    // One terms dialog at a time: the STARTED collector re-sees the gate's current value on
+    // every foreground return, and a copy still on screen must not be stacked onto.
+    private val termsForegroundDialogGuard = TermsForegroundDialogGuard()
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -404,11 +441,11 @@ class MainActivity :
                 if (!settings.hasCompletedOnboarding()) {
                     lifecycleScope.launch { openLandingTabAfterOnboarding() }
                 }
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
             }
 
             is OnboardingFinish.DoneGoToDiscover -> {
-                settings.setHasDoneInitialOnboarding()
+                finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
             }
 
@@ -417,7 +454,7 @@ class MainActivity :
                     if (!settings.hasCompletedOnboarding()) {
                         openLandingTabAfterOnboarding()
                     }
-                    settings.setHasDoneInitialOnboarding()
+                    finishInitialOnboarding()
                     OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
                 }
             }
@@ -510,10 +547,10 @@ class MainActivity :
 
         playbackManager.setNotificationPermissionChecker(this)
 
-        val hasCompletedOnboarding = settings.hasCompletedOnboarding()
         val isLoggedIn = syncManager.isLoggedIn()
         val isPairingDeepLink = deepLinkFactory.create(intent) is PairDeviceDeepLink
-        val showOnboarding = !hasCompletedOnboarding && !isLoggedIn && !isPairingDeepLink
+        // One rule for when setup opens (first run, or a setup left unfinished).
+        val showOnboarding = SetupLaunch.shouldOpen(settings, isLoggedIn = isLoggedIn, isPairingDeepLink = isPairingDeepLink)
         val needsLoginPromptAfterRestore = settings.getNeedsLoginPromptAfterRestore()
         // Only show if savedInstanceState is null in order to avoid creating onboarding activity twice.
         if (showOnboarding && savedInstanceState == null) {
@@ -535,6 +572,71 @@ class MainActivity :
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // The guided first try's in-app surface (spec onboarding.md, guided
+        // first try): offered at the NEXT PLAYBACK START — a new episode or a
+        // resumed one — as a sheet over the player, only while the player is
+        // on screen and at least a minute of the episode remains. A start
+        // that cannot show the sheet spends nothing: the offer waits for the
+        // next qualifying start. The offer is spent here, at the launch, so
+        // nothing is spent unless the sheet is shown.
+        // The guided first try's playback-start decision (edge, open player,
+        // minute remaining, spend) lives in the view model; the activity only
+        // launches the try when it fires.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.showGuidedTry.collect {
+                    startActivity(Intent(this@MainActivity, GuidedTryActivity::class.java))
+                }
+            }
+        }
+
+        // In-app "Getting voice ready · N%" line (spec onboarding.md, progress):
+        // after the intro it sits in the app until the models are verified-ready.
+        // Byte-weighted controller state, the same numbers the download
+        // notification uses, so the percentage only ever rises across a file
+        // boundary.
+        val gettingReadyView = android.widget.TextView(this).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(24.dpToPx(), 8.dpToPx(), 24.dpToPx(), 8.dpToPx())
+            visibility = android.view.View.GONE
+        }
+        binding.root.addView(
+            gettingReadyView,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            },
+        )
+        // Below the system status bar, and pushing the app content down while visible.
+        ViewCompat.setOnApplyWindowInsetsListener(gettingReadyView) { view, windowInsets ->
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            }
+            windowInsets
+        }
+        lifecycleScope.launch {
+            modelDownloadController.state.collect { state ->
+                val ui = au.com.shiftyjelly.pocketcasts.voicecontrol.download.GettingReadyLine.update(
+                    state = state,
+                    onboardingDone = settings.hasCompletedOnboarding(),
+                    languageSupported = voiceLanguageSupport.isSupported(),
+                )
+                if (ui.visible) {
+                    gettingReadyView.text = getString(
+                        au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_voice_getting_ready_progress,
+                        ui.progressPercent ?: 0,
+                    )
+                    gettingReadyView.visibility = android.view.View.VISIBLE
+                    binding.mainFragment.updatePadding(top = gettingReadyView.height.takeIf { it > 0 } ?: gettingReadyView.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED).let { gettingReadyView.measuredHeight })
+                } else {
+                    gettingReadyView.visibility = android.view.View.GONE
+                    binding.mainFragment.updatePadding(top = 0)
+                }
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -619,6 +721,20 @@ class MainActivity :
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The updated-terms notice follows the app into the foreground once per launch
+                // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
+                // told before uploads and cloud requests quietly sit on hold. Collected, not read
+                // once: an outdated answer from a refresh mid-session shows it too. "Not now"
+                // only dismisses this visit; the account-screen notice remains.
+                launch {
+                    termsAcceptanceGate.outdated.collect { outdated ->
+                        // Only while signed in: the gate is cleared on sign-out, and a stale
+                        // persisted flag must not put the notice up over the sign-in screen.
+                        if (outdated && !termsNoticeDismissedThisLaunch && syncManager.isLoggedIn() && termsForegroundDialogGuard.canShow()) {
+                            showTermsForegroundDialog()
+                        }
+                    }
+                }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->
                     val isProfileShown = isProfileRootShown()
                     if (hasUnseen && isProfileShown) {
@@ -2362,5 +2478,62 @@ class MainActivity :
 
     private fun FragmentManager.isNoDialogShown(): Boolean {
         return fragments.none { it is DialogFragment }
+    }
+
+    /**
+     * The updated-terms notice as a foreground dialog (docs/specs/accounts.md#accounts): the
+     * shared dialog, with Agree posting through the gate and Not now setting
+     * [termsNoticeDismissedThisLaunch] and nothing else — the hold is the gate's, and it stands
+     * until an acceptance lands. The errors are the account screen's handling: a 409 shows the
+     * stale variant, and anything else leaves the notice to come back on the next foreground.
+     */
+    private fun showTermsForegroundDialog() {
+        var answered = false
+        termsForegroundDialogGuard.onShown()
+        // The guard stays held across the whole Agree path: the dialog is gone the moment
+        // Agree is tapped, but accept() is still in flight, and a foreground return during
+        // the call must not show the notice again on top of that one. So the dismissal of
+        // an answered dialog clears nothing; back or a tap outside (no answer) does.
+        fun onAnswer() {
+            answered = true
+        }
+        TermsUpdatedDialog.show(
+            context = this,
+            stale = false,
+            onAgree = {
+                onAnswer()
+                lifecycleScope.launch {
+                    when (termsAcceptanceGate.accept()) {
+                        // Accepted: the gate is current now, so the notice may show again
+                        // if it ever goes outdated anew.
+                        TermsAcceptanceOutcome.ACCEPTED -> termsForegroundDialogGuard.onDismissed()
+
+                        TermsAcceptanceOutcome.STALE -> {
+                            // Hand the guard to the stale variant, which keeps it until
+                            // it is closed: the gate is still outdated, and an unguarded
+                            // variant would itself be stacked onto by the next foreground return.
+                            TermsUpdatedDialog.show(
+                                context = this@MainActivity,
+                                stale = true,
+                                onAgree = {},
+                                onNotNow = {},
+                            ).setOnDismissListener { termsForegroundDialogGuard.onDismissed() }
+                        }
+
+                        // The service did not answer or the commit was dropped; the notice
+                        // returns on the next foreground, so release it now.
+                        TermsAcceptanceOutcome.FAILED -> termsForegroundDialogGuard.onDismissed()
+                    }
+                }
+            },
+            onNotNow = {
+                onAnswer()
+                termsNoticeDismissedThisLaunch = true
+                termsForegroundDialogGuard.onDismissed()
+            },
+        ).setOnDismissListener {
+            // Only an unanswered dismissal reaches here: back, or a tap outside.
+            if (!answered) termsForegroundDialogGuard.onDismissed()
+        }
     }
 }

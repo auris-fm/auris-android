@@ -108,6 +108,31 @@ class VoiceControlServiceControllerTest {
     private fun clearStarts() = shadowOf(context).clearStartedServices()
 
     @Test
+    fun `a start without the microphone never opens the permission screen`() {
+        // Onboarding: no system prompt appears before step 3 — the request belongs to the
+        // onboarding flow or Settings, never to a listening start.
+        shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        lifecycle.set(true)
+        userRule.allow()
+        controller.start()
+        org.junit.Assert.assertNull(shadowOf(context).peekNextStartedActivity())
+        org.junit.Assert.assertFalse(startRequested())
+    }
+
+    @Test
+    fun `a start without the microphone is retried once it is granted`() {
+        shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        lifecycle.set(true)
+        userRule.allow()
+        controller.start()
+        org.junit.Assert.assertFalse(startRequested())
+        // The user granted the prompt from onboarding step 3 / Settings; the next start goes through.
+        shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        controller.start()
+        org.junit.Assert.assertTrue(startRequested())
+    }
+
+    @Test
     fun `a start request is not treated as a running service until the service confirms`() {
         lifecycle.set(true)
 

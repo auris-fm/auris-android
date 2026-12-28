@@ -50,7 +50,7 @@ class AurisSessionRefresherTest {
         }
         whenever(accounts.setRefreshToken(any())).thenAnswer { store.refresh = it.getArgument(0) }
         whenever(accounts.setAccessToken(any())).thenAnswer { store.access = it.getArgument(0) }
-        return AurisSessionRefresher(accounts, service)
+        return AurisSessionRefresher(accounts, service, NoTermsFeeding)
     }
 
     private fun mockService(access: String = "access-new", refresh: String = "refresh-2"): SyncServiceManager = mock {
@@ -121,7 +121,7 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { store.access }
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
-        val session = AurisSessionRefresher(accounts, refused)
+        val session = AurisSessionRefresher(accounts, refused, NoTermsFeeding)
 
         assertEquals(SessionRenewal.Refused, session.renew(AccessToken("access-old")))
         val captor = argumentCaptor<RefreshToken>()
@@ -140,7 +140,7 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { store.access }
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
-        val session = AurisSessionRefresher(accounts, offline)
+        val session = AurisSessionRefresher(accounts, offline, NoTermsFeeding)
 
         val outcome = session.renew(AccessToken("access-old"))
         assertTrue(outcome is SessionRenewal.Unavailable)
@@ -167,7 +167,7 @@ class AurisSessionRefresherTest {
             Unit
         }
 
-        AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
+        AurisSessionRefresher(accounts, service, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertEquals(listOf("refresh", "access"), order)
         verify(accounts, times(1)).setRefreshToken(RefreshToken("refresh-2"))
@@ -188,7 +188,7 @@ class AurisSessionRefresherTest {
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
 
-        val outcome = AurisSessionRefresher(accounts, limited).renew(AccessToken("access-old"))
+        val outcome = AurisSessionRefresher(accounts, limited, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertTrue(outcome is SessionRenewal.Unavailable)
         verify(accounts, never()).invalidateSessionIfCurrent(any())

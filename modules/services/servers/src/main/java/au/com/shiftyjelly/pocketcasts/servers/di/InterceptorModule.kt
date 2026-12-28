@@ -7,11 +7,13 @@ import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.CleanAndRetryInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.PlatformUserAgent
+import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTermsOutdatedInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.BasicAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.HttpStatusUrlLoggingInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.InternationalizationInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.UserFileAuthInterceptor
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.toClientInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.toNetworkInterceptor
@@ -35,7 +37,14 @@ import okhttp3.logging.HttpLoggingInterceptor
 @Module
 object InterceptorModule {
     const val PC_PUBLIC_USER_AGENT = "Pocket Casts"
-    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/${BuildConfig.VERSION_NAME}"
+
+    // Pocket Casts' servers gate and log by the version in this agent, so it stays the
+    // version string they have always seen rather than the app version name (Auris 1.0).
+    // The same pair appears in the device fields (av/ac) those servers read; keep both in
+    // one place so the agent and the fields never drift apart.
+    const val PC_PINNED_VERSION_NAME = "8.26.3"
+    const val PC_PINNED_VERSION_CODE = "9475"
+    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/$PC_PINNED_VERSION_NAME"
 
     private val fiveMinutes = 5.minutes.inWholeSeconds
     private val cacheControlHeader = "Cache-Control"
@@ -196,12 +205,16 @@ object InterceptorModule {
     fun provideNoCacheTokenedInterceptors(
         @TokenInterceptor interceptor: Interceptor,
         @I18nInterceptor i18nInterceptor: Interceptor,
+        termsOutdatedSignalling: TermsOutdatedSignalling,
     ): List<OkHttpInterceptor> {
         return buildList {
             add(httpStatusUrlLoggingInterceptor)
             add(internalUserAgentInterceptor.toClientInterceptor())
             add(i18nInterceptor.toClientInterceptor())
             add(interceptor.toClientInterceptor())
+            // AFTER the token interceptor, so a request reaching this point carried the account
+            // session bearer and a 403 terms_outdated is the signed-in answer, not a stray.
+            add(AurisTermsOutdatedInterceptor.asClientInterceptor(termsOutdatedSignalling::onTermsOutdated))
             add(crashLoggingInterceptor.toClientInterceptor())
 
             if (BuildConfig.DEBUG) {

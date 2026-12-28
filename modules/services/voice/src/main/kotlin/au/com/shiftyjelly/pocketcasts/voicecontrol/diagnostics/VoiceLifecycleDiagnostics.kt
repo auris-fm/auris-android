@@ -167,7 +167,7 @@ object VoiceLifecycleDiagnostics {
 
     // Stable rule bits. Unknown rules get one sentinel bit; arbitrary rule IDs/reasons are never logged.
     internal fun ruleMask(ids: Set<String>): Int {
-        val known = listOf("user_not_disabled", "device_supported", "models_ready", "not_on_call", "not_casting", "battery_ok", "other_app_playing", "app_in_foreground", "playback_context", "grace_period_active")
+        val known = listOf("user_not_disabled", "device_supported", "models_ready", "not_on_call", "not_casting", "battery_ok", "other_app_playing", "app_in_foreground", "playback_context", "grace_period_active", "setup_allows_listening")
         return ids.fold(0) { mask, id -> mask or (1 shl known.indexOf(id).let { if (it < 0) 15 else it }) }
     }
 }

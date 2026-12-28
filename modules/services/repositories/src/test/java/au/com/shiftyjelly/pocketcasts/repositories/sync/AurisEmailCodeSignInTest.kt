@@ -55,6 +55,8 @@ class AurisEmailCodeSignInTest {
                 syncAccountManager = accounts,
                 syncServiceManager = service,
                 sessionRefresher = mock(),
+                termsAcceptanceGate = NoTermsFeeding,
+                termsOutdated = MutableTermsReading(),
                 moshi = Moshi.Builder().build(),
                 notificationManager = mock(),
             )
@@ -64,7 +66,7 @@ class AurisEmailCodeSignInTest {
     @Test
     fun `a valid code stores the session, so the app is signed in`() = runBlocking {
         val h = Harness()
-        whenever(h.service.aurisEmailSignIn(any(), any())).thenReturn(session())
+        whenever(h.service.aurisEmailSignIn(any(), any(), any())).thenReturn(session())
 
         val result = h.manager.aurisSignInWithEmailCode(
             email = "person@example.com",
@@ -89,7 +91,7 @@ class AurisEmailCodeSignInTest {
     @Test
     fun `a refused code stores nothing`() = runBlocking {
         val h = Harness()
-        whenever(h.service.aurisEmailSignIn(any(), any())).thenAnswer {
+        whenever(h.service.aurisEmailSignIn(any(), any(), any())).thenAnswer {
             // 401 invalid_code: the service's answer that this code is wrong or expired.
             throw HttpException(
                 Response.error<Any>(401, """{"error":"invalid_code"}""".toResponseBody()),
@@ -111,7 +113,7 @@ class AurisEmailCodeSignInTest {
         // A 401 is also what a bad token gets. Telling the user their code is wrong because the
         // route answered 401 for some other reason sends them to re-request a code that was fine.
         val h = Harness()
-        whenever(h.service.aurisEmailSignIn(any(), any())).thenAnswer {
+        whenever(h.service.aurisEmailSignIn(any(), any(), any())).thenAnswer {
             throw HttpException(
                 Response.error<Any>(401, """{"error":"unauthorized"}""".toResponseBody()),
             )
@@ -135,7 +137,7 @@ class AurisEmailCodeSignInTest {
         // The service is the authority on the account's address (it is the sign-up path too); a
         // typed address kept verbatim would show a different email than the account actually has.
         val h = Harness()
-        whenever(h.service.aurisEmailSignIn(any(), any())).thenReturn(session(email = "canonical@example.com"))
+        whenever(h.service.aurisEmailSignIn(any(), any(), any())).thenReturn(session(email = "canonical@example.com"))
 
         h.manager.aurisSignInWithEmailCode("typed@example.com", "123456", SignInSource.UserInitiated.SignInViewModel)
 
@@ -151,7 +153,7 @@ class AurisEmailCodeSignInTest {
     @Test
     fun `a Google id token is exchanged for a stored session`() = runBlocking {
         val h = Harness()
-        whenever(h.service.aurisGoogleSignIn(any())).thenReturn(session())
+        whenever(h.service.aurisGoogleSignIn(any(), any())).thenReturn(session())
 
         val result = h.manager.aurisSignInWithGoogle(
             idToken = "google-id-token",
@@ -159,7 +161,7 @@ class AurisEmailCodeSignInTest {
         )
 
         assertTrue("the sign-in succeeded", result is LoginResult.Success)
-        verify(h.service).aurisGoogleSignIn("google-id-token")
+        verify(h.service).aurisGoogleSignIn(org.mockito.kotlin.eq("google-id-token"), org.mockito.kotlin.any())
         // The session is the account: no second call to fetch a user record, and the tokens are stored.
         verify(h.accounts).addAccount(
             email = org.mockito.kotlin.eq("person@example.com"),
@@ -173,7 +175,7 @@ class AurisEmailCodeSignInTest {
     @Test
     fun `a rejected Google token stores nothing`() = runBlocking {
         val h = Harness()
-        whenever(h.service.aurisGoogleSignIn(any())).thenAnswer {
+        whenever(h.service.aurisGoogleSignIn(any(), any())).thenAnswer {
             // A token minted for another app fails the audience check with a 401.
             throw HttpException(Response.error<Any>(401, """{"error":"invalid_token"}""".toResponseBody()))
         }

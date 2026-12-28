@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.runtime.Composable
@@ -80,6 +81,8 @@ fun DeveloperPage(
     onResetEpisodeChatSurvey: () -> Unit,
     onTriggerPlaybackError: () -> Unit,
     onTriggerConnectionError: () -> Unit,
+    isDebug: Boolean,
+    onReplayOnboarding: () -> Unit,
     mockBillingState: MockBillingState,
     mockBillingActions: MockBillingActions,
     modifier: Modifier = Modifier,
@@ -175,6 +178,15 @@ fun DeveloperPage(
         }
         item {
             ResetWhatsNewToFreshInstall(onClick = onResetWhatsNewToFreshInstall)
+        }
+
+        if (isDebug) {
+            item {
+                SectionHeader(text = "Onboarding")
+            }
+            item {
+                ReplayOnboarding(onClick = onReplayOnboarding)
+            }
         }
 
         item {
@@ -409,6 +421,19 @@ private fun ResetWhatsNewToFreshInstall(
 }
 
 @Composable
+private fun ReplayOnboarding(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SettingRow(
+        primaryText = "Replay onboarding",
+        secondaryText = "Open setup at step 1 again, keeping the account and data",
+        icon = rememberVectorPainter(Icons.Outlined.Replay),
+        modifier = modifier.clickable { onClick() },
+    )
+}
+
+@Composable
 private fun EndOfYear(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -592,6 +617,8 @@ private fun DeveloperPageDarkPreview() {
 @Composable
 private fun DeveloperPagePreview() {
     DeveloperPage(
+        isDebug = true,
+        onReplayOnboarding = {},
         onBackPress = {},
         onForceRefreshClick = {},
         onTriggerNotificationClick = {},

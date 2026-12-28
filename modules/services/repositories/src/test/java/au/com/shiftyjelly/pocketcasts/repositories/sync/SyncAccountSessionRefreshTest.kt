@@ -51,7 +51,7 @@ class SyncAccountSessionRefreshTest {
     // The real refresher over the mocked store and service: the wiring under test is the
     // refresher's, not a stub of it. Lazy: the mocks exist only once the runner has set them.
     private val refresher: AurisSessionRefresher by lazy {
-        AurisSessionRefresher(syncAccountManager, syncServiceManager)
+        AurisSessionRefresher(syncAccountManager, syncServiceManager, NoTermsFeeding)
     }
 
     @Before
@@ -64,6 +64,8 @@ class SyncAccountSessionRefreshTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = refresher,
+            termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = moshi,
             notificationManager = notificationManager,
         )

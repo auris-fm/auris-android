@@ -55,6 +55,8 @@ class AurisDeleteAccountTest {
             syncAccountManager = accountManager,
             syncServiceManager = service,
             sessionRefresher = refresher,
+            termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = Moshi.Builder().build(),
             notificationManager = mock(),
         )

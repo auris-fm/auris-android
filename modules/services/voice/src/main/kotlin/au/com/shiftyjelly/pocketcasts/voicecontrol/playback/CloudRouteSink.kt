@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudIdentity
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
@@ -131,6 +132,13 @@ class CloudRouteSink internal constructor(
      */
     private val earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
     /**
+     * Called when the cloud route refuses a turn with terms_outdated: the account has not
+     * accepted the current terms (docs/specs/accounts.md#accounts). The sink starts the hold and
+     * raises the updated-terms notice from here, so the refusal both ends this turn and starts
+     * the acceptance flow.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
+    /**
      * Emits on every user-initiated seek or skip outside the voice path, so a pending seek
      * correction stands down instead of yanking playback out of the user's hand.
      */
@@ -184,6 +192,10 @@ class CloudRouteSink internal constructor(
         @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
+        // Production wiring for [onTermsOutdated]: the gate is reached lazily, so the sink never
+        // forces the gate's graph edge on construction and tests construct without Hilt. The
+        // callback is derived here, not injected as a lambda — Dagger cannot provide one.
+        termsAcceptanceGate: dagger.Lazy<TermsAcceptanceGate>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
@@ -211,6 +223,7 @@ class CloudRouteSink internal constructor(
         userSeeks = playbackContextMonitor.userSeeks,
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
+        onTermsOutdated = termsAcceptanceGate?.let { lazy -> { lazy.get().markOutdated() } },
     )
 
     /**
@@ -274,13 +287,13 @@ class CloudRouteSink internal constructor(
      */
     private val pendingInterrupts = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport>()
 
+    // An interruption reported on a LIVE socket whose turn has not seen its terminal yet: a
+    // successor cloud turn must wait for that terminal before it registers and cancels the
+    // interrupted turn — cancelling closes the socket before the server's acknowledgement, and
+    // the conversation would lose the settlement the contract requires. Completed when the
+    // interrupted turn's exchange ends; cleared by the first turn that waits on it.
+
     /**
-     * An interruption reported on a LIVE socket whose turn has not seen its terminal yet: a
-     * successor cloud turn must wait for that terminal before it registers and cancels the
-     * interrupted turn — cancelling closes the socket before the server's acknowledgement, and
-     * the conversation would lose the settlement the contract requires. Completed when the
-     * interrupted turn's exchange ends; cleared by the first turn that waits on it.
-     *
      * WHO reported the one failure an interrupt may produce (ONE FAILURE PER INTERRUPT, final
      * rule in core PR 308). Recorded atomically with the settlement's outcome under
      * [turnMutex], so the interrupted turn's own error line and the discarded successor's
@@ -1605,6 +1618,7 @@ class CloudRouteSink internal constructor(
                 resolveBaseUrl(),
                 okHttpClient ?: CloudTurnRoute.defaultOkHttpClient(),
                 transportObserver,
+                onTermsOutdated,
             )
         activeTransport.set(transport)
         transportByRequestId[turn.requestId] = transport
@@ -1665,10 +1679,6 @@ class CloudRouteSink internal constructor(
     }
 
     /**
-     * Resolves the settlement obligation for the interrupted turn [requestId], if this turn is
-     * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
-     * it, and with it — the exchange being unrecorded — the pending correction.
-     *
      * Resolves the settlement obligation for the interrupted turn [requestId] and records WHO
      * reports its failure, in ONE lock hold with the completion — the claim is atomic, so the
      * gate (which registers itself and reads the claim under the same lock) can never see both

@@ -1383,4 +1383,5 @@ Language: en_GB
     <string name="archive">Archive</string>
     <string name="add_to_up_next">Add to Up Next</string>
     <string name="in_progress">In progress</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
 </resources>

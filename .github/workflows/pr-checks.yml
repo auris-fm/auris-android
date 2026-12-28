@@ -4,7 +4,6 @@
 # Scope: one plain job — unit tests everywhere, lint,
 # and the full spotless check. No changed-module detection: the parallel free
 # runners absorb the cost, and main starts clean after the baseline reformat.
-# Buildkite is out of the PR path entirely (it builds main only).
 #
 # The three checks and why each looks as it does:
 # - testDebugUnitTest over every module, with the tests-ran guard: a Gradle
@@ -29,11 +28,6 @@ name: "PR checks"
 
 on:
   pull_request:
-  # A required check must report on the merge group or the queue stalls waiting for
-  # it. The queue's full gate is Buildkite, so the job skips the check steps here —
-  # checkout and the setup actions still run, and a job whose check steps all skip
-  # counts as passing; the "Trigger + keystore controls" control pins this shape.
-  merge_group:
 
 concurrency:
   # One run per PR head; a new push cancels the stale one instead of queueing behind it.
@@ -42,10 +36,6 @@ concurrency:
 
 jobs:
   pr-checks:
-    # No job-level condition: a required check must report on a merge group (the control
-    # merge-queue.test.sh pins this, both ways). The queue's gate is Buildkite, so the
-    # job skips the check steps there — the setup actions still run — and reports
-    # success, so the queue gets its check without duplicating the full gate.
     runs-on: ubuntu-latest
     # Cold-cache worst case on one 4-core runner: full dependency download, the
     # all-module suite, and lint. Generous on purpose; a hung job fails, not hangs.
@@ -86,7 +76,8 @@ jobs:
       - name: Unit tests, lint, spotless
         if: github.event_name == 'pull_request'
         run: >-
-          ./gradlew --no-daemon --max-workers=2
+          ./gradlew --no-daemon --max-workers=2 --continue
+          --init-script=.buildkite/commands/hosted-mirror-init.gradle
           testDebugUnitTest :app:lintDebug
           spotlessCheck
       # The evidence is the JUnit XML, not BUILD SUCCESSFUL (see the header).

@@ -13,6 +13,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UploadProgressManager
@@ -102,6 +103,8 @@ class SyncManagerImpl @Inject constructor(
     private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
     private val sessionRefresher: AurisSessionRefresher,
+    private val termsAcceptanceGate: TermsSessionFeeding,
+    private val termsOutdated: TermsOutdatedReading,
     private val moshi: Moshi,
     private val notificationManager: NotificationManager,
 ) : NamedSettingsCaller,
@@ -110,6 +113,9 @@ class SyncManagerImpl @Inject constructor(
     private companion object {
         /** The account service's error code for a wrong or expired emailed code. */
         const val AURIS_INVALID_CODE = "invalid_code"
+
+        /** The account service's error code for an account (or app) on older terms. */
+        const val AURIS_TERMS_OUTDATED = "terms_outdated"
         const val MAX_POLL_ATTEMPTS = 20
         const val NO_REDIRECT_PATH = "none"
     }
@@ -121,7 +127,7 @@ class SyncManagerImpl @Inject constructor(
 // Account
 
     override suspend fun emailChange(newEmail: String, password: String): UserChangeResponse {
-        val result = getCacheTokenOrLogin { token ->
+        val result = getCacheTokenOrLogin(accountRoute = true) { token ->
             syncServiceManager.emailChange(newEmail, password, token)
         }
         if (result.success == true) {
@@ -137,7 +143,7 @@ class SyncManagerImpl @Inject constructor(
         // so the outcome is the status code and not a body. A refusal status is thrown as an
         // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
         // must not surface as "HTTP 401".
-        val outcome = getCacheTokenOrLogin { token ->
+        val outcome = getCacheTokenOrLogin(accountRoute = true) { token ->
             val response = syncServiceManager.aurisDeleteAccount(token)
             if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
             response
@@ -250,7 +256,7 @@ class SyncManagerImpl @Inject constructor(
         signInSource: SignInSource,
     ): LoginResult {
         val loginResult = try {
-            val session = syncServiceManager.aurisEmailSignIn(email = email, code = code)
+            val session = syncServiceManager.aurisEmailSignIn(email = email, code = code, termsVersion = TermsOfService.CURRENT_VERSION)
             syncAccountManager.addAccount(
                 email = session.account.email ?: email,
                 uuid = session.account.id,
@@ -258,6 +264,10 @@ class SyncManagerImpl @Inject constructor(
                 accessToken = session.accessToken,
                 loginIdentity = LoginIdentity.EmailCode,
             )
+            // The session is also the terms answer: an existing account on older terms signs
+            // in but reads outdated. Only after the account is committed — a failed commit
+            // would otherwise leave the hold saved on a device that is still signed out.
+            termsAcceptanceGate.updateFromSession(session.account)
             isLoggedInObservable.accept(true)
             settings.setFullySignedOut(false)
             settings.setLastModified(null)
@@ -294,7 +304,7 @@ class SyncManagerImpl @Inject constructor(
         flow: OnboardingFlowType,
     ): LoginResult {
         val loginResult = try {
-            val session = syncServiceManager.aurisGoogleSignIn(idToken)
+            val session = syncServiceManager.aurisGoogleSignIn(idToken, termsVersion = TermsOfService.CURRENT_VERSION)
             syncAccountManager.addAccount(
                 // The spec leaves email optional on a Google sign-in; Account("") throws, so the
                 // account is named by its id when no email came with the session.
@@ -304,6 +314,7 @@ class SyncManagerImpl @Inject constructor(
                 accessToken = session.accessToken,
                 loginIdentity = LoginIdentity.Google,
             )
+            termsAcceptanceGate.updateFromSession(session.account)
             isLoggedInObservable.accept(true)
             settings.setFullySignedOut(false)
             settings.setLastModified(null)
@@ -700,10 +711,17 @@ class SyncManagerImpl @Inject constructor(
         }
         // Match on the code, not the status: a 401 is also what a bad token gets, and only
         // `invalid_code` says the code itself is wrong or expired.
-        return if (error?.contains(AURIS_INVALID_CODE) == true) {
-            "That code is not right, or it has expired. Request a new one."
-        } else {
-            "Could not sign in. Check your connection and try again."
+        return when {
+            error?.contains(AURIS_INVALID_CODE) == true ->
+                "That code is not right, or it has expired. Request a new one."
+
+            // A `409 terms_outdated` means the server's current terms are newer than the
+            // version this build shows: no input of the user's can fix that, only an update.
+            error?.contains(AURIS_TERMS_OUTDATED) == true ->
+                "These terms are out of date. Update the app and sign in again."
+
+            else ->
+                "Could not sign in. Check your connection and try again."
         }
     }
 
@@ -817,7 +835,17 @@ class SyncManagerImpl @Inject constructor(
         AccountConstants.SignInType.Tokens -> syncServiceManager.loginToken(refreshToken = refreshToken)
     }
 
-    override suspend fun <T> getCacheTokenOrLogin(serverCall: suspend (token: AccessToken) -> T): T {
+    /**
+     * The central hold (docs/specs/accounts.md#accounts, mirroring iOS's TokenHelper): while the
+     * account still owes a terms acceptance, signed-in requests are held — thrown, not sent, so
+     * the caller sees a failure this pass and the next session answer can lift it. Account
+     * routes pass [accountRoute] (the acceptance itself, email change, account deletion): the
+     * hold must never block the paths that let the user resolve the hold or manage the account.
+     */
+    override suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean, serverCall: suspend (token: AccessToken) -> T): T {
+        if (!accountRoute && isLoggedIn() && termsOutdated.outdated.value) {
+            throw TermsHoldException()
+        }
         if (isLoggedIn()) {
             val token = syncAccountManager.getAccessToken() ?: renewSession(null)
             return try {
@@ -853,8 +881,16 @@ class SyncManagerImpl @Inject constructor(
                 ?: Exception("The account service did not answer the refresh")
     }
 
+    /**
+     * The Rx door to the same central hold as [getCacheTokenOrLogin]: while the account still
+     * owes a terms acceptance, a signed-in request errors with [TermsHoldException] and nothing
+     * is sent. None of the Rx callers are account routes, so there is no exemption here.
+     */
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {
+            if (termsOutdated.outdated.value) {
+                return Single.error(TermsHoldException())
+            }
             return rxSingle {
                 syncAccountManager.getAccessToken() ?: throw RuntimeException("Failed to get token")
             }

@@ -50,10 +50,7 @@ class SignInFragment : BaseFragment() {
                     code = code,
                     isCodeStep = step == SignInViewModel.Step.Code,
                     isEmailValid = !form.isEmailInvalid,
-                    isFormValid = when (step) {
-                        SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
-                        else -> !form.isEmailInvalid
-                    },
+                    isFormValid = isSignInFormValid(step, form, email, code),
                     isLoading = form.isLoading,
                     isProgressVisible = form.isProgressVisible,
                     errorText = form.errorText,
@@ -172,6 +169,22 @@ internal fun applySignInState(form: SignInForm, state: SignInState): SignInForm 
     )
 
     is SignInState.Success -> form.copy(isProgressVisible = false)
+}
+
+/**
+ * Whether the sign-in form can be submitted: on the code step a full code that is not known to
+ * be wrong; on the email step an email that the user typed and that is not known to be wrong.
+ * An empty field is never valid — the form starts out with no errors, so "not invalid" alone
+ * would let Done start a request with nothing in it.
+ */
+internal fun isSignInFormValid(
+    step: SignInViewModel.Step?,
+    form: SignInForm,
+    email: String,
+    code: String,
+): Boolean = when (step) {
+    SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
+    else -> !form.isEmailInvalid && email.isNotBlank()
 }
 
 internal data class SignInForm(

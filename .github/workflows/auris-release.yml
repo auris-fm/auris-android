@@ -29,9 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash .buildkite/scripts/trigger-release.test.sh
-      # The merge-queue routing control: the upload script it exercises is the pipeline's
-      # step source once spec flips the console setting, so it gates like the others.
-      - run: bash .buildkite/scripts/merge-queue-routing.test.sh
       # The Robolectric seed list the all-module step depends on: a missing base pin or an
       # unparsed @Config form makes that step fail, so its derivation gates like the others.
       - run: bash .buildkite/scripts/derive-test-sdk-list.test.sh

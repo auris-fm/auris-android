@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.account
 
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInError
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInState
+import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInViewModel
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,31 @@ class SignInFormStateTest {
         assertFalse(form.isProgressVisible)
         assertFalse(form.isLoading)
         assertTrue(form.isCodeInvalid)
+    }
+
+    @Test
+    fun `an empty email never passes the email step - both sign-in screens share this rule`() {
+        val form = applySignInState(SignInForm(), SignInState.Empty)
+
+        assertFalse(isSignInFormValid(SignInViewModel.Step.Email, form, email = "", code = ""))
+        assertFalse("whitespace is not an address either", isSignInFormValid(SignInViewModel.Step.Email, form, email = "   ", code = ""))
+        assertTrue(isSignInFormValid(SignInViewModel.Step.Email, form, email = "listener@example.com", code = ""))
+    }
+
+    @Test
+    fun `an invalid email fails the email step however full it looks`() {
+        val form = SignInForm(isEmailInvalid = true)
+
+        assertFalse(isSignInFormValid(SignInViewModel.Step.Email, form, email = "listener@example.com", code = ""))
+    }
+
+    @Test
+    fun `the code step needs the full code and no known error`() {
+        val form = SignInForm()
+
+        assertFalse(isSignInFormValid(SignInViewModel.Step.Code, form, email = "listener@example.com", code = "12345"))
+        assertTrue(isSignInFormValid(SignInViewModel.Step.Code, form, email = "listener@example.com", code = "123456"))
+        assertFalse(isSignInFormValid(SignInViewModel.Step.Code, SignInForm(isCodeInvalid = true), email = "listener@example.com", code = "123456"))
     }
 
     @Test

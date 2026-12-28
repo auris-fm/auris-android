@@ -25,6 +25,7 @@ import au.com.shiftyjelly.pocketcasts.account.SignInForm
 import au.com.shiftyjelly.pocketcasts.account.SignInPage
 import au.com.shiftyjelly.pocketcasts.account.SignInPageState
 import au.com.shiftyjelly.pocketcasts.account.applySignInState
+import au.com.shiftyjelly.pocketcasts.account.isSignInFormValid
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInError
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInState
 import au.com.shiftyjelly.pocketcasts.account.viewmodel.SignInViewModel
@@ -100,10 +101,7 @@ internal fun SetupEmailSignIn(
             code = code,
             isCodeStep = onCodeStep,
             isEmailValid = !form.isEmailInvalid,
-            isFormValid = when (step) {
-                SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
-                else -> !form.isEmailInvalid
-            },
+            isFormValid = isSignInFormValid(step, form, email, code),
             isLoading = form.isLoading,
             isProgressVisible = form.isProgressVisible,
             errorText = form.errorText,

@@ -110,7 +110,10 @@ class VoiceSharingUnauthorizedCommitTest {
             aurisToken = token,
             onCredentialInvalid = { credentialInvalidations.incrementAndGet() },
             // Production wiring: the refusal goes through the provider, which drops the tokens.
-            onAurisCredentialRefused = { refreshRequests.incrementAndGet(); token.refreshToken() },
+            onAurisCredentialRefused = {
+                refreshRequests.incrementAndGet()
+                token.refreshToken()
+            },
         )
         server.enqueue(MockResponse().setResponseCode(401))
         operations.refreshProjection()

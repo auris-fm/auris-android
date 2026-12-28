@@ -24,5 +24,4 @@ class LfmPromptTest {
         assertTrue(text.contains("<|im_start|>system\nYou map podcast voice commands to a tool call."))
         assertTrue(text.endsWith("<|im_start|>assistant\n"))
     }
-
 }

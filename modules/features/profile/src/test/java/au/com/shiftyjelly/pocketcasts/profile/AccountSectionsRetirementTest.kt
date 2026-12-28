@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.profile
 
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
-
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

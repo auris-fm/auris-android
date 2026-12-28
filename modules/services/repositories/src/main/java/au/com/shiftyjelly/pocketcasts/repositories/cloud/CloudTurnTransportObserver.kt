@@ -32,7 +32,14 @@ interface CloudTurnTransportObserver {
      * and anything outside the known set is recorded as UNKNOWN, not spelled out.
      */
     enum class ExceptionCategory {
-        CONNECT_FAILED, IO, EOF, SSL, TIMEOUT, CANCELLED, UNKNOWN;
+        CONNECT_FAILED,
+        IO,
+        EOF,
+        SSL,
+        TIMEOUT,
+        CANCELLED,
+        UNKNOWN,
+        ;
 
         companion object {
             /** Simple-name match against the bounded set; the JDK names we actually see. */
@@ -43,10 +50,15 @@ interface CloudTurnTransportObserver {
                     // timeout is a generic TIMEOUT; ConnectException is Java's socket
                     // connection error, typically a refusal, so CONNECT_FAILED.
                     "ConnectException" -> CONNECT_FAILED
+
                     "SocketTimeoutException", "TimeoutException" -> TIMEOUT
+
                     "EOFException" -> EOF
+
                     "SSLException", "SSLHandshakeException" -> SSL
+
                     "IOException" -> IO
+
                     else -> UNKNOWN
                 }
             }

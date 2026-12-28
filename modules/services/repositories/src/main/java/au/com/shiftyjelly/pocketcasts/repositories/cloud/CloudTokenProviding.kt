@@ -29,7 +29,6 @@ interface CloudTokenProviding {
     }
 }
 
-
 /**
  * A fixed identity token, for callers handed a user id rather than the identity seam.
  *

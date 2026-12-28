@@ -20,11 +20,12 @@ object ExternalMicrophoneRule {
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
         AudioDeviceInfo.TYPE_BLE_HEADSET,
         -> true
+
         AudioDeviceInfo.TYPE_USB_DEVICE -> hasUsbOutput
+
         else -> false
     }
 }
 
 /** Output types that prove a USB headset (or adapter) is plugged in and audible. */
-internal fun Int.isUsbHeadsetOutput(): Boolean =
-    this == AudioDeviceInfo.TYPE_USB_HEADSET || this == AudioDeviceInfo.TYPE_USB_DEVICE
+internal fun Int.isUsbHeadsetOutput(): Boolean = this == AudioDeviceInfo.TYPE_USB_HEADSET || this == AudioDeviceInfo.TYPE_USB_DEVICE

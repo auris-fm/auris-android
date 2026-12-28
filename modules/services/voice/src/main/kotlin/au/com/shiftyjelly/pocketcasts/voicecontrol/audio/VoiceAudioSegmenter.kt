@@ -6,6 +6,7 @@ interface VoiceAudioSegmenter {
 
 sealed interface VoiceSegmenterResult {
     data object Silence : VoiceSegmenterResult
+
     /**
      * The VAD raised speech onset. [startedAtMs] is the capture time of the onset frame in
      * CLOCK_MONOTONIC ms (the domain the cloud sink's tail gate renders against —

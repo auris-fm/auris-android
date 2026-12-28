@@ -25,12 +25,9 @@ object SearchEventFactory {
         term = "",
     )
 
-    fun predictiveFailed(source: SourceViewType): SearchPredictiveFailedEvent =
-        SearchPredictiveFailedEvent(source = source, term = "")
+    fun predictiveFailed(source: SourceViewType): SearchPredictiveFailedEvent = SearchPredictiveFailedEvent(source = source, term = "")
 
-    fun predictiveTermTapped(source: SourceViewType): SearchPredictiveTermTappedEvent =
-        SearchPredictiveTermTappedEvent(source = source, term = "")
+    fun predictiveTermTapped(source: SourceViewType): SearchPredictiveTermTappedEvent = SearchPredictiveTermTappedEvent(source = source, term = "")
 
-    fun predictiveViewAllTapped(source: SourceViewType): SearchPredictiveViewAllTappedEvent =
-        SearchPredictiveViewAllTappedEvent(source = source, term = "")
+    fun predictiveViewAllTapped(source: SourceViewType): SearchPredictiveViewAllTappedEvent = SearchPredictiveViewAllTappedEvent(source = source, term = "")
 }

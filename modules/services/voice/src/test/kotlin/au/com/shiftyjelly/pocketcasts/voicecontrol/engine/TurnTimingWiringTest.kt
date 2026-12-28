@@ -379,7 +379,10 @@ class TurnTimingWiringTest {
             listeningMode = au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure.Exposed },
-            onIntent = { _, _, admittedId -> dispatchedId = admittedId; false },
+            onIntent = { _, _, admittedId ->
+                dispatchedId = admittedId
+                false
+            },
         )
         testScheduler.advanceUntilIdle()
 
@@ -587,7 +590,10 @@ class TurnTimingWiringTest {
             listeningMode = au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure.Exposed },
-            onIntent = { _, _, admittedId -> dispatchedId = admittedId; false },
+            onIntent = { _, _, admittedId ->
+                dispatchedId = admittedId
+                false
+            },
         )
         testScheduler.advanceUntilIdle()
 
@@ -712,7 +718,10 @@ class TurnTimingWiringTest {
             listeningMode = au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode.WakeWord,
             playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
             micExposureProvider = { au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure.Exposed },
-            onIntent = { _, _, admittedId -> dispatchedId = admittedId; false },
+            onIntent = { _, _, admittedId ->
+                dispatchedId = admittedId
+                false
+            },
         )
         testScheduler.advanceUntilIdle()
 

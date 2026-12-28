@@ -36,7 +36,8 @@ class StagingVariantArtifactTest {
 
     @Test
     fun `the staging icon tile is Amber 500`() {
-        assertEquals(0xFFE0974B.toInt() /* Amber 500, visual-identity.md */, context.getColor(R.color.staging_icon_background))
+        // Amber 500, visual-identity.md.
+        assertEquals(0xFFE0974B.toInt(), context.getColor(R.color.staging_icon_background))
     }
 
     @Test

@@ -138,10 +138,9 @@ class RecordingPublisher(
      * capture. Both the discard gate and the record's `bleed` stage read it, so the recording
      * kept and the recording described can never disagree about the filter.
      */
-    private fun filterRefused(sealed: SealedCapture): Boolean =
-        (sealed.stageHistory + listOfNotNull(sealed.outcome))
-            .filterIsInstance<CollectionOutcome.NotCollected>()
-            .any { it.reason == REASON_BLEED }
+    private fun filterRefused(sealed: SealedCapture): Boolean = (sealed.stageHistory + listOfNotNull(sealed.outcome))
+        .filterIsInstance<CollectionOutcome.NotCollected>()
+        .any { it.reason == REASON_BLEED }
 
     private fun modelsOf(sealed: SealedCapture): List<Pair<String, au.com.shiftyjelly.pocketcasts.voicecontrol.upload.record2.ModelRef>> = listOfNotNull(
         sealed.asrInvocationModel?.let { "asr" to it.asRecordRef() },

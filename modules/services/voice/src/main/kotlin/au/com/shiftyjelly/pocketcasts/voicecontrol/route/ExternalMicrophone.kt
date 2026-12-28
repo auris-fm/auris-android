@@ -9,5 +9,4 @@ import android.media.AudioDeviceInfo
  * [ExternalMicrophoneRule.isExternalMicrophone] together with the USB-output fact, which is the one place that
  * question is answered.
  */
-internal fun Int.isAutoSelectedExternalMicrophone(): Boolean =
-    this == AudioDeviceInfo.TYPE_WIRED_HEADSET || this == AudioDeviceInfo.TYPE_USB_HEADSET
+internal fun Int.isAutoSelectedExternalMicrophone(): Boolean = this == AudioDeviceInfo.TYPE_WIRED_HEADSET || this == AudioDeviceInfo.TYPE_USB_HEADSET

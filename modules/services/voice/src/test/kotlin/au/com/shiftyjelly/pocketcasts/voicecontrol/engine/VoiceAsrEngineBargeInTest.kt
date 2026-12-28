@@ -6,7 +6,6 @@ import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
-
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
@@ -22,10 +21,10 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -81,11 +80,11 @@ class VoiceAsrEngineBargeInTest {
             return false
         }
 
-                override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
+        override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
             unclaimedReleases += captureId
         }
 
-override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
+        override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             claimedCount += 1
             claimedIds += captureId
             return handoverWaiting
@@ -301,6 +300,7 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
         private val windows = windows
         private var served = 0
         private val flattened: ShortArray = windows.reduce { acc, w -> acc + w }
+
         // Capture accrues per readSnapshot call, MEMOIZED like BatchReader's: the reference
         // provider runs between the gate's header probe and its judge, so it must see exactly
         // the capture clock that probe reported.
@@ -517,12 +517,17 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             capture = MutableStateFlow(VoiceSegmenterResult.SpeechStarted(0L)),
             filter = realUtteranceFilter(),
             reader = reader,
-            routeOutputLatencyMs = { latencyReads += 1; 150L },
+            routeOutputLatencyMs = {
+                latencyReads += 1
+                150L
+            },
             onsetReferenceProvider = OnsetReferenceProvider {
                 // The RENDERED window: playback has sounded up to the capture clock's now.
                 val rendered = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
@@ -536,7 +541,9 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
                 val end = s0 + reader.currentSamples()
                 val samples = stream.copyOfRange(end - 32_000, end)
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    samples, 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    samples,
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -561,6 +568,7 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
     ) : au.com.shiftyjelly.pocketcasts.voicecontrol.audio.InProgressUtteranceReader {
         var reads = 0
             private set
+
         // Capture accrues in batch quanta, MEMOIZED at each snapshot: the reference provider
         // runs between the gate's snapshot and its judge, and other readers may poll this
         // reader too — so the provider must see exactly the capture clock the gate's snapshot
@@ -626,14 +634,18 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
                 // The SUBMITTED window, as the endpoint filter sees it: newest written audio.
                 val end = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(end - 32_000, end), 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(end - 32_000, end),
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
             onsetReferenceProvider = OnsetReferenceProvider {
                 // The RENDERED window with the observation's position for its start.
                 val rendered = s0 + reader.currentSamples() - backlog
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -641,13 +653,17 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             reference = {
                 val end = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(end - 32_000, end), 16_000, startPositionMs = (end - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(end - 32_000, end),
+                    16_000,
+                    startPositionMs = (end - 32_000) * 1000L / 16_000,
                 )
             },
             onsetReferenceProvider = OnsetReferenceProvider {
                 val rendered = s0 + reader.currentSamples() - backlog
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
         )
@@ -687,7 +703,9 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
             onsetReferenceProvider = OnsetReferenceProvider {
                 rendered = s0 + reader.currentSamples()
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->
@@ -737,12 +755,16 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
                 if (providerCalls in 1..4) {
                     val rendered = s0 - acoustic + providerCalls * 1_600
                     au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                        stream.copyOfRange(rendered - 800, rendered), 16_000, startPositionMs = (rendered - 800) * 1000L / 16_000,
+                        stream.copyOfRange(rendered - 800, rendered),
+                        16_000,
+                        startPositionMs = (rendered - 800) * 1000L / 16_000,
                     )
                 } else {
                     val rendered = s0 + reader.currentSamples()
                     au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                        stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                        stream.copyOfRange(rendered - 32_000, rendered),
+                        16_000,
+                        startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                     )
                 }
             },
@@ -793,7 +815,8 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
                 val rendered = onset + reader.currentSamples()
                 val staleness = if (providerCalls == 1) stale else 0
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
                     startPositionMs = (rendered - 32_000 + staleness) * 1000L / 16_000,
                 )
             },
@@ -849,7 +872,9 @@ override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean {
                 // The RENDERED window advances with the capture clock the header probe reported.
                 val rendered = s0 + reader.currentSamples
                 au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference(
-                    stream.copyOfRange(rendered - 32_000, rendered), 16_000, startPositionMs = (rendered - 32_000) * 1000L / 16_000,
+                    stream.copyOfRange(rendered - 32_000, rendered),
+                    16_000,
+                    startPositionMs = (rendered - 32_000) * 1000L / 16_000,
                 )
             },
             utteranceCaptureInstantMs = UtteranceCaptureInstantMs { _, sample ->

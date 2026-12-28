@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.EngineSessionLifecycle.Phase
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -9,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * ONE PLAIN SEQUENTIAL TEST PER TABLE ROW: each test drives the transition directly with the
@@ -454,10 +454,9 @@ class EngineSessionLifecycleTest {
         assertEquals(1, owner.startedEngines.size)
     }
 
-    private fun Owner.phase(): Phase =
-        when {
-            lifecycle.isStarted -> Phase.Live
-            lifecycle.startedOrStarting -> Phase.Starting
-            else -> Phase.Idle
-        }
+    private fun Owner.phase(): Phase = when {
+        lifecycle.isStarted -> Phase.Live
+        lifecycle.startedOrStarting -> Phase.Starting
+        else -> Phase.Idle
+    }
 }

@@ -1,12 +1,12 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.engine
 
 import android.content.Context
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.runCurrent
 import android.media.AudioManager
+import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
+import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
@@ -14,24 +14,24 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRendere
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
+import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
-import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.playback.CloudAnswerBargeIn
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
-import kotlinx.coroutines.delay
 import kotlin.time.toDuration
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.RejectionReason
-import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,6 +78,7 @@ class EngineHandoverReleaseTest {
         val unclaimedReleases = mutableListOf<java.util.UUID?>()
         val claimedIds = mutableListOf<java.util.UUID?>()
         var handoverWaiting = false
+
         /** When false, the claim attempt itself is refused (no waiting handover at the sink). */
         var claimAccepted = true
         var handoversRemaining = Int.MAX_VALUE
@@ -215,7 +216,13 @@ class EngineHandoverReleaseTest {
         val segmentObserver = observerOverride ?: mock<au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver>()
         whenever(
             segmentObserver.speechStartedAdmitting(
-                any(), any(), any(), any(), any(), any(), any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
             ),
         ).thenAnswer { invocation ->
             // ONE ID PER CAPTURE: the context echoes the capture's own id the
@@ -249,10 +256,10 @@ class EngineHandoverReleaseTest {
             context = context,
             elapsedClockMs = { 5_000_000L },
             cloudAnswerBargeIn = bargeIn,
+            // Virtual by default: FIFO on the test scheduler, exactly the pre-injection
+            // behaviour. A test may pass its own pump-driven dispatcher.
             recognitionDispatcher =
-                // Virtual by default: FIFO on the test scheduler, exactly the pre-injection
-                // behaviour. A test may pass its own pump-driven dispatcher.
-                recognitionDispatcher ?: kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+            recognitionDispatcher ?: kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
         )
         engine.scope = this
         engine.start(
@@ -455,13 +462,16 @@ class EngineHandoverReleaseTest {
         engine.stop()
     }
 
-    /** ONE handover, ONE capture: another capture's cloud dispatch
-     *  must not claim the handed-over hold -- only the retained capture's dispatch does. */
-    /** THE ORDERED IN-FLIGHT FACT, driven by hand: B's verdict and B's busy-drop both reach
-     *  the owner while the first capture's recognition job is still UNSTARTED on a dispatcher
-     *  only the test pumps — the interleaving the virtual scheduler cannot produce. The hold
-     *  must go back to the recognition in flight (recorded at its admission, before the job),
-     *  never released at once. */
+    /**
+     * ONE handover, ONE capture: another capture's cloud dispatch
+     * must not claim the handed-over hold -- only the retained capture's dispatch does.
+     *
+     * THE ORDERED IN-FLIGHT FACT, driven by hand: B's verdict and B's busy-drop both reach
+     * the owner while the first capture's recognition job is still UNSTARTED on a dispatcher
+     * only the test pumps — the interleaving the virtual scheduler cannot produce. The hold
+     * must go back to the recognition in flight (recorded at its admission, before the job),
+     * never released at once.
+     */
     @Test
     fun `a busy drop ordered before an unstarted recognition still gives the hold back to it`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
         val bargeIn = RecordingBargeIn()
@@ -811,16 +821,16 @@ class EngineHandoverReleaseTest {
                 return VoiceRecognizeResult(
                     intent = null,
                     diagnostic = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic(
-                    modelRelease = null, quant = null, inputFormat = null,
-                    sourceLanguage = "en", translationKind = "none",
-                    classifierLabel = null,
-                    finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
-                    failedStage = null,
-                    reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_NO_MATCH,
-                    stageLatencyMs = emptyMap(),
-                    totalLatencyMs = 1,
-                    requestId = "test-request",
-                    )
+                        modelRelease = null, quant = null, inputFormat = null,
+                        sourceLanguage = "en", translationKind = "none",
+                        classifierLabel = null,
+                        finalOutcome = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.OUTCOME_NO_INTENT,
+                        failedStage = null,
+                        reason = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.lfm.RouterStageDiagnostic.REASON_NO_MATCH,
+                        stageLatencyMs = emptyMap(),
+                        totalLatencyMs = 1,
+                        requestId = "test-request",
+                    ),
                 )
             }
 
@@ -968,6 +978,7 @@ class EngineHandoverReleaseTest {
         )
         engine.stop()
     }
+
     /** A claim whose dispatch is REFUSED before it registers is not
      *  stranded: the claimed capture's invocation settlement releases it. */
     @Test
@@ -1083,7 +1094,10 @@ class EngineHandoverReleaseTest {
                 kotlinx.coroutines.awaitCancellation()
             },
             intent = cloudRoute,
-            onIntent = { _, t, rid -> settled.complete(t!! to rid!!) ; true },
+            onIntent = { _, t, rid ->
+                settled.complete(t!! to rid!!)
+                true
+            },
         )
         advanceUntilIdle()
         val (token, requestId) = settled.await()
@@ -1118,7 +1132,10 @@ class EngineHandoverReleaseTest {
             },
             intent = cloudRoute,
             admissionRefused = true,
-            onIntent = { _, _, rid -> requestId.complete(rid!!) ; false },
+            onIntent = { _, _, rid ->
+                requestId.complete(rid!!)
+                false
+            },
         )
         advanceUntilIdle()
         assertTrue("the sharing-off dispatch claimed the hold (claimed=${bargeIn.claimedIds})", bargeIn.claimedCount >= 1)
@@ -1131,6 +1148,7 @@ class EngineHandoverReleaseTest {
         )
         engine.stop()
     }
+
     /** A claim made by an invocation a STOP abandons is not stranded: stop finalizes every
      *  open invocation, and that finalization releases the hold the abandoned claim made. */
     @Test
@@ -1162,12 +1180,16 @@ class EngineHandoverReleaseTest {
             bargeIn.unclaimedReleases.size,
         )
     }
+
     /** A REFUSED claim (no waiting handover -- a release or supersession got there first)
      *  records no invocation token: the settlement then has nothing to release, and a real
      *  pending claim's ledger entry cannot be overwritten. */
     @Test
     fun `a refused claim records no token and the settlement releases nothing`() = runTest(timeout = 20_000.toDuration(kotlin.time.DurationUnit.MILLISECONDS)) {
-        val bargeIn = RecordingBargeIn().also { it.handoverWaiting = true; it.claimAccepted = false }
+        val bargeIn = RecordingBargeIn().also {
+            it.handoverWaiting = true
+            it.claimAccepted = false
+        }
         val cloudRoute = au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent.CloudRoute(
             request = "play something",
             sourceLanguage = "en",
@@ -1182,7 +1204,10 @@ class EngineHandoverReleaseTest {
                 kotlinx.coroutines.awaitCancellation()
             },
             intent = cloudRoute,
-            onIntent = { _, token, _ -> settledToken = token; true },
+            onIntent = { _, token, _ ->
+                settledToken = token
+                true
+            },
         )
         advanceUntilIdle()
         assertTrue("the dispatch attempted the claim", bargeIn.claimedCount >= 1)

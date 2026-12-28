@@ -132,8 +132,7 @@ object DebugLogBatcher {
     }
 
     /** ISO 8601, UTC, always milliseconds — the wire shape iOS and Android share. */
-    private fun isoTs(epochMs: Long): String =
-        TS_FORMAT.format(Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC))
+    private fun isoTs(epochMs: Long): String = TS_FORMAT.format(Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC))
 
     private val TS_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
 }

@@ -94,5 +94,4 @@ class SettingsAppearanceViewModelTest {
 
         verify(notificationManager).updateUserFeatureInteraction(OnboardingNotificationType.Themes)
     }
-
 }

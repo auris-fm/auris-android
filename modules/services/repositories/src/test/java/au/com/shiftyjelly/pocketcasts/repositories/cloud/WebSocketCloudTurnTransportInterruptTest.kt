@@ -55,6 +55,7 @@ class WebSocketCloudTurnTransportInterruptTest {
     /** An ADOPTED connection fake: captures sends and close, the way a held early socket answers. */
     private class FakeConnection : au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnConnection {
         val sentTexts = CopyOnWriteArrayList<String>()
+
         @Volatile var closed = false
         override val ownerTag = "utt-1"
         override val openedAtMs = 0L

@@ -58,9 +58,8 @@ class AndroidRouteAcquisitionPlatform(
 
     override fun deviceType(deviceId: Int): Int? = allDevices().firstOrNull { it.id == deviceId }?.type
 
-    override fun hasUsbOutput(): Boolean =
-        audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
-            .any { it.type.isUsbHeadsetOutput() }
+    override fun hasUsbOutput(): Boolean = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+        .any { it.type.isUsbHeadsetOutput() }
 
     override fun openInputStream(): Int {
         val deviceId = microphoneCapture.openStreamForAcquisition()

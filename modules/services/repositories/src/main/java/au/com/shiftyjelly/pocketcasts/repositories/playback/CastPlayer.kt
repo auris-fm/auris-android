@@ -228,8 +228,7 @@ class CastPlayer(
 
     // Fetch ONLY when a load is actually needed: if the episode is already loaded on the
     // receiver, loadEpisode just resumes it and the fetched URL would be thrown away.
-    private suspend fun prefetchCastUrlIfLoadNeeded(episodeUuid: String): SignedUrlFetch? =
-        if (episodeUuid != remoteEpisodeUuid) prefetchCastUrl(episodeUuid) else null
+    private suspend fun prefetchCastUrlIfLoadNeeded(episodeUuid: String): SignedUrlFetch? = if (episodeUuid != remoteEpisodeUuid) prefetchCastUrl(episodeUuid) else null
 
     override suspend fun seekToTimeMsIfEpisode(positionMs: Int, expectedEpisodeUuid: String): Player.EpisodeSeekOutcome {
         // THE SAME CONTRACT AS LocalPlayer, enforced here because a cast player can be RE-POINTED by
@@ -474,6 +473,7 @@ class CastPlayer(
         val castUrl = if (episode is UserEpisode) {
             when (val fetch = signedUrl) {
                 is SignedUrlFetch.Url -> fetch.url
+
                 is SignedUrlFetch.Failed -> {
                     // A signed URL is a credential: the cause's message can carry the request
                     // URL, so the USER-VISIBLE error is produced by [Companion.cloudLoadErrorMessage]
@@ -484,6 +484,7 @@ class CastPlayer(
                     onPlayerEvent(this, PlayerEvent.PlayerError(cloudLoadErrorMessage(fetch.cause)))
                     return null
                 }
+
                 null -> {
                     onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
                     return null
@@ -668,12 +669,10 @@ class CastPlayer(
 
         /** The user-visible failure text for a failed signed-URL fetch: the cause's class
          *  name only, never its message -- a signed URL is a credential. */
-        internal fun cloudLoadErrorMessage(cause: Exception): String =
-            "Could not load cloud file (${cause.javaClass.simpleName})"
+        internal fun cloudLoadErrorMessage(cause: Exception): String = "Could not load cloud file (${cause.javaClass.simpleName})"
 
         /** Strips URL-shaped substrings (credentials live in signed-URL query strings). */
-        internal fun scrubCredential(message: String?): String? =
-            message?.replace(Regex("https?://\\S+"), "<url>")
+        internal fun scrubCredential(message: String?): String? = message?.replace(Regex("https?://\\S+"), "<url>")
     }
 }
 

@@ -144,6 +144,8 @@ object VoiceUploadQueueModule {
                 runCatching { aurisToken.refreshToken() }
             },
             gate = gate,
+            // The server said terms_outdated before any session did: start the hold now.
+            onTermsOutdated = { termsAcceptanceGate.markOutdated() },
             // Logged through the same buffer that records the queue root's removal, which is
             // known to reach the device log. Timber is planted only in debug builds, so a
             // diagnostic that has to survive a release build cannot depend on it.

@@ -97,7 +97,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(sharing = false), now = { now })
 
         loop.runOnce()
@@ -113,7 +113,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(epoch = "epoch-new"), now = { now })
 
         loop.runOnce()
@@ -129,7 +129,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(account = null), now = { now })
 
         loop.runOnce()
@@ -145,7 +145,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(account = "current@example.test"), now = { now })
 
         loop.runOnce()
@@ -161,7 +161,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(), now = { now })
 
         loop.runOnce()
@@ -183,7 +183,7 @@ class PreSendGateTest {
 
         UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = PreSendGate.OPEN, now = { now }).runOnce()
 
         assertEquals("an expired recording must not be sent", 0, sent)
@@ -200,7 +200,7 @@ class PreSendGateTest {
         var sent = 0
         val loop = UploaderLoop(q, {
             sent++
-            201
+            UploadAnswer(201)
         }, {}, gate = gate(), now = { now })
 
         // The audio is gone, so the folder is incomplete and never surfaces as a recording at all.

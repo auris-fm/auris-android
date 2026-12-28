@@ -11,5 +11,4 @@ object TermsOfService {
     const val CURRENT_VERSION = "2027-01-01"
 
     const val TERMS_URL = "https://auris.fm/terms"
-    const val PRIVACY_URL = "https://auris.fm/privacy"
 }

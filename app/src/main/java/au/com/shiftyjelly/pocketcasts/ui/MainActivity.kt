@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
@@ -185,6 +186,9 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.refresh.RefreshPodcastsTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsHoldException
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException
 import au.com.shiftyjelly.pocketcasts.search.SearchFragment
 import au.com.shiftyjelly.pocketcasts.servers.ServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.model.NetworkLoadableList.Companion.TRENDING
@@ -330,7 +334,7 @@ class MainActivity :
     lateinit var warningsHelper: WarningsHelper
 
     @Inject
-    lateinit var termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+    lateinit var termsAcceptanceGate: TermsAcceptanceGate
 
     @Inject
     lateinit var eventHorizon: EventHorizon
@@ -627,10 +631,15 @@ class MainActivity :
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The updated-terms notice follows the app into the foreground once per launch
                 // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
-                // told before uploads and cloud requests quietly sit on hold. "Not now" only
-                // dismisses this visit; the account-screen notice remains.
-                if (!termsNoticeDismissedThisLaunch && termsAcceptanceGate.outdated.value) {
-                    showTermsForegroundDialog()
+                // told before uploads and cloud requests quietly sit on hold. Collected, not read
+                // once: an outdated answer from a refresh mid-session shows it too. "Not now"
+                // only dismisses this visit; the account-screen notice remains.
+                launch {
+                    termsAcceptanceGate.outdated.collect { outdated ->
+                        if (outdated && !termsNoticeDismissedThisLaunch) {
+                            showTermsForegroundDialog()
+                        }
+                    }
                 }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->
                     val isProfileShown = isProfileRootShown()
@@ -2377,18 +2386,40 @@ class MainActivity :
         return fragments.none { it is DialogFragment }
     }
 
+    /** The stale variant: the app's version is older than the server's; only an update fixes it. */
+    private fun showTermsStaleDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title))
+            .setMessage(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_stale))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
     /**
      * The updated-terms notice as a foreground dialog. Agree posts the acceptance through the
      * gate; Not now sets [termsNoticeDismissedThisLaunch] and nothing else — the hold is the
      * gate's, and it stands until an acceptance lands.
      */
     private fun showTermsForegroundDialog() {
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title))
-            .setMessage(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message))
+            .setMessage(
+                getString(
+                    au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message,
+                    au.com.shiftyjelly.pocketcasts.preferences.TermsOfService.TERMS_URL,
+                ),
+            )
             .setPositiveButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_agree) { _, _ ->
                 lifecycleScope.launch {
-                    termsAcceptanceGate.accept()
+                    try {
+                        termsAcceptanceGate.accept()
+                    } catch (e: TermsStaleException) {
+                        showTermsStaleDialog()
+                    } catch (e: TermsHoldException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The service did not answer; the notice returns on the next foreground.
+                    }
                 }
             }
             .setNegativeButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_not_now) { _, _ ->

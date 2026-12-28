@@ -26,6 +26,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
 import au.com.shiftyjelly.pocketcasts.utils.Optional
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -85,7 +86,7 @@ class UserManagerImpl @Inject constructor(
     @ApplicationScope private val applicationScope: CoroutineScope,
     private val crashLogging: CrashLogging,
     private val endOfYearSync: EndOfYearSync,
-    private val termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
+    private val termsAcceptanceGate: TermsAcceptanceGate,
     private val notificationScheduler: NotificationScheduler,
     private val whatsNewManager: Lazy<WhatsNewManager>,
     private val chatManager: Lazy<ChatManager>,

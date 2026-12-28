@@ -79,6 +79,7 @@ class SessionCommitTest {
             syncServiceManager = service,
             sessionRefresher = mock(),
             termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = Moshi.Builder().build(),
             notificationManager = mock<NotificationManager>(),
         )

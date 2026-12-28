@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.method.LinkMovementMethod
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +25,7 @@ import au.com.shiftyjelly.pocketcasts.account.ChangeEmailFragment
 import au.com.shiftyjelly.pocketcasts.account.ChangePwdFragment
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.profile.champion.PocketCastsChampionBottomSheetDialog
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackFragment
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
@@ -89,7 +92,7 @@ class AccountDetailsFragment : BaseFragment() {
 
     @Inject lateinit var syncManager: SyncManager
 
-    internal val accountViewModel by viewModels<AccountDetailsViewModel>()
+    private val accountViewModel by viewModels<AccountDetailsViewModel>()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -319,36 +322,39 @@ class AccountDetailsFragment : BaseFragment() {
         userManager.signOut(playbackManager, wasInitiatedByUser = true)
         activity?.onBackPressedDispatcher?.onBackPressed()
     }
-}
 
-/**
- * The updated-terms notice (docs/specs/accounts.md#accounts), shown while the account still owes
- * an acceptance. Agree posts the version the notice showed; Not now only dismisses this visit —
- * the hold itself is the gate's, and it stands until an acceptance lands.
- */
-private fun AccountDetailsFragment.showTermsUpdatedDialog(stale: Boolean) {
-    val context = requireContext()
-    val title = context.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title)
-    val message = context.getString(
-        if (stale) {
-            au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_stale
-        } else {
-            au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message
-        },
-    )
-    val builder = AlertDialog.Builder(context)
-        .setTitle(title)
-        .setMessage(message)
-    if (stale) {
-        builder.setPositiveButton(android.R.string.ok, null)
-    } else {
-        builder
-            .setPositiveButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_agree) { _, _ ->
-                accountViewModel.acceptUpdatedTerms()
+    /**
+     * The updated-terms notice (docs/specs/accounts.md#accounts), shown while the account still
+     * owes an acceptance. Agree posts the version the notice showed; Not now only dismisses this
+     * visit — the hold itself is the gate's, and it stands until an acceptance lands.
+     */
+    private fun showTermsUpdatedDialog(stale: Boolean) {
+        val context = requireContext()
+        val message =
+            if (stale) {
+                context.getString(LR.string.terms_updated_stale)
+            } else {
+                context.getString(LR.string.terms_updated_message, TermsOfService.TERMS_URL)
             }
-            .setNegativeButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_not_now) { _, _ ->
-                accountViewModel.dismissTermsNotice()
+        AlertDialog.Builder(context)
+            .setTitle(context.getString(LR.string.terms_updated_title))
+            .setMessage(message)
+            .apply {
+                if (stale) {
+                    setPositiveButton(android.R.string.ok, null)
+                } else {
+                    setPositiveButton(LR.string.terms_updated_agree) { _, _ ->
+                        accountViewModel.acceptUpdatedTerms()
+                    }
+                    setNegativeButton(LR.string.terms_updated_not_now) { _, _ ->
+                        accountViewModel.dismissTermsNotice()
+                    }
+                }
+            }
+            .show()
+            .apply {
+                findViewById<TextView>(android.R.id.message)?.movementMethod =
+                    LinkMovementMethod.getInstance()
             }
     }
-    builder.show()
 }

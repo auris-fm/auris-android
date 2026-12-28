@@ -84,6 +84,7 @@ class SyncManagerImplTest {
             syncServiceManager = syncServiceManager,
             sessionRefresher = sessionRefresher,
             termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = moshi,
             notificationManager = notificationManager,
         )

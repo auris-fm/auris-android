@@ -60,6 +60,12 @@ class VoiceSharingAccountOperations(
     /** Live owner-session generation, so a bound withdrawal is refused when the session moved. */
     private val currentSession: () -> Long = { 0L },
     private val aurisToken: au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding,
+    /**
+     * The bearer source that bypasses the terms hold: turning sharing OFF is an account route
+     * the server does not gate (docs/specs/accounts.md#accounts), so it reads the session's
+     * token directly — renewal and sign-out still work while the hold stands.
+     */
+    private val directBearer: (suspend () -> String?)? = null,
     private val onCredentialInvalid: () -> Unit = {},
     private val onAurisCredentialRefused: suspend () -> Unit = { aurisToken.refreshToken() },
     private val savedSharingChoice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore? = null,
@@ -278,7 +284,10 @@ class VoiceSharingAccountOperations(
         admittedSession: Long? = null,
     ): VoiceSharingMutationResult = withdraw(applyUnderGuard, admittedAccount = account, admittedSession = admittedSession)
 
-    private suspend fun aurisBearer(): String? = aurisToken.currentToken()?.takeIf { it.isNotBlank() }
+    private suspend fun aurisBearer(): String? {
+        directBearer?.let { return it()?.takeIf { b -> b.isNotBlank() } }
+        return aurisToken.currentToken()?.takeIf { it.isNotBlank() }
+    }
 
     private data class Issued(
         val accountName: String?,
@@ -298,9 +307,8 @@ class VoiceSharingAccountOperations(
         // `admittedAccount` with a NULL device account is the sign-out send (the sign-out rule): the
         // account has already left the device and this is the departure itself. Any NON-NULL and
         // different device account is another identity — refused (the account-binding rule).
-        fun stale(snapshotAccount: String?): Boolean =
-            (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
-                (admittedSession != null && admittedSession != currentSession())
+        fun stale(snapshotAccount: String?): Boolean = (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
+            (admittedSession != null && admittedSession != currentSession())
 
         val accountName = currentAccountName()
         if (stale(accountName)) return null

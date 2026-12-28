@@ -1,7 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.repositories.sync
 
 import android.content.Context
-import androidx.annotation.VisibleForTesting
+import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
@@ -23,27 +23,26 @@ interface TermsOutdatedReading {
     val outdated: StateFlow<Boolean>
 }
 
-/** A reading that never holds — for callers and controls that bypass the terms rule. */
-object TermsNeverOutdated : TermsOutdatedReading {
-    override val outdated = MutableStateFlow(false)
-}
-
 /**
  * Whether the signed-in account still has to accept the current Terms
  * (docs/specs/accounts.md#accounts), and the one way it stops having to: the
  * updated-terms notice posting `POST /api/v1/account/terms`.
  *
- * The server answers `terms_current` on every session — sign-in and refresh alike — so the
- * gate is fed from both, and the latest answer wins: `false` only ever comes from the server.
- * The state persists, because the refusal to upload must survive an app restart: until the
- * notice's "Agree" lands, automatic uploads pause and signed-in Auris requests are held.
+ * The server answers `terms_current` on every session — sign-in, refresh and the acceptance
+ * itself — so the gate is fed from all of them, and the latest answer wins: `false` only ever
+ * comes from the server. The state persists, because the refusal to upload must survive an app
+ * restart: until the notice's "Agree" lands, automatic uploads pause and signed-in Auris
+ * requests are held.
  *
  * Signing out clears the state; a fresh sign-in is a new answer from the server.
  */
 @Singleton
 class TermsAcceptanceGate @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val syncAccountManager: SyncAccountManager,
     private val syncServiceManager: SyncServiceManager,
+    /** Lazy: the refresher feeds this gate, so the edge gate → refresher must not be eager. */
+    private val sessionRefresher: dagger.Lazy<AurisSessionRefresher>,
 ) : TermsOutdatedReading,
     TermsSessionFeeding {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -62,23 +61,43 @@ class TermsAcceptanceGate @Inject constructor(
     }
 
     /**
-     * The notice's "Agree to updated Terms": post the version the notice showed. `204` lifts
-     * the hold; `409 terms_outdated` means the app's version is older than the server's — the
-     * hold stands and the caller tells the user the app needs updating, because retrying
-     * cannot succeed.
+     * The server itself said the terms are outdated (a `403 terms_outdated` reached a caller
+     * before a session did): the hold starts now, not at the next session answer.
+     */
+    fun markOutdated() {
+        setOutdated(true)
+    }
+
+    /**
+     * The notice's "Agree to updated Terms": post the version the notice showed, with the
+     * session's bearer — the stored token, renewed if the service has none. The answer is `200`
+     * with a fresh session: the token the call carried is refused until it expires, so the new
+     * access token is adopted and the session's account (now current) feeds the gate. `409
+     * terms_outdated` means the app's shown version is older than the server's — the hold stands
+     * and the caller tells the user the app needs updating, because retrying cannot succeed.
      */
     suspend fun accept(version: String = TermsOfService.CURRENT_VERSION) {
-        try {
-            syncServiceManager.aurisAcceptTerms(version)
+        val token = currentSessionToken()
+        val session = try {
+            syncServiceManager.aurisAcceptTerms(token, version)
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            if (e.code() == 409) {
-                throw TermsStaleException(version)
-            }
+            if (e.code() == 409) throw TermsStaleException(version)
             throw e
         }
-        setOutdated(false)
+        syncAccountManager.setAccessToken(session.accessToken)
+        updateFromSession(session.account)
+    }
+
+    /** The stored access token, renewed if the session has none — never the held cloud bearer. */
+    private suspend fun currentSessionToken(): AccessToken {
+        syncAccountManager.getAccessToken()?.let { return it }
+        return when (val outcome = sessionRefresher.get().renew(null)) {
+            is SessionRenewal.Renewed -> outcome.accessToken
+            is SessionRenewal.Refused -> throw IllegalStateException("The session is gone; the terms cannot be accepted")
+            is SessionRenewal.Unavailable -> throw outcome.cause ?: IllegalStateException("The account service did not answer the refresh")
+        }
     }
 
     /** Signing out ends the account's terms state; the next sign-in is a new server answer. */
@@ -91,9 +110,6 @@ class TermsAcceptanceGate @Inject constructor(
         _outdated.value = value
     }
 
-    @VisibleForTesting
-    fun seedForTest(value: Boolean) = setOutdated(value)
-
     private companion object {
         const val PREFS_NAME = "TermsAcceptance"
         const val KEY_OUTDATED = "terms_outdated"
@@ -102,3 +118,6 @@ class TermsAcceptanceGate @Inject constructor(
 
 /** The app's shown version is older than the server's current one; retrying cannot succeed. */
 class TermsStaleException(val shownVersion: String) : Exception("terms_outdated for $shownVersion")
+
+/** Signed-in requests held because the account still owes a terms acceptance. */
+class TermsHoldException : java.io.IOException("held: the account has not accepted the current terms")

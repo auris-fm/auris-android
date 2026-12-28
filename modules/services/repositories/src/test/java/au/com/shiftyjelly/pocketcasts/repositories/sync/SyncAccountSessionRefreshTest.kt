@@ -65,6 +65,7 @@ class SyncAccountSessionRefreshTest {
             syncServiceManager = syncServiceManager,
             sessionRefresher = refresher,
             termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = moshi,
             notificationManager = notificationManager,
         )

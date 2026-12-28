@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.queue
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountTokenProviding
-import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsNeverOutdated
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -80,7 +79,7 @@ class UploadBearerAfterRefreshTest {
         val uploader = RecordingUploader(
             endpoint = server.url("/api/v1/voice-recordings").toString(),
             client = OkHttpClient.Builder().build(),
-            authorization = { AurisAccountSessionTokenProvider(session, TermsNeverOutdated).currentToken() },
+            authorization = { AurisAccountSessionTokenProvider(session, NoTermsHold).currentToken() },
             eligible = { true },
             deleteRefused = { _ -> },
         )
@@ -119,7 +118,7 @@ class UploadBearerAfterRefreshTest {
             client = OkHttpClient.Builder().build(),
             authorization = {
                 asks.incrementAndGet()
-                AurisAccountSessionTokenProvider(session, TermsNeverOutdated).currentToken()
+                AurisAccountSessionTokenProvider(session, NoTermsHold).currentToken()
             },
             eligible = { true },
             deleteRefused = { _ -> },
@@ -130,4 +129,9 @@ class UploadBearerAfterRefreshTest {
 
         assertEquals("two attempts, two credential reads", 2, asks.get())
     }
+}
+
+/** The terms rule bypassed: this test owns the bearer path, not the hold. */
+private object NoTermsHold : au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading {
+    override val outdated = kotlinx.coroutines.flow.MutableStateFlow(false)
 }

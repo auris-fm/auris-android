@@ -104,6 +104,7 @@ class SyncManagerImpl @Inject constructor(
     private val syncServiceManager: SyncServiceManager,
     private val sessionRefresher: AurisSessionRefresher,
     private val termsAcceptanceGate: TermsSessionFeeding,
+    private val termsOutdated: TermsOutdatedReading,
     private val moshi: Moshi,
     private val notificationManager: NotificationManager,
 ) : NamedSettingsCaller,
@@ -126,7 +127,7 @@ class SyncManagerImpl @Inject constructor(
 // Account
 
     override suspend fun emailChange(newEmail: String, password: String): UserChangeResponse {
-        val result = getCacheTokenOrLogin { token ->
+        val result = getCacheTokenOrLogin(accountRoute = true) { token ->
             syncServiceManager.emailChange(newEmail, password, token)
         }
         if (result.success == true) {
@@ -142,7 +143,7 @@ class SyncManagerImpl @Inject constructor(
         // so the outcome is the status code and not a body. A refusal status is thrown as an
         // HttpException so the token retry in getCacheTokenOrLogin runs — a 15-minute-old token
         // must not surface as "HTTP 401".
-        val outcome = getCacheTokenOrLogin { token ->
+        val outcome = getCacheTokenOrLogin(accountRoute = true) { token ->
             val response = syncServiceManager.aurisDeleteAccount(token)
             if (response.code() == HttpURLConnection.HTTP_UNAUTHORIZED) throw HttpException(response)
             response
@@ -833,7 +834,17 @@ class SyncManagerImpl @Inject constructor(
         AccountConstants.SignInType.Tokens -> syncServiceManager.loginToken(refreshToken = refreshToken)
     }
 
-    override suspend fun <T> getCacheTokenOrLogin(serverCall: suspend (token: AccessToken) -> T): T {
+    /**
+     * The central hold (docs/specs/accounts.md#accounts, mirroring iOS's TokenHelper): while the
+     * account still owes a terms acceptance, signed-in requests are held — thrown, not sent, so
+     * the caller sees a failure this pass and the next session answer can lift it. Account
+     * routes pass [accountRoute] (the acceptance itself, email change, account deletion): the
+     * hold must never block the paths that let the user resolve the hold or manage the account.
+     */
+    override suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean, serverCall: suspend (token: AccessToken) -> T): T {
+        if (!accountRoute && isLoggedIn() && termsOutdated.outdated.value) {
+            throw TermsHoldException()
+        }
         if (isLoggedIn()) {
             val token = syncAccountManager.getAccessToken() ?: renewSession(null)
             return try {

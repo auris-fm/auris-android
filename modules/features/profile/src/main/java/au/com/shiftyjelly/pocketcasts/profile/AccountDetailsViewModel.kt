@@ -14,6 +14,8 @@ import au.com.shiftyjelly.pocketcasts.payment.getOrNull
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
@@ -44,7 +46,7 @@ class AccountDetailsViewModel @Inject constructor(
     private val settings: Settings,
     private val eventHorizon: EventHorizon,
     private val crashLogging: CrashLogging,
-    private val termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
+    private val termsAcceptanceGate: TermsAcceptanceGate,
 ) : ViewModel() {
     internal val deleteAccountState = MutableStateFlow<DeleteAccountState>(DeleteAccountState.Empty)
 
@@ -65,7 +67,7 @@ class AccountDetailsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 termsAcceptanceGate.accept()
-            } catch (e: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsStaleException) {
+            } catch (e: TermsStaleException) {
                 termsStale.value = true
             } catch (e: Exception) {
                 // The service did not answer; the notice stays and the user can try again.

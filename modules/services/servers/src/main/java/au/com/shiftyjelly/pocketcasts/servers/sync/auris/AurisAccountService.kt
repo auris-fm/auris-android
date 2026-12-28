@@ -30,9 +30,17 @@ interface AurisAccountService {
     @POST("/api/v1/account/google")
     suspend fun aurisGoogleSignIn(@Body request: AurisGoogleSignInRequest): AurisSession
 
-    /** Accept the current terms on behalf of the signed-in account; `204`, or `409 terms_outdated`. */
+    /**
+     * Accept the current terms on behalf of the signed-in account. `200` with a fresh session
+     * (new access token, `expires_in`, the account now `terms_current: true`); the token that was
+     * used stays refused until it expires, so the caller must adopt the returned token.
+     * `409 terms_outdated` means the shown version is older than the server's.
+     */
     @POST("/api/v1/account/terms")
-    suspend fun aurisAcceptTerms(@Body request: AurisTermsRequest): Response<Unit>
+    suspend fun aurisAcceptTerms(
+        @Header("Authorization") authorization: String,
+        @Body request: AurisTermsRequest,
+    ): AurisSession
 
     @POST("/api/v1/account/refresh")
     suspend fun aurisRefresh(@Body request: AurisRefreshRequest): AurisSession

@@ -2,6 +2,9 @@ package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -28,8 +31,13 @@ internal abstract class CloudPrefetchModule {
 
     @Binds
     abstract fun bindTermsSessionFeeding(
-        impl: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
-    ): au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
+        impl: TermsAcceptanceGate,
+    ): TermsSessionFeeding
+
+    @Binds
+    abstract fun bindTermsOutdatedReading(
+        impl: TermsAcceptanceGate,
+    ): TermsOutdatedReading
 
     companion object {
         /**
@@ -56,7 +64,7 @@ internal abstract class CloudPrefetchModule {
         @Singleton
         fun provideAurisAccountSessionTokenProvider(
             tokens: AurisAccountTokenProviding,
-            termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate,
+            termsAcceptanceGate: TermsAcceptanceGate,
         ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens, termsAcceptanceGate)
 
         /**

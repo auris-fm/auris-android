@@ -69,7 +69,7 @@ class AurisAccountRoutesTest {
           "expires_in": 900,
           "account": { $accountFields }
         }
-    """.trimIndent()
+        """.trimIndent()
     }
 
     @Test
@@ -179,17 +179,23 @@ class AurisAccountRoutesTest {
     }
 
     @Test
-    fun `accepting terms goes to the account terms route with the version and answers 204`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(204))
+    fun `accepting terms carries the session bearer and answers a current session`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
 
-        val response = service.aurisAcceptTerms(AurisTermsRequest(termsVersion = "2027-01-01"))
+        val session = service.aurisAcceptTerms(authorization = "Bearer access-9", request = AurisTermsRequest(termsVersion = "2027-01-01"))
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)
         assertEquals("/api/v1/account/terms", recorded.path)
+        assertEquals("the route is an account route: it carries the session bearer", "Bearer access-9", recorded.getHeader("Authorization"))
         val body = recorded.body.readUtf8()
         assertTrue("the accepted version travels as terms_version: $body", body.contains("\"terms_version\":\"2027-01-01\""))
-        assertTrue("acceptance answers 204", response.isSuccessful)
+        assertEquals("acceptance answers a session", "access-1", session.accessToken.value)
     }
 
     @Test

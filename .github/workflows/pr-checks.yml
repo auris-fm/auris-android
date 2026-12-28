@@ -50,7 +50,11 @@ jobs:
       - name: Install the pinned Android platform
         run: |
           set -euo pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" > /dev/null
+          # Licenses first: the install prompts, and `yes` dying on SIGPIPE must not
+          # fail the step under pipefail. The package id carries the minor version
+          # (the BK image installs platforms;android-37.0, not android-37).
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
       - name: Seed the Robolectric android-all jars
         env:
           # The Google mirror the hosted steps use: Maven Central rate-limits shared egress.

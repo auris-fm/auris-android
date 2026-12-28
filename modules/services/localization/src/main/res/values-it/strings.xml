@@ -2657,4 +2657,55 @@ Language: it
         <item quantity="one">%1$d anno</item>
         <item quantity="other">%1$d anni</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">Preparazione della voce</string>
+    <string name="onboarding_voice_getting_ready_progress">Preparazione della voce · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">Puoi continuare; la voce finisce di prepararsi in background.</string>
+    <string name="onboarding_voice_needs_free_space">Richiede %1$s di spazio libero</string>
+    <string name="onboarding_sign_in_to_ask">Accedi per chiedere</string>
+    <string name="onboarding_language_offer_line">La voce non è disponibile nella lingua del tuo telefono. Usare la voce in una di queste lingue?</string>
+    <string name="onboarding_voice_download_failed">Download del modello vocale non riuscito</string>
+
+    <string name="onboarding_guided_try_title">Prova la voce</string>
+    <string name="onboarding_voice_channel">Voce</string>
+    <string name="onboarding_guided_try_instruction">Metti gli auricolari e di\': “Auris, pausa.”</string>
+    <string name="onboarding_setup_step_of">Passo %1$d di %2$d</string>
+    <string name="onboarding_setup_slogan">Ascolta mentre la vita accade</string>
+    <string name="onboarding_setup_headset_title">Controlla le cuffie</string>
+    <string name="onboarding_setup_headset_body">Collega auricolari, una cuffia o un altro microfono esterno.</string>
+    <string name="onboarding_setup_headset_connected">Microfono esterno collegato</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · Collegato</string>
+    <string name="onboarding_setup_headset_waiting">In attesa di un microfono esterno</string>
+    <string name="onboarding_setup_headset_no_mic_hint">Puoi comunque ascoltare senza microfono.</string>
+    <string name="onboarding_setup_headset_waiting_body">Quando il microfono si connette, vedrai il suo nome qui.</string>
+    <string name="onboarding_setup_listen_without_voice">Ascolta senza voce</string>
+    <string name="onboarding_setup_continue">Continua</string>
+    <string name="onboarding_setup_microphone_title">Usa la voce mentre ascolti.</string>
+    <string name="onboarding_setup_microphone_router_title">Quando fai una domanda</string>
+    <string name="onboarding_setup_microphone_on_device_title">Riconoscimento sul dispositivo</string>
+    <string name="onboarding_setup_microphone_external_title">Microfono esterno richiesto</string>
+    <string name="onboarding_setup_microphone_body">Auris ha bisogno dell\'accesso al microfono per il controllo vocale.</string>
+    <string name="onboarding_setup_microphone_external">Il controllo vocale usa il microfono collegato.</string>
+    <string name="onboarding_setup_microphone_on_device">Il telefono trasforma la voce in testo.</string>
+    <string name="onboarding_setup_microphone_router">Un router locale sul telefono controlla se può gestirla. Se serve il cloud, Auris invia il testo e cosa è in riproduzione.</string>
+    <string name="onboarding_setup_allow_microphone">Consenti accesso al microfono</string>
+    <string name="onboarding_setup_wake_title">Dì «Auris»</string>
+    <string name="onboarding_setup_wake_body">Solo il nome. Guarda l\'onda quando Auris ti sente.</string>
+    <string name="onboarding_setup_wake_prompt">«Auris»</string>
+    <string name="onboarding_setup_wake_word_detected">Parola di attivazione rilevata</string>
+    <string name="onboarding_setup_listening">In ascolto…</string>
+    <string name="onboarding_setup_heard_you">Ti ho sentito.</string>
+    <string name="onboarding_setup_heard_confirmation">Microfono e parola di attivazione funzionano.</string>
+    <string name="onboarding_setup_wake_hint">Ancora niente? Avvicina il microfono e riprova.</string>
+    <string name="onboarding_setup_say_pause">Dì «Auris, pausa»</string>
+    <string name="onboarding_setup_say_play">Dì «Auris, riproduci»</string>
+    <string name="onboarding_setup_say_skip">Dì «Auris, avanza di 30 secondi»</string>
+    <string name="onboarding_setup_account_lead">Chiedi informazioni su cosa hai appena ascoltato senza prendere il telefono.</string>
+    <string name="onboarding_setup_account_example_question">“Quanto tempo serve perché un\'abitudine si consolidi?”</string>
+    <string name="onboarding_setup_account_no_account">Puoi comunque ascoltare e usare i comandi vocali di riproduzione senza un account.</string>
+    <string name="onboarding_setup_account_terms">Devi avere almeno 18 anni per accedere. Se sei nuovo, continuare con Google o email crea un account e significa che accetti i %1$s e l\'%2$s.</string>
+    <string name="onboarding_setup_terms_link">Termini di servizio</string>
+    <string name="onboarding_setup_privacy_link">Informativa sulla privacy</string>
+    <string name="onboarding_setup_account_guest">Continua come ospite</string>
 </resources>

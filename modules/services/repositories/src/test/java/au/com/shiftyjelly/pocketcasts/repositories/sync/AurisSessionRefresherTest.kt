@@ -50,13 +50,12 @@ class AurisSessionRefresherTest {
         }
         whenever(accounts.setRefreshToken(any())).thenAnswer { store.refresh = it.getArgument(0) }
         whenever(accounts.setAccessToken(any())).thenAnswer { store.access = it.getArgument(0) }
-        return AurisSessionRefresher(accounts, service)
+        return AurisSessionRefresher(accounts, service, NoTermsFeeding)
     }
 
-    private fun mockService(access: String = "access-new", refresh: String = "refresh-2"): SyncServiceManager =
-        mock {
-            on { aurisRefresh(any()) }.thenAnswer { refresherTestSession(access, refresh) }
-        }
+    private fun mockService(access: String = "access-new", refresh: String = "refresh-2"): SyncServiceManager = mock {
+        on { aurisRefresh(any()) }.thenAnswer { refresherTestSession(access, refresh) }
+    }
 
     @Test
     fun `two concurrent 401 retries refresh exactly once`() = runBlocking {
@@ -122,7 +121,7 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { store.access }
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
-        val session = AurisSessionRefresher(accounts, refused)
+        val session = AurisSessionRefresher(accounts, refused, NoTermsFeeding)
 
         assertEquals(SessionRenewal.Refused, session.renew(AccessToken("access-old")))
         val captor = argumentCaptor<RefreshToken>()
@@ -141,7 +140,7 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { store.access }
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
-        val session = AurisSessionRefresher(accounts, offline)
+        val session = AurisSessionRefresher(accounts, offline, NoTermsFeeding)
 
         val outcome = session.renew(AccessToken("access-old"))
         assertTrue(outcome is SessionRenewal.Unavailable)
@@ -159,10 +158,16 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { AccessToken("access-old") }
             on { getRefreshToken(any()) }.thenReturn(refresh)
         }
-        whenever(accounts.setRefreshToken(any())).then { order.add("refresh"); Unit }
-        whenever(accounts.setAccessToken(any())).then { order.add("access"); Unit }
+        whenever(accounts.setRefreshToken(any())).then {
+            order.add("refresh")
+            Unit
+        }
+        whenever(accounts.setAccessToken(any())).then {
+            order.add("access")
+            Unit
+        }
 
-        AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
+        AurisSessionRefresher(accounts, service, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertEquals(listOf("refresh", "access"), order)
         verify(accounts, times(1)).setRefreshToken(RefreshToken("refresh-2"))
@@ -183,22 +188,21 @@ class AurisSessionRefresherTest {
             on { getRefreshToken(any()) }.thenAnswer { store.refresh }
         }
 
-        val outcome = AurisSessionRefresher(accounts, limited).renew(AccessToken("access-old"))
+        val outcome = AurisSessionRefresher(accounts, limited, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertTrue(outcome is SessionRenewal.Unavailable)
         verify(accounts, never()).invalidateSessionIfCurrent(any())
         assertEquals("refresh-1", store.refresh?.value)
     }
 }
+
 /** The Account refresher tests share, since the type carries no behaviour here. */
-internal fun refresherTestAccount(): android.accounts.Account =
-    android.accounts.Account("user@example.com", AccountConstants.ACCOUNT_TYPE)
+internal fun refresherTestAccount(): android.accounts.Account = android.accounts.Account("user@example.com", AccountConstants.ACCOUNT_TYPE)
 
 /** The AurisSession refresher tests construct directly; only the token fields matter to them. */
-internal fun refresherTestSession(access: String, refresh: String) =
-    au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession(
-        accessToken = AccessToken(access),
-        refreshToken = RefreshToken(refresh),
-        expiresIn = 900,
-        account = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount(id = "acc_1"),
-    )
+internal fun refresherTestSession(access: String, refresh: String) = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession(
+    accessToken = AccessToken(access),
+    refreshToken = RefreshToken(refresh),
+    expiresIn = 900,
+    account = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount(id = "acc_1"),
+)

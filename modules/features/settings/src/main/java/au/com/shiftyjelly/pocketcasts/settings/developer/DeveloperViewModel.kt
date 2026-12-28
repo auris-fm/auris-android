@@ -238,6 +238,11 @@ class DeveloperViewModel
         settings.episodeChatSurveySeen.set(false, updateModifiedAt = false)
     }
 
+    /** Developer replay: forget onboarding completed, so setup opens at step 1, keeping the account. */
+    fun replayOnboarding() {
+        settings.resetOnboardingForReplay()
+    }
+
     fun showAppReviewPrompt() {
         viewModelScope.launch {
             val reviewInfo = reviewManager.requestReview()

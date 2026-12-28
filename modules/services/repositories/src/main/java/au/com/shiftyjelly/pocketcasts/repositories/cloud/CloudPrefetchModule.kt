@@ -2,6 +2,10 @@ package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsSessionFeeding
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -26,6 +30,16 @@ internal abstract class CloudPrefetchModule {
     @Binds
     abstract fun bindPrefetchFlag(impl: CloudPrefetchSettings): CloudPrefetchFlag
 
+    @Binds
+    abstract fun bindTermsSessionFeeding(
+        impl: TermsAcceptanceGate,
+    ): TermsSessionFeeding
+
+    @Binds
+    abstract fun bindTermsOutdatedReading(
+        impl: TermsAcceptanceGate,
+    ): TermsOutdatedReading
+
     companion object {
         /**
          * The account session, as cloud code depends on it.
@@ -38,8 +52,7 @@ internal abstract class CloudPrefetchModule {
         fun provideAccountTokenProviding(
             syncAccountManager: SyncAccountManager,
             sessionRefresher: au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher,
-        ): AurisAccountTokenProviding =
-            SyncAccountTokenProviding(syncAccountManager, sessionRefresher)
+        ): AurisAccountTokenProviding = SyncAccountTokenProviding(syncAccountManager, sessionRefresher)
 
         /**
          * The bearer every cloud call presents: the account session's own token.
@@ -52,7 +65,8 @@ internal abstract class CloudPrefetchModule {
         @Singleton
         fun provideAurisAccountSessionTokenProvider(
             tokens: AurisAccountTokenProviding,
-        ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens)
+            termsAcceptanceGate: TermsAcceptanceGate,
+        ): AurisAccountSessionTokenProvider = AurisAccountSessionTokenProvider(tokens, termsAcceptanceGate)
 
         /**
          * The credential every cloud call presents: the account session, with no legacy
@@ -70,9 +84,11 @@ internal abstract class CloudPrefetchModule {
         fun providePrefetchHinter(
             cloudConfig: CloudConfig,
             tokenProvider: CloudTokenProviding,
+            termsOutdatedSignalling: TermsOutdatedSignalling,
         ): CloudPrefetchHinter = CloudPrefetchClient(
             baseUrlProvider = { cloudConfig.baseUrl() },
             tokenProvider = tokenProvider,
+            onTermsOutdated = termsOutdatedSignalling::onTermsOutdated,
         )
     }
 }

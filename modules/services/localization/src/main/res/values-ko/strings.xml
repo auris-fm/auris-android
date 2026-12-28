@@ -2616,4 +2616,55 @@ Language: ko_KR
     <plurals name="year_with_count">
         <item quantity="other">%1$d년</item>
     </plurals>
+
+    <!-- Onboarding model download -->
+    <string name="onboarding_voice_getting_ready">음성 준비 중</string>
+    <string name="onboarding_voice_getting_ready_progress">음성 준비 중 · %1$d%%</string>
+    <string name="onboarding_setup_wake_go_on_while_downloading">지금 계속할 수 있습니다. 음성 준비는 백그라운드에서 완료됩니다.</string>
+    <string name="onboarding_voice_needs_free_space">여유 공간 %1$s이(가) 필요합니다</string>
+    <string name="onboarding_voice_download_failed">음성 모델 다운로드 실패</string>
+    <string name="onboarding_sign_in_to_ask">묻으려면 로그인</string>
+    <string name="onboarding_language_offer_line">휴대전화 언어에서는 음성을 사용할 수 없습니다. 다음 언어 중 하나로 음성을 사용할까요?</string>
+
+    <string name="onboarding_guided_try_title">음성을 사용해 보세요</string>
+    <string name="onboarding_voice_channel">음성</string>
+    <string name="onboarding_guided_try_instruction">이어폰을 착용하고 “Auris, 일시정지”라고 말해 보세요.</string>
+    <string name="onboarding_setup_step_of">단계 %1$d / %2$d</string>
+    <string name="onboarding_setup_slogan">일상 속에서 듣는</string>
+    <string name="onboarding_setup_headset_title">헤드셋 확인</string>
+    <string name="onboarding_setup_headset_body">이어폰, 헤드셋 또는 다른 외부 마이크를 연결하세요.</string>
+    <string name="onboarding_setup_headset_connected">외부 마이크 연결됨</string>
+    <string name="onboarding_setup_headset_connected_named">%1$s · 연결됨</string>
+    <string name="onboarding_setup_headset_waiting">외부 마이크 대기 중</string>
+    <string name="onboarding_setup_headset_no_mic_hint">마이크 없이도 들을 수 있어요.</string>
+    <string name="onboarding_setup_headset_waiting_body">마이크가 연결되면 여기에 이름이 표시됩니다.</string>
+    <string name="onboarding_setup_listen_without_voice">음성 없이 듣기</string>
+    <string name="onboarding_setup_continue">계속</string>
+    <string name="onboarding_setup_microphone_title">듣는 동안 목소리로 조작하세요.</string>
+    <string name="onboarding_setup_microphone_router_title">질문할 때</string>
+    <string name="onboarding_setup_microphone_on_device_title">기기 내 인식</string>
+    <string name="onboarding_setup_microphone_external_title">외부 마이크 필요</string>
+    <string name="onboarding_setup_microphone_body">음성 제어에는 마이크 접근 권한이 필요합니다.</string>
+    <string name="onboarding_setup_microphone_external">음성 제어는 연결된 마이크를 사용합니다.</string>
+    <string name="onboarding_setup_microphone_on_device">휴대전화가 음성을 텍스트로 변환합니다.</string>
+    <string name="onboarding_setup_microphone_router">휴대전화의 로컬 라우터가 직접 처리할 수 있는지 확인합니다. 클라우드가 필요하면 Auris가 텍스트와 재생 중인 내용을 보냅니다.</string>
+    <string name="onboarding_setup_allow_microphone">마이크 접근 허용</string>
+    <string name="onboarding_setup_wake_title">“Auris”라고 말하세요</string>
+    <string name="onboarding_setup_wake_body">이름만 말하면 됩니다. Auris가 듣고 있으면 파동이 나타납니다.</string>
+    <string name="onboarding_setup_wake_prompt">“Auris”</string>
+    <string name="onboarding_setup_wake_word_detected">웨이크 워드 인식됨</string>
+    <string name="onboarding_setup_listening">듣는 중…</string>
+    <string name="onboarding_setup_heard_you">당신의 말을 들었습니다.</string>
+    <string name="onboarding_setup_heard_confirmation">마이크와 호출어가 작동합니다.</string>
+    <string name="onboarding_setup_wake_hint">아직 반응이 없나요? 마이크에 가까이 대고 다시 시도해 보세요.</string>
+    <string name="onboarding_setup_say_pause">“Auris, 일시 정지”라고 말하세요</string>
+    <string name="onboarding_setup_say_play">“Auris, 재생”이라고 말하세요</string>
+    <string name="onboarding_setup_say_skip">“Auris, 30초 앞으로”라고 말하세요</string>
+    <string name="onboarding_setup_account_lead">휴대폰을 집을 필요 없이 방금 들은 내용에 대해 물어보세요.</string>
+    <string name="onboarding_setup_account_example_question">“습관이 자리 잡는 데 얼마나 걸릴까요?”</string>
+    <string name="onboarding_setup_account_no_account">계정이 없어도 계속 들을 수 있고 음성 재생 컨트롤을 사용할 수 있습니다.</string>
+    <string name="onboarding_setup_account_terms">로그인하려면 18세 이상이어야 합니다. 처음이라면 Google 또는 이메일로 계속하면 계정이 생성되며 %1$s 및 %2$s에 동의하는 것으로 간주됩니다.</string>
+    <string name="onboarding_setup_terms_link">서비스 약관</string>
+    <string name="onboarding_setup_privacy_link">개인정보 처리방침</string>
+    <string name="onboarding_setup_account_guest">게스트로 계속하기</string>
 </resources>

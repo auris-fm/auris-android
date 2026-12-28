@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnRoute
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudConfig
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.CloudIdentity
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.CloudAudioPlayer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Event
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Kind
@@ -38,14 +39,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import timber.log.Timber
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics as Trace
 
@@ -131,6 +132,13 @@ class CloudRouteSink internal constructor(
      */
     private val earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
     /**
+     * Called when the cloud route refuses a turn with terms_outdated: the account has not
+     * accepted the current terms (docs/specs/accounts.md#accounts). The sink starts the hold and
+     * raises the updated-terms notice from here, so the refusal both ends this turn and starts
+     * the acceptance flow.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
+    /**
      * Emits on every user-initiated seek or skip outside the voice path, so a pending seek
      * correction stands down instead of yanking playback out of the user's hand.
      */
@@ -142,7 +150,8 @@ class CloudRouteSink internal constructor(
      */
     @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
     private val seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) : VoiceCloudRouteSink, CloudAnswerBargeIn {
+) : VoiceCloudRouteSink,
+    CloudAnswerBargeIn {
 
     init {
         // FIRST AUDIBLE is observed here because this is where the turn's identity lives: the player
@@ -183,6 +192,10 @@ class CloudRouteSink internal constructor(
         @au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
         seekCorrectionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         earlyConnectionOpener: au.com.shiftyjelly.pocketcasts.repositories.cloud.EarlyConnectionOpener? = null,
+        // Production wiring for [onTermsOutdated]: the gate is reached lazily, so the sink never
+        // forces the gate's graph edge on construction and tests construct without Hilt. The
+        // callback is derived here, not injected as a lambda — Dagger cannot provide one.
+        termsAcceptanceGate: dagger.Lazy<TermsAcceptanceGate>? = null,
     ) : this(
         resolveBaseUrl = cloudConfig::baseUrl,
         tokenProvider = tokenProvider,
@@ -210,6 +223,7 @@ class CloudRouteSink internal constructor(
         userSeeks = playbackContextMonitor.userSeeks,
         seekCorrectionScope = seekCorrectionScope,
         earlyConnectionOpener = earlyConnectionOpener,
+        onTermsOutdated = termsAcceptanceGate?.let { lazy -> { lazy.get().markOutdated() } },
     )
 
     /**
@@ -221,6 +235,7 @@ class CloudRouteSink internal constructor(
      * turn then resumes the shared player under the newer turn.
      */
     private val turnMutex = Mutex()
+
     // Volatile so a pending correction's watcher, running on its own scope, reads the CURRENT turn
     // rather than a stale value from another thread's write.
     @Volatile
@@ -230,6 +245,7 @@ class CloudRouteSink internal constructor(
     private val pendingSeekCorrection = AtomicReference<Job?>(null)
 
     // --- BARGE-IN STATE (cloud-assistant.md > Interruption) ---
+
     /**
      * The request id whose answer is (or was last) audible, set when the player starts playing
      * this turn's audio and cleared whenever that audio is stopped — by a server interrupt, a
@@ -255,6 +271,7 @@ class CloudRouteSink internal constructor(
      * only travel as a pending report (path 2).
      */
     private val activeTransport = AtomicReference<au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransport?>(null)
+
     // This turn's OWN transport, keyed by request id: a terminal must clear only the transport it
     // belongs to, never whatever happens to be current when it runs — a successor may have
     // registered its live socket in between, and clearing that would send its onsets down the
@@ -270,13 +287,12 @@ class CloudRouteSink internal constructor(
      */
     private val pendingInterrupts = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnFrame.InterruptReport>()
 
-    /**
-     * An interruption reported on a LIVE socket whose turn has not seen its terminal yet: a
-     * successor cloud turn must wait for that terminal before it registers and cancels the
-     * interrupted turn — cancelling closes the socket before the server's acknowledgement, and
-     * the conversation would lose the settlement the contract requires. Completed when the
-     * interrupted turn's exchange ends; cleared by the first turn that waits on it.
-     */
+    // An interruption reported on a LIVE socket whose turn has not seen its terminal yet: a
+    // successor cloud turn must wait for that terminal before it registers and cancels the
+    // interrupted turn — cancelling closes the socket before the server's acknowledgement, and
+    // the conversation would lose the settlement the contract requires. Completed when the
+    // interrupted turn's exchange ends; cleared by the first turn that waits on it.
+
     /**
      * WHO reported the one failure an interrupt may produce (ONE FAILURE PER INTERRUPT, final
      * rule in core PR 308). Recorded atomically with the settlement's outcome under
@@ -295,8 +311,11 @@ class CloudRouteSink internal constructor(
 
     private class InterruptSettlement(val requestId: String) {
         val outcome = kotlinx.coroutines.CompletableDeferred<SettlementOutcome>()
+
         @Volatile var successorWaiting: Boolean = false
+
         @Volatile var failureClaim: FailureClaim = FailureClaim.NONE
+
         /** The failure's render time on the onset clock (onsetClockNowMs); the gate compares a follow-up's speech onset against it. */
         @Volatile var failureAtMs: Long = Long.MIN_VALUE
     }
@@ -537,8 +556,7 @@ class CloudRouteSink internal constructor(
         conversationAdmission.forgetRetained(logicalRequestId)
     }
 
-    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult =
-        dispatchPreparedReporting(prepared, isRetry, null)
+    override suspend fun dispatchPrepared(prepared: CloudRouteTurn, isRetry: Boolean): CloudTurnResult = dispatchPreparedReporting(prepared, isRetry, null)
 
     /**
      * The first-attempt entry that also carries the AUXILIARY outcome channel: the hold pause is a
@@ -743,6 +761,7 @@ class CloudRouteSink internal constructor(
                             // The interrupted turn's own error line already told the user: this
                             // discard is silent — the failure was reported once, first teller wins.
                             FailureClaim.BY_TERMINAL -> VoiceResponse.Silent
+
                             // Nobody has reported yet (refusal recorded, terminal handed this
                             // gate the report, transport lost): the error earcon is the one failure.
                             else -> VoiceResponse.Earcon(EarconId.ERROR)
@@ -939,410 +958,412 @@ class CloudRouteSink internal constructor(
             // COPY (same message, original as cause), which would break error identity downstream.
             val routeFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
             coroutineScope {
-            launch {
-                try {
-                    turnMutex.withLock {
-                        // THE COMMITMENT ADOPTS AN OWNED HANDOVER: the registration bound the
-                        // claim to this turn, so only THIS turn's hold decision reaches it. The
-                        // episode binding, the command revision and the privacy latch are the
-                        // INTERRUPTED turn's -- the was-playing state the hold was taken under
-                        // must not be re-sampled past what happened since. No second pause: the
-                        // player is already held. This turn's normal exits release the hold.
-                        // ONLY an OWNED handover commits (voice-intents.md): a Waiting handover
-                        // belongs to the retained capture, whose dispatch claims it at entry --
-                        // a turn that never claimed must not silently take the hold.
-                        val ho = handover
-                        if (ho is HandoverState.Owned && ho.turnId == myId &&
-                            playerAutoPaused && activeTurnId == myId
-                        ) {
-                            handover = null
-                        } else if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
-                            privacyClosuresAtPause = privacyClosureCount()
-                            pauseCommandRevision = playbackCommandRevision()
-                            // The obligation goes first, so a turn that dies mid-pause still
-                            // releases the hold it claimed. The episode is recorded WITH the hold,
-                            // so the release resumes only what the hold paused (voice-intents.md, "A barge-in takes over the hold": a change
-                            // to another episode ends the hold as a no-op).
-                            playerAutoPaused = true
-                            heldEpisodeId = context.episodeId?.takeIf { it.isNotEmpty() }
-                            // One hold, one suppression: a server `pause` from an EARLIER turn (a
-                            // turn with no hold of its own) must not leak into THIS turn's restore
-                            // -- it would keep the episode paused after a normal answer. A hold THIS
-                            // turn takes starts its own ownership of the release.
-                            serverPausedOverHold = false
-                            // A pause that never returns must not swallow the answer: past the
-                            // deadline the turn proceeds and the answer plays -- losing the answer
-                            // is worse than playing it over a not-yet-paused episode. The hold
-                            // stays claimed, so the release is still owed and still guarded.
-                            // The ACTUAL wait is measured, not assumed: the deadline is the
-                            // bound, but what the log reports is how long the pause really ran.
-                            val pauseStartedAtNanos = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos()
-                            if (withTimeoutOrNull(HOLD_PAUSE_DEADLINE_MS) { playbackSink.pauseAsHold(onHold) } == null) {
-                                val waitedMs =
-                                    (au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos() - pauseStartedAtNanos) / 1_000_000L
-                                Timber.w(
-                                    "[VoicePipeline] hold pause exceeded %d ms (waited %d ms) (request %.8s, episode %s); proceeding without the pause",
-                                    HOLD_PAUSE_DEADLINE_MS,
-                                    waitedMs,
+                launch {
+                    try {
+                        turnMutex.withLock {
+                            // THE COMMITMENT ADOPTS AN OWNED HANDOVER: the registration bound the
+                            // claim to this turn, so only THIS turn's hold decision reaches it. The
+                            // episode binding, the command revision and the privacy latch are the
+                            // INTERRUPTED turn's -- the was-playing state the hold was taken under
+                            // must not be re-sampled past what happened since. No second pause: the
+                            // player is already held. This turn's normal exits release the hold.
+                            // ONLY an OWNED handover commits (voice-intents.md): a Waiting handover
+                            // belongs to the retained capture, whose dispatch claims it at entry --
+                            // a turn that never claimed must not silently take the hold.
+                            val ho = handover
+                            if (ho is HandoverState.Owned && ho.turnId == myId &&
+                                playerAutoPaused && activeTurnId == myId
+                            ) {
+                                handover = null
+                            } else if (activeTurnId == myId && !playerAutoPaused && isHostPlaying() && !isPrivacyClosed()) {
+                                privacyClosuresAtPause = privacyClosureCount()
+                                pauseCommandRevision = playbackCommandRevision()
+                                // The obligation goes first, so a turn that dies mid-pause still
+                                // releases the hold it claimed. The episode is recorded WITH the hold,
+                                // so the release resumes only what the hold paused (voice-intents.md, "A barge-in takes over the hold": a change
+                                // to another episode ends the hold as a no-op).
+                                playerAutoPaused = true
+                                heldEpisodeId = context.episodeId?.takeIf { it.isNotEmpty() }
+                                // One hold, one suppression: a server `pause` from an EARLIER turn (a
+                                // turn with no hold of its own) must not leak into THIS turn's restore
+                                // -- it would keep the episode paused after a normal answer. A hold THIS
+                                // turn takes starts its own ownership of the release.
+                                serverPausedOverHold = false
+                                // A pause that never returns must not swallow the answer: past the
+                                // deadline the turn proceeds and the answer plays -- losing the answer
+                                // is worse than playing it over a not-yet-paused episode. The hold
+                                // stays claimed, so the release is still owed and still guarded.
+                                // The ACTUAL wait is measured, not assumed: the deadline is the
+                                // bound, but what the log reports is how long the pause really ran.
+                                val pauseStartedAtNanos = au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos()
+                                if (withTimeoutOrNull(HOLD_PAUSE_DEADLINE_MS) { playbackSink.pauseAsHold(onHold) } == null) {
+                                    val waitedMs =
+                                        (au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos() - pauseStartedAtNanos) / 1_000_000L
+                                    Timber.w(
+                                        "[VoicePipeline] hold pause exceeded %d ms (waited %d ms) (request %.8s, episode %s); proceeding without the pause",
+                                        HOLD_PAUSE_DEADLINE_MS,
+                                        waitedMs,
+                                        turn.requestId,
+                                        heldEpisodeId ?: "-",
+                                    )
+                                }
+                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.markFor(
                                     turn.requestId,
-                                    heldEpisodeId ?: "-",
+                                    au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.HoldPaused,
+                                    au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos(),
                                 )
                             }
-                            au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.markFor(
-                                turn.requestId,
-                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.Stage.HoldPaused,
-                                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.clockNanos(),
-                            )
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        routeFailure.set(t)
+                    } finally {
+                        holdSettled.complete(Unit)
+                    }
+                }
+                // The route opens at once, and the COLLECT starts at once: the flow is cold, so the
+                // socket connect only happens when collection begins. The hold's SUSPENSION is what
+                // may hang, never the connect.
+                val events = openRoute(turn)
+
+                // Flow.collect's action is crossinline — cannot return@routeTurn from it.
+                try {
+                    events.collect { event ->
+                        // THE HOLD DECISION SETTLES BEFORE THE FIRST EVENT IS HANDLED. The wait lives
+                        // INSIDE the collector, not before it: collecting at once is what opens the
+                        // socket without waiting on the pause, and awaiting here keeps the ordering
+                        // guarantee -- the hold's metadata is sampled before any event can move the
+                        // state it reads, and a turn that dies mid-stream still releases the hold it
+                        // claimed instead of skipping the decision entirely.
+                        holdSettled.await()
+                        if (outcome != null) return@collect
+                        when (event) {
+                            // A structured results frame carries nothing this client renders: no result
+                            // capability is advertised, so the server should not send one. Ignore it and
+                            // wait for the terminal.
+                            is CloudRouteEvent.Result -> {}
+
+                            is CloudRouteEvent.Connected -> {
+                                // Handshake acknowledgement, and the frame that carries the codec the
+                                // server negotiated. Propagate it so the player builds the right decoder
+                                // and sample rate before any binary frame arrives.
+                                audioPlayer?.setCodec(event.codec)
+                                // THE HANDSHAKE IS WHAT MAKES THE CONVERSATION RESUMABLE. Until it arrives the
+                                // worker has no conversation for the id this client minted, so a follow-up
+                                // creates a fresh one rather than resuming something that does not exist.
+                                conversationAdmission.acknowledge(turn.conversationId)
+                                // Auth/socket diagnostics are recorded by the transport observer at
+                                // actual onOpen/send callbacks, not here at the sink's Connected event.
+                            }
+
+                            is CloudRouteEvent.Action -> {
+                                // A `turn_id` names the turn an action frame belongs to, so a frame for
+                                // another turn is ignored outright: it is not this turn's operation, and
+                                // acting on it would run someone else's command. The answer's hold is
+                                // the CLIENT's, taken at commitment -- the server never sends one -- so
+                                // whatever arrives here is a listener-requested operation.
+                                if (event.turnId != null && event.turnId != myRequestId) {
+                                    return@collect
+                                }
+                                // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
+                                // decoded action frame is traced here, before any guard, so a drop further
+                                // down is provably a DROP rather than a frame that never arrived.
+                                // THE BINDING TRAVELS ON THE LINE: `ep=` names the episode the action was
+                                // planned against (the turn's wire context), or `-` when the turn carried
+                                // none. A refusal like episode_binding_missing against `ep=-` is then a
+                                // statement about the PREPARED context, not a guess about the player -- and
+                                // `ep=` with a refusal names the guard, not the capture. The identifier is
+                                // the same UUID class the line already carries in request_id.
+                                val boundEpisode = context.episodeId?.takeIf { it.isNotEmpty() } ?: "-"
+                                Trace.record(
+                                    Event(
+                                        Kind.Turn,
+                                        Reason.ActionReceived,
+                                        Source.Cloud,
+                                        generation = diagnosticOrigin,
+                                        owner = myId,
+                                        requestId = diagnosticRequestId,
+                                        feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}/ep=$boundEpisode",
+                                    ),
+                                )
+                                // A `pause` action is a pause the LISTENER asked for, routed through the
+                                // same executeAction path as every other operation. The answer's own hold
+                                // is the client's, taken at commitment -- the server never sends one for
+                                // it -- so a pause arriving mid-turn releases this turn's obligation: the
+                                // episode stays paused at the turn's end, and a resume the listener asks
+                                // for keeps playing at release.
+                                // Only a *performed* action counts: executeAction ignores an unknown tool,
+                                // an unknown action, missing parameters and superseded turns, and an ignored
+                                // action followed by a blank Done must not pass for a turn that delivered
+                                // something.
+                                val actionResult = executeAction(
+                                    event.tool,
+                                    event.action,
+                                    event.params,
+                                    myId,
+                                    plannedEpisodeId = context.episodeId,
+                                    requestId = diagnosticRequestId,
+                                    origin = diagnosticOrigin,
+                                )
+                                // THE BOOLEAN IS NOT EVIDENCE OF CONFIRMATION. `executeAction` returns true
+                                // for an action it DISPATCHED, including one whose outcome is unknown -- so
+                                // noting Confirmed from `true` and then noting Unknown recorded BOTH for a
+                                // single unknown action, and Confirmed is the one a caller reads as success.
+                                //
+                                // ORDERED, NOT MERGED: an unknown outcome suppresses the confirmation claim,
+                                // because the stronger observation is the one that says "we could not tell".
+                                // THE TYPED RESULT IS THE ANSWER, consumed directly: Confirmed only for an action
+                                // the sink OBSERVED, Unknown for one it dispatched without learning the outcome,
+                                // None otherwise. No `true`-then-Unknown ordering is needed or wanted.
+                                noteOutcome(actionResult)
+                            }
+
+                            is CloudRouteEvent.AudioFrame -> {
+                                // Binary audio on the turn socket: submit to the player for buffered
+                                // playback (the assistant's reply is delivered as audio, not tokens).
+                                // The host is already PAUSED -- the hold went in at commitment -- so the
+                                // answer is heard over silence, never over ducked audio.
+                                //
+                                // OWNERSHIP-SERIALIZED MUTATION: the ownership check
+                                // AND the submit/play mutation run inside the same turnMutex block
+                                // the successor's transfer uses, so a predecessor already processing a
+                                // frame cannot submit or play AFTER the successor's transfer stop and
+                                // restart stale buffered audio. Holding the lock for a standalone check
+                                // alone could still race the transfer; the mutation itself must be inside.
+                                // THE ANSWER WAITS FOR THE PAUSE, not the socket: the route opened at
+                                // once, so an early frame can beat the hold's suspending pause here.
+                                // Waiting OUTSIDE the mutex — the pause holds the mutex itself — keeps
+                                // the connect off the pause's critical path without ever playing over
+                                // the episode.
+                                holdSettled.await()
+                                turnMutex.withLock {
+                                    if (activeTurnId != myId) return@collect
+                                    // The user's speech already stopped THIS answer while its socket
+                                    // was live: the server has been told, and the frames still in flight
+                                    // must not restart what the user silenced.
+                                    if (bargeInStoppedRequestId == turn.requestId) return@collect
+                                    if (!audioPlayed) {
+                                        audioPlayed = true
+                                    }
+                                    audioPlayer?.submitFrame(event.bytes)
+                                    audioPlayer?.play()
+                                    // From the first play, THIS answer is what a speech onset interrupts.
+                                    playingRequestId = turn.requestId
+                                    playingConversationId = turn.conversationId
+                                    // Audio submission boundary: play() called on the cloud audio player.
+                                    // This is a submission/request, not confirmed audible output.
+                                    if (audioPlayer != null) {
+                                        Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = "cloud_audio_submitted"))
+                                    }
+                                }
+                            }
+
+                            is CloudRouteEvent.Done -> {
+                                sawDone = true
+                                if (event.outcome == CloudRouteEvent.Outcome.Completed) sawDoneCompleted = true
+                                // Terminal diagnostics are recorded at the actual decode point in
+                                // WebSocketCloudTurnTransport.onMessage — not here at sink consumption.
+                                analytics.recordTurn(
+                                    outcome = if (event.outcome == CloudRouteEvent.Outcome.Completed) "done" else "interrupted",
+                                    inputTokens = event.inputTokens,
+                                    outputTokens = event.outputTokens,
+                                )
+                                val interrupted = event.outcome == CloudRouteEvent.Outcome.Interrupted
+                                if (interrupted) {
+                                    audioPlayer?.stopForSpeechInterruption()
+                                    playingRequestId = null
+                                    playingConversationId = null
+                                }
+                                // The turn's terminal ends the live-interrupt path: the server has
+                                // finished the turn, so the socket cannot carry a mid-turn interrupt any
+                                // more. From here a speech onset during buffered playback is the
+                                // pending-report path — the exchange teardown would close the socket
+                                // shortly anyway, but the terminal is the moment the CONTRACT changes.
+                                transportByRequestId.remove(turn.requestId)?.let { own ->
+                                    // Clear only THIS turn's transport: a successor may have registered
+                                    // between our set and here, and its live socket is not ours to take.
+                                    activeTransport.compareAndSet(own, null)
+                                }
+                                // The terminal `done` — interrupted or a racing completed one — is the
+                                // settlement acknowledgement: it releases a waiting successor.
+                                settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false)
+                                // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: the host player
+                                // stays held until the answer's own audio has drained, so the episode never
+                                // plays over the answer's buffered tail. An interrupted turn (or one whose
+                                // audio never started) discards without draining and releases the hold
+                                // in the finally.
+                                // Wait for the output to be OBSERVED to have played the submitted frames.
+                                // drainAndStop submitted the frames and stopped immediately -- submission is
+                                // not playback, and the tail still in the device buffer was cut off. Per the
+                                // completion ruling, the turn ends normally only when the playback head
+                                // reaches what was written; an unconsumed or unmeasurable result is recorded
+                                // on the local axis, like a refused write, without rewriting the server's
+                                // terminal outcome.
+                                if (audioPlayed && !interrupted) {
+                                    val sink = audioPlayer
+                                    val completion = sink?.let {
+                                        try {
+                                            it.drainAndAwaitCompletion()
+                                        } catch (c: kotlinx.coroutines.CancellationException) {
+                                            throw c
+                                        } catch (e: Exception) {
+                                            Timber.w(e, "[CloudRoute] awaiting playback completion failed")
+                                            CloudAudioPlayer.Completion.Unknown
+                                        }
+                                    } ?: CloudAudioPlayer.Completion.Unknown
+                                    // The drain suspends; ownership can move across it. Nothing to release
+                                    // here any more: the hold is the chain's, and only the CURRENT owner's
+                                    // finally releases it, under the same mutex that serializes the
+                                    // successor's registration.
+                                    if (completion != CloudAudioPlayer.Completion.Consumed &&
+                                        completion != CloudAudioPlayer.Completion.Interrupted
+                                    ) {
+                                        Timber.w(
+                                            "[CloudRoute] playback ended %s (head unobserved or lagging)",
+                                            completion,
+                                        )
+                                        localPlaybackFailed = localPlaybackFailed ||
+                                            completion == CloudAudioPlayer.Completion.Unconsumed
+                                    }
+                                }
+                                // The local playback failure is reported on its own axis, so the server's
+                                // terminal outcome is preserved rather than being rewritten by a local
+                                // fault. It is not a replay trigger either: the answer is simply reported
+                                // as not fully delivered.
+                                if (localPlaybackFailed) {
+                                    Timber.w("[CloudRoute] turn completed on the server but its audio was cut short locally")
+                                }
+                                outcome = when {
+                                    interrupted -> VoiceResponse.Silent
+
+                                    localPlaybackFailed -> VoiceResponse.Earcon(EarconId.ERROR)
+
+                                    audioPlayer?.audioWritten == true -> VoiceResponse.Silent
+
+                                    audioPlayer != null -> {
+                                        // WebSocket path expected audio but none arrived —
+                                        // explicit failure rather than speaking leftover tokens.
+                                        VoiceResponse.Earcon(EarconId.ERROR)
+                                    }
+
+                                    // The turn delivered something else — an action it actually performed,
+                                    // or a result it rendered. Silence is right: that was the answer.
+                                    // A CONFIRMED action or a rendered result is the answer. An UNKNOWN action is
+                                    // reported as delivered too -- the turn DID dispatch it, and saying "nothing
+                                    // happened" would invite a repeat -- but the two are distinguished in the
+                                    // value rather than merged, so a caller can tell them apart.
+                                    actionOutcome != ActionOutcome.None || handledResult -> VoiceResponse.Silent
+
+                                    else -> {
+                                        // No audio and nothing done: an unexpected empty turn, not a search
+                                        // that found nothing. The server's guard should make this
+                                        // unreachable; malformed empty turns fail explicitly. Same
+                                        // localized-or-earcon rule as the other spoken fallbacks: never
+                                        // speak base-language prose on a device set to another language.
+                                        val resolved = resolveLocalizedLine(KEY_CLOUD_INCOMPLETE_TURN, turn.sourceLanguage)
+                                        refusedTerminal = true
+                                        if (resolved.text.isBlank()) VoiceResponse.Earcon(EarconId.ERROR) else VoiceResponse.Spoken(resolved.text, resolved.languageTag)
+                                    }
+                                }
+                                // Transport boundary: feedback/render decision made for this turn.
+                                val doneFeedbackKind = when (outcome) {
+                                    is VoiceResponse.Silent -> "silent"
+                                    is VoiceResponse.Spoken -> "spoken"
+                                    is VoiceResponse.Earcon -> "earcon_${(outcome as? VoiceResponse.Earcon)?.id?.name ?: "unknown"}"
+                                    else -> outcome?.let { it::class.simpleName } ?: "unknown"
+                                }
+                                Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = doneFeedbackKind))
+                            }
+
+                            is CloudRouteEvent.Error -> {
+                                // Terminal diagnostics are recorded at the actual decode point in
+                                // WebSocketCloudTurnTransport.onMessage — not here at sink consumption.
+                                // Local Error events (missing-token, parse) do NOT fire server terminal.
+                                sawError = true
+                                endReason = Reason.TurnFailed
+                                // Code only: the server's message can carry upstream
+                                // detail derived from the user's request or account,
+                                // and it is already spoken/shown where it belongs.
+                                // A server-signalled result state, not a client defect:
+                                // keep it visible without putting a normal turn outcome
+                                // at error level.
+                                Timber.w(
+                                    "CloudRouteSink: turn error code=%s",
+                                    CloudRouteErrorCodes.normalizeForLog(event.code),
+                                )
+                                analytics.recordTurn(outcome = "error")
+                                // ONE FAILURE PER INTERRUPT (final rule): ANY error terminal drops the
+                                // pending interruption report with it — the exchange was unrecorded, so
+                                // the correction is stale no matter the code. Only an `internal_error`
+                                // hands the REPORT to a successor waiting at the gate (the server never
+                                // recorded the turn, so the successor's generic failure is the honest
+                                // one); every other code's own rendering is the report, and its discard
+                                // stays silent. The claim is recorded inside settle, atomically with the
+                                // settlement's completion, so both arrival orders end at one failure.
+                                // `connection_lost` is CLIENT-authored (the transport synthesizes it on
+                                // socket loss). Like `internal_error`, the exchange may never have been
+                                // recorded and the client cannot tell, so it hands the report to a
+                                // waiting successor exactly like `internal_error` — and like EVERY
+                                // error terminal, it drops the pending correction with it.
+                                val (failureClaim, failureAlreadyReported) = settleInterruptedTurn(
+                                    turn.requestId,
+                                    SettlementOutcome.FAILED,
+                                    turn.conversationId,
+                                    handToSuccessor = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
+                                        event.code == CloudRouteErrorCodes.CONNECTION_LOST,
+                                )
+                                // The worker no longer holds this conversation. Forget it so the next request creates
+                                // a new one; the refused request itself is never resubmitted.
+                                if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
+                                    conversationAdmission.forgetConversation(turn.conversationId)
+                                }
+                                // The client speaks its own words for every failure and never the server's
+                                // `message`. That field is user-facing on the edge and upstream detail on the
+                                // assistant ("catalog provider: status 401 for
+                                // /api/catalog/podcasts/<uuid>/episodes"), and no client can tell those two
+                                // apart without knowing which service it reached. So: a template for the
+                                // code, then a generic local line, then the earcon — untrusted text is never
+                                // spoken, and a code nobody has seen yet still says something.
+                                // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
+                                // in the language the user spoke (spec 54287f13). Falls back to the default
+                                // line when the language is missing or unsupported.
+                                val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
+                                    .takeIf { it.text.isNotBlank() }
+                                    ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
+                                val spoken = resolvedError.text
+                                // Rendered already means the user was told; adding a sound would say it again.
+                                // A claim recorded EARLIER for THIS request (the refusal's discard, the
+                                // terminal that handed the report to the gate, or an earlier terminal of
+                                // the same turn) means the failure was already reported: this arm stays
+                                // silent. A claim recorded by THIS settle is this arm's own report: render.
+                                outcome = when {
+                                    failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
+                                    spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
+                                    else -> VoiceResponse.Spoken(spoken, resolvedError.languageTag)
+                                }
+                                // Transport boundary: feedback/render decision made for error turn.
+                                val errorFeedbackKind = when (outcome) {
+                                    is VoiceResponse.Silent -> "silent"
+                                    is VoiceResponse.Spoken -> "spoken"
+                                    is VoiceResponse.Earcon -> "earcon_${(outcome as? VoiceResponse.Earcon)?.id?.name ?: "unknown"}"
+                                    else -> outcome.let { it::class.simpleName } ?: "unknown"
+                                }
+                                refusedTerminal = true
+                                Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = errorFeedbackKind))
+                            }
                         }
                     }
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
+                    // Swallowed HERE so the scope completes normally; the original is rethrown
+                    // outside the boundary, where its identity survives.
                     routeFailure.set(t)
-                } finally {
-                    holdSettled.complete(Unit)
                 }
-            }
-            // The route opens at once, and the COLLECT starts at once: the flow is cold, so the
-            // socket connect only happens when collection begins. The hold's SUSPENSION is what
-            // may hang, never the connect.
-            val events = openRoute(turn)
-
-            // Flow.collect's action is crossinline — cannot return@routeTurn from it.
-            try {
-                events.collect { event ->
-                // THE HOLD DECISION SETTLES BEFORE THE FIRST EVENT IS HANDLED. The wait lives
-                // INSIDE the collector, not before it: collecting at once is what opens the
-                // socket without waiting on the pause, and awaiting here keeps the ordering
-                // guarantee -- the hold's metadata is sampled before any event can move the
-                // state it reads, and a turn that dies mid-stream still releases the hold it
-                // claimed instead of skipping the decision entirely.
-                holdSettled.await()
-                if (outcome != null) return@collect
-                when (event) {
-                    // A structured results frame carries nothing this client renders: no result
-                    // capability is advertised, so the server should not send one. Ignore it and
-                    // wait for the terminal.
-                    is CloudRouteEvent.Result -> {}
-
-                    is CloudRouteEvent.Connected -> {
-                        // Handshake acknowledgement, and the frame that carries the codec the
-                        // server negotiated. Propagate it so the player builds the right decoder
-                        // and sample rate before any binary frame arrives.
-                        audioPlayer?.setCodec(event.codec)
-                        // THE HANDSHAKE IS WHAT MAKES THE CONVERSATION RESUMABLE. Until it arrives the
-                        // worker has no conversation for the id this client minted, so a follow-up
-                        // creates a fresh one rather than resuming something that does not exist.
-                        conversationAdmission.acknowledge(turn.conversationId)
-                        // Auth/socket diagnostics are recorded by the transport observer at
-                        // actual onOpen/send callbacks, not here at the sink's Connected event.
-                    }
-
-                    is CloudRouteEvent.Action -> {
-                        // A `turn_id` names the turn an action frame belongs to, so a frame for
-                        // another turn is ignored outright: it is not this turn's operation, and
-                        // acting on it would run someone else's command. The answer's hold is
-                        // the CLIENT's, taken at commitment -- the server never sends one -- so
-                        // whatever arrives here is a listener-requested operation.
-                        if (event.turnId != null && event.turnId != myRequestId) {
-                            return@collect
-                        }
-                        // OBSERVABILITY: an action the app cannot see cannot be debugged. Every
-                        // decoded action frame is traced here, before any guard, so a drop further
-                        // down is provably a DROP rather than a frame that never arrived.
-                        // THE BINDING TRAVELS ON THE LINE: `ep=` names the episode the action was
-                        // planned against (the turn's wire context), or `-` when the turn carried
-                        // none. A refusal like episode_binding_missing against `ep=-` is then a
-                        // statement about the PREPARED context, not a guess about the player -- and
-                        // `ep=` with a refusal names the guard, not the capture. The identifier is
-                        // the same UUID class the line already carries in request_id.
-                        val boundEpisode = context.episodeId?.takeIf { it.isNotEmpty() } ?: "-"
-                        Trace.record(
-                            Event(
-                                Kind.Turn, Reason.ActionReceived, Source.Cloud,
-                                generation = diagnosticOrigin, owner = myId,
-                                requestId = diagnosticRequestId,
-                                feedbackKind = "${actionToken(event.tool)}/${actionToken(event.action)}/ep=$boundEpisode",
-                            )
-                        )
-                        // A `pause` action is a pause the LISTENER asked for, routed through the
-                        // same executeAction path as every other operation. The answer's own hold
-                        // is the client's, taken at commitment -- the server never sends one for
-                        // it -- so a pause arriving mid-turn releases this turn's obligation: the
-                        // episode stays paused at the turn's end, and a resume the listener asks
-                        // for keeps playing at release.
-                        // Only a *performed* action counts: executeAction ignores an unknown tool,
-                        // an unknown action, missing parameters and superseded turns, and an ignored
-                        // action followed by a blank Done must not pass for a turn that delivered
-                        // something.
-                        val actionResult = executeAction(
-                            event.tool,
-                            event.action,
-                            event.params,
-                            myId,
-                            plannedEpisodeId = context.episodeId,
-                            requestId = diagnosticRequestId,
-                            origin = diagnosticOrigin,
-                        )
-                        // THE BOOLEAN IS NOT EVIDENCE OF CONFIRMATION. `executeAction` returns true
-                        // for an action it DISPATCHED, including one whose outcome is unknown -- so
-                        // noting Confirmed from `true` and then noting Unknown recorded BOTH for a
-                        // single unknown action, and Confirmed is the one a caller reads as success.
-                        //
-                        // ORDERED, NOT MERGED: an unknown outcome suppresses the confirmation claim,
-                        // because the stronger observation is the one that says "we could not tell".
-                        // THE TYPED RESULT IS THE ANSWER, consumed directly: Confirmed only for an action
-                        // the sink OBSERVED, Unknown for one it dispatched without learning the outcome,
-                        // None otherwise. No `true`-then-Unknown ordering is needed or wanted.
-                        noteOutcome(actionResult)
-                    }
-
-                    is CloudRouteEvent.AudioFrame -> {
-                        // Binary audio on the turn socket: submit to the player for buffered
-                        // playback (the assistant's reply is delivered as audio, not tokens).
-                        // The host is already PAUSED -- the hold went in at commitment -- so the
-                        // answer is heard over silence, never over ducked audio.
-                        //
-                        // OWNERSHIP-SERIALIZED MUTATION: the ownership check
-                        // AND the submit/play mutation run inside the same turnMutex block
-                        // the successor's transfer uses, so a predecessor already processing a
-                        // frame cannot submit or play AFTER the successor's transfer stop and
-                        // restart stale buffered audio. Holding the lock for a standalone check
-                        // alone could still race the transfer; the mutation itself must be inside.
-                        // THE ANSWER WAITS FOR THE PAUSE, not the socket: the route opened at
-                        // once, so an early frame can beat the hold's suspending pause here.
-                        // Waiting OUTSIDE the mutex — the pause holds the mutex itself — keeps
-                        // the connect off the pause's critical path without ever playing over
-                        // the episode.
-                        holdSettled.await()
-                        turnMutex.withLock {
-                            if (activeTurnId != myId) return@collect
-                            // The user's speech already stopped THIS answer while its socket
-                            // was live: the server has been told, and the frames still in flight
-                            // must not restart what the user silenced.
-                            if (bargeInStoppedRequestId == turn.requestId) return@collect
-                            if (!audioPlayed) {
-                                audioPlayed = true
-                            }
-                            audioPlayer?.submitFrame(event.bytes)
-                            audioPlayer?.play()
-                            // From the first play, THIS answer is what a speech onset interrupts.
-                            playingRequestId = turn.requestId
-                            playingConversationId = turn.conversationId
-                            // Audio submission boundary: play() called on the cloud audio player.
-                            // This is a submission/request, not confirmed audible output.
-                            if (audioPlayer != null) {
-                                Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = "cloud_audio_submitted"))
-                            }
-                        }
-                    }
-
-                    is CloudRouteEvent.Done -> {
-                        sawDone = true
-                        if (event.outcome == CloudRouteEvent.Outcome.Completed) sawDoneCompleted = true
-                        // Terminal diagnostics are recorded at the actual decode point in
-                        // WebSocketCloudTurnTransport.onMessage — not here at sink consumption.
-                        analytics.recordTurn(
-                            outcome = if (event.outcome == CloudRouteEvent.Outcome.Completed) "done" else "interrupted",
-                            inputTokens = event.inputTokens,
-                            outputTokens = event.outputTokens,
-                        )
-                        val interrupted = event.outcome == CloudRouteEvent.Outcome.Interrupted
-                        if (interrupted) {
-                            audioPlayer?.stopForSpeechInterruption()
-                            playingRequestId = null
-                            playingConversationId = null
-                        }
-                        // The turn's terminal ends the live-interrupt path: the server has
-                        // finished the turn, so the socket cannot carry a mid-turn interrupt any
-                        // more. From here a speech onset during buffered playback is the
-                        // pending-report path — the exchange teardown would close the socket
-                        // shortly anyway, but the terminal is the moment the CONTRACT changes.
-                        transportByRequestId.remove(turn.requestId)?.let { own ->
-                            // Clear only THIS turn's transport: a successor may have registered
-                            // between our set and here, and its live socket is not ours to take.
-                            activeTransport.compareAndSet(own, null)
-                        }
-                        // The terminal `done` — interrupted or a racing completed one — is the
-                        // settlement acknowledgement: it releases a waiting successor.
-                        settleInterruptedTurn(turn.requestId, SettlementOutcome.SETTLED, turn.conversationId, handToSuccessor = false)
-                        // SERVER COMPLETION IS NOT LOCAL PLAYBACK COMPLETION: the host player
-                        // stays held until the answer's own audio has drained, so the episode never
-                        // plays over the answer's buffered tail. An interrupted turn (or one whose
-                        // audio never started) discards without draining and releases the hold
-                        // in the finally.
-                        // Wait for the output to be OBSERVED to have played the submitted frames.
-                        // drainAndStop submitted the frames and stopped immediately -- submission is
-                        // not playback, and the tail still in the device buffer was cut off. Per the
-                        // completion ruling, the turn ends normally only when the playback head
-                        // reaches what was written; an unconsumed or unmeasurable result is recorded
-                        // on the local axis, like a refused write, without rewriting the server's
-                        // terminal outcome.
-                        if (audioPlayed && !interrupted) {
-                            val sink = audioPlayer
-                            val completion = sink?.let {
-                                try {
-                                    it.drainAndAwaitCompletion()
-                                } catch (c: kotlinx.coroutines.CancellationException) {
-                                    throw c
-                                } catch (e: Exception) {
-                                    Timber.w(e, "[CloudRoute] awaiting playback completion failed")
-                                    CloudAudioPlayer.Completion.Unknown
-                                }
-                            } ?: CloudAudioPlayer.Completion.Unknown
-                            // The drain suspends; ownership can move across it. Nothing to release
-                            // here any more: the hold is the chain's, and only the CURRENT owner's
-                            // finally releases it, under the same mutex that serializes the
-                            // successor's registration.
-                            if (completion != CloudAudioPlayer.Completion.Consumed &&
-                                completion != CloudAudioPlayer.Completion.Interrupted
-                            ) {
-                                Timber.w(
-                                    "[CloudRoute] playback ended %s (head unobserved or lagging)",
-                                    completion,
-                                )
-                                localPlaybackFailed = localPlaybackFailed ||
-                                    completion == CloudAudioPlayer.Completion.Unconsumed
-                            }
-                        }
-                        // The local playback failure is reported on its own axis, so the server's
-                        // terminal outcome is preserved rather than being rewritten by a local
-                        // fault. It is not a replay trigger either: the answer is simply reported
-                        // as not fully delivered.
-                        if (localPlaybackFailed) {
-                            Timber.w("[CloudRoute] turn completed on the server but its audio was cut short locally")
-                        }
-                        outcome = when {
-                            interrupted -> VoiceResponse.Silent
-
-                            localPlaybackFailed -> VoiceResponse.Earcon(EarconId.ERROR)
-
-                            audioPlayer?.audioWritten == true -> VoiceResponse.Silent
-
-                            audioPlayer != null -> {
-                                // WebSocket path expected audio but none arrived —
-                                // explicit failure rather than speaking leftover tokens.
-                                VoiceResponse.Earcon(EarconId.ERROR)
-                            }
-
-                            // The turn delivered something else — an action it actually performed,
-                            // or a result it rendered. Silence is right: that was the answer.
-                            // A CONFIRMED action or a rendered result is the answer. An UNKNOWN action is
-                            // reported as delivered too -- the turn DID dispatch it, and saying "nothing
-                            // happened" would invite a repeat -- but the two are distinguished in the
-                            // value rather than merged, so a caller can tell them apart.
-                            actionOutcome != ActionOutcome.None || handledResult -> VoiceResponse.Silent
-
-                            else -> {
-                                // No audio and nothing done: an unexpected empty turn, not a search
-                                // that found nothing. The server's guard should make this
-                                // unreachable; malformed empty turns fail explicitly. Same
-                                // localized-or-earcon rule as the other spoken fallbacks: never
-                                // speak base-language prose on a device set to another language.
-                                val resolved = resolveLocalizedLine(KEY_CLOUD_INCOMPLETE_TURN, turn.sourceLanguage)
-                                refusedTerminal = true
-                                if (resolved.text.isBlank()) VoiceResponse.Earcon(EarconId.ERROR) else VoiceResponse.Spoken(resolved.text, resolved.languageTag)
-                            }
-                        }
-                        // Transport boundary: feedback/render decision made for this turn.
-                        val doneFeedbackKind = when (outcome) {
-                            is VoiceResponse.Silent -> "silent"
-                            is VoiceResponse.Spoken -> "spoken"
-                            is VoiceResponse.Earcon -> "earcon_${(outcome as? VoiceResponse.Earcon)?.id?.name ?: "unknown"}"
-                            else -> outcome?.let { it::class.simpleName } ?: "unknown"
-                        }
-                        Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = doneFeedbackKind))
-                    }
-
-                    is CloudRouteEvent.Error -> {
-                        // Terminal diagnostics are recorded at the actual decode point in
-                        // WebSocketCloudTurnTransport.onMessage — not here at sink consumption.
-                        // Local Error events (missing-token, parse) do NOT fire server terminal.
-                        sawError = true
-                        endReason = Reason.TurnFailed
-                        // Code only: the server's message can carry upstream
-                        // detail derived from the user's request or account,
-                        // and it is already spoken/shown where it belongs.
-                        // A server-signalled result state, not a client defect:
-                        // keep it visible without putting a normal turn outcome
-                        // at error level.
-                        Timber.w(
-                            "CloudRouteSink: turn error code=%s",
-                            CloudRouteErrorCodes.normalizeForLog(event.code),
-                        )
-                        analytics.recordTurn(outcome = "error")
-                        // ONE FAILURE PER INTERRUPT (final rule): ANY error terminal drops the
-                        // pending interruption report with it — the exchange was unrecorded, so
-                        // the correction is stale no matter the code. Only an `internal_error`
-                        // hands the REPORT to a successor waiting at the gate (the server never
-                        // recorded the turn, so the successor's generic failure is the honest
-                        // one); every other code's own rendering is the report, and its discard
-                        // stays silent. The claim is recorded inside settle, atomically with the
-                        // settlement's completion, so both arrival orders end at one failure.
-                        // `connection_lost` is CLIENT-authored (the transport synthesizes it on
-                        // socket loss). Like `internal_error`, the exchange may never have been
-                        // recorded and the client cannot tell, so it hands the report to a
-                        // waiting successor exactly like `internal_error` — and like EVERY
-                        // error terminal, it drops the pending correction with it.
-                        val (failureClaim, failureAlreadyReported) = settleInterruptedTurn(
-                            turn.requestId,
-                            SettlementOutcome.FAILED,
-                            turn.conversationId,
-                            handToSuccessor = event.code == CloudRouteErrorCodes.INTERNAL_ERROR ||
-                                event.code == CloudRouteErrorCodes.CONNECTION_LOST,
-                        )
-                        // The worker no longer holds this conversation. Forget it so the next request creates
-                        // a new one; the refused request itself is never resubmitted.
-                        if (event.code == CloudRouteErrorCodes.CONVERSATION_EXPIRED) {
-                            conversationAdmission.forgetConversation(turn.conversationId)
-                        }
-                        // The client speaks its own words for every failure and never the server's
-                        // `message`. That field is user-facing on the edge and upstream detail on the
-                        // assistant ("catalog provider: status 401 for
-                        // /api/catalog/podcasts/<uuid>/episodes"), and no client can tell those two
-                        // apart without knowing which service it reached. So: a template for the
-                        // code, then a generic local line, then the earcon — untrusted text is never
-                        // spoken, and a code nobody has seen yet still says something.
-                        // THE UTTERANCE'S LANGUAGE, not the device locale: the refusal is spoken
-                        // in the language the user spoke (spec 54287f13). Falls back to the default
-                        // line when the language is missing or unsupported.
-                        val resolvedError = resolveLocalizedLine(KEY_CLOUD_ERROR_PREFIX + event.code, turn.sourceLanguage)
-                            .takeIf { it.text.isNotBlank() }
-                            ?: resolveLocalizedLine(KEY_CLOUD_ERROR_GENERIC, turn.sourceLanguage)
-                        val spoken = resolvedError.text
-                        // Rendered already means the user was told; adding a sound would say it again.
-                        // A claim recorded EARLIER for THIS request (the refusal's discard, the
-                        // terminal that handed the report to the gate, or an earlier terminal of
-                        // the same turn) means the failure was already reported: this arm stays
-                        // silent. A claim recorded by THIS settle is this arm's own report: render.
-                        outcome = when {
-                            failureAlreadyReported || failureClaim == FailureClaim.BY_SUCCESSOR -> VoiceResponse.Silent
-                            spoken.isBlank() -> VoiceResponse.Earcon(EarconId.ERROR)
-                            else -> VoiceResponse.Spoken(spoken, resolvedError.languageTag)
-                        }
-                        // Transport boundary: feedback/render decision made for error turn.
-                        val errorFeedbackKind = when (outcome) {
-                            is VoiceResponse.Silent -> "silent"
-                            is VoiceResponse.Spoken -> "spoken"
-                            is VoiceResponse.Earcon -> "earcon_${(outcome as? VoiceResponse.Earcon)?.id?.name ?: "unknown"}"
-                            else -> outcome.let { it::class.simpleName } ?: "unknown"
-                        }
-                        refusedTerminal = true
-                        Trace.record(Event(Kind.Turn, Reason.TurnFeedbackSelected, Source.Cloud, generation = origin, owner = myId, requestId = turn.requestId, feedbackKind = errorFeedbackKind))
-                    }
-                }
-            }
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                // Swallowed HERE so the scope completes normally; the original is rethrown
-                // outside the boundary, where its identity survives.
-                routeFailure.set(t)
-            }
             }
 
             // OUTSIDE the scope, where a rethrown failure crosses no boundary and keeps its
             // identity (the scope copies exceptions that cross it).
             routeFailure.get()?.let { throw it }
-
         } catch (cancelled: CancellationException) {
             endReason = Reason.TurnCancelled
             // Transport boundary: turn retired by cancellation before server terminal.
@@ -1536,12 +1557,15 @@ class CloudRouteSink internal constructor(
             ) {
                 val boundedCode = when {
                     errorCode == null -> null
+
                     isPersistableErrorCode(errorCode) -> errorCode
+
                     // A parse failure carries the frame's type token from the transport, which
                     // bounds it to the protocol vocabulary before this sees it (the transport
                     // passes CloudRouteEvents.typeOf output and nothing else on this origin).
                     origin == au.com.shiftyjelly.pocketcasts.repositories.cloud.CloudTurnTransportObserver.TerminalOrigin.LOCAL_PARSE_ERROR &&
                         errorCode in PERSISTABLE_PARSE_TYPES -> errorCode
+
                     else -> "unknown"
                 }
                 Trace.record(Event(Kind.Turn, Reason.TurnTerminalReceived, Source.Cloud, requestId = requestId, errorCode = boundedCode, terminalOrigin = origin.name))
@@ -1594,6 +1618,7 @@ class CloudRouteSink internal constructor(
                 resolveBaseUrl(),
                 okHttpClient ?: CloudTurnRoute.defaultOkHttpClient(),
                 transportObserver,
+                onTermsOutdated,
             )
         activeTransport.set(transport)
         transportByRequestId[turn.requestId] = transport
@@ -1654,11 +1679,6 @@ class CloudRouteSink internal constructor(
     }
 
     /**
-     * Resolves the settlement obligation for the interrupted turn [requestId], if this turn is
-     * the one holding it. [SETTLED] releases a waiting successor to dispatch; [FAILED] discards
-     * it, and with it — the exchange being unrecorded — the pending correction.
-     */
-    /**
      * Resolves the settlement obligation for the interrupted turn [requestId] and records WHO
      * reports its failure, in ONE lock hold with the completion — the claim is atomic, so the
      * gate (which registers itself and reads the claim under the same lock) can never see both
@@ -1707,19 +1727,18 @@ class CloudRouteSink internal constructor(
         }
     }
 
-    override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean =
-        turnMutex.withLock {
-            if (handover !is HandoverState.Waiting) {
-                false
-            } else {
-                // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
-                // over the hold"): a release for the retained capture that arrives while the dispatch
-                // is still in flight cannot hand the player back mid-answer. The NEXT REGISTRATION
-                // adopts the claim, and only that turn's exits release it or commit it.
-                handover = HandoverState.Claimed(captureId)
-                true
-            }
+    override suspend fun claimHandedOverHold(captureId: java.util.UUID?): Boolean = turnMutex.withLock {
+        if (handover !is HandoverState.Waiting) {
+            false
+        } else {
+            // THE DISPATCH OWNS THE HOLD FROM THIS MOMENT (voice-intents.md, "A barge-in takes
+            // over the hold"): a release for the retained capture that arrives while the dispatch
+            // is still in flight cannot hand the player back mid-answer. The NEXT REGISTRATION
+            // adopts the claim, and only that turn's exits release it or commit it.
+            handover = HandoverState.Claimed(captureId)
+            true
         }
+    }
 
     override suspend fun releaseUnclaimedHandover(captureId: java.util.UUID?) {
         turnMutex.withLock {
@@ -1969,10 +1988,14 @@ class CloudRouteSink internal constructor(
         fun refused(reason: String): ActionOutcome {
             Trace.record(
                 Event(
-                    Kind.Turn, Reason.ActionRefused, Source.Cloud,
-                    generation = origin, owner = myId,
-                    requestId = requestId, feedbackKind = reason,
-                )
+                    Kind.Turn,
+                    Reason.ActionRefused,
+                    Source.Cloud,
+                    generation = origin,
+                    owner = myId,
+                    requestId = requestId,
+                    feedbackKind = reason,
+                ),
             )
             return ActionOutcome.None
         }
@@ -2024,10 +2047,14 @@ class CloudRouteSink internal constructor(
                         // itself never came back.
                         Trace.record(
                             Event(
-                                Kind.Turn, Reason.ActionCalling, Source.Cloud,
-                                generation = origin, owner = myId,
-                                requestId = requestId, feedbackKind = "call/seek_to/position",
-                            )
+                                Kind.Turn,
+                                Reason.ActionCalling,
+                                Source.Cloud,
+                                generation = origin,
+                                owner = myId,
+                                requestId = requestId,
+                                feedbackKind = "call/seek_to/position",
+                            ),
                         )
                         val outcome = playbackSink.seekTo(positionSeconds, episodeDurationSeconds(), turnEpisodeId)
                         // HISTORY IS COMMITTED FROM THE ACCEPTED RESULT'S OWN PROVENANCE. Recording first
@@ -2056,10 +2083,14 @@ class CloudRouteSink internal constructor(
                                 )
                                 Trace.record(
                                     Event(
-                                        Kind.Turn, Reason.ActionDispatched, Source.Cloud,
-                                        generation = origin, owner = myId,
-                                        requestId = requestId, feedbackKind = "seek_to/position",
-                                    )
+                                        Kind.Turn,
+                                        Reason.ActionDispatched,
+                                        Source.Cloud,
+                                        generation = origin,
+                                        owner = myId,
+                                        requestId = requestId,
+                                        feedbackKind = "seek_to/position",
+                                    ),
                                 )
                                 ActionOutcome.Confirmed
                             }
@@ -2069,10 +2100,14 @@ class CloudRouteSink internal constructor(
                             is EpisodeOperationResult.Unknown -> {
                                 Trace.record(
                                     Event(
-                                        Kind.Turn, Reason.ActionUnknown, Source.Cloud,
-                                        generation = origin, owner = myId,
-                                        requestId = requestId, feedbackKind = "seek_to/position",
-                                    )
+                                        Kind.Turn,
+                                        Reason.ActionUnknown,
+                                        Source.Cloud,
+                                        generation = origin,
+                                        owner = myId,
+                                        requestId = requestId,
+                                        feedbackKind = "seek_to/position",
+                                    ),
                                 )
                                 ActionOutcome.Unknown
                             }
@@ -2094,24 +2129,34 @@ class CloudRouteSink internal constructor(
                     // never a live re-read, and only an OBSERVED outcome records the target.
                     return@withLock when (outcome) {
                         is EpisodeOperationResult.Refused -> refused("owner_refused")
+
                         is EpisodeOperationResult.Accepted -> {
                             capturePreActionPosition(referenceMs, outcome.episodeId, outcome.preActionPositionMs)
                             Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "seek_to/reference",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionDispatched,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "seek_to/reference",
+                                ),
                             )
                             ActionOutcome.Confirmed
                         }
+
                         is EpisodeOperationResult.Unknown -> {
                             Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "seek_to/reference",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionUnknown,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "seek_to/reference",
+                                ),
                             )
                             ActionOutcome.Unknown
                         }
@@ -2135,10 +2180,14 @@ class CloudRouteSink internal constructor(
                     // dispatch/refusal line.
                     Trace.record(
                         Event(
-                            Kind.Turn, Reason.ActionCalling, Source.Cloud,
-                            generation = origin, owner = myId,
-                            requestId = requestId, feedbackKind = "call/pause",
-                        )
+                            Kind.Turn,
+                            Reason.ActionCalling,
+                            Source.Cloud,
+                            generation = origin,
+                            owner = myId,
+                            requestId = requestId,
+                            feedbackKind = "call/pause",
+                        ),
                     )
                     playbackSink.pause()
                     ActionOutcome.Confirmed
@@ -2163,10 +2212,14 @@ class CloudRouteSink internal constructor(
                     // outcome line means the resume call itself never came back.
                     Trace.record(
                         Event(
-                            Kind.Turn, Reason.ActionCalling, Source.Cloud,
-                            generation = origin, owner = myId,
-                            requestId = requestId, feedbackKind = "call/resume",
-                        )
+                            Kind.Turn,
+                            Reason.ActionCalling,
+                            Source.Cloud,
+                            generation = origin,
+                            owner = myId,
+                            requestId = requestId,
+                            feedbackKind = "call/resume",
+                        ),
                     )
                     // Both the guard above and the sink's own binding decide, and the OUTCOME is what is
                     // reported: returning true unconditionally made a refused resume a delivered
@@ -2177,21 +2230,31 @@ class CloudRouteSink internal constructor(
                         is EpisodeOperationResult.Accepted -> {
                             Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "resume",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionDispatched,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "resume",
+                                ),
                             )
                             ActionOutcome.Confirmed
                         }
+
                         is EpisodeOperationResult.Refused -> refused("owner_refused")
+
                         is EpisodeOperationResult.Unknown -> {
                             Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "resume",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionUnknown,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "resume",
+                                ),
                             )
                             ActionOutcome.Unknown
                         }
@@ -2213,25 +2276,36 @@ class CloudRouteSink internal constructor(
                     // direction string is unrecognised is NOT refused — it seeks by sign.
                     val delta = (params["delta_seconds"] as? Number)?.toInt()
                     val direction = params["direction"] as? String
+
                     // A skip's three outcomes are traced like a seek's: REFUSED names the
                     // owner's refusal, UNKNOWN the unestablished attempt, and an ACCEPTED skip
                     // dispatches. The mapping keeps `outcomeOf`'s outcomes exactly.
                     fun skip(result: EpisodeOperationResult): ActionOutcome {
                         when (result) {
                             is EpisodeOperationResult.Refused -> refused("owner_refused")
+
                             is EpisodeOperationResult.Unknown -> Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionUnknown, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "seek_relative",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionUnknown,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "seek_relative",
+                                ),
                             )
+
                             is EpisodeOperationResult.Accepted -> Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionDispatched, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "seek_relative",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionDispatched,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "seek_relative",
+                                ),
                             )
                         }
                         return outcomeOf(result)
@@ -2256,10 +2330,14 @@ class CloudRouteSink internal constructor(
                             // vocabulary line, not a refusal.
                             Trace.record(
                                 Event(
-                                    Kind.Turn, Reason.ActionNoOp, Source.Cloud,
-                                    generation = origin, owner = myId,
-                                    requestId = requestId, feedbackKind = "seek_relative/zero_delta_stated",
-                                )
+                                    Kind.Turn,
+                                    Reason.ActionNoOp,
+                                    Source.Cloud,
+                                    generation = origin,
+                                    owner = myId,
+                                    requestId = requestId,
+                                    feedbackKind = "seek_relative/zero_delta_stated",
+                                ),
                             )
                             ActionOutcome.Confirmed
                         }
@@ -2407,10 +2485,14 @@ class CloudRouteSink internal constructor(
     private fun callSeekBoundary(owner: Long, requestId: String?, origin: Long?, form: String) {
         Trace.record(
             Event(
-                Kind.Turn, Reason.ActionCalling, Source.Cloud,
-                generation = origin, owner = owner,
-                requestId = requestId, feedbackKind = form,
-            )
+                Kind.Turn,
+                Reason.ActionCalling,
+                Source.Cloud,
+                generation = origin,
+                owner = owner,
+                requestId = requestId,
+                feedbackKind = form,
+            ),
         )
     }
 
@@ -2568,8 +2650,7 @@ class CloudRouteSink internal constructor(
         }
     }
 
-    private fun correctionSuperseded(startRevision: Long, turnId: Long, userSeeked: AtomicReference<Boolean>): Boolean =
-        playbackCommandRevision() != startRevision || userSeeked.get() || (activeTurnId != 0L && activeTurnId != turnId)
+    private fun correctionSuperseded(startRevision: Long, turnId: Long, userSeeked: AtomicReference<Boolean>): Boolean = playbackCommandRevision() != startRevision || userSeeked.get() || (activeTurnId != 0L && activeTurnId != turnId)
 
     private fun Map<String, Any?>.positionSeconds(): Int? {
         val value = this["position_seconds"] ?: return null
@@ -2618,8 +2699,7 @@ class CloudRouteSink internal constructor(
         private val KNOWN_TOOLS = setOf("playback")
         private val KNOWN_ACTIONS = setOf("seek_to", "pause", "resume", "seek_relative")
 
-        private fun actionToken(value: String): String =
-            if (value in KNOWN_TOOLS || value in KNOWN_ACTIONS) value else "unrecognized"
+        private fun actionToken(value: String): String = if (value in KNOWN_TOOLS || value in KNOWN_ACTIONS) value else "unrecognized"
 
         private fun isPersistableErrorCode(code: String): Boolean = CloudRouteErrorCodes.isRecognised(code) || code in PERSISTABLE_TERMINAL_MARKERS
 

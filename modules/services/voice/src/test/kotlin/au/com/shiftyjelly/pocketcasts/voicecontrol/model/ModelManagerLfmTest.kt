@@ -293,4 +293,14 @@ class ModelManagerLfmTest {
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun `missing router bytes fall back to the set estimate while no manifest is cached`() {
+        val manager = ModelManager(context).apply { filesDir = tempDir.root }
+        // Fresh install: no manifest, nothing downloaded. Reporting 0 here makes the
+        // overall percent hit 100% the moment the ASR set finishes and stick there
+        // through the whole router download).
+        assertTrue(manager.missingLfmBytes() > 0)
+        assertTrue(manager.missingLfmBytes() >= 200L * 1000 * 1000)
+    }
 }

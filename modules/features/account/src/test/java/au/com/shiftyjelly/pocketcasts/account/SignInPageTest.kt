@@ -23,8 +23,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Robolectric runs this class with native graphics: the layout tests measure label widths, and
+ * the legacy mode measures every label at one narrow width, which hides a misalignment of the
+ * code step's two actions.
+ */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SignInPageTest {
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -71,6 +78,50 @@ class SignInPageTest {
     }
 
     @Test
+    fun `the keyboard's done on an empty code does not sign in`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                code = "",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        // The button is disabled for an empty code; the keyboard's Done has to follow the same
+        // rule, or the page shows a spinner the view model never clears.
+        composeTestRule.onNode(hasImeAction(ImeAction.Done)).performImeAction()
+
+        assertEquals(emptyList<String>(), clicks)
+    }
+
+    @Test
+    fun `the keyboard's done on an invalid email does not request a code`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "not an email",
+                isEmailValid = false,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        composeTestRule.onNode(hasImeAction(ImeAction.Done)).performImeAction()
+
+        assertEquals(emptyList<String>(), clicks)
+    }
+
+    @Test
     fun `the code step can go back to the email field`() {
         setContent(
             SignInPageState(
@@ -113,6 +164,30 @@ class SignInPageTest {
     }
 
     @Test
+    fun `the code step's two text actions share a centre line`() {
+        setContent(
+            SignInPageState(
+                isCar = false,
+                isLandscape = false,
+                email = "test@example.com",
+                isCodeStep = true,
+                isEmailValid = true,
+                isFormValid = false,
+                isLoading = false,
+                isProgressVisible = false,
+                errorText = null,
+            ),
+        )
+
+        // Each button wraps its own label, so centring them as a column is what puts the
+        // narrower "Resend code" on the same centre line as "Use a different email".
+        val resendCentre = composeTestRule.onNodeWithText("Resend code").fetchSemanticsNode().boundsInRoot.center.x
+        val changeCentre = composeTestRule.onNodeWithText("Use a different email").fetchSemanticsNode().boundsInRoot.center.x
+
+        assertEquals(changeCentre, resendCentre, 1f)
+    }
+
+    @Test
     fun `invalid form disables sign in and car shows the title`() {
         setContent(SignInPageState(isCar = true, isLandscape = true, email = "", isEmailValid = false, isFormValid = false, isLoading = false, isProgressVisible = false, errorText = null))
 
@@ -135,7 +210,9 @@ class SignInPageTest {
                     },
                     onCodeChange = {
                         clicks += "code:$it"
-                        pageState = pageState.copy(code = it)
+                        // The page's caller computes validity from the fields; mirror that so typing
+                        // a full code makes the page submittable.
+                        pageState = pageState.copy(code = it, isFormValid = it.length == 6)
                     },
                     // The page's one primary action: requesting a code on the email step, signing in
                     // on the code step. The test records which it was so a mix-up is visible.

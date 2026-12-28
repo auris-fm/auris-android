@@ -28,14 +28,18 @@ class WebSocketCloudTurnTransport(
     private val baseUrl: String,
     private val okHttpClient: OkHttpClient,
     private val observer: CloudTurnTransportObserver? = null,
+    /**
+     * Called with the protocol's terms_outdated refusal code, when a turn is refused because the
+     * account has not accepted the current terms. The app starts the hold and raises the
+     * updated-terms notice from this callback (docs/specs/accounts.md#accounts); null leaves the
+     * refusal as an ordinary terminal error.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
 ) : CloudTurnTransport {
 
-    /**
-     * Dial the route socket.
-     *
-     * The default is a plain dial. A turn adopting an early connection supplies one instead, which
-     * is what lets the socket outlive the collection that will consume it.
-     */
+    // Dial the route socket. The default is a plain dial. A turn adopting an early connection
+    // supplies one instead, which is what lets the socket outlive the collection that will consume
+    // it.
     internal var dial: (Request, WebSocketListener) -> WebSocket = { request, listener ->
         okHttpClient.newWebSocket(request, listener)
     }
@@ -52,12 +56,11 @@ class WebSocketCloudTurnTransport(
         adopted.set(connection)
     }
 
-    /**
-     * The send function of the socket this transport is CURRENTLY running, set when the
-     * connection opens (dialled) or the adopted send is first used, and cleared when the
-     * exchange tears the socket down. Null means no live socket: the interrupt fact cannot
-     * travel on this turn and becomes a pending report instead.
-     */
+    // The send function of the socket this transport is CURRENTLY running, set when the
+    // connection opens (dialled) or the adopted send is first used, and cleared when the
+    // exchange tears the socket down. Null means no live socket: the interrupt fact cannot
+    // travel on this turn and becomes a pending report instead.
+
     /**
      * The LIVE connection's operations, bound together: the send the interrupt uses and the
      * close termination uses are the SAME socket's operations, dialled or adopted. Whichever
@@ -103,6 +106,7 @@ class WebSocketCloudTurnTransport(
         val socketOpenedAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         val lastFrameAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         fun clockNs() = System.nanoTime()
+
         // [atNs] is the moment the event actually happened on the socket. A dialled callback
         // passes its own time; an adopted replay passes the ORIGINAL callback's time, so a
         // duration never measures how long the turn waited to be replayed.
@@ -116,10 +120,11 @@ class WebSocketCloudTurnTransport(
         fun recordEnd(requestId: String, stillNeeded: Boolean, detail: CloudTurnTransportObserver.SocketEndDetail) {
             // ONE end per exchange: the first callback that says the socket ended fixes the detail.
             // Later teardown callbacks are consequences of that end, not new facts.
-                if (endRecorded.compareAndSet(false, true)) {
+            if (endRecorded.compareAndSet(false, true)) {
                 observer?.onConnectionEnded(requestId, stillNeeded, detail)
             }
         }
+
         // Durations are DERIVED, never fabricated: a failure during the upgrade has no socket life
         // to measure, and only a received frame can give a last-frame time. The END time comes
         // from the callback that reported the end (its own, or the adopted event's original
@@ -215,7 +220,7 @@ class WebSocketCloudTurnTransport(
                     )
                     return
                 }
-                        noteOpened()
+                noteOpened()
                 observer?.onSocketOpened(requestId)
                 liveConnection.set(LiveConnection(webSocket::send, webSocket::cancel))
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }
@@ -259,6 +264,12 @@ class WebSocketCloudTurnTransport(
                         CloudRouteEvent.Error(code = CloudRouteErrorCodes.INVALID_RESPONSE, message = ""),
                         terminalArrived,
                     )
+                } else if (event is CloudRouteEvent.Error && event.code == CloudRouteErrorCodes.TERMS_OUTDATED) {
+                    // The turn is refused because the account has not accepted the current
+                    // terms: raise the hold and the notice before the terminal lands, so the
+                    // consumer sees the hold already started when it handles the error.
+                    onTermsOutdated?.invoke()
+                    emitTerminal(channel, event, terminalArrived)
                 } else if (event is CloudRouteEvent.Connected) {
                     // The handshake is where the negotiated codec arrives; binary frames carry it.
                     if (event.codec !in offeredCodecs || !negotiatedCodec.compareAndSet(null, event.codec)) {

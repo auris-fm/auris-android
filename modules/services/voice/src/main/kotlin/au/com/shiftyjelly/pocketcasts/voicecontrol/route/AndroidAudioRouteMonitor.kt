@@ -8,6 +8,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.core.content.ContextCompat
+import au.com.shiftyjelly.pocketcasts.preferences.voice.ExternalMicrophoneStatus
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceLifecycleDiagnostics.Source
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,7 +53,8 @@ class AndroidAudioRouteMonitor @Inject constructor(
      * whoever supplies the scope.
      */
     @RouteMonitorScope private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
-) : AudioRouteMonitor {
+) : AudioRouteMonitor,
+    ExternalMicrophoneStatus {
 
     /**
      * Output and input types the platform enumerates, as one value so they cannot be read apart,
@@ -64,6 +66,12 @@ class AndroidAudioRouteMonitor @Inject constructor(
         val outputs: List<Int>,
         val inputs: List<Int>,
         val inputIds: List<Int> = emptyList(),
+        /**
+         * The inputs' product names, in the same order as [inputs]: the name setup's headset step
+         * shows for a connected external microphone. A test's injected enumeration may leave it out,
+         * which reads as a connected microphone with a blank name.
+         */
+        val inputNames: List<String> = emptyList(),
     ) {
         /** The type of the observed capture device, or null when it is not among the enumerated ones. */
         fun typeOfInput(deviceId: Int): Int? {
@@ -74,7 +82,8 @@ class AndroidAudioRouteMonitor @Inject constructor(
     private val appContext: Context = context
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mutableRoute = MutableStateFlow(readRoute())
-    private val mutableAvailability = MutableStateFlow(readAvailability())
+    private val mutableAvailability = MutableStateFlow(readAvailability(enumerated()))
+    private val mutableExternalMicrophoneName = MutableStateFlow(externalMicrophoneName(enumerated()))
 
     // PROCESS LIFETIME, DELIBERATELY WITHOUT A TEARDOWN OWNER. This monitor is a process-lifetime
     // singleton: it never unregisters registerAudioDeviceCallback, addOnCommunicationDeviceChangedListener
@@ -96,6 +105,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
     // from killing the engine during the connection gap.
     override val route: StateFlow<AudioRoute> = mutableRoute.asStateFlow()
     override val availability: StateFlow<AudioRoute> = mutableAvailability.asStateFlow()
+    override val name: StateFlow<String?> = mutableExternalMicrophoneName.asStateFlow()
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
@@ -178,10 +188,10 @@ class AndroidAudioRouteMonitor @Inject constructor(
 
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            delay(500L)
+            delay(DEBOUNCE_MS)
             synchronized(routeLock) {
                 mutableRoute.value = readRoute()
-                mutableAvailability.value = readAvailability()
+                refreshAvailability()
             }
         }
     }
@@ -203,7 +213,7 @@ class AndroidAudioRouteMonitor @Inject constructor(
         // -- so without this refresh the eligibility surface keeps the pre-selection answer forever
         // (connected AirPods stay BluetoothA2dpOnly -> Exposed after acquisition selects them, and the
         // listening mode can never leave Off).
-        mutableAvailability.value = readAvailability()
+        refreshAvailability()
         // Close grace only when the read route actually changed. A playback observation (playback
         // start, pause, a config change) that leaves the route where it was is not an audio route
         // change: a spoken "pause" executing inside its own 30-second window must not end that
@@ -231,10 +241,15 @@ class AndroidAudioRouteMonitor @Inject constructor(
      * blocker produce a new mode emission that stops capture.
      */
     fun onExternalMicrophoneConfirmed() {
-        debounceJob?.cancel()
-        mutableRoute.value = AudioRoute.Headset(hasMicrophone = true)
-        // The confirmed selection is also availability's newest answer -- see refreshRouteNow().
-        mutableAvailability.value = readAvailability()
+        // The same boundary refreshRouteNow uses: a debounce job already inside the lock can
+        // overwrite the confirmed route with a stale read, which is the race routeLock exists to
+        // stop; this write also publishes the mic name, so it must not interleave with it.
+        synchronized(routeLock) {
+            debounceJob?.cancel()
+            mutableRoute.value = AudioRoute.Headset(hasMicrophone = true)
+            // The confirmed selection is also availability's newest answer -- see refreshRouteNow().
+            refreshAvailability()
+        }
         gracePeriodSignal.onAudioRouteChanged(Source.Acquisition)
     }
 
@@ -362,14 +377,23 @@ class AndroidAudioRouteMonitor @Inject constructor(
             outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type },
             inputs = inputs.map { it.type },
             inputIds = inputs.map { it.id },
+            inputNames = inputs.map { it.productName?.toString() ?: "" },
         )
+    }
+
+    /**
+     * Reads the availability surface and the external microphone's name from one enumeration, so
+     * the two answers cannot disagree about the same device list.
+     */
+    private fun refreshAvailability() {
+        val devices = enumerated()
+        mutableAvailability.value = readAvailability(devices)
+        mutableExternalMicrophoneName.value = externalMicrophoneName(devices)
     }
 
     /** What the system offers, for setup and discovery. Never used to derive [route]. */
     @Suppress("DEPRECATION") // isBluetoothScoOn deprecated in API 34; used to distinguish enumerated-but-inactive SCO
-    private fun readAvailability(): AudioRoute {
-        val devices = enumerated()
-
+    private fun readAvailability(devices: EnumeratedDevices): AudioRoute {
         return classifyRoute(
             outputDeviceTypes = devices.outputs,
             inputDeviceTypes = devices.inputs,
@@ -383,6 +407,23 @@ class AndroidAudioRouteMonitor @Inject constructor(
     }
 
     internal companion object {
+        /** The debounce before a device-change event is read: Bluetooth enumerates incrementally. */
+        internal const val DEBOUNCE_MS = 500L
+
+        /**
+         * The name of the connected external microphone — the first enumerated input of an
+         * external microphone type ([isExternalMicrophone]) — or null when none is connected. A
+         * connected device may report a blank name; null is "none", blank is "connected, unnamed".
+         *
+         * Setup's headset step reads this so its connected label comes from the same device list
+         * the voice gate listens through, never a second enumeration.
+         */
+        fun externalMicrophoneName(devices: EnumeratedDevices): String? {
+            val hasUsbOutput = devices.outputs.any { it.isUsbHeadsetOutput() }
+            val index = devices.inputs.indexOfFirst { ExternalMicrophoneRule.isExternalMicrophone(it, hasUsbOutput) }
+            return if (index >= 0) devices.inputNames.getOrElse(index) { "" } else null
+        }
+
         /**
          * The OBSERVED-ROUTE classifier: the observation of what is routed decides, and enumeration is
          * not consulted as routing evidence. The output types here are the observed ones (a live routed

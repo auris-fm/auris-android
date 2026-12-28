@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
+import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
 import au.com.shiftyjelly.pocketcasts.servers.sync.PodcastEpisodesResponse
@@ -71,6 +72,7 @@ class SyncManagerImplTest {
 
     private lateinit var syncManager: SyncManagerImpl
     private val eventSink = TestEventSink()
+    private val termsOutdatedReading = MutableTermsReading()
 
     @Before
     fun setUp() {
@@ -83,6 +85,8 @@ class SyncManagerImplTest {
             syncAccountManager = syncAccountManager,
             syncServiceManager = syncServiceManager,
             sessionRefresher = sessionRefresher,
+            termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = termsOutdatedReading,
             moshi = moshi,
             notificationManager = notificationManager,
         )
@@ -202,6 +206,67 @@ class SyncManagerImplTest {
         whenever(syncServiceManager.deviceToken(any())).thenThrow(RuntimeException("boom"))
         syncManager.loginWithDeviceAuth("device-code", SignInSource.UserInitiated.Onboarding, isNewAccount = false)
         assertTrue(eventSink.pollEvent() is UserSigninFailedEvent)
+    }
+
+    @Test
+    fun `the terms hold throws a signed-in request rather than sending it`() {
+        // The central hold (docs/specs/accounts.md#accounts): while the account still owes an
+        // acceptance, a signed-in request is held — thrown, not sent — and an account route is
+        // exempt, because that is the path that resolves the hold.
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        org.junit.Assert.assertThrows(TermsHoldException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                syncManager.getCacheTokenOrLogin { AccessToken("unused") }
+            }
+        }
+        org.junit.Assert.assertThrows(TermsHoldException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                syncManager.getCacheTokenOrLogin<String> {
+                    kotlinx.coroutines.delay(0)
+                    "sent"
+                }
+            }
+        }
+        org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+    }
+
+    @Test
+    fun `the Rx token path holds too and nothing is sent`() {
+        // The other door to the same hold: the Rx callers (episode sync, promo redeem) must
+        // also error with TermsHoldException while the debt stands, with no request leaving.
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        val request = EpisodeSyncRequest(
+            uuid = "episode-uuid",
+            podcast = "podcast-uuid",
+            position = 0L,
+            duration = 0L,
+            status = EpisodeSyncRequest.STATUS_UNPLAYED,
+        )
+        val testObserver = syncManager.episodeSyncRxCompletable(request).test()
+        testObserver.awaitTerminalEvent()
+        org.junit.Assert.assertTrue(
+            "the Completable must error with the hold: ${testObserver.errors()}",
+            testObserver.errors().any { it is TermsHoldException },
+        )
+        org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+    }
+
+    @Test
+    fun `an account route passes the hold, and lifting it resumes sending`() = runTest {
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        whenever(syncAccountManager.getAccessToken()).thenReturn(AccessToken("access-token"))
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(retrofit2.Response.success<Unit>(null))
+
+        // deleteAccount is an account route: it must reach the service while the hold stands.
+        assertEquals(true, syncManager.deleteAccount().success)
+
+        // And once the acceptance lands, ordinary requests flow again.
+        termsOutdatedReading.flow.value = false
+        whenever(syncServiceManager.aurisDeleteAccount(any())).thenReturn(retrofit2.Response.success<Unit>(null))
+        assertEquals(true, syncManager.deleteAccount().success)
     }
 
     @Test

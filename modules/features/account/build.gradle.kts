@@ -72,6 +72,8 @@ dependencies {
     implementation(libs.navigation.ui.ktx)
     implementation(libs.play.auth)
     implementation(libs.play.cast)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui.compose)
     implementation(libs.retrofit)
     implementation(libs.rx2.android)
     implementation(libs.rx2.java)

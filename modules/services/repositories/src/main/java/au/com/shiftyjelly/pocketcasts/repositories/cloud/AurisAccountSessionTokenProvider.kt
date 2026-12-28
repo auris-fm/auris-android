@@ -4,6 +4,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AurisSessionRefresher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SessionRenewal
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManager
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,8 +44,7 @@ class SyncAccountTokenProviding @Inject constructor(
 ) : AurisAccountTokenProviding {
     override suspend fun accessToken(): String? = syncAccountManager.getAccessToken()?.value
 
-    override fun peekAccessToken(): String? =
-        syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
+    override fun peekAccessToken(): String? = syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
 
     override fun refreshToken(): String? = syncAccountManager.getRefreshToken()?.value
 
@@ -77,8 +77,19 @@ class SyncAccountTokenProviding @Inject constructor(
 @Singleton
 class AurisAccountSessionTokenProvider @Inject constructor(
     private val tokens: AurisAccountTokenProviding,
-) : CloudTokenProviding, AurisScopedTokenProviding {
-    override suspend fun currentToken(): String? = tokens.accessToken()?.takeIf { it.isNotBlank() }
+    private val termsAcceptanceGate: TermsOutdatedReading,
+) : CloudTokenProviding,
+    AurisScopedTokenProviding {
+    /**
+     * No bearer while the account has yet to accept the current terms (docs/specs/accounts.md#accounts):
+     * the hold is a null, and every cloud caller already fails closed on a null token. The account
+     * session itself is untouched — renewal, the acceptance POST and sign-out all still work, which
+     * is what makes the hold escapable rather than a lock-out.
+     */
+    override suspend fun currentToken(): String? {
+        if (termsAcceptanceGate.outdated.value) return null
+        return tokens.accessToken()?.takeIf { it.isNotBlank() }
+    }
 
     /**
      * The token a `401` is judged against: the session's token as it is stored, read with no

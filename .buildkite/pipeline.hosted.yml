@@ -125,13 +125,16 @@ steps:
     if: "build.branch != 'main' || build.pull_request.id != null"
     # A hung job holds the agent (spawn=1 per machine), so every step is bounded: BK 413's lint
     # and BK 448's voice tests each sat for hours with no timeout and queued 11-26 jobs behind them.
-    # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph, so 45.
+    # BK 475's warm compile was 1m; from a cold Gradle home it recompiles the graph. The
+    # step runs TWO Gradle invocations, the androidTest variant compile and then the
+    # release-variant compile (hosted-release-compiles.sh). Under load BK 1102 spent about
+    # 41 minutes in the first, and the 45-minute cap killed the second 1m17s in. 75 covers
+    # about 41 minutes plus a 10-20 minute second run on the same load.
     # The label is a required merge-queue status, so this step ALSO compiles every module's
-    # release-variant Kotlin (hosted-release-compiles.sh; see that script for why, its
-    # limits, and the app-module exclusion). A NEW label would need the GitHub ruleset to
-    # list it before it blocked anything, so the release compile rides this
-    # already-required step instead.
-    timeout_in_minutes: 45
+    # release-variant Kotlin (see hosted-release-compiles.sh for why, its limits, and the
+    # app-module exclusion). A NEW label would need the GitHub ruleset to list it before it
+    # blocked anything, so the release compile rides this already-required step instead.
+    timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-variant-compiles.sh"
     plugins: *la_ci_docker
 

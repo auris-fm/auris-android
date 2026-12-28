@@ -1,13 +1,13 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.service
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlin.coroutines.CoroutineContext
 import timber.log.Timber
-import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 
 /**
  * ONE OWNER of the engine session lifecycle, ON MAIN. The queue is a `Channel(UNLIMITED)`;
@@ -156,7 +156,6 @@ internal class EngineSessionLifecycle(
     @Volatile
     private var liveOrStarting = false
 
-
     @Volatile
     private var currentSessionId = 0
 
@@ -168,7 +167,6 @@ internal class EngineSessionLifecycle(
         // their own; there is no looper to post to.)
         runOnMain = { block -> drainScope.launch { block() } },
     )
-
 
     private fun post(event: Event): Boolean {
         // ONE admission boundary: after close, trySend fails and the caller settles false.
@@ -290,6 +288,7 @@ internal class EngineSessionLifecycle(
                         actions.releaseRouting()
                         actions.publishCapture(false)
                     }
+
                     // The death: ONE accounting site. ran_ms measures from attach time, so an
                     // attach-then-die loop counts as fast deaths and the budget withholds.
                     Phase.Live -> {
@@ -297,6 +296,7 @@ internal class EngineSessionLifecycle(
                         toIdle(current)
                         actions.onDeath(current, ranMs)
                     }
+
                     Phase.Idle -> Unit
                 }
             }
@@ -332,10 +332,12 @@ internal class EngineSessionLifecycle(
         stopping?.let { toIdle(it) }
         when (prior) {
             Phase.Idle -> Unit
+
             Phase.Starting -> {
                 actions.stopEngineAndRelease()
                 actions.publishCapture(false)
             }
+
             Phase.Live -> actions.applyLiveStop(reason)
         }
     }

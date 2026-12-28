@@ -14,8 +14,7 @@ private val ISSUED = IssuedAuthority("a@b.c", "epoch-1", "disclosure-1")
 
 class SegmentObserverTest {
 
-    private val CAPTURE_ID = java.util.UUID.randomUUID()
-
+    private val captureId = java.util.UUID.randomUUID()
 
     // Handoff validation is exercised by dedicated controls; lifecycle tests use an accepting
     // validator with authority frozen at start.
@@ -209,12 +208,12 @@ class SegmentObserverTest {
         var allocated = false
         val producerSizeSamples = 80 // 160 bytes > the 100-byte clip cap: refused BEFORE any ShortArray
 
-        val context = observer.speechStartedAdmitting(20L, "Headset", routeShareable = false, producerSizeSamples, captureId = CAPTURE_ID)
+        val context = observer.speechStartedAdmitting(20L, "Headset", routeShareable = false, producerSizeSamples, captureId = captureId)
 
         assertNull(context) // refused at admission
         assertFalse(allocated)
         // Admitted path: size fits, THEN the caller allocates and transfers ownership.
-        val ok = observer.speechStartedAdmitting(21L, "Headset", routeShareable = false, 40, captureId = CAPTURE_ID) // 80 bytes <= 100
+        val ok = observer.speechStartedAdmitting(21L, "Headset", routeShareable = false, 40, captureId = captureId) // 80 bytes <= 100
         assertNotNull(ok)
         val chunk = shortArrayOf(1, 2, 3, 4) // producer allocates AFTER admission succeeded
         allocated = true

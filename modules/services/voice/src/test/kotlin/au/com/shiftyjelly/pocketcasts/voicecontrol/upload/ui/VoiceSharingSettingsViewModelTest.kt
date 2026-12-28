@@ -699,6 +699,7 @@ class VoiceSharingSettingsViewModelTest {
             vm.state.value.enrolled,
         )
     }
+
     /**
      * ENTRY-POINT ADMISSION: the Off tap must close capture admission
      * BEFORE the first async step. The choice read is held; the durable record must already
@@ -807,6 +808,7 @@ class VoiceSharingSettingsViewModelTest {
         // value in memory even on a failed commit").
         val prefsLike = object : au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence {
             private val mem = java.util.concurrent.ConcurrentHashMap<String, au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice>()
+
             @Volatile var commitFails = false
             override fun read(account: String) = mem[account]
             override fun write(choice: au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice): Boolean {

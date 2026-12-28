@@ -219,6 +219,5 @@ class OffTapLocalRecordControlTest {
         override suspend fun getVoiceSharing(bearer: String?): Response<okhttp3.ResponseBody> = Response.success(200, projectionBody.toResponseBody(jsonMediaType))
 
         override suspend fun putVoiceSharing(bearer: String?, body: okhttp3.RequestBody): Response<okhttp3.ResponseBody> = Response.success(200, projectionBody.toResponseBody(jsonMediaType))
-
     }
 }

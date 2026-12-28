@@ -10,12 +10,12 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
-import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckController
@@ -36,9 +36,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
-import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -58,10 +58,6 @@ import org.robolectric.annotation.Config
 class SpeakerCheckEngineWiringTest {
     @get:Rule
     val mainCoroutineRule = MainCoroutineRule()
-
-
-
-
 
     private companion object {
         const val RATE = 16_000
@@ -83,6 +79,7 @@ class SpeakerCheckEngineWiringTest {
         val starts = java.util.concurrent.atomic.AtomicInteger()
         val drops = java.util.concurrent.atomic.AtomicInteger()
         val settled = CountDownLatch(1)
+
         /**
          * Completed when the check STARTS. The IN-TIME cases' ASR gate awaits it: on a
          * test-scheduler consumer, completing it lets the consumer run synchronously on
@@ -106,7 +103,9 @@ class SpeakerCheckEngineWiringTest {
                         kotlinx.coroutines.runBlocking { followUpEmbedBlocker.await() }
                         null
                     }
+
                     samples.size == FOLLOWUP_SAMPLES -> embedForFollowUp
+
                     else -> floatArrayOf(1f)
                 }
             },
@@ -115,9 +114,13 @@ class SpeakerCheckEngineWiringTest {
                 // The START is counted by the controller when the checked branch begins;
                 // the DROP only when the engine READ a Different.
                 override fun checkStarted() {
-                    starts.incrementAndGet(); settled.countDown(); answerGate.complete(Unit)
+                    starts.incrementAndGet()
+                    settled.countDown()
+                    answerGate.complete(Unit)
                 }
-                override fun checkDropped() { drops.incrementAndGet() }
+                override fun checkDropped() {
+                    drops.incrementAndGet()
+                }
             },
         )
 
@@ -128,9 +131,11 @@ class SpeakerCheckEngineWiringTest {
          * engine's virtual time (the in-time cases need that ordering).
          */
         fun start(consumerScope: kotlinx.coroutines.CoroutineScope? = null) {
-            controller.start(consumerScope ?: object : kotlinx.coroutines.CoroutineScope {
-                override val coroutineContext = kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default
-            })
+            controller.start(
+                consumerScope ?: object : kotlinx.coroutines.CoroutineScope {
+                    override val coroutineContext = kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default
+                },
+            )
         }
     }
 
@@ -302,9 +307,11 @@ class SpeakerCheckEngineWiringTest {
         // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
         // complete in ONE scheduler turn; the gated transcribe resumes only after —
         // the gate read is deterministic, ordered by the scheduler, not the machine.
-        rig.start(kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
-        ))
+        rig.start(
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+            ),
+        )
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -339,9 +346,11 @@ class SpeakerCheckEngineWiringTest {
         // The consumer runs on THIS test's scheduler: checkStarted → embed → answer
         // complete in ONE scheduler turn; the gated transcribe resumes only after —
         // the gate read is deterministic, ordered by the scheduler, not the machine.
-        rig.start(kotlinx.coroutines.CoroutineScope(
-            kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
-        ))
+        rig.start(
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Job() + coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!,
+            ),
+        )
         val signal = graceSignal()
         val routed = mutableListOf<Boolean>()
         val (_, job) = startEngine(
@@ -400,10 +409,16 @@ class SpeakerCheckEngineWiringTest {
         val box = GenerationBox().apply { value = 1L }
         val signal = graceSignal(box)
         whenever(controller.submitFollowUp(any(), any()))
-            .thenReturn(kotlinx.coroutines.CompletableDeferred(au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Outcome(
-                au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Same,
-                proceeds = true, resetsGraceTimer = true, score = null,
-            )))
+            .thenReturn(
+                kotlinx.coroutines.CompletableDeferred(
+                    au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Outcome(
+                        au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckReference.Decision.Same,
+                        proceeds = true,
+                        resetsGraceTimer = true,
+                        score = null,
+                    ),
+                ),
+            )
         val routed = mutableListOf<Boolean>()
         whenever(controller.submitWake(any(), any(), any())).thenAnswer { box.value = 2L }
         val (_, job) = startEngine(
@@ -522,7 +537,9 @@ class SpeakerCheckEngineWiringTest {
             },
             loadModel = { },
             analytics = object : au.com.shiftyjelly.pocketcasts.voicecontrol.speaker.SpeakerCheckAnalytics {
-                override fun checkStarted() { rig.settled.countDown() }
+                override fun checkStarted() {
+                    rig.settled.countDown()
+                }
                 override fun checkDropped() {}
             },
         )

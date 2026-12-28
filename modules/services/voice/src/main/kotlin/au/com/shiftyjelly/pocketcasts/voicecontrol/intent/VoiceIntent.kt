@@ -158,7 +158,6 @@ sealed interface VoiceIntent {
     ) : VoiceIntent
 
     enum class CloudRouteOrigin { ModelCall, RoutingFailure }
-
 }
 
 /**

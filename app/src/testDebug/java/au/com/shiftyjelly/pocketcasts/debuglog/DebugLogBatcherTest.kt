@@ -10,8 +10,7 @@ class DebugLogBatcherTest {
 
     private val fields = DebugLogBatchFields("install", "android", "1.0", "42", "abc1234", dropped = 0)
 
-    private fun line(message: String, requestId: String? = null, cut: Boolean = false) =
-        DebugLogLine(ts = 1_000L, level = "info", tag = "VoicePipeline", message = message, requestId = requestId, cut = cut)
+    private fun line(message: String, requestId: String? = null, cut: Boolean = false) = DebugLogLine(ts = 1_000L, level = "info", tag = "VoicePipeline", message = message, requestId = requestId, cut = cut)
 
     @Test
     fun `a line over 2 KiB of UTF-8 bytes is cut and marked`() {
@@ -103,8 +102,9 @@ class DebugLogBatcherTest {
         val twoLines = DebugLogBatcher.serialise(fields, listOf(line(""), line("")))!!.length
         val lineLen = twoLines - oneLine - 1 // the comma between them
         val emptyLen = oneLine - lineLen - 2 // [json] -> []
+        // 199 commas, 200 line lengths.
         val messageBytes =
-            (DebugLogBatcher.MAX_BATCH_BYTES - emptyLen - 199 /* commas */ - 200 * lineLen) / 200 + 1
+            (DebugLogBatcher.MAX_BATCH_BYTES - emptyLen - 199 - 200 * lineLen) / 200 + 1
         val lines = (1..400).map { line("y".repeat(messageBytes)) }
         val (body, taken) = DebugLogBatcher.firstBatch(fields, lines)
         // The commas decide the split: the batch takes exactly the lines that keep the

@@ -64,7 +64,7 @@ class FingerprintTimingManagerCloudReferenceTest {
             decodePolicy = decodePolicy,
             generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
                 on { isAllowed() } doReturn true
-            }
+            },
         )
     }
 
@@ -164,9 +164,8 @@ class FingerprintTimingManagerCloudReferenceTest {
         val minted = "minted-access-token-123"
         val auth = MockWebServer()
         auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
-                MockResponse().setResponseCode(200)
-                    .setBody("""{"access_token":"$minted","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = MockResponse().setResponseCode(200)
+                .setBody("""{"access_token":"$minted","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
         }
         auth.start()
         try {
@@ -244,9 +243,8 @@ class FingerprintTimingManagerCloudReferenceTest {
         // The route's bearer is the account session directly; the fetch path is what is
         // under test, so the session holds a token that never expires.
         auth.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
-                MockResponse().setResponseCode(200)
-                    .setBody("""{"access_token":"access-1","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = MockResponse().setResponseCode(200)
+                .setBody("""{"access_token":"access-1","token_type":"Bearer","expires_in":900,"refresh_token":"r-1"}""")
         }
         auth.start()
         val fetcher = CloudFingerprintReferenceFetcher(
@@ -327,8 +325,8 @@ class FingerprintTimingManagerCloudReferenceTest {
                     cloudReferenceStore = store,
                     decodePolicy = mock(FingerprintDecodePolicy::class.java),
                     generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
-                on { isAllowed() } doReturn true
-            }
+                        on { isAllowed() } doReturn true
+                    },
                 )
 
                 val payload = runBlocking {
@@ -380,8 +378,8 @@ class FingerprintTimingManagerCloudReferenceTest {
                     cloudReferenceStore = store,
                     decodePolicy = mock(FingerprintDecodePolicy::class.java),
                     generatedChaptersAvailability = org.mockito.kotlin.mock<au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability> {
-                on { isAllowed() } doReturn true
-            }
+                        on { isAllowed() } doReturn true
+                    },
                 )
                 // Corrupt stored entry: a 304 against it must not trust it.
                 store.save("ep_retry", "not json".toByteArray(), "\"stale\"")

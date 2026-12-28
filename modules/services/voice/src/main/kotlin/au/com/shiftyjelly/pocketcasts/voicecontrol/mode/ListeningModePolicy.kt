@@ -51,10 +51,9 @@ internal fun shouldPlayListeningStartCue(
     mode: ListeningMode,
     rules: Map<String, VoiceControlRuleState>,
     automaticResume: Boolean,
-): Boolean =
-    !automaticResume &&
-        mode == ListeningMode.WakeWord &&
-        rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
+): Boolean = !automaticResume &&
+    mode == ListeningMode.WakeWord &&
+    rules[AppInForegroundCondition.ID] is VoiceControlRuleState.Blocked
 
 @Singleton
 class ListeningModePolicy @Inject constructor(

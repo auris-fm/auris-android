@@ -282,6 +282,48 @@ KT
 printf 'val msg = %s\nline one\n\nline two\n%s\n' "$T" "$T" > File.kt
 expect fail "adding a blank line inside a raw string is not formatting"
 
+# --- added files are skipped, not compared --------------------------------------------------
+R="$WORK/added"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+printf 'val base = 1\n' > Base.kt
+git add -A && git commit -qm base
+printf 'val added = 2\n' > Added.kt
+git add Added.kt
+expect pass "a file the change adds is skipped (it has no before-side)"
+
+# --- a renamed file is compared against its old path ----------------------------------------
+R="$WORK/renamed"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+{
+  echo 'fun f(): Int {'
+  echo '    return 1'
+  for i in 2 3 4 5 6 7 8 9 10; do echo "    g($i)"; done
+  echo '}'
+} > Old.kt
+git add -A && git commit -qm base
+git mv Old.kt Renamed.kt
+{ git show HEAD:Old.kt; echo; } > Renamed.kt
+expect pass "a rename whose content is only reformatted is checked through the old path"
+{
+  echo 'fun f(): Int {'
+  echo '    return 2'
+  for i in 2 3 4 5 6 7 8 9 10; do echo "    g($i)"; done
+  echo '}'
+} > Renamed.kt
+expect fail "a rename that also changes behaviour is not formatting"
+# --- non-Kotlin changes are out of scope ----------------------------------------------------
+R="$WORK/mixed"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+printf 'fun f(): Int {\n    return 1\n}\n' > File.kt
+printf 'echo keep\n' > script.sh
+git add -A && git commit -qm base
+printf 'fun f(): Int {\n        return 1\n}\n' > File.kt
+printf 'echo changed\n' > script.sh
+expect pass "a modified non-Kotlin file is not compared or mentioned"
+
 # --- root .kts is in scope ------------------------------------------------------------------
 R="$WORK/kts"; mkdir -p "$R"; cd "$R" || exit 1
 git init -q -b main .

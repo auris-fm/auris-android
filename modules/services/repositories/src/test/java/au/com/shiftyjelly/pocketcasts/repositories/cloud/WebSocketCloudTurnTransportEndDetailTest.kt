@@ -1,8 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.repositories.cloud
 
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.channels.Channel
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -231,14 +231,18 @@ class WebSocketCloudTurnTransportEndDetailTest {
                 failures.add(stillNeeded)
             }
         }
-        legacy.onConnectionEnded("req-1", stillNeeded = true, detail = CloudTurnTransportObserver.SocketEndDetail(
-            phase = CloudTurnTransportObserver.EndPhase.UPGRADE,
-            httpResponseCode = 502,
-            wsCloseCode = null,
-            exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.CONNECT_FAILED,
-            openToLastFrameMs = null,
-            openToEndMs = null,
-        ))
+        legacy.onConnectionEnded(
+            "req-1",
+            stillNeeded = true,
+            detail = CloudTurnTransportObserver.SocketEndDetail(
+                phase = CloudTurnTransportObserver.EndPhase.UPGRADE,
+                httpResponseCode = 502,
+                wsCloseCode = null,
+                exceptionCategory = CloudTurnTransportObserver.ExceptionCategory.CONNECT_FAILED,
+                openToLastFrameMs = null,
+                openToEndMs = null,
+            ),
+        )
         assertEquals(listOf(true), legacy.failures)
     }
 

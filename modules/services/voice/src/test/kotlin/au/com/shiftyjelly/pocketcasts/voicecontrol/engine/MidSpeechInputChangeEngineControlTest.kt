@@ -10,25 +10,27 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.ModelSpec
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.PcmAudioFrame
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceAudioProcessor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
+import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.signals.GracePeriodSignal
 import au.com.shiftyjelly.pocketcasts.voicecontrol.mode.ListeningMode
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.IntentRoutingInput
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognitionContext
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizeResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.VoiceRecognizer
-import au.com.shiftyjelly.pocketcasts.voicecontrol.engine.PlaybackReference
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CompletionHandoff
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.AudioRoute
 import au.com.shiftyjelly.pocketcasts.voicecontrol.route.MicExposure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.model.ModelRef
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureContext
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CollectionGate
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CompletionHandoff
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ContributionRetentionSink
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.ObserverHandoffScope
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObservation
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SegmentObserver
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordDetector
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.WakeWordResult
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -41,8 +43,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The engine's own capture loop must spot an input change at the moment it happens.
@@ -66,8 +66,7 @@ class MidSpeechInputChangeEngineControlTest {
 
     private fun backend() = object : AsrBackend {
         override suspend fun ensureReady() = Result.success(Unit)
-        override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int) =
-            AsrResult("play jazz", detectedLanguage = "en")
+        override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int) = AsrResult("play jazz", detectedLanguage = "en")
 
         override val requiredModel = ModelSpec(emptyList(), "")
         override val capabilities = AsrCapabilities(setOf("en"), canTranslateToEnglish = false)
@@ -214,7 +213,6 @@ class MidSpeechInputChangeEngineControlTest {
         }
         sink
     }
-
 
     private val speechFrame = PcmAudioFrame(ShortArray(320) { 16000 }, 16000)
     private val silentFrame = PcmAudioFrame(ShortArray(320) { 0 }, 16000)

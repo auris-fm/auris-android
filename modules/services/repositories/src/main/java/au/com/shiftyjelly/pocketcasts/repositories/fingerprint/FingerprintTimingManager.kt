@@ -1025,8 +1025,7 @@ class FingerprintTimingManager @Inject constructor(
      * function for why dropping that offset would slide everything after an ad earlier by the ad's
      * length. Null only when there is no map at all.
      */
-    fun estimatedPlaybackTimeMs(forReferenceTime: Double, entries: List<TimeMappingEntry>): Int? =
-        estimateUncovered(forReferenceTime, entries)
+    fun estimatedPlaybackTimeMs(forReferenceTime: Double, entries: List<TimeMappingEntry>): Int? = estimateUncovered(forReferenceTime, entries)
 
     @Volatile
     private var lastMatchedContentResult = true

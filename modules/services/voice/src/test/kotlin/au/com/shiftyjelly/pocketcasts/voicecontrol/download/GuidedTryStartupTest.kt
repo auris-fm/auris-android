@@ -10,13 +10,15 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMon
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import java.time.Clock
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,7 +79,23 @@ class GuidedTryStartupTest {
         notifications.cancelAll()
     }
 
-    private fun startup(dispatcher: CoroutineDispatcher = Dispatchers.Default) = GuidedTryStartup(
+    /**
+     * The dispatcher the test's [GuidedTryStartup] instances run on, cancelled in [@After].
+     *
+     * The startup's internal scope is never cancelled (production runs it for the application's
+     * life), so a Default dispatcher let its collector outlive the test: Robolectric tore the
+     * sandbox down, the next emission called checkSelfPermission on a dead activityThread and threw
+     * `NullPointerException: ... activityThread is null` on a worker thread. coroutines-test then
+     * reported it into whichever `runTest` came next (UncaughtExceptionsBeforeTest).
+     */
+    private val ownedDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+    @After
+    fun stopOwnedDispatcher() {
+        ownedDispatcher.close()
+    }
+
+    private fun startup(dispatcher: CoroutineDispatcher = ownedDispatcher) = GuidedTryStartup(
         modelDownloadController = controller,
         foregroundStateMonitor = foregroundMonitor,
         voiceLanguageSupport = languageSupport,

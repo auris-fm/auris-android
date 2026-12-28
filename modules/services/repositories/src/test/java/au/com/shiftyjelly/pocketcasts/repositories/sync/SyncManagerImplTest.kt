@@ -9,6 +9,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
+import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
 import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
 import au.com.shiftyjelly.pocketcasts.servers.sync.PodcastEpisodesResponse
@@ -227,6 +228,28 @@ class SyncManagerImplTest {
                 }
             }
         }
+        org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
+    }
+
+    @Test
+    fun `the Rx token path holds too and nothing is sent`() {
+        // The other door to the same hold: the Rx callers (episode sync, promo redeem) must
+        // also error with TermsHoldException while the debt stands, with no request leaving.
+        termsOutdatedReading.flow.value = true
+        whenever(syncAccountManager.isLoggedIn()).thenReturn(true)
+        val request = EpisodeSyncRequest(
+            uuid = "episode-uuid",
+            podcast = "podcast-uuid",
+            position = 0L,
+            duration = 0L,
+            status = EpisodeSyncRequest.STATUS_UNPLAYED,
+        )
+        val testObserver = syncManager.episodeSyncRxCompletable(request).test()
+        testObserver.awaitTerminalEvent()
+        org.junit.Assert.assertTrue(
+            "the Completable must error with the hold: ${testObserver.errors()}",
+            testObserver.errors().any { it is TermsHoldException },
+        )
         org.mockito.kotlin.verifyNoInteractions(syncServiceManager)
     }
 

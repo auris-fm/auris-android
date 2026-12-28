@@ -881,8 +881,16 @@ class SyncManagerImpl @Inject constructor(
                 ?: Exception("The account service did not answer the refresh")
     }
 
+    /**
+     * The Rx door to the same central hold as [getCacheTokenOrLogin]: while the account still
+     * owes a terms acceptance, a signed-in request errors with [TermsHoldException] and nothing
+     * is sent. None of the Rx callers are account routes, so there is no exemption here.
+     */
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {
+            if (termsOutdated.outdated.value) {
+                return Single.error(TermsHoldException())
+            }
             return rxSingle {
                 syncAccountManager.getAccessToken() ?: throw RuntimeException("Failed to get token")
             }

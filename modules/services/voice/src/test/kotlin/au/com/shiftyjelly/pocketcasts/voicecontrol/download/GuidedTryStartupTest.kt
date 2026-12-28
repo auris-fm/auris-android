@@ -11,6 +11,7 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import java.time.Clock
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,7 +102,7 @@ class GuidedTryStartupTest {
         ownedDispatcher.close()
         assertTrue(
             "the collector finished before the sandbox tore down",
-            executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS),
+            executor.awaitTermination(5, TimeUnit.SECONDS),
         )
     }
 

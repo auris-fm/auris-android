@@ -1907,13 +1907,37 @@ class AudioFeedbackRendererTest {
     @Test
     fun `superseded render records a drop against the dropped request`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
-            val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
+            // The first render must still be IN FLIGHT when the second arrives: without a pin, a
+            // fast or loaded host can settle A before B is rendered, and then there is legitimately
+            // no supersession drop to wait for (the timing bet this test used to make).
+            val reachedSpeak = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var speakCalls = 0
+            val gatedTts = object : TtsEngine {
+                override suspend fun warmUp(language: String) {}
+                override suspend fun speak(text: String, language: String): Boolean {
+                    if (speakCalls++ == 0) {
+                        reachedSpeak.complete(Unit)
+                        gate.await()
+                    }
+                    return true
+                }
+                override fun release() {}
+            }
+            val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("first answer", "en"), requestId = turnRequestId)
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
+            }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             val secondId = "22222222-2222-4222-8222-222222222222"
             localRenderer.render(VoiceResponse.Spoken("second answer", "en"), requestId = secondId)
 
+            // The drop is recorded synchronously when B supersedes the still-active A, so the wait
+            // here is only for the writer, not for a race the test cannot control.
             val dropped = awaitLine(capture, { it.contains("reason=TurnFeedbackDropped") && it.contains("request_id=$turnRequestId") }, "drop")
             assertTrue("supersession must be a bounded drop: $dropped", dropped.contains("superseded"))
+            gate.complete(Unit)
             localRenderer.release()
         }
     }
@@ -1943,13 +1967,34 @@ class AudioFeedbackRendererTest {
     @Test
     fun `unbound local render cancels a cloud render and still records the cloud drop`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
-            val localRenderer = AudioFeedbackRenderer(earconPlayer, FakeTtsEngine(), scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
+            // A must still be IN FLIGHT when the unbound B arrives, or there is legitimately no
+            // supersession drop to wait for (the same timing bet the superseded test lost).
+            val reachedSpeak = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var speakCalls = 0
+            val gatedTts = object : TtsEngine {
+                override suspend fun warmUp(language: String) {}
+                override suspend fun speak(text: String, language: String): Boolean {
+                    if (speakCalls++ == 0) {
+                        reachedSpeak.complete(Unit)
+                        gate.await()
+                    }
+                    return true
+                }
+                override fun release() {}
+            }
+            val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("cloud answer", "en"), requestId = turnRequestId)
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
+            }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             // The replacement carries NO cloud request ID: the drop still belongs to A.
             localRenderer.render(VoiceResponse.Spoken("local answer", "en"))
 
             val dropped = awaitLine(capture, { it.contains("reason=TurnFeedbackDropped") && it.contains("request_id=$turnRequestId") }, "drop")
             assertTrue("supersession by an unbound render must still be observed: $dropped", dropped.contains("superseded"))
+            gate.complete(Unit)
             localRenderer.release()
         }
     }
@@ -1958,20 +2003,25 @@ class AudioFeedbackRendererTest {
     fun `session release mid-render records the in-flight render as cancelled`() {
         au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.LifecycleLogCapture().use { capture ->
             val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-            val blockingTts = object : TtsEngine {
+            // Signals when the render has actually REACHED the suspended TTS, so the release lands
+            // on a render that is genuinely in flight — a fixed delay assumes a fast host, and on
+            // a slow one the release would land before anything is in flight to cancel.
+            val reachedSpeak = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gatedTts = object : TtsEngine {
                 override suspend fun warmUp(language: String) {}
                 override suspend fun speak(text: String, language: String): Boolean {
+                    reachedSpeak.complete(Unit)
                     gate.await()
                     return true
                 }
                 override fun release() {}
             }
-            val localRenderer = AudioFeedbackRenderer(earconPlayer, blockingTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
+            val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("long answer", "en"), requestId = turnRequestId)
-            // Let the render reach the suspended TTS, then release the session out from under it.
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.delay(200)
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
             }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             localRenderer.release()
 
             val dropped = awaitLine(capture, { it.contains("reason=TurnFeedbackDropped") && it.contains("request_id=$turnRequestId") }, "drop")

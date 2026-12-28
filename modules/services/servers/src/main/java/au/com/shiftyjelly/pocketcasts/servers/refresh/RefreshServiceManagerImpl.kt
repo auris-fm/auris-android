@@ -11,7 +11,6 @@ import retrofit2.Response
 
 class RefreshServiceManagerImpl @Inject constructor(
     private val service: RefreshService,
-    private val settings: Settings,
 ) : RefreshServiceManager {
     override suspend fun importOpml(urls: List<String>): Response<StatusResponse<ImportOpmlResponse>> {
         val request = ImportOpmlRequest(urls = urls)

@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.account.onboarding.setup
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -90,6 +92,23 @@ class SetupEmailSignInTest {
         composeTestRule.onNode(hasSetTextAction()).performTextInput("listener@example.com")
 
         composeTestRule.onNodeWithText(fallbackError).assertExists()
+    }
+
+    @Test
+    fun `an empty email leaves the continue action disabled`() {
+        setContent()
+
+        // The button (and the keyboard's Done, which follows the same rule) must not start a
+        // request while the email field is empty: it would hang the spinner until the user typed.
+        val button = composeTestRule.onNodeWithText(
+            composeTestRule.activity.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_login_continue_with_email),
+        )
+        button.assertExists()
+        button.assertIsNotEnabled()
+
+        // Typing an address enables it.
+        composeTestRule.onNode(hasSetTextAction()).performTextInput("listener@example.com")
+        button.assertIsEnabled()
     }
 
     @Test

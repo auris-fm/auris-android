@@ -102,7 +102,10 @@ internal fun SetupEmailSignIn(
             isEmailValid = !form.isEmailInvalid,
             isFormValid = when (step) {
                 SignInViewModel.Step.Code -> !form.isCodeInvalid && code.length == SignInViewModel.CODE_LENGTH
-                else -> !form.isEmailInvalid
+
+                // An empty field is not a valid email: the form only becomes valid once the user
+                // has actually typed one, so Done cannot start a request with nothing in it.
+                else -> !form.isEmailInvalid && email.isNotBlank()
             },
             isLoading = form.isLoading,
             isProgressVisible = form.isProgressVisible,

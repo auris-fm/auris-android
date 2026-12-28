@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.robolectric.RobolectricTestRunner
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 /**
  * The email sign-in hosted inside setup. The form state is remembered across recompositions, so
@@ -59,7 +60,7 @@ class SetupEmailSignInTest {
 
     private val fallbackError: String
         get() = InstrumentationRegistry.getInstrumentation()
-            .targetContext.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_setup_sign_in_connection_error)
+            .targetContext.getString(LR.string.onboarding_setup_sign_in_connection_error)
 
     private fun setContent(onBack: () -> Unit = {}) {
         composeTestRule.setContent {
@@ -101,7 +102,7 @@ class SetupEmailSignInTest {
         // The button (and the keyboard's Done, which follows the same rule) must not start a
         // request while the email field is empty: it would hang the spinner until the user typed.
         val button = composeTestRule.onNodeWithText(
-            composeTestRule.activity.getString(au.com.shiftyjelly.pocketcasts.localization.R.string.onboarding_login_continue_with_email),
+            composeTestRule.activity.getString(LR.string.onboarding_login_continue_with_email),
         )
         button.assertExists()
         button.assertIsNotEnabled()

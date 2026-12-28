@@ -1,7 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.servers.refresh
 
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -33,25 +31,6 @@ class PinnedDeviceFieldsTest {
         server.shutdown()
     }
 
-    /** Settings stub: reports the app version the servers have never seen (Auris 1.0). */
-    private fun appVersionSettings(): Settings {
-        return Proxy.newProxyInstance(
-            javaClass.classLoader,
-            arrayOf(Settings::class.java),
-        ) { _, method, _ ->
-            when (method.name) {
-                "getVersion" -> "1.0"
-
-                "getVersionCode" -> 100
-
-                else -> {
-                    check(method.returnType == Void.TYPE) { "unexpected Settings call: ${method.name}" }
-                    null
-                }
-            }
-        } as Settings
-    }
-
     @Test
     fun `the import opml device fields carry the pinned Pocket Casts version pair`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(500))
@@ -61,7 +40,7 @@ class PinnedDeviceFieldsTest {
             .addConverterFactory(MoshiConverterFactory.create())
             .build()
             .create(RefreshService::class.java)
-        val manager = RefreshServiceManagerImpl(service, appVersionSettings())
+        val manager = RefreshServiceManagerImpl(service)
 
         manager.importOpml(listOf("https://example.com/feed.xml"))
 

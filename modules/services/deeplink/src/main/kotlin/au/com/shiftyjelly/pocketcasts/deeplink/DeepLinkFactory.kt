@@ -36,6 +36,7 @@ class DeepLinkFactory(
     private val listHost: String = SERVER_LIST_HOST,
     private val shareHost: String = SERVER_SHORT_HOST,
     private val webPlayerHost: String = SERVER_WEB_PLAYER_HOST,
+    private val developerOptionsEnabled: Boolean = BuildConfig.DEBUG,
 ) {
     private val adapters = listOf(
         DownloadsAdapter(),
@@ -76,7 +77,7 @@ class DeepLinkFactory(
         ShowPlaybackAdapter(hosts = WEB_HOSTS),
         AppOpenAdapter(),
         CreateAccountAdapter(),
-        DeveloperOptionsAdapter(),
+        DeveloperOptionsAdapter(developerOptionsEnabled),
     )
 
     fun create(intent: Intent): DeepLink? {
@@ -828,8 +829,11 @@ private class ShowPlaybackAdapter(
     }
 }
 
-private class DeveloperOptionsAdapter : DeepLinkAdapter {
+private class DeveloperOptionsAdapter(
+    private val enabled: Boolean,
+) : DeepLinkAdapter {
     override fun create(intent: Intent): DeepLink? {
+        if (!enabled) return null
         val uriData = intent.data ?: return null
         val scheme = uriData.scheme
         val host = uriData.host

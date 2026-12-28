@@ -51,7 +51,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # No Gradle user-home cache: a cached corrupted transform output replays on every
+      # later run, and `hiltAggregateDepsDebugUnitTest` failed twice on unrelated heads
+      # (189, 259) inside the `robolectric:nativeruntime-dist-compat` ->
+      # `hilt-metadata-classes` transform — the shape of a poisoned transform cache, not
+      # of code. The dependency download it costs is minutes; determinism is worth it.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-disabled: true
       - name: Install the pinned Android platform
         if: github.event_name == 'pull_request'
         run: |

@@ -126,7 +126,7 @@ internal fun OnboardingLoginOrSignUpPage(
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
     modifier: Modifier = Modifier,
-    /** "Not now" — the signed-out path: leaves the flow into the app; null hides the button. */
+    /** "Not now" — the signed-out path: skips sign-in and goes into the app; null hides the button. */
     onNotNow: (() -> Unit)? = null,
     viewModel: OnboardingLoginOrSignUpViewModel = hiltViewModel(),
 ) {
@@ -181,7 +181,7 @@ private fun Content(
     onSignUpClick: () -> Unit,
     onLoginClick: () -> Unit,
     onContinueWithGoogleComplete: (GoogleSignInState, Subscription?) -> Unit,
-    /** "Not now" — the signed-out path: leaves the flow into the app; null hides the button. */
+    /** "Not now" — the signed-out path: skips sign-in and goes into the app; null hides the button. */
     onNotNow: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -209,7 +209,7 @@ private fun Content(
                 }
 
                 if (flow is OnboardingFlow.InitialOnboarding) {
-                    // The intro flow shows the Auris wordmark text; the repo has no
+                    // The account step shows the Auris wordmark text; the repo has no
                     // Auris logo asset yet (the shared HorizontalLogo is the Pocket
                     // Casts mark). Swap in the asset when design supplies it.
                     Text(

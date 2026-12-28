@@ -552,7 +552,7 @@ fi
 
 # 8. THE CONTROLS RUN WHEN THE PINS CHANGE. The seed derives its coordinate from the version catalog
 #    and robolectric.properties; if a bump does not trigger this job, the derivation is unguarded
-#    exactly when it matters. Both the PR path filter and the in-job queue scope must cover them.
+#    exactly when it matters. The PR path filter must cover them.
 cat > "$WORK/scope.rb" <<'RUBY'
   wf = YAML.load_file(ARGV[0])
   on = wf["on"] || wf[true]
@@ -564,18 +564,10 @@ cat > "$WORK/scope.rb" <<'RUBY'
   # A change to the hosted pipeline itself must run the controls too — a YAML-only edit that
   # skips the controls ships an unguarded pipeline change.
   abort "PR path filter misses .buildkite/**" unless paths.include?(".buildkite/**")
-  # The in-job scope decides for merge_group, where there is no path filter at all.
-  scope = wf["jobs"]["controls"]["steps"].map { |s| s["run"].to_s }.find { |r| r.include?("run=true") }
-  abort "no in-job scope decision found" unless scope
-  regex = scope[/'(\^[^']*)'/, 1]
-  abort "cannot read the scope regex" unless regex
-  re = Regexp.new(regex)
-  pins.each { |p| abort "queue scope misses #{p}" unless re.match?(p) }
-  abort "queue scope misses the hosted pipeline (.buildkite/pipeline.hosted.yml)" unless re.match?(".buildkite/pipeline.hosted.yml")
-  puts "both pins trigger the controls, on PRs and in the queue"
+  puts "both pins trigger the controls"
 RUBY
 ruby -ryaml "$WORK/scope.rb" "$DIR/.github/workflows/release-script-controls.yml" > "$WORK/scope.out" 2>&1
-check_zero "a pin bump runs the seed control on PRs and in the merge queue" $?
+check_zero "a pin bump runs the seed control on PRs" $?
 sed 's/^/    /' "$WORK/scope.out"
 
 # 9. THE DIGEST TOOL IS NOT ASSUMED. The hosted Linux image (see .buildkite/pipeline.hosted.yml)

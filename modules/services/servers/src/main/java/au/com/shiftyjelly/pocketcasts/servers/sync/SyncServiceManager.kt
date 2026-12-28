@@ -15,6 +15,7 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearResponse
@@ -171,8 +172,8 @@ open class SyncServiceManager @Inject constructor(
      * The token is one Credential Manager obtained for the Auris client ID, which the server checks
      * as the audience; a token minted for another app is rejected there, not here.
      */
-    suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
-        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+    suspend fun aurisGoogleSignIn(idToken: String, termsVersion: String): AurisSession =
+        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken, termsVersion = termsVersion))
 
     /**
      * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
@@ -182,14 +183,26 @@ open class SyncServiceManager @Inject constructor(
      * from the service not answering, which a thrown [retrofit2.HttpException] alone does not
      * reliably separate from a network failure at the call site.
      */
-    suspend fun aurisEmailSignIn(email: String, code: String): AurisSession {
+    suspend fun aurisEmailSignIn(email: String, code: String, termsVersion: String): AurisSession {
         val response = accountService.aurisEmailSignInBlocking(
-            AurisEmailSignInRequest(email = email, code = code),
+            AurisEmailSignInRequest(email = email, code = code, termsVersion = termsVersion),
         )
         if (!response.isSuccessful) {
             throw HttpException(response)
         }
         return response.body() ?: throw IllegalStateException("Auris email sign-in answered ${response.code()} with no session")
+    }
+
+    /**
+     * Accept the current terms for the signed-in account (`POST /api/v1/account/terms`). The
+     * answer is `204`; an older version than the server's current one is refused `409
+     * terms_outdated`, which the caller surfaces rather than retries.
+     */
+    suspend fun aurisAcceptTerms(termsVersion: String) {
+        val response = accountService.aurisAcceptTerms(AurisTermsRequest(termsVersion = termsVersion))
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
     }
 
     suspend fun deviceAuthorize(): DeviceAuthorizeResponse {

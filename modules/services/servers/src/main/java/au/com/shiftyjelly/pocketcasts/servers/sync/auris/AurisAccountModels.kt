@@ -26,6 +26,8 @@ data class AurisSession(
 data class AurisAccount(
     @Json(name = "id") val id: String,
     @Json(name = "email") val email: String? = null,
+    /** Whether the account has accepted the server's current terms; absent on a server before the rule. */
+    @Json(name = "terms_current") val termsCurrent: Boolean? = null,
 )
 
 /** `POST /api/v1/account/refresh`; the refresh token travels in the body, `grant_type` is gone. */
@@ -39,6 +41,8 @@ data class AurisRefreshRequest(
 data class AurisEmailSignInRequest(
     @Json(name = "email") val email: String,
     @Json(name = "code") val code: String,
+    /** The dated version of the Terms the app showed before the sign-in (specs/accounts.md#accounts). */
+    @Json(name = "terms_version") val termsVersion: String,
 )
 
 /** `POST /api/v1/account/email-code`; always answers 202 and reveals nothing about accounts. */
@@ -51,6 +55,14 @@ data class AurisEmailCodeRequest(
 @JsonClass(generateAdapter = true)
 data class AurisGoogleSignInRequest(
     @Json(name = "id_token") val idToken: String,
+    /** The dated version of the Terms the app showed before the sign-in (specs/accounts.md#accounts). */
+    @Json(name = "terms_version") val termsVersion: String,
+)
+
+/** `POST /api/v1/account/terms`; the dated version the notice showed (specs/accounts.md#accounts). */
+@JsonClass(generateAdapter = true)
+data class AurisTermsRequest(
+    @Json(name = "terms_version") val termsVersion: String,
 )
 
 /** An Auris error answer: `{ "error": "<code>" }` (docs/specs/cloud-api.md#conventions). */

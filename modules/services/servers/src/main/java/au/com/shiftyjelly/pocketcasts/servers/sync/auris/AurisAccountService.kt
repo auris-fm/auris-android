@@ -30,6 +30,10 @@ interface AurisAccountService {
     @POST("/api/v1/account/google")
     suspend fun aurisGoogleSignIn(@Body request: AurisGoogleSignInRequest): AurisSession
 
+    /** Accept the current terms on behalf of the signed-in account; `204`, or `409 terms_outdated`. */
+    @POST("/api/v1/account/terms")
+    suspend fun aurisAcceptTerms(@Body request: AurisTermsRequest): Response<Unit>
+
     @POST("/api/v1/account/refresh")
     suspend fun aurisRefresh(@Body request: AurisRefreshRequest): AurisSession
 

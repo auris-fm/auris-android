@@ -33,12 +33,12 @@ class TermsForegroundDialogGuardTest {
 
     @Test
     fun `the guard is held until an Agree outcome, then released`() {
-        // Models how MainActivity uses the guard: this only flips the flag, it does not run
-        // the wiring. Agree closes its dialog at once while accept() is still running, and
-        // the dialog's dismissal releases nothing — the guard stays held across the call so
-        // a foreground return in that window does not stack the notice on top of the one
-        // accepting. The outcome releases it: ACCEPTED or FAILED, the notice may return on
-        // the next foreground.
+        // The guard's own rule: the caller holds it across the acceptance. Agree closes its
+        // dialog at once while accept() is still running, and the dialog's dismissal
+        // releases nothing — the guard stays held across the call so a foreground return in
+        // that window does not stack the notice on top of the one accepting. The outcome
+        // releases it: ACCEPTED or FAILED, the notice may return on the next foreground.
+        // The wiring that does this is MainActivity's; TermsForegroundDialogWiringTest runs it.
         val guard = TermsForegroundDialogGuard()
         guard.onShown()
         // Agree tapped, dialog closed, accept() in flight: still held.
@@ -50,9 +50,9 @@ class TermsForegroundDialogGuardTest {
 
     @Test
     fun `the stale follow-up dialog blocks stacking too`() {
-        // Models the STALE sequence: Agree hands the held guard to the stale variant, which
+        // The STALE sequence's rule: Agree hands the held guard to the stale variant, which
         // keeps it until its own dismissal: the gate is still outdated while it is up.
-        // Again, the wiring itself is in MainActivity; this only flips the flag.
+        // TermsForegroundDialogWiringTest runs that hand-off through MainActivity.
         val guard = TermsForegroundDialogGuard()
         guard.onShown() // the Agree dialog; held across accept()
         // STALE landed: the stale variant takes the guard, nothing was released yet.

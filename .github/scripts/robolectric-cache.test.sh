@@ -100,6 +100,36 @@ for pipe in $BK; do
   sed 's/^/    /' /tmp/rc-bk.out
 done
 
+# 4c. EVERY HOSTED STEP CARRIES A TIMEOUT, and the repo ships no buildkite hooks. Both were
+#     controls of the removed merge-queue routing suite: an unbounded step holds an agent slot
+#     forever and queues everything behind it (BK 413 lint ran 5h, BK 448 voice tests 10h), and
+#     a repo hook under .buildkite/hooks/ makes a hook-disabled agent (the release agent, which
+#     holds the signing keys) refuse the job before its first line runs.
+python3 - "$DIR/.buildkite/pipeline.hosted.yml" <<'PY'
+import sys, re
+lines = open(sys.argv[1]).read().splitlines()
+missing, in_step, label, has_timeout = [], False, None, False
+def close():
+    if in_step and label and not has_timeout:
+        missing.append(label)
+for line in lines:
+    if re.match(r"^  - label: ", line):
+        close()
+        in_step, label, has_timeout = True, line.split("label:", 1)[1].strip().strip('"'), False
+    elif in_step and re.match(r"^    timeout_in_minutes: [0-9]+$", line):
+        has_timeout = True
+close()
+sys.exit("steps without timeout_in_minutes: " + ", ".join(missing) if missing else 0)
+PY
+rc=$?
+if [ "$rc" = 0 ]; then PASS=$((PASS+1)); echo "ok: every hosted step has a timeout_in_minutes"; else FAIL=$((FAIL+1)); echo "FAIL: every hosted step has a timeout_in_minutes"; fi
+REPO_HOOKS=$(ls "$DIR/.buildkite/hooks" 2>/dev/null || true)
+if [ -z "$REPO_HOOKS" ]; then
+  PASS=$((PASS+1)); echo "ok: the repo ships no buildkite hooks"
+else
+  FAIL=$((FAIL+1)); echo "FAIL: the repo ships buildkite hooks: $REPO_HOOKS"
+fi
+
 # 5. NO BUILDKITE STEP REDIRECTS MAVEN.LOCAL, and the gradle setup helper does not fetch
 #    anything: the SDK comes from the environment (the hook's ANDROID_HOME; historically
 #    the pinned hosted image), not a per-job download. A per-job SDK download once made
@@ -243,6 +273,11 @@ check "the mirror init script exists and redirects Maven Central" 0 $rc_mirror_f
 grep -Eo -- '--init-script [^ ]+' "$HG" | grep -q "hosted-mirror-init.gradle"
 rc_mirror_pass=$?
 check "hosted-gradle.sh passes the mirror init script" 0 $rc_mirror_pass
+# The GitHub pr-checks job must pass the same script, or the 429 redirect silently
+# covers only the hosted path.
+grep -q -- '--init-script=.buildkite/commands/hosted-mirror-init.gradle' "$DIR/.github/workflows/pr-checks.yml"
+rc_mirror_pr=$?
+check "pr-checks passes the mirror init script" 0 $rc_mirror_pr
 
 # 5d. THE BUILD JVM PRINTS ITS OWN HEAP ARGUMENTS. `--info` does not print the daemon's JVM
 #     arguments, so the log had no line proving the -Xmx4g override was live. The init script

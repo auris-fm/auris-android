@@ -1,23 +1,16 @@
-# Android's PR-test pipeline, running in Docker on la-ci (self-hosted VPS, 4 CPUs /
+# Android's Buildkite pipeline, running in Docker on la-ci (self-hosted VPS, 4 CPUs /
 # 8 GB RAM; queue: linux-la, one job at a time). The Buildkite commit status of a step
-# (`buildkite/auris-android-hosted/<step-label>`) is derived from its LABEL, so the
-# merge-queue ruleset that requires those statuses must name the labels here exactly.
+# (`buildkite/auris-android-hosted/<step-label>`) is derived from its LABEL.
 #
-# The release workflows stay on the hosted queues; this pipeline is PR tests +
-# merge-queue branches only in practice. Hosted pipeline deletion is a later,
-# separate change.
+# The release workflows stay on the hosted queues; this pipeline is the full gate on
+# main. Hosted pipeline deletion is a later, separate change.
 #
 # Upload: the Buildkite upload step runs `buildkite-agent pipeline upload .buildkite/pipeline.hosted.yml`
-# directly (console setting). It used to run a wrapper that injected a per-branch queue override,
-# which would send merge-queue builds to the Mac mini -- where no step's image or mounts exist.
-# Merge-queue builds run on la-ci like everything else; `merge-queue-routing.test.sh` asserts no
-# step can diverge again.
+# directly (console setting).
 #
-# Branches: this file sets NO branch filter. The pipeline builds main, every PR branch and
-# every `gh-readonly-queue/*` merge-queue branch, and posts statuses on all of them — a
-# queued PR would hang without its status. "Skip/cancel superseded builds" is configured
-# on the pipeline (Buildkite, not here), is pipeline-level so the queue change cannot
-# touch it, and MUST exclude queue branches, per spec.
+# Branches: this file sets NO branch filter. The pipeline builds every branch that the
+# Buildkite pipeline is pointed at; "Skip/cancel superseded builds" is configured on the
+# pipeline (Buildkite, not here).
 #
 # Container: every step runs the DERIVED image built from docker/android-sdk.Dockerfile —
 # the digest-pinned cirruslabs/android-sdk:36 base plus ndk;27 and platforms;android-37.0,
@@ -39,12 +32,11 @@
 # so the build runs on whichever host took the job; it skips when the tag already exists
 # there). The hook is the AGENT's own, not a repo file: agents with local hooks disabled
 # (the release agent holds the signing keys) refuse to run any job whose checkout carries
-# a repo hook, so the repo ships no `.buildkite/hooks/*` — `merge-queue-routing.test.sh`
-# pins that.
+# a repo hook, so the repo ships no `.buildkite/hooks/*`.
 #
-# Edit the Dockerfile and the tag changes with it: `merge-queue-routing.test.sh` recomputes
-# the tag and fails the control when this file's `image:` does not match the Dockerfile, so
-# a Dockerfile change cannot leave the steps naming an image they did not build.
+# Edit the Dockerfile and the tag changes with it: the tag in this file must be recomputed
+# from the Dockerfile, so a Dockerfile change cannot leave the steps naming an image they
+# did not build.
 #
 # `--platform linux/amd64` is pinned in the plugin block as well: the NDK's prebuilt toolchain
 # is x86_64 only, so an arm64 host must run the amd64 image (under emulation) rather than
@@ -119,10 +111,8 @@ steps:
     # release-variant compile (hosted-release-compiles.sh). Under load BK 1102 spent about
     # 41 minutes in the first, and the 45-minute cap killed the second 1m17s in. 75 covers
     # about 41 minutes plus a 10-20 minute second run on the same load.
-    # The label is a required merge-queue status, so this step ALSO compiles every module's
-    # release-variant Kotlin (see hosted-release-compiles.sh for why, its limits, and the
-    # app-module exclusion). A NEW label would need the GitHub ruleset to list it before it
-    # blocked anything, so the release compile rides this already-required step instead.
+    # This step ALSO compiles every module's release-variant Kotlin (see
+    # hosted-release-compiles.sh for why, its limits, and the app-module exclusion).
     timeout_in_minutes: 75
     command: ".buildkite/commands/hosted-variant-compiles.sh"
     plugins: *la_ci_docker

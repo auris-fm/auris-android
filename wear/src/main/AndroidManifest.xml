@@ -79,17 +79,6 @@
                 <action android:name="au.com.shiftyjelly.pocketcasts.MAIN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:host="www.pocketcasts.com" />
-                <data android:host="pocketcasts.com" />
-            </intent-filter>
         </activity>
 
         <!-- Both services start disabled; PlaybackServiceToggle enables the correct one. -->

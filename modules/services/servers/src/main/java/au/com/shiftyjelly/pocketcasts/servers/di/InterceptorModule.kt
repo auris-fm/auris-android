@@ -37,7 +37,14 @@ import okhttp3.logging.HttpLoggingInterceptor
 @Module
 object InterceptorModule {
     const val PC_PUBLIC_USER_AGENT = "Pocket Casts"
-    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/${BuildConfig.VERSION_NAME}"
+
+    // Pocket Casts' servers gate and log by the version in this agent, so it stays the
+    // version string they have always seen rather than the app version name (Auris 1.0).
+    // The same pair appears in the device fields (av/ac) those servers read; keep both in
+    // one place so the agent and the fields never drift apart.
+    const val PC_PINNED_VERSION_NAME = "8.26.3"
+    const val PC_PINNED_VERSION_CODE = "9475"
+    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/$PC_PINNED_VERSION_NAME"
 
     private val fiveMinutes = 5.minutes.inWholeSeconds
     private val cacheControlHeader = "Cache-Control"

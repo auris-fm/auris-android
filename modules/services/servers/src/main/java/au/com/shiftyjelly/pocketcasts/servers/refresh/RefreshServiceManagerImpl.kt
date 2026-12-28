@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.servers.refresh
 
 import android.os.Build
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import java.io.IOException
 import java.util.Locale
@@ -62,8 +63,10 @@ class RefreshServiceManagerImpl @Inject constructor(
 
     private fun addDeviceParameters(request: BaseRequest) {
         request.version = Settings.PARSER_VERSION
-        request.appVersion = settings.getVersion()
-        request.appVersionCode = settings.getVersionCode().toString()
+        // Pocket Casts' servers read the version pair from these fields (same pin as the
+        // user agent), so they stay at the pair those servers have always seen.
+        request.appVersion = InterceptorModule.PC_PINNED_VERSION_NAME
+        request.appVersionCode = InterceptorModule.PC_PINNED_VERSION_CODE
         request.deviceType = Settings.SERVER_DEVICE_TYPE
         request.country = Locale.getDefault().country
         request.language = Locale.getDefault().language

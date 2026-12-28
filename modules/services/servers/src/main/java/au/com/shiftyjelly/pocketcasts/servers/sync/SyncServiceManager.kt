@@ -10,6 +10,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
@@ -147,8 +148,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The only refresh the app issues; the legacy `/user/token` route has no caller left.
      */
-    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
-        accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
+    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession = accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
 
     /**
      * Ask the account service to email a sign-in code (`POST /api/v1/account/email-code`).
@@ -171,8 +171,7 @@ open class SyncServiceManager @Inject constructor(
      * The token is one Credential Manager obtained for the Auris client ID, which the server checks
      * as the audience; a token minted for another app is rejected there, not here.
      */
-    suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
-        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+    suspend fun aurisGoogleSignIn(idToken: String): AurisSession = accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
 
     /**
      * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
@@ -232,8 +231,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> =
-        // The Auris origin is the session's audience, so the explicit header is allowed here.
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = // The Auris origin is the session's audience, so the explicit header is allowed here.
         // The token comes from getCacheTokenOrLogin, the one retry path.
         accountService.aurisDeleteAccount("Bearer ${token.value}")
 
@@ -464,8 +462,10 @@ open class SyncServiceManager @Inject constructor(
         with(fields) {
             put("device", settings.getUniqueDeviceId())
             put("v", Settings.PARSER_VERSION)
-            put("av", settings.getVersion())
-            put("ac", settings.getVersionCode().toString())
+            // Pocket Casts' servers read the version pair from these fields (same pin as the
+            // user agent), so they stay at the pair those servers have always seen.
+            put("av", InterceptorModule.PC_PINNED_VERSION_NAME)
+            put("ac", InterceptorModule.PC_PINNED_VERSION_CODE)
             put("dt", "2")
             put("c", Locale.getDefault().country)
             put("l", Locale.getDefault().language)

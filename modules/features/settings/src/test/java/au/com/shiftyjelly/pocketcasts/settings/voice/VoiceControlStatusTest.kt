@@ -65,9 +65,22 @@ class VoiceControlStatusTest {
     }
 
     @Test
-    fun `blocked models ready reads model download in progress`() {
+    fun `failed models ready reads model download failed`() {
         val gate = gateState(
-            rules = mapOf(ModelsReadyCondition.ID to blocked()),
+            rules = mapOf(ModelsReadyCondition.ID to VoiceControlRuleState.Blocked("model_download_failed")),
+            setupPassed = false,
+        )
+
+        assertEquals(
+            "Blocked: model download failed",
+            voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
+        )
+    }
+
+    @Test
+    fun `downloading models ready reads model download in progress`() {
+        val gate = gateState(
+            rules = mapOf(ModelsReadyCondition.ID to VoiceControlRuleState.Unknown("models_loading")),
             setupPassed = false,
         )
 
@@ -78,14 +91,14 @@ class VoiceControlStatusTest {
     }
 
     @Test
-    fun `still-loading models ready reads model download in progress`() {
+    fun `models never downloading read models not downloaded`() {
         val gate = gateState(
-            rules = mapOf(ModelsReadyCondition.ID to unknown()),
+            rules = mapOf(ModelsReadyCondition.ID to VoiceControlRuleState.Unknown("models_not_downloaded")),
             setupPassed = false,
         )
 
         assertEquals(
-            "Blocked: model download in progress",
+            "Blocked: models not downloaded",
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }
@@ -236,7 +249,7 @@ class VoiceControlStatusTest {
     fun `blocked models beats a blocked conflict`() {
         val gate = gateState(
             rules = mapOf(
-                ModelsReadyCondition.ID to blocked(),
+                ModelsReadyCondition.ID to VoiceControlRuleState.Blocked("model_download_failed"),
                 NotCastingCondition.ID to blocked(),
             ),
             setupPassed = false,
@@ -244,7 +257,7 @@ class VoiceControlStatusTest {
         )
 
         assertEquals(
-            "Blocked: model download in progress",
+            "Blocked: model download failed",
             voiceControlStatus(ListeningMode.WakeWord, gate, MicExposure.Isolated, permissionGranted = true),
         )
     }

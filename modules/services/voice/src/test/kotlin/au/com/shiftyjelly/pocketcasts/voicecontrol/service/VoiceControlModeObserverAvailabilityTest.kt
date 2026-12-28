@@ -581,7 +581,8 @@ class VoiceControlModeObserverAvailabilityTest {
             audioFeedbackRenderer = mock(AudioFeedbackRenderer::class.java),
             translationStage = object : au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage {
                 override fun isReady(sourceLanguage: String): Boolean = true
-                override fun startDownload(sourceLanguage: String) = Unit
+                override suspend fun awaitInitialLoad() = Unit
+                override fun startDownload(sourceLanguage: String) = kotlinx.coroutines.Job().apply { complete() }
                 override suspend fun translate(text: String, sourceLanguage: String): Result<String> = Result.failure(IllegalStateException("unused"))
             },
             collectionAuthority = { au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.AuthorityDecision(false, false) },
@@ -646,7 +647,21 @@ class VoiceControlModeObserverAvailabilityTest {
         whenever(modelManager.ensureModel(any())).thenReturn(Result.success(Unit))
         whenever(modelManager.ensureLfmModel()).thenReturn(Result.success(Unit))
         setField(service, "modelManager", modelManager)
-        setField(service, "modelsReadyCondition", modelsReady)
+        // The download no longer lives in the service: the gate admits listening when the
+        // first-launch download controller reports verified-ready.
+        val downloadController = mock(au.com.shiftyjelly.pocketcasts.voicecontrol.download.ModelDownloadController::class.java)
+        whenever(downloadController.state).thenReturn(
+            kotlinx.coroutines.flow.MutableStateFlow(
+                au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
+            ),
+        )
+        // The gate awaits the first disk check instead of reading state once.
+        whenever(downloadController.awaitDiskState()).thenReturn(
+            au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState.Ready,
+        )
+        setField(service, "modelDownloadController", downloadController)
+        setField(service, "setupAllowsListeningCondition", finishedSetupCondition())
+        setField(service, "setupWakeWordRelay", au.com.shiftyjelly.pocketcasts.voicecontrol.setup.SetupWakeWordRelay())
         setField(service, "audioFeedbackRenderer", mock(AudioFeedbackRenderer::class.java))
         setField(service, "gracePeriodSignal", graceSignal)
         setField(service, "routeAcquisition", acquisition)
@@ -734,7 +749,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a headset capture that ends by itself re-acquires and restarts exactly once`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -768,7 +783,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a termination processed after liveness cleared still logs and budgets`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -814,7 +829,7 @@ class VoiceControlModeObserverAvailabilityTest {
         var harness: Harness? = null
         try {
             setAirPodsConnected()
-            val modelsReady = ModelsReadyCondition(isReady = false)
+            val modelsReady = ModelsReadyCondition(isReady = true)
             val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
             val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
             harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -859,7 +874,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a late predecessor termination callback after a replacement starts is a no-op`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -903,7 +918,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a granted restart that fails to start withholds further restarts`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         // The acquisition restart path: the restart's acquisition attempt fails.
@@ -941,7 +956,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a granted restart whose engine start fails withholds further restarts`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -976,7 +991,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `an attach that dies at once accounts as a fast death and the second one withholds the restart`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -1021,7 +1036,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a fast-dying capture with real acquire and release churn restarts once then stops`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -1133,7 +1148,7 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `an AirPods capture's restart comes only after its fresh acquisition`() = runBlocking {
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1167,7 +1182,7 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `a capture the observer starts mid-acquisition still waits its restart on the reacquire`() = runBlocking {
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1249,7 +1264,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1333,7 +1348,7 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `a pending restart waiting on re-confirmation does not wait forever`() = runBlocking {
-        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
+        val harness = heldWedge(ModelsReadyCondition(isReady = true), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
         try {
             val attachBefore = harness.hardware.attachCount
             // The platform heals before the bound expires; the fallback must still run.
@@ -1376,7 +1391,7 @@ class VoiceControlModeObserverAvailabilityTest {
         }
         timber.log.Timber.plant(tree)
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         // The SCO link never comes up on its own: the first acquisition attempt stays in flight,
@@ -1426,7 +1441,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `stopping mid-acquisition still releases the routing the cancelled attempt owns`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, scoEstablishes = false)
@@ -1637,7 +1652,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1685,7 +1700,7 @@ class VoiceControlModeObserverAvailabilityTest {
      */
     @Test
     fun `two nudges in the same millisecond are both delivered to the observer flow`() = runBlocking {
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1734,7 +1749,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
+        val harness = heldWedge(ModelsReadyCondition(isReady = true), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
         try {
             val opensBefore = harness.hardware.openCount
             val attachBefore = harness.hardware.attachCount
@@ -1783,7 +1798,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val harness = heldWedge(ModelsReadyCondition(isReady = false), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
+        val harness = heldWedge(ModelsReadyCondition(isReady = true), FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts), FakeRule("app_in_foreground", VoiceControlRuleGroup.Context))
         try {
             val attachBefore = harness.hardware.attachCount
             testScheduler.advanceTimeBy(750.milliseconds)
@@ -1820,7 +1835,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
         }
         timber.log.Timber.plant(tree)
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
@@ -1903,7 +1918,7 @@ class VoiceControlModeObserverAvailabilityTest {
             }
             timber.log.Timber.plant(tree)
             try {
-                val modelsReady = ModelsReadyCondition(isReady = false)
+                val modelsReady = ModelsReadyCondition(isReady = true)
                 val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
                 val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
                 val harness = when (case.kind) {
@@ -2165,7 +2180,7 @@ class VoiceControlModeObserverAvailabilityTest {
             now = { android.os.SystemClock.elapsedRealtime() },
         )
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
         )
@@ -2371,7 +2386,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // Launch with NO headset: speaker only. Capture must not start.
         setOutputDevices(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         setInputDevices()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -2396,7 +2411,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `capture resumes when the headset reconnects mid-session`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -2425,7 +2440,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `an availability change with no microphone candidate acquires nothing`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -2459,7 +2474,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a failed acquisition is not retried on an unrelated gate change until the trigger surface moves`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 400L, scoEstablishes = false)
@@ -2507,7 +2522,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `user-driven bluetooth off-on cycles do not consume the restart budget`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -2541,7 +2556,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a blocker clearing after a failed acquisition is a new trigger and retries once`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 400L, scoEstablishes = false)
@@ -2580,7 +2595,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `an attempt aborted by a blocker does not swallow the blocker-clearing trigger`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 400L, scoEstablishes = false)
@@ -2618,7 +2633,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a blocker clearing mid-attempt still gets its attempt after the failure with no later emission`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 600L, scoEstablishes = false)
@@ -2656,7 +2671,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `a route emission during a failing attempt with the gate Allowed throughout loops not`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule, acquisitionTimeoutMs = 600L, scoEstablishes = false)
@@ -2686,7 +2701,7 @@ class VoiceControlModeObserverAvailabilityTest {
     @Test
     fun `availability churn without a user device change never re-arms the restart budget`() = runBlocking {
         setAirPodsConnected()
-        val modelsReady = ModelsReadyCondition(isReady = false)
+        val modelsReady = ModelsReadyCondition(isReady = true)
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         val harness = startService(modelsReady, otherAppRule, foregroundRule)
@@ -2792,7 +2807,7 @@ class VoiceControlModeObserverAvailabilityTest {
             ),
         )
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
             deviceSet = deviceSet,
@@ -2859,7 +2874,7 @@ class VoiceControlModeObserverAvailabilityTest {
             ),
         )
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
             deviceSet = deviceSet,
@@ -2953,7 +2968,7 @@ class VoiceControlModeObserverAvailabilityTest {
         // HOLD the native attach from the very start: the engine's capture start is invoked
         // (the stream opened) but the attach callback — and everything after it — has not run.
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
             holdAttach = true,
@@ -3034,7 +3049,7 @@ class VoiceControlModeObserverAvailabilityTest {
             ),
         )
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts),
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
             deviceSet = deviceSet,
@@ -3154,7 +3169,7 @@ class VoiceControlModeObserverAvailabilityTest {
             ),
         )
         val harness = startService(
-            ModelsReadyCondition(isReady = false),
+            ModelsReadyCondition(isReady = true),
             otherAppRule,
             FakeRule("app_in_foreground", VoiceControlRuleGroup.Context),
             alwaysCaptureReady = true,

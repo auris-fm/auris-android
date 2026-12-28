@@ -24,9 +24,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.work.NetworkType
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
-import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.BuildConfig
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast.AutoAddUpNext
@@ -149,6 +147,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import au.com.shiftyjelly.pocketcasts.images.R as IR
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 @Singleton
 open class PlaybackManager @Inject constructor(
@@ -1691,7 +1691,7 @@ open class PlaybackManager @Inject constructor(
         if (seekTarget.first.episodeUuid != episodeUuid) return false
 
         // THE MUTATION IS GUARDED, NOT AUDITED. A refusal AFTER `seekToTimeMs` returns has already let the
-        // seek happen on whatever the player came to address -- @reviewer's strengthened control observes
+        // seek happen on whatever the player came to address -- the strengthened control observes
         // exactly that, and a returned `false` cannot undo a mutation. Detecting the damage is not
         // preventing it.
         //

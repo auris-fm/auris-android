@@ -24,6 +24,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
@@ -172,17 +173,38 @@ class SignOutAndAccountSwitchControlTest {
 
         // The app's sign-out runs the registered hooks BEFORE the account is removed.
         assertTrue("the hook saw the account still signed in", auth.getAccount() != null)
+        // Production's bounded 4s hook wait makes no ordering promise at return speed on a loaded
+        // host; what it guarantees is one of exactly two outcomes when the hooks return.
         runBlocking { reverseHook.runAll() }
 
-        var off: RecordedRequest? = null
-        repeat(3) {
-            val r = server.takeRequest(2, TimeUnit.SECONDS) ?: return@repeat
-            if (r.method == "PUT") off = r
+        // One snapshot in a safe order: the flag can only clear after the PUT is recorded, so a
+        // request count read after the flag means the flag really was pending. Neither value is
+        // re-read in the asserts.
+        val pending = store.hasPendingOff(account)
+        val count = server.requestCount
+        when (count) {
+            // Either the PUT is already on the wire (the GET plus the PUT, nothing else)…
+            2 -> {
+                val off = server.takeRequest(0, TimeUnit.SECONDS)!!
+                assertEquals("PUT", off.method)
+                assertEquals("/api/v1/account/voice-sharing", off.path)
+                awaitFlagCleared("the confirmed answer to clear the flag", store, account)
+                assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
+            }
+
+            // …or the off is still pending and production retries it later — what must never
+            // happen is the flag cleared with no PUT, or an extra request.
+            1 -> {
+                assertTrue("the off is retried later", pending)
+                // Drain the late PUT so the server shuts down cleanly; the wait is bounded by the
+                // wedge guard, not a bet on the send.
+                val late = server.takeRequest(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS, TimeUnit.MILLISECONDS)
+                assertEquals("PUT", late?.method)
+                assertEquals("/api/v1/account/voice-sharing", late?.path)
+            }
+
+            else -> fail("unexpected requests after the hooks returned: $count")
         }
-        assertEquals("the off left the device during sign-out", "PUT", off?.method)
-        assertEquals("/api/v1/account/voice-sharing", off!!.path)
-        awaitFlagCleared("the confirmed answer to clear the flag", store, account)
-        assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }
 

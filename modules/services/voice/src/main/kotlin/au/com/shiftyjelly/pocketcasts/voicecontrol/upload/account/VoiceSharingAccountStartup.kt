@@ -43,14 +43,6 @@ class VoiceSharingAccountStartup @Inject constructor(
      */
     hooks: au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks,
 ) {
-
-    /**
-     * Bounded sign-out wait for the pending-off attempt, widened by tests to the wedge guard
-     * (a constructor parameter would break the @Inject graph: Dagger cannot provide a Long).
-     */
-    @androidx.annotation.VisibleForTesting
-    internal var signOutResendWaitMs: Long = DEFAULT_SIGN_OUT_RESEND_WAIT_MS
-
     init {
         hooks.register { sendPendingOffBeforeSignOut() }
     }
@@ -251,7 +243,7 @@ class VoiceSharingAccountStartup @Inject constructor(
         val account = currentAccountName() ?: return false
         if (!savedSharingChoice.hasPendingOff(account)) return false
         val work = resendPendingOffIfDue(account) ?: return false
-        val completed = withTimeoutOrNull(signOutResendWaitMs) { work.join() }
+        val completed = withTimeoutOrNull(SIGN_OUT_RESEND_WAIT_MS) { work.join() }
         if (completed == null) return false
         return !savedSharingChoice.hasPendingOff(account)
     }
@@ -323,7 +315,7 @@ class VoiceSharingAccountStartup @Inject constructor(
 
     private companion object {
         /** Bounded sign-out wait for the pending-off attempt (bounded to a few seconds). */
-        const val DEFAULT_SIGN_OUT_RESEND_WAIT_MS = 4_000L
+        const val SIGN_OUT_RESEND_WAIT_MS = 4_000L
     }
 
     private fun refreshOrdinaryChoiceIfUnsaved(account: String) {

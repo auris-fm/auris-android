@@ -7,8 +7,8 @@ import androidx.test.core.app.ApplicationProvider
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
-import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import java.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

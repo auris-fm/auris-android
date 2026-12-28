@@ -40,8 +40,10 @@ concurrency:
 
 jobs:
   pr-checks:
-    # Pull requests only: on a merge group the job reports (see `on:` above) by skipping.
-    if: github.event_name == 'pull_request'
+    # No job-level condition: a required check must report on a merge group (the control
+    # merge-queue.test.sh pins this, both ways). The queue's gate is Buildkite, so the
+    # job runs there by skipping every step — a fully skipped job reports success, and
+    # the queue gets its check without duplicating the full gate.
     runs-on: ubuntu-latest
     # Cold-cache worst case on one 4-core runner: full dependency download, the
     # all-module suite, and lint. Generous on purpose; a hung job fails, not hangs.
@@ -54,6 +56,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Install the pinned Android platform
+        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           # Licenses first: the install prompts, and `yes` dying on SIGPIPE must not
@@ -62,6 +65,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
       - name: Seed the Robolectric android-all jars
+        if: github.event_name == 'pull_request'
         env:
           # The Google mirror the hosted steps use: Maven Central rate-limits shared egress.
           ROBOLECTRIC_MAVEN_REPO: "https://maven-central.storage-download.googleapis.com/maven2"
@@ -74,6 +78,7 @@ jobs:
             ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
           done
       - name: List the PR's own .kt files for the restricted spotless run
+        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           base="${{ github.event.pull_request.base.sha }}"
@@ -83,13 +88,14 @@ jobs:
           # Only the grep is tolerant: a git failure must fail the step.
           git diff --name-only "$base" HEAD | { grep -E '\.kt$' || true; } > /tmp/pr-kt-files.txt
       - name: Unit tests, lint, spotless
+        if: github.event_name == 'pull_request'
         run: >-
           ./gradlew --no-daemon --max-workers=2
           testDebugUnitTest :app:lintDebug
           spotlessKotlinCheck -PspotlessPreCommitFiles=/tmp/pr-kt-files.txt
       # The evidence is the JUnit XML, not BUILD SUCCESSFUL (see the header).
       - name: Assert tests ran
-        if: ${{ always() }}
+        if: ${{ always() && github.event_name == 'pull_request' }}
         run: bash .buildkite/commands/assert-tests-ran.sh . "the PR unit tests"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ failure() }}

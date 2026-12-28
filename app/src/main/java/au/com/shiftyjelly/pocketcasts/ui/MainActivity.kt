@@ -9,7 +9,6 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings as AndroidProviderSettings
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -131,7 +130,6 @@ import au.com.shiftyjelly.pocketcasts.endofyear.StoriesActivity.StoriesSource
 import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026
 import au.com.shiftyjelly.pocketcasts.endofyear.playback2026.Playback2026LaunchBottomSheet
 import au.com.shiftyjelly.pocketcasts.endofyear.ui.EndOfYearLaunchBottomSheet
-import au.com.shiftyjelly.pocketcasts.localization.R as LR
 import au.com.shiftyjelly.pocketcasts.localization.helper.tryToLocalise
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
@@ -211,7 +209,6 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.utils.observeOnce
 import au.com.shiftyjelly.pocketcasts.view.LockableBottomSheetBehavior
-import au.com.shiftyjelly.pocketcasts.views.R as VR
 import au.com.shiftyjelly.pocketcasts.views.activity.WebViewActivity
 import au.com.shiftyjelly.pocketcasts.views.extensions.showAllowingStateLoss
 import au.com.shiftyjelly.pocketcasts.views.extensions.spring
@@ -263,6 +260,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import android.provider.Settings as AndroidProviderSettings
+import au.com.shiftyjelly.pocketcasts.localization.R as LR
+import au.com.shiftyjelly.pocketcasts.views.R as VR
 
 private const val SAVEDSTATE_BOTTOM_SHEET_TAG = "bottom_sheet_tag"
 private const val EXTRA_LONG_SNACKBAR_DURATION_MS: Int = 5000
@@ -330,6 +330,9 @@ class MainActivity :
     lateinit var warningsHelper: WarningsHelper
 
     @Inject
+    lateinit var termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
+
+    @Inject
     lateinit var eventHorizon: EventHorizon
 
     @Inject
@@ -363,6 +366,9 @@ class MainActivity :
     private val viewModel: MainActivityViewModel by viewModels()
     private val disposables = CompositeDisposable()
     private var videoPlayerShown: Boolean = false
+
+    /** "Not now" on the foreground terms notice dismisses it until the next launch. */
+    private var termsNoticeDismissedThisLaunch = false
     private var overrideNextRefreshTimer: Boolean = false
     private var isEndOfYearBadgeVisible = false
     private var isWhatsNewBadgeVisible = false
@@ -619,6 +625,13 @@ class MainActivity :
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The updated-terms notice follows the app into the foreground once per launch
+                // (docs/specs/accounts.md#accounts): an account that still owes an acceptance is
+                // told before uploads and cloud requests quietly sit on hold. "Not now" only
+                // dismisses this visit; the account-screen notice remains.
+                if (!termsNoticeDismissedThisLaunch && termsAcceptanceGate.outdated.value) {
+                    showTermsForegroundDialog()
+                }
                 viewModel.hasUnseenWhatsNew.collect { hasUnseen ->
                     val isProfileShown = isProfileRootShown()
                     if (hasUnseen && isProfileShown) {
@@ -2362,5 +2375,25 @@ class MainActivity :
 
     private fun FragmentManager.isNoDialogShown(): Boolean {
         return fragments.none { it is DialogFragment }
+    }
+
+    /**
+     * The updated-terms notice as a foreground dialog. Agree posts the acceptance through the
+     * gate; Not now sets [termsNoticeDismissedThisLaunch] and nothing else — the hold is the
+     * gate's, and it stands until an acceptance lands.
+     */
+    private fun showTermsForegroundDialog() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_title))
+            .setMessage(getString(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_message))
+            .setPositiveButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_agree) { _, _ ->
+                lifecycleScope.launch {
+                    termsAcceptanceGate.accept()
+                }
+            }
+            .setNegativeButton(au.com.shiftyjelly.pocketcasts.localization.R.string.terms_updated_not_now) { _, _ ->
+                termsNoticeDismissedThisLaunch = true
+            }
+            .show()
     }
 }

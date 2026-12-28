@@ -14,9 +14,10 @@
 # - :app:lintDebug, the same gate the Buildkite "lint errors" label carries: the
 #   build fails on baselined errors. The runner image lags the repo's platform pin
 #   (37, dependencies.gradle.kts), so it is installed first.
-# - spotlessKotlinCheck restricted to the PR's own .kt files, the same restricted run
-#   the code reviews pin: repo-wide is red on main (inherited violations), and the
-#   list is what makes "only the PR's own lines are clean" checkable.
+# - spotlessKotlinCheck over the whole tree: main is clean (the baseline reformat PR
+#   landed first), so the full check is the gate that keeps it clean. No changed-module
+#   detection and no per-file restriction: the free runners absorb the cost, and a repo
+#   that is clean stays cheap to check.
 #
 # Robolectric: android-all jars are seeded before the tests — the cache alone can
 # never be seeded on main, because a cache hit means Robolectric never runs (the
@@ -82,22 +83,12 @@ jobs:
           for sdk in $SDKS; do
             ROBOLECTRIC_SDK="$sdk" bash .github/scripts/robolectric-seed.sh
           done
-      - name: List the PR's own .kt files for the restricted spotless run
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          git fetch --no-tags origin "$base"
-          # HEAD is GitHub's PR merge commit, so this diff is exactly the PR's files
-          # (no merge-base: the checkout is shallow and the base's history is absent).
-          # Only the grep is tolerant: a git failure must fail the step.
-          git diff --name-only "$base" HEAD | { grep -E '\.kt$' || true; } > /tmp/pr-kt-files.txt
       - name: Unit tests, lint, spotless
         if: github.event_name == 'pull_request'
         run: >-
           ./gradlew --no-daemon --max-workers=2
           testDebugUnitTest :app:lintDebug
-          spotlessKotlinCheck -PspotlessPreCommitFiles=/tmp/pr-kt-files.txt
+          spotlessKotlinCheck
       # The evidence is the JUnit XML, not BUILD SUCCESSFUL (see the header).
       - name: Assert tests ran
         if: ${{ always() && github.event_name == 'pull_request' }}

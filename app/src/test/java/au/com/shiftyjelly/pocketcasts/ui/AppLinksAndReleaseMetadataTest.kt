@@ -11,13 +11,14 @@ import org.junit.Test
  *
  * Pocket Casts' web hosts are not ours: an App Link that claims `pocketcasts.com` or
  * `play.pocketcasts.com` hands a Pocket Casts URL to our app, and the shared asset statement
- * told Android to verify that claim against Pocket Casts' assetlinks file. The version starts
+ * told Android to verify that claim against Pocket Casts' assetlinks file. No manifest may
+ * ask Android to verify a host either -- we own no verified host today. The version starts
  * at 1.0, and Play only accepts a version code higher than the last one it saw (9475). The
  * release lane adds the CI build number to the code in version.properties, so the base code
  * must stay above 9475 for the sum to stay above it. And the store listing must not carry
  * Pocket Casts' changelog.
  */
-class LaunchBlockersTest {
+class AppLinksAndReleaseMetadataTest {
 
     private val repoRoot: File = generateSequence(File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
         .firstOrNull { File(it, "settings.gradle.kts").exists() }
@@ -44,6 +45,20 @@ class LaunchBlockersTest {
             "the pocketcasts.com assetlinks string is still declared",
             strings.exists() && "pocketcasts.com" in strings.readText(),
         )
+    }
+
+    @Test
+    fun `no manifest asks Android to verify a link host`() {
+        val manifests = repoRoot.walkTopDown()
+            .filter { it.isFile && it.path.endsWith("src/main/AndroidManifest.xml") && "build" !in it.path.split(File.separatorChar) }
+            .toList()
+        assertTrue("no manifests found", manifests.isNotEmpty())
+        manifests.forEach { file ->
+            assertFalse(
+                "${file.relativeTo(repoRoot)} verifies a link host we do not own",
+                "autoVerify" in file.readText(),
+            )
+        }
     }
 
     @Test

@@ -35,7 +35,10 @@ import okhttp3.logging.HttpLoggingInterceptor
 @Module
 object InterceptorModule {
     const val PC_PUBLIC_USER_AGENT = "Pocket Casts"
-    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/${BuildConfig.VERSION_NAME}"
+
+    // Pocket Casts' servers gate and log by the version in this agent, so it stays the
+    // version string they have always seen rather than the app version name (Auris 1.0).
+    const val PC_INTERNAL_USER_AGENT = "$PC_PUBLIC_USER_AGENT/Android/8.26.3"
 
     private val fiveMinutes = 5.minutes.inWholeSeconds
     private val cacheControlHeader = "Cache-Control"
@@ -121,11 +124,10 @@ object InterceptorModule {
 
     @Provides
     @TokenInterceptor
-    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor =
-        AurisTokenInterceptor(
-            tokenHandler = tokenHandler,
-            aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
-        )
+    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor = AurisTokenInterceptor(
+        tokenHandler = tokenHandler,
+        aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
+    )
 
     @Provides
     @UserFileInterceptor

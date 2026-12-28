@@ -1926,7 +1926,10 @@ class AudioFeedbackRendererTest {
             }
             val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("first answer", "en"), requestId = turnRequestId)
-            kotlinx.coroutines.runBlocking { reachedSpeak.await() }
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
+            }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             val secondId = "22222222-2222-4222-8222-222222222222"
             localRenderer.render(VoiceResponse.Spoken("second answer", "en"), requestId = secondId)
 
@@ -1982,7 +1985,10 @@ class AudioFeedbackRendererTest {
             }
             val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("cloud answer", "en"), requestId = turnRequestId)
-            kotlinx.coroutines.runBlocking { reachedSpeak.await() }
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
+            }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             // The replacement carries NO cloud request ID: the drop still belongs to A.
             localRenderer.render(VoiceResponse.Spoken("local answer", "en"))
 
@@ -2012,7 +2018,10 @@ class AudioFeedbackRendererTest {
             }
             val localRenderer = AudioFeedbackRenderer(earconPlayer, gatedTts, scopeDispatcher = kotlinx.coroutines.Dispatchers.Default)
             localRenderer.render(VoiceResponse.Spoken("long answer", "en"), requestId = turnRequestId)
-            kotlinx.coroutines.runBlocking { reachedSpeak.await() }
+            val arrived = kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(au.com.shiftyjelly.pocketcasts.voicecontrol.service.WEDGE_GUARD_MS) { reachedSpeak.await() }
+            }
+            assertNotNull("the render should have reached the TTS speak", arrived)
             localRenderer.release()
 
             val dropped = awaitLine(capture, { it.contains("reason=TurnFeedbackDropped") && it.contains("request_id=$turnRequestId") }, "drop")

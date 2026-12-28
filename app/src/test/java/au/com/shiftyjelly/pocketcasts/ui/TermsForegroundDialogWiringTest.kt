@@ -16,6 +16,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -56,6 +57,7 @@ class TermsForegroundDialogWiringTest {
     private var acceptOutcome = CompletableDeferred<TermsAcceptanceOutcome>()
     private lateinit var gate: TermsAcceptanceGate
     private lateinit var syncManager: SyncManager
+    private val controllers = mutableListOf<ActivityController<MainActivity>>()
 
     private fun idleMainLooper() = shadowOf(Looper.getMainLooper()).idle()
 
@@ -86,6 +88,14 @@ class TermsForegroundDialogWiringTest {
         whenever(syncManager.isLoggedIn()).thenReturn(true)
     }
 
+    @After
+    fun tearDown() {
+        // Destroy every activity this test launched: a controller left alive leaves its
+        // collectors and background work running into the next test in the module.
+        controllers.forEach { it.destroy() }
+        controllers.clear()
+    }
+
     /**
      * Launches the activity and swaps the injected gate and sync manager for the controlled
      * doubles. `create()` has run but the lifecycle has not reached STARTED, so the terms
@@ -93,6 +103,7 @@ class TermsForegroundDialogWiringTest {
      */
     private fun activity(): ActivityController<MainActivity> {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+            .also { controllers += it }
         controller.get().termsAcceptanceGate = gate
         controller.get().syncManager = syncManager
         controller.start()

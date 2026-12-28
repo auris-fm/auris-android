@@ -1,0 +1,177 @@
+package au.com.shiftyjelly.pocketcasts.repositories.sync
+
+import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
+import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
+import au.com.shiftyjelly.pocketcasts.servers.sync.SyncServiceManager
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import retrofit2.HttpException
+import retrofit2.Response
+
+/**
+ * The gate is the app's whole memory of whether the account still owes a terms acceptance
+ * (docs/specs/accounts.md#accounts): sessions feed it, the notice lifts it, and the hold it
+ * creates must survive an app restart, because the upload pause is only real if it does.
+ */
+@RunWith(RobolectricTestRunner::class)
+class TermsAcceptanceGateTest {
+
+    private lateinit var service: SyncServiceManager
+    private lateinit var accounts: SyncAccountManager
+    private lateinit var syncManager: SyncManager
+
+    private fun gate(): TermsAcceptanceGate = TermsAcceptanceGate(
+        org.robolectric.RuntimeEnvironment.getApplication(),
+        accounts,
+        service,
+        dagger.Lazy { syncManager },
+        dagger.Lazy { AurisSessionRefresher(accounts, service, NoTermsFeeding) },
+    )
+
+    /**
+     * The token path the acceptance rides, faked to answer directly: the path's own behaviour
+     * (renewal, retry) is SyncManagerImpl's, covered there — the gate's contract starts at what
+     * the path RETURNS or THROWS.
+     */
+    private suspend fun tokenPathAnswers(acceptance: AurisTermsAcceptance? = null) {
+        whenever(
+            syncManager.getCacheTokenOrLogin<AurisTermsAcceptance>(any(), any()),
+        ).thenAnswer { acceptance ?: throw AssertionError("no acceptance configured") }
+    }
+
+    private suspend fun tokenPathThrows(code: Int) {
+        whenever(
+            syncManager.getCacheTokenOrLogin<AurisTermsAcceptance>(any(), any()),
+        ).thenThrow(
+            HttpException(
+                Response.error<Any>(code, """{"error":"terms_outdated"}""".toResponseBody("application/json".toMediaType())),
+            ),
+        )
+    }
+
+    private fun acceptance(accessToken: String = "access-new", termsCurrent: Boolean = true) = AurisTermsAcceptance(
+        accessToken = AccessToken(accessToken),
+        expiresIn = 900,
+        account = account(termsCurrent = termsCurrent),
+    )
+
+    @Before
+    fun setUp() {
+        service = mock()
+        accounts = mock()
+        syncManager = mock()
+    }
+
+    private fun account(termsCurrent: Boolean?) = AurisAccount(id = "acct-1", termsCurrent = termsCurrent)
+
+    @Test
+    fun `an account on older terms reads outdated`() {
+        gate().updateFromSession(account(termsCurrent = false))
+        assertTrue(gate().outdated.value)
+    }
+
+    @Test
+    fun `a current account does not read outdated`() {
+        gate().updateFromSession(account(termsCurrent = false))
+        gate().updateFromSession(account(termsCurrent = true))
+        assertFalse(gate().outdated.value)
+    }
+
+    @Test
+    fun `an absent terms_current reads as current, not as outdated`() {
+        gate().updateFromSession(account(termsCurrent = null))
+        assertFalse(gate().outdated.value)
+    }
+
+    @Test
+    fun `the hold survives a fresh gate - an app restart cannot lift it`() {
+        gate().updateFromSession(account(termsCurrent = false))
+        assertTrue("a restarted process reads the persisted hold", gate().outdated.value)
+    }
+
+    @Test
+    fun `a server refusal marks the gate outdated at once`() {
+        val g = gate()
+        assertFalse(g.outdated.value)
+        g.markOutdated()
+        assertTrue(g.outdated.value)
+    }
+
+    @Test
+    fun `accepting posts the shown version with the session bearer, adopts the new token and lifts the hold`() = runBlocking {
+        tokenPathAnswers(acceptance(accessToken = "access-new", termsCurrent = true))
+        whenever(accounts.getAccount()).thenReturn(android.accounts.Account("owner", "type"))
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.ACCEPTED, g.accept())
+
+        verify(accounts).setAccessToken(AccessToken("access-new"))
+        assertFalse("the acceptance said terms_current true", g.outdated.value)
+    }
+
+    @Test
+    fun `an acceptance whose commit is dropped does not lift the hold`() = runBlocking {
+        // A sign-out or account switch mid-call: the account the call started from is gone by
+        // the time the answer returns, so the refresher refuses the commit and the answer must
+        // not land on whatever account is current now — the hold stands.
+        tokenPathAnswers(acceptance(termsCurrent = true))
+        whenever(accounts.getAccount()).thenReturn(
+            android.accounts.Account("owner", "type"),
+            android.accounts.Account("someone-else", "type"),
+        )
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
+
+        verify(accounts, org.mockito.kotlin.never()).setAccessToken(any())
+        assertTrue("a dropped commit leaves the hold standing", g.outdated.value)
+    }
+
+    @Test
+    fun `a 409 means the app is stale - the hold stands and the caller is told`() = runBlocking {
+        tokenPathThrows(code = 409)
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.STALE, g.accept())
+        assertTrue("a refused acceptance does not lift the hold", g.outdated.value)
+    }
+
+    @Test
+    fun `a failed acceptance other than 409 propagates and the hold stands`() = runBlocking {
+        tokenPathThrows(code = 500)
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+
+        assertEquals(TermsAcceptanceOutcome.FAILED, g.accept())
+        assertTrue(g.outdated.value)
+    }
+
+    @Test
+    fun `signing out clears the state`() {
+        val g = gate()
+        g.updateFromSession(account(termsCurrent = false))
+        g.clear()
+        assertFalse(g.outdated.value)
+    }
+}

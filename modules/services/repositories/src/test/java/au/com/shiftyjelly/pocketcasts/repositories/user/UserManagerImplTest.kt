@@ -202,6 +202,7 @@ class UserManagerImplTest {
         applicationScope = CoroutineScope(StandardTestDispatcher(testScheduler)),
         crashLogging = mock(),
         endOfYearSync = mock(),
+        termsAcceptanceGate = mock(),
         notificationScheduler = mock(),
         whatsNewManager = { whatsNewManager },
         chatManager = { chatManager },

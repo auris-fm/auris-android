@@ -62,7 +62,7 @@ class SessionCommitTest {
     fun `a Google session with no email names the account by its id`() = runBlocking {
         val accounts = mock<SyncAccountManager>()
         val service = mock<SyncServiceManager> {
-            on { aurisGoogleSignIn(any()) }.thenReturn(
+            on { aurisGoogleSignIn(any(), any()) }.thenReturn(
                 AurisSession(
                     accessToken = AccessToken("access-1"),
                     refreshToken = RefreshToken("refresh-1"),
@@ -78,6 +78,8 @@ class SessionCommitTest {
             syncAccountManager = accounts,
             syncServiceManager = service,
             sessionRefresher = mock(),
+            termsAcceptanceGate = NoTermsFeeding,
+            termsOutdated = MutableTermsReading(),
             moshi = Moshi.Builder().build(),
             notificationManager = mock<NotificationManager>(),
         )

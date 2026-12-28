@@ -3159,4 +3159,9 @@
     <string name="onboarding_setup_terms_link">Terms of Service</string>
     <string name="onboarding_setup_privacy_link">Privacy Policy</string>
     <string name="onboarding_setup_sign_in_connection_error">Check your connection and try again</string>
+    <string name="terms_updated_title">Terms of Service updated</string>
+    <string name="terms_updated_message">Please agree to the updated Terms of Service (&lt;a href="%1$s"&gt;see what changed&lt;/a&gt;). Until you do, uploads are paused and some account features will not work.</string>
+    <string name="terms_updated_agree">Agree to updated Terms</string>
+    <string name="terms_updated_not_now">Not now</string>
+    <string name="terms_updated_stale">These terms are out of date. Update the app to continue.</string>
 </resources>

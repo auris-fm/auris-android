@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,7 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
+import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
@@ -102,6 +104,13 @@ class AccountDetailsFragment : BaseFragment() {
             recommendedPlan = accountViewModel.recommendedPlanState.collectAsState().value,
             sectionsState = accountViewModel.sectionsState.collectAsState().value,
         )
+
+        val termsNotice = accountViewModel.termsNotice.collectAsState(initial = TermsNotice.Hidden).value
+        LaunchedEffect(termsNotice) {
+            if (termsNotice != TermsNotice.Hidden) {
+                showTermsUpdatedDialog(stale = termsNotice is TermsNotice.Stale)
+            }
+        }
 
         AccountDetailsPage(
             state = state,
@@ -310,5 +319,14 @@ class AccountDetailsFragment : BaseFragment() {
         LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "User requested to sign out")
         userManager.signOut(playbackManager, wasInitiatedByUser = true)
         activity?.onBackPressedDispatcher?.onBackPressed()
+    }
+
+    private fun showTermsUpdatedDialog(stale: Boolean) {
+        TermsUpdatedDialog.show(
+            context = requireContext(),
+            stale = stale,
+            onAgree = { accountViewModel.acceptUpdatedTerms() },
+            onNotNow = { accountViewModel.dismissTermsNotice() },
+        )
     }
 }

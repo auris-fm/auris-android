@@ -235,7 +235,7 @@ class VoicePlaybackIntentExecutorTest {
 
         val job = launch {
             executor.execute(
-                VoiceIntent.CloudRoute(request = "question", tier = VoiceIntent.CloudTier.Premium),
+                VoiceIntent.CloudRoute(request = "question"),
                 timingRequestId = requestId,
             )
         }
@@ -278,7 +278,6 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question",
-                tier = VoiceIntent.CloudTier.Premium,
                 logicalRequestId = "never-prepared",
                 isRetry = true,
             ),
@@ -323,7 +322,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -351,7 +349,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -374,7 +371,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "first",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = firstWindow,
             ),
         )
@@ -389,7 +385,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "follow-up",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = firstWindow,
             ),
         )
@@ -415,7 +410,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "successor",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
@@ -424,7 +418,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "late old",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = staleStamp,
             ),
         )
@@ -459,7 +452,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "the wake's own question",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -471,7 +463,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "a follow-up in the same window",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -504,7 +495,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "after capture disallowed",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -527,7 +517,6 @@ class VoicePlaybackIntentExecutorTest {
 
         val intent = VoiceIntent.CloudRoute(
             request = "a question worth retrying",
-            tier = VoiceIntent.CloudTier.Premium,
             windowGeneration = window,
             logicalRequestId = "logical-1",
         )
@@ -572,7 +561,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what time is it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
@@ -580,7 +568,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what time is it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
             ),
         )
@@ -618,7 +605,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared under window 1",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = first,
                 logicalRequestId = "logical-1",
             ),
@@ -634,7 +620,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared under window 1",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = successor,
                 logicalRequestId = "logical-1",
                 isRetry = true,
@@ -666,7 +651,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepare me",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-seam",
                 isRetry = false,
@@ -684,7 +668,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepare me",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-seam",
                 isRetry = true,
@@ -718,7 +701,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "never prepared",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "never-prepared",
                 isRetry = true,
@@ -745,7 +727,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "first attempt",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "fresh-request",
             ),
@@ -769,7 +750,6 @@ class VoicePlaybackIntentExecutorTest {
         suspend fun dispatch(logical: String) = executor.execute(
             VoiceIntent.CloudRoute(
                 request = "question $logical",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = logical,
             ),
@@ -811,7 +791,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-1",
             ),
@@ -820,7 +799,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "could you summarise it",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 logicalRequestId = "logical-1",
             ),
@@ -852,7 +830,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "play the latest episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "act-1",
             ),
@@ -862,7 +839,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "play the latest episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.capturedGeneration(),
                 logicalRequestId = "act-2",
             ),
@@ -891,7 +867,6 @@ class VoicePlaybackIntentExecutorTest {
 
         val intent = VoiceIntent.CloudRoute(
             request = "the same words twice",
-            tier = VoiceIntent.CloudTier.Premium,
             windowGeneration = signal.capturedGeneration(),
         )
         executor.execute(intent)
@@ -927,7 +902,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared request",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 preparedTurn = prepared,
             ),
@@ -968,7 +942,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "prepared request",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
                 preparedTurn = prepared,
             ),
@@ -1032,7 +1005,6 @@ class VoicePlaybackIntentExecutorTest {
         val response = executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
         )
 
@@ -1059,7 +1031,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
             outcome,
         )
@@ -1081,7 +1052,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
             ),
             outcome,
         )
@@ -1143,7 +1113,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "what did the guests say about sleep and memory",
-                tier = VoiceIntent.CloudTier.Unknown,
                 windowGeneration = generation,
                 origin = VoiceIntent.CloudRouteOrigin.RoutingFailure,
             ),
@@ -1167,7 +1136,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 // The router chose this one; the rule has to hold for it too.
                 windowGeneration = generation,
             ),
@@ -1186,7 +1154,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = signal.currentGeneration,
             ),
         )
@@ -1321,7 +1288,7 @@ class VoicePlaybackIntentExecutorTest {
             releaseCloud.await(10, java.util.concurrent.TimeUnit.SECONDS)
         }
         val cloudThread = Thread {
-            kotlinx.coroutines.runBlocking { executor.execute(VoiceIntent.CloudRoute(request = "q", tier = VoiceIntent.CloudTier.Unknown, context = PlaybackContext())) }
+            kotlinx.coroutines.runBlocking { executor.execute(VoiceIntent.CloudRoute(request = "q", context = PlaybackContext())) }
         }
         cloudThread.start()
         assertTrue(cloudHeld.await(10, java.util.concurrent.TimeUnit.SECONDS))
@@ -1391,7 +1358,7 @@ class VoicePlaybackIntentExecutorTest {
         val facts = mutableListOf<VoiceActionOutcome>()
 
         // A REAL cloud turn: the production sink reaches its focus branch and reports the grant.
-        sinks.executor().execute(VoiceIntent.CloudRoute(request = "play something", tier = VoiceIntent.CloudTier.Premium), onOutcome = { facts += it })
+        sinks.executor().execute(VoiceIntent.CloudRoute(request = "play something"), onOutcome = { facts += it })
 
         // The duck's grant IS observed...
         assertTrue(
@@ -1913,7 +1880,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -1936,7 +1902,6 @@ class VoicePlaybackIntentExecutorTest {
         executor.execute(
             VoiceIntent.CloudRoute(
                 request = "summarize this episode",
-                tier = VoiceIntent.CloudTier.Premium,
                 windowGeneration = window,
             ),
         )
@@ -2020,7 +1985,7 @@ class VoicePlaybackIntentExecutorTest {
         val sinks = FakeSinks()
         val executor = sinks.executor()
         try {
-            executor.execute(VoiceIntent.CloudRoute(request = "q", tier = VoiceIntent.CloudTier.Premium, logicalRequestId = admittedId), timingRequestId = admittedId)
+            executor.execute(VoiceIntent.CloudRoute(request = "q", logicalRequestId = admittedId), timingRequestId = admittedId)
         } finally {
             au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.unregister(admittedId)
         }

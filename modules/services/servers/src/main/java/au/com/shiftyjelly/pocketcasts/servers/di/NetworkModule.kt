@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.di
 
+
 import android.content.Context
 import androidx.core.os.ConfigurationCompat
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocation
@@ -13,6 +14,7 @@ import au.com.shiftyjelly.pocketcasts.models.type.PodcastsSortTypeMoshiAdapter
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.gateway.GatewayUrlProvider
+import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
 import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.adapters.ExecutorEnqueueAdapterFactory
 import au.com.shiftyjelly.pocketcasts.servers.adapters.InstantAdapter
@@ -36,6 +38,7 @@ import au.com.shiftyjelly.pocketcasts.servers.search.CombinedResult
 import au.com.shiftyjelly.pocketcasts.servers.server.ListWebService
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.SyncService
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
 import au.com.shiftyjelly.pocketcasts.servers.webfeeds.WebFeedsService
 import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewCatalogService
 import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewServiceManager
@@ -254,6 +257,31 @@ class NetworkModule {
             .callFactory { request -> httpClient.get().newCall(request) }
             .build()
     }
+
+    /**
+     * The Auris account routes' own Retrofit, base-pointed at the Auris API host this build
+     * type carries (BuildConfig.AURIS_ACCOUNT_BASE_URL, staging for debug-family, production
+     * for release/debugProd/prototype). Never the Pocket Casts sync host: sign-in, refresh
+     * and deletion go to the host that verifies the account session, and the token
+     * interceptor's origin list includes exactly these hosts, so the bearer attaches.
+     */
+    @Provides
+    @AurisAccountRetrofit
+    @Singleton
+    fun provideAurisAccountRetrofit(
+        builder: Retrofit.Builder,
+        @Cached httpClient: Lazy<OkHttpClient>,
+    ): Retrofit {
+        return builder
+            .baseUrl(BuildConfig.AURIS_ACCOUNT_BASE_URL)
+            .callFactory { request -> httpClient.get().newCall(request) }
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAurisAccountService(@AurisAccountRetrofit retrofit: Retrofit): AurisAccountService =
+        retrofit.create()
 
     @Provides
     @RefreshServiceRetrofit
@@ -499,6 +527,11 @@ annotation class Artwork
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class SyncServiceRetrofit
+
+/** Marks the Retrofit instance base-pointed at the Auris account API host. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class AurisAccountRetrofit
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)

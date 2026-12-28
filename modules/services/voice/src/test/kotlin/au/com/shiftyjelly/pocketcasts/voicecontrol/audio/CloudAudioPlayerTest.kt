@@ -1,5 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.audio
 
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,7 +10,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import kotlinx.coroutines.launch
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -85,7 +86,7 @@ class CloudAudioPlayerTest {
         )
         val elapsed = android.os.SystemClock.elapsedRealtime() - start
         org.junit.Assert.assertTrue(
-            "the interruption must end the drain promptly, not at the timeout (took ${elapsed} ms)",
+            "the interruption must end the drain promptly, not at the timeout (took $elapsed ms)",
             elapsed < 5_000,
         )
         pinned.release()
@@ -148,7 +149,7 @@ class CloudAudioPlayerTest {
             context = org.robolectric.RuntimeEnvironment.getApplication(),
             sampleRateHz = 16000,
             writerExecutor = owned,
-                    playbackHeadReader = { _ -> 0L },
+            playbackHeadReader = { _ -> 0L },
         )
         try {
             // The first write blocks on a latch: the drain is waiting on the WRITER, not the head.
@@ -1518,10 +1519,7 @@ class CloudAudioPlayerTest {
             playerWithRecorder.play()
             // The drain runs on the player's own coroutine; give it a bounded window to reach the
             // recorder rather than assuming it already has.
-            val deadline = System.currentTimeMillis() + 5_000
-            while (recorder.reference().samples.isEmpty() && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20)
-            }
+            awaitWedgeGuarded("the player's drain to reach the recorder") { recorder.reference().samples.isNotEmpty() }
 
             val reference = recorder.reference()
             assertEquals(
@@ -1581,10 +1579,7 @@ class CloudAudioPlayerTest {
         wired.submitFrame(half)
         wired.play()
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (recorder.reference().samples.isEmpty() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded("the player's drain to reach the recorder") { recorder.reference().samples.isNotEmpty() }
 
         // REVERSED from its first version, which expected the chunk CLAMPED to the observation's own
         // instant. @spec: a timestamp naming a different frame must not be clamped to the chunk's own
@@ -1661,10 +1656,7 @@ class CloudAudioPlayerTest {
         wired.play()
         Thread.sleep(200)
 
-        val deadline = System.currentTimeMillis() + 5_000
-        while (recorder.lastRecordedPositionMs() == null && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-        }
+        awaitWedgeGuarded("the chunk's position to reach the recorder") { recorder.lastRecordedPositionMs() != null }
 
         // The last chunk's first frame is 48_000, the observed frame is 16_000, so 32_000 frames are
         // queued ahead of it: 666 ms at 48 kHz. Its placement is the observation's instant plus that

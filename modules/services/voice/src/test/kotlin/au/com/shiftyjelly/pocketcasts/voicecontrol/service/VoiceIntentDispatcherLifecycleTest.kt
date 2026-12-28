@@ -315,7 +315,7 @@ class VoiceIntentDispatcherLifecycleTest {
                     // a bound-exceeded wait must surface on the TEST thread: it parks here until
                     // the test releases the body. A hung body (a dispatch regression to inline
                     // running) fails the test's release-side await with its own message instead.
-                    if (!probe.bodyRelease.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                    if (!probe.bodyRelease.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                         // Worker errors are swallowed by the coroutine exception handler, so the
                         // flag -- not the timeout itself -- carries the fact to the test thread.
                         probe.bodyWaitTimedOut.set(true)
@@ -336,12 +336,12 @@ class VoiceIntentDispatcherLifecycleTest {
                 // into a false failure, and only a genuinely missing cleanup trips it.
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
             } else {
                 assertTrue(
                     "the body never started within the safety bound",
-                    probe.bodyStarted.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.bodyStarted.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 // Cancelling only MARKS the job cancelling; the parked body must unwind for the job
                 // to COMPLETE, so release it and then observe the handler on the completing thread.
@@ -352,7 +352,7 @@ class VoiceIntentDispatcherLifecycleTest {
                 au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.finishFor(id, cancelled = true, failed = false)
                 assertTrue(
                     "the cleanup never ran within the safety bound",
-                    probe.cleanupEntered.await(60, java.util.concurrent.TimeUnit.SECONDS),
+                    probe.cleanupEntered.await(WEDGE_GUARD_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
                 )
                 org.junit.Assert.assertNotEquals(
                     "a cancelled-mid-body dispatch settles on the completing worker thread, not the test's",
@@ -363,7 +363,7 @@ class VoiceIntentDispatcherLifecycleTest {
             job?.let { j ->
                 runBlocking {
                     try {
-                        kotlinx.coroutines.withTimeout(60_000) { j.join() }
+                        kotlinx.coroutines.withTimeout(WEDGE_GUARD_MS) { j.join() }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         throw AssertionError("the dispatch job never completed within the safety bound", e)
                     }
@@ -373,15 +373,19 @@ class VoiceIntentDispatcherLifecycleTest {
             runBlocking {
                 withContext(Dispatchers.Default) {
                     try {
-                        kotlinx.coroutines.withTimeout(60_000) { published.await() }
+                        kotlinx.coroutines.withTimeout(WEDGE_GUARD_MS) { published.await() }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         throw AssertionError("the invocation's timing record was never published within the safety bound", e)
                     }
                 }
             }
-            assertFalse(
-                "after the handler finished its work the record must be finished",
-                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id),
+            // The publish sink runs inside publish() BEFORE the record unregisters itself, so the
+            // deferred completing says only that the table was written. Await the finished state
+            // itself (the unregistration) rather than reading it in the same breath as the sink.
+            awaitWedgeGuarded(
+                what = "the timing record to finish after the handler finished its work",
+                pollMs = 5,
+                condition = { !au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id) },
             )
             assertEquals("the invocation must settle exactly once", 1, probe.settleCalls.get())
             assertFalse(
@@ -403,6 +407,7 @@ class VoiceIntentDispatcherLifecycleTest {
     fun `cancelled mid-body - cleanup runs on the body worker and leaves no live record`() {
         runCleanupShape(id = "wire-cleanup-async", cancelFromAnotherThread = true)
     }
+
     // NO QUEUE (recognition-pipeline): the dispatcher releases the engine's no-queue slot for a
     // LOCAL call when the call has EXECUTED — after the executor returns, BEFORE render — keyed
     // by the utterance's admitted id, and on every exit that never reached execution.

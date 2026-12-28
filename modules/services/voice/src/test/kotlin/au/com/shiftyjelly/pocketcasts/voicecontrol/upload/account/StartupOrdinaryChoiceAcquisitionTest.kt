@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
@@ -76,22 +77,21 @@ class StartupOrdinaryChoiceAcquisitionTest {
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+                override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() = Unit
             },
             savedSharingChoice = store,
             hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),
         )
     }
 
-    private fun awaitSavedChoice(store: SavedSharingChoiceStore, account: String): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice? {
+    private fun awaitSavedChoice(store: SavedSharingChoiceStore, account: String): au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice {
         // The acquisition runs on its own dispatcher; the SERVER REQUEST is awaited deterministically
         // (takeRequest), so this poll only covers the local apply, which follows it directly.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            store.read(account)?.let { return it }
-            Thread.sleep(20)
+        awaitWedgeGuarded("the fetched answer to persist as the account's saved choice") {
+            store.read(account) != null
         }
-        return null
+        return store.read(account)!!
     }
 
     @Test
@@ -113,8 +113,7 @@ class StartupOrdinaryChoiceAcquisitionTest {
 
         // The applied answer mirrors into the saved choice through the existing funnel.
         val saved = awaitSavedChoice(store, account)
-        assertNotNull("the fetched answer must persist as the account's saved choice", saved)
-        assertEquals(SharingChoiceState.NOT_ENROLLED, saved!!.state)
+        assertEquals(SharingChoiceState.NOT_ENROLLED, saved.state)
         assertEquals("the saved record must carry THIS account", account, saved.account)
 
         // ONCE per process, not a loop: no further request arrives.

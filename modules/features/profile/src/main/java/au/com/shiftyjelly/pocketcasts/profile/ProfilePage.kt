@@ -70,7 +70,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 internal fun ProfilePage(
     state: ProfilePageState,
     themeType: Theme.ThemeType,
-    onSendReferralsClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onWhatsNewClick: () -> Unit,
     onHeaderClick: () -> Unit,
@@ -81,10 +80,6 @@ internal fun ProfilePage(
     onPlaybackClick: () -> Unit,
     onPlayback2026Show: () -> Unit,
     onPlayback2026Click: () -> Unit,
-    onClaimReferralsClick: () -> Unit,
-    onHideReferralsCardClick: () -> Unit,
-    onReferralsCardShow: () -> Unit,
-    onReferralsSheetShow: () -> Unit,
     onSectionClick: (ProfileSection) -> Unit,
     onRefreshClick: () -> Unit,
     onUpgradeProfileClick: () -> Unit,
@@ -100,8 +95,6 @@ internal fun ProfilePage(
                 .background(MaterialTheme.theme.colors.primaryUi02),
         ) {
             Toolbar(
-                state = state.referralsState,
-                onSendReferralsClick = onSendReferralsClick,
                 onSettingsClick = onSettingsClick,
                 isWhatsNewVisible = state.isWhatsNewVisible,
                 hasWhatsNewDot = state.hasWhatsNewDot,
@@ -166,21 +159,6 @@ internal fun ProfilePage(
                             modifier = Modifier.padding(horizontal = horizontalPadding),
                         )
                     }
-                    item {
-                        VerticalSpacer()
-                    }
-                }
-                item {
-                    ReferralsClaimGuestPassBannerCard(
-                        state = state.referralsState,
-                        onClick = onClaimReferralsClick,
-                        onHideBannerClick = onHideReferralsCardClick,
-                        onBannerShow = onReferralsCardShow,
-                        onShowReferralsSheet = onReferralsSheetShow,
-                        modifier = Modifier.padding(horizontal = horizontalPadding),
-                    )
-                }
-                if ((state.referralsState as? ReferralsViewModel.UiState.Loaded)?.showProfileBanner == true) {
                     item {
                         VerticalSpacer()
                     }
@@ -266,8 +244,6 @@ private fun VerticalSpacer() {
 
 @Composable
 private fun Toolbar(
-    state: ReferralsViewModel.UiState,
-    onSendReferralsClick: () -> Unit,
     onSettingsClick: () -> Unit,
     isWhatsNewVisible: Boolean,
     hasWhatsNewDot: Boolean,
@@ -283,10 +259,9 @@ private fun Toolbar(
             .height(56.dp)
             .padding(horizontal = horizontalPadding),
     ) {
-        ReferralsIcon(
-            state = state,
-            onIconClick = onSendReferralsClick,
-        )
+        // Referrals are retired: a guest pass is a Pocket Casts account feature, and the account
+        // service has no equivalent. The icon is gone rather than disabled -- there is nothing
+        // behind it.
         if (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE) {
             Spacer(
                 modifier = Modifier.weight(1f),
@@ -465,7 +440,6 @@ private fun ProfilePageStub(
             refreshState = RefreshState.Success(Date()),
         ),
         themeType = theme,
-        onClaimReferralsClick = {},
         onSettingsClick = {},
         onWhatsNewClick = {},
         onHeaderClick = {},
@@ -476,10 +450,6 @@ private fun ProfilePageStub(
         onPlaybackClick = {},
         onPlayback2026Show = {},
         onPlayback2026Click = {},
-        onSendReferralsClick = {},
-        onHideReferralsCardClick = {},
-        onReferralsCardShow = {},
-        onReferralsSheetShow = {},
         onSectionClick = {},
         onRefreshClick = {},
         onUpgradeProfileClick = {},

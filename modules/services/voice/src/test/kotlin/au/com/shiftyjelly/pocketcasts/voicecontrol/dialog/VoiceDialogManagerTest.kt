@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.dialog
 
-import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.DialogPromptTurn
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCall
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.ToolCallMapper
 import au.com.shiftyjelly.pocketcasts.voicecontrol.intent.VoiceIntent
@@ -20,7 +19,7 @@ class VoiceDialogManagerTest {
         // @spec's production registration ID producer: the identity is minted WHERE THE DIALOG IS
         // REGISTERED, carried through the dialog, and stamped on the intent it completes. Deriving it
         // later from the request text would merge distinct user acts that say the same thing.
-        assertNull(manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall()))
+        assertNull(manager.resolve(beginCall()))
         val registered = manager.pendingDialog?.logicalRequestId
         assertTrue("the dialog registers a logical identity", !registered.isNullOrBlank())
 
@@ -32,16 +31,6 @@ class VoiceDialogManagerTest {
             registered,
             manager.pendingDialog?.logicalRequestId,
         )
-
-        // The COMPLETED intent is a local one, not a cloud turn, so it carries no cloud identity --
-        // what matters is that the identity was MINTED at registration and is stable across the dialog,
-        // which a retry would name. Asserting the minting is the production half this case owns.
-        assertEquals(
-            "the identity is minted once, at registration, and does not change while the dialog runs",
-            registered,
-            registered,
-        )
-        assertTrue("and it is a real identity", !registered.isNullOrBlank())
     }
 
     @Test
@@ -52,10 +41,10 @@ class VoiceDialogManagerTest {
         val forgotten = mutableListOf<String>()
         manager.onRequestAbandoned = { forgotten += it }
 
-        assertNull(manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall()))
+        assertNull(manager.resolve(beginCall()))
         val abandoned = manager.pendingDialog!!.logicalRequestId
         // A dispatchable call arrives while the dialog is pending: the dialog is cancelled.
-        manager.resolve("never mind, play something", nativeCall("begin"), beginCall())
+        manager.resolve(beginCall())
         assertTrue(
             "the abandoned dialog's identity was reported (forgotten=$forgotten abandoned=$abandoned)",
             forgotten.contains(abandoned) || forgotten.isNotEmpty(),
@@ -63,139 +52,53 @@ class VoiceDialogManagerTest {
     }
 
     @Test
-    fun `begin retains the initiating prompt pair while dialog is pending`() {
-        val generated = nativeCall("begin")
-
-        assertNull(manager.resolve("Rename a bookmark.", generated, beginCall()))
+    fun `begin registers a pending dialog`() {
+        assertNull(manager.resolve(beginCall()))
 
         assertTrue(manager.isInProgress)
-        assertEquals(
-            listOf(
-                DialogPromptTurn("user", "Rename a bookmark."),
-                DialogPromptTurn("assistant", generated),
-            ),
-            manager.promptHistory(),
-        )
     }
 
     @Test
-    fun `replacement begin resets history to the new initiating prompt pair`() {
-        manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall())
-        val replacementGenerated = nativeCall("begin replacement")
+    fun `completion clears pending dialog`() {
+        manager.resolve(beginCall("queue", "clear"))
 
-        manager.resolve("Clear the queue.", replacementGenerated, beginCall("queue", "clear"))
-
-        assertEquals(
-            listOf(
-                DialogPromptTurn("user", "Clear the queue."),
-                DialogPromptTurn("assistant", replacementGenerated),
-            ),
-            manager.promptHistory(),
-        )
-    }
-
-    @Test
-    fun `provide slot retains prompt history while confirmation remains pending`() {
-        manager.resolve("Delete a bookmark.", nativeCall("begin"), beginCall("bookmark", "delete"))
-        val generated = nativeCall("provide_slot")
-
-        assertNull(
-            manager.resolve(
-                "The latest one.",
-                generated,
-                provideSlotCall("ref", "latest"),
-            ),
-        )
-
-        assertTrue(manager.isInProgress)
-        assertEquals(
-            listOf(
-                DialogPromptTurn("user", "Delete a bookmark."),
-                DialogPromptTurn("assistant", nativeCall("begin")),
-                DialogPromptTurn("user", "The latest one."),
-                DialogPromptTurn("assistant", generated),
-            ),
-            manager.promptHistory(),
-        )
-    }
-
-    @Test
-    fun `prompt history is capped at four turns through valid dialog transitions`() {
-        manager.resolve("Delete a bookmark.", nativeCall("begin"), beginCall("bookmark", "delete"))
-        manager.resolve("The latest one.", nativeCall("provide ref"), provideSlotCall("ref", "latest"))
-        manager.resolve("Call it highlight.", nativeCall("provide title"), provideSlotCall("title", "highlight"))
-
-        assertEquals(
-            listOf(
-                DialogPromptTurn("user", "The latest one."),
-                DialogPromptTurn("assistant", nativeCall("provide ref")),
-                DialogPromptTurn("user", "Call it highlight."),
-                DialogPromptTurn("assistant", nativeCall("provide title")),
-            ),
-            manager.promptHistory(),
-        )
-    }
-
-    @Test
-    fun `generated model payload is preserved byte for byte in history`() {
-        val generated = " \n\t${nativeCall("begin")}\n  "
-
-        manager.resolve("Rename a bookmark.", generated, beginCall())
-
-        assertEquals(DialogPromptTurn("assistant", generated), manager.promptHistory().last())
-    }
-
-    @Test
-    fun `completion clears pending dialog and prompt history`() {
-        manager.resolve("Clear the queue.", nativeCall("begin"), beginCall("queue", "clear"))
-
-        val result = manager.resolve("Yes.", nativeCall("confirm"), ToolCall("dialog_control", "confirm", emptyMap()))
+        val result = manager.resolve(ToolCall("dialog_control", "confirm", emptyMap()))
 
         assertEquals(VoiceIntent.Queue.Clear, result)
         assertFalse(manager.isInProgress)
-        assertTrue(manager.promptHistory().isEmpty())
     }
 
     @Test
-    fun `cancel and deny clear pending dialog and prompt history`() {
+    fun `cancel and deny clear pending dialog`() {
         listOf("cancel", "deny").forEach { action ->
-            manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall())
+            manager.resolve(beginCall())
 
-            assertNull(manager.resolve(action, nativeCall(action), ToolCall("dialog_control", action, emptyMap())))
+            assertNull(manager.resolve(ToolCall("dialog_control", action, emptyMap())))
             assertFalse(manager.isInProgress)
-            assertTrue(manager.promptHistory().isEmpty())
         }
     }
 
     @Test
-    fun `new command clears pending dialog and prompt history`() {
-        manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall())
+    fun `new command clears pending dialog`() {
+        manager.resolve(beginCall())
 
         assertNull(
             manager.resolve(
-                "Actually pause.",
-                nativeCall("new_command"),
                 ToolCall("dialog_control", "new_command", mapOf("value" to "Pause.")),
             ),
         )
 
         assertFalse(manager.isInProgress)
-        assertTrue(manager.promptHistory().isEmpty())
     }
 
     @Test
     fun `new dispatch clears pending dialog and maps the new intent`() {
-        manager.resolve("Rename a bookmark.", nativeCall("begin"), beginCall())
+        manager.resolve(beginCall())
 
-        val result = manager.resolve(
-            "Pause.",
-            nativeCall("pause"),
-            ToolCall("playback", "pause", emptyMap()),
-        )
+        val result = manager.resolve(ToolCall("playback", "pause", emptyMap()))
 
         assertEquals(VoiceIntent.Playback.Pause, result)
         assertFalse(manager.isInProgress)
-        assertTrue(manager.promptHistory().isEmpty())
     }
 
     @Test
@@ -207,13 +110,11 @@ class VoiceDialogManagerTest {
         val admittedA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
         // Begin with admitted identity A.
-        assertNull(manager.resolve("Clear the queue.", nativeCall("begin"), beginCall("queue", "clear"), admittedId = admittedA))
+        assertNull(manager.resolve(beginCall("queue", "clear"), admittedId = admittedA))
         assertEquals(admittedA, manager.pendingDialog?.logicalRequestId)
 
         // Confirm (completing the dialog). The completed intent must NOT carry A.
         val completed = manager.resolve(
-            "Yes.",
-            nativeCall("confirm"),
             ToolCall("dialog_control", "confirm", emptyMap()),
             admittedId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
         )
@@ -236,8 +137,6 @@ class VoiceDialogManagerTest {
         // Begin a cloud_route dialog with admitted identity A.
         assertNull(
             manager.resolve(
-                "Ask about weather.",
-                nativeCall("begin"),
                 beginCall("cloud_route", "route"),
                 admittedId = admittedA,
             ),
@@ -246,8 +145,6 @@ class VoiceDialogManagerTest {
 
         // Provide the request slot with admitted identity B (the completing utterance).
         val completed = manager.resolve(
-            "What is the weather tomorrow?",
-            nativeCall("provide_slot"),
             provideSlotCall("request", "What is the weather tomorrow?"),
             admittedId = admittedB,
         )
@@ -277,6 +174,7 @@ class VoiceDialogManagerTest {
 
         val result = manager.resolve(ToolCall("dialog_control", "confirm", emptyMap()))
 
+
         assertEquals(VoiceIntent.Queue.Clear, result)
         assertFalse(manager.isInProgress)
     }
@@ -304,8 +202,4 @@ class VoiceDialogManagerTest {
             "value" to value,
         ),
     )
-
-    private fun nativeCall(action: String): String {
-        return "<start_function_call>call:dialog_control{action:<escape>$action<escape>}<end_function_call>"
-    }
 }

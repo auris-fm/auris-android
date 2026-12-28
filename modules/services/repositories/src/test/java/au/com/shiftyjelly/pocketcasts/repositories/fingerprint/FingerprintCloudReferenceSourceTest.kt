@@ -79,16 +79,7 @@ class FingerprintCloudReferenceSourceTest {
         )
     }
 
-    private fun alwaysMintToken() = au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisTokenProvider(
-        clientProvider = {
-            au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAuthClient(
-                cloud.url("/").toString().trimEnd('/'),
-            )
-        },
-        credentialProvider = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountCredentialProviding {
-            override fun credential(): String = "session"
-        },
-    )
+    private fun alwaysMintToken() = FakeAurisSession("session").asTokenProvider()
 
     /** Three one-second checkpoints the client accumulates into usable values. */
     private fun compactV3(asString: String = ReferenceFingerprint.AURIS_FORMAT): String {

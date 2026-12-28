@@ -8,6 +8,7 @@ import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncAccountManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TokenErrorNotification
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
@@ -91,7 +92,8 @@ class SignOutAndAccountSwitchControlTest {
             },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+                override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
         )
@@ -134,24 +136,19 @@ class SignOutAndAccountSwitchControlTest {
             context = context,
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
-                override suspend fun currentToken(): String? =
-                    if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+                override suspend fun currentToken(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
 
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T =
-                    block(if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null)
+                override suspend fun currentTokenForFence(): String? = if (tokenOutlivesSignOut || auth.getAccount() != null) "auris-token" else null
+
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
             hooks = reverseHook,
         )
     }
 
-    private fun awaitFlagCleared(store: SavedSharingChoiceStore, account: String): Boolean {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (System.currentTimeMillis() < deadline) {
-            if (store.read(account)?.pendingOff != true) return true
-            Thread.sleep(20)
-        }
-        return false
+    private fun awaitFlagCleared(what: String, store: SavedSharingChoiceStore, account: String) {
+        awaitWedgeGuarded(what, condition = { store.read(account)?.pendingOff != true })
     }
 
     // ---- The pending off goes BEFORE the account is removed (the sign-out ordering rule) ------------------
@@ -184,7 +181,7 @@ class SignOutAndAccountSwitchControlTest {
         }
         assertEquals("the off left the device during sign-out", "PUT", off?.method)
         assertEquals("/api/v1/account/voice-sharing", off!!.path)
-        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed answer to clear the flag", store, account)
         assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }
@@ -233,7 +230,7 @@ class SignOutAndAccountSwitchControlTest {
         startup.initializeOnAppStart()
 
         assertEquals("the start sends exactly one off PUT", "PUT", server.takeRequest(5, TimeUnit.SECONDS)?.method)
-        assertTrue("the confirmed answer cleared the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed answer to clear the flag", store, account)
         assertNull("no second request follows", server.takeRequest(1, TimeUnit.SECONDS))
         server.shutdown()
     }
@@ -262,12 +259,14 @@ class SignOutAndAccountSwitchControlTest {
         val confirmed = server.takeRequest(5, TimeUnit.SECONDS)
         assertEquals("the restart resends the off", "PUT", confirmed?.method)
         assertEquals("/api/v1/account/voice-sharing", confirmed!!.path)
-        assertTrue("the confirmed 2xx clears the flag", awaitFlagCleared(store, account))
+        awaitFlagCleared("the confirmed 2xx to clear the flag", store, account)
         assertEquals(SharingChoiceState.WITHDRAWN, store.read(account)?.state)
         server.shutdown()
     }
 
     private fun awaitFlagStillSet(store: SavedSharingChoiceStore, account: String): Boolean {
+        // EXPECTED-EXPIRY negative observation: the pass path is the flag staying set while it
+        // runs out, so it stays small.
         val deadline = System.currentTimeMillis() + 2_000
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(20)
@@ -317,7 +316,8 @@ class SignOutAndAccountSwitchControlTest {
             retrofit = Lazy { retrofit },
             aurisToken = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
                 override suspend fun currentToken(): String? = "auris-token"
-                override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block("auris-token")
+                override suspend fun currentTokenForFence(): String? = "auris-token"
+                override suspend fun refreshToken() {}
             },
             savedSharingChoice = store,
             hooks = au.com.shiftyjelly.pocketcasts.repositories.user.BeforeSignOutHooks(),

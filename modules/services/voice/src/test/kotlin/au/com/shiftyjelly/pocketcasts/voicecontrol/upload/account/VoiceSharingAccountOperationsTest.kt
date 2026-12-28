@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
+import au.com.shiftyjelly.pocketcasts.voicecontrol.service.awaitWedgeGuarded
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -68,7 +69,11 @@ internal class TestOwner(
 internal fun ownerToken(owner: TestOwner): au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding = object : au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisScopedTokenProviding {
     override suspend fun currentToken(): String? = owner.token?.value
 
-    override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(owner.token?.value)
+    override suspend fun currentTokenForFence(): String? = owner.token?.value
+
+    // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+    override suspend fun refreshToken() = Unit
 }
 
 /**
@@ -178,7 +183,6 @@ class VoiceSharingAccountOperationsTest {
         override suspend fun getVoiceSharing(bearer: String?): Response<ResponseBody> = fail()
 
         override suspend fun putVoiceSharing(bearer: String?, body: okhttp3.RequestBody): Response<ResponseBody> = fail()
-
     }
 
     @Test
@@ -389,7 +393,11 @@ class VoiceSharingAccountOperationsTest {
                 return value // A's bearer, handed over just before B became the owner
             }
 
-            override fun <T> withCurrentCachedToken(block: (String?) -> T): T = block(ownerA.token?.value)
+            override suspend fun currentTokenForFence(): String? = ownerA.token?.value
+
+            // Renewal is a no-op here: these controls never get a 401 that must renew.
+
+            override suspend fun refreshToken() = Unit
         }
         val switched = VoiceSharingAccountOperations(
             api = VoiceSharingAccountApi.create(Retrofit.Builder().baseUrl(server.url("/")), OkHttpClient()),
@@ -591,13 +599,11 @@ class VoiceSharingAccountOperationsTest {
 
         val refresh = async(Dispatchers.IO) { ops.refreshProjection() }
         withContext(Dispatchers.IO) {
-            val deadline = System.currentTimeMillis() + 5_000
-            while (requests.size < 1 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            awaitWedgeGuarded("the tap's GET to be issued", pollMs = 10) { requests.size >= 1 }
         }
         val enroll = async(Dispatchers.IO) { ops.enroll(acceptedDisclosureVersion = "v3") }
         withContext(Dispatchers.IO) {
-            val deadline = System.currentTimeMillis() + 5_000
-            while (requests.size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            awaitWedgeGuarded("the tap's PUT to be issued", pollMs = 10) { requests.size >= 2 }
         }
         assertTrue("PREMISE: the tap's PUT is issued while the refresh reply is still parked", requests.toList() == listOf("GET", "PUT"))
 

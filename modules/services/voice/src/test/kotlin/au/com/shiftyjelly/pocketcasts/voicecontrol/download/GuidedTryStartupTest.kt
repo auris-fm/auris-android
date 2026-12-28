@@ -80,19 +80,29 @@ class GuidedTryStartupTest {
     }
 
     /**
-     * The dispatcher the test's [GuidedTryStartup] instances run on, cancelled in [@After].
+     * The executor the test's [GuidedTryStartup] instances run on, shut down after each test.
      *
      * The startup's internal scope is never cancelled (production runs it for the application's
      * life), so a Default dispatcher let its collector outlive the test: Robolectric tore the
      * sandbox down, the next emission called checkSelfPermission on a dead activityThread and threw
      * `NullPointerException: ... activityThread is null` on a worker thread. coroutines-test then
      * reported it into whichever `runTest` came next (UncaughtExceptionsBeforeTest).
+     *
+     * After each test the dispatcher is closed and the executor awaited, so a collector body still
+     * running when the test ends finishes before the sandbox is torn down. Resumptions after
+     * shutdown are rejected and the coroutine is cancelled; the collect body has no catch, so it
+     * cannot run again.
      */
-    private val ownedDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val executor = Executors.newSingleThreadExecutor()
+    private val ownedDispatcher = executor.asCoroutineDispatcher()
 
     @After
     fun stopOwnedDispatcher() {
         ownedDispatcher.close()
+        assertTrue(
+            "the collector finished before the sandbox tore down",
+            executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS),
+        )
     }
 
     private fun startup(dispatcher: CoroutineDispatcher = ownedDispatcher) = GuidedTryStartup(

@@ -318,8 +318,8 @@ def main():
     def in_scope(path: str) -> bool:
         return path.endswith(".kt") or (path.endswith(".kts") and "/" not in path)
 
-    files = [status[-1] for status in entries if in_scope(status[-1])]
-    if not files:
+    entries = [status for status in entries if in_scope(status[-1])]
+    if not entries:
         print("no Kotlin files changed")
         return 0
     unexplained = []
@@ -330,7 +330,7 @@ def main():
             after = handle.read()
         if not equivalent(before, after):
             unexplained.append(new)
-    print(f"{len(files)} Kotlin file(s) checked, {len(unexplained)} not accounted for")
+    print(f"{len(entries)} Kotlin file(s) checked, {len(unexplained)} not accounted for")
     for path in unexplained:
         print(f"  NOT FORMATTING-ONLY: {path}")
     return 1 if unexplained else 0

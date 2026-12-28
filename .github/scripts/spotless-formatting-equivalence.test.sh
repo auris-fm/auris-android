@@ -313,6 +313,17 @@ expect pass "a rename whose content is only reformatted is checked through the o
   echo '}'
 } > Renamed.kt
 expect fail "a rename that also changes behaviour is not formatting"
+# --- non-Kotlin changes are out of scope ----------------------------------------------------
+R="$WORK/mixed"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+printf 'fun f(): Int {\n    return 1\n}\n' > File.kt
+printf 'echo keep\n' > script.sh
+git add -A && git commit -qm base
+printf 'fun f(): Int {\n        return 1\n}\n' > File.kt
+printf 'echo changed\n' > script.sh
+expect pass "a modified non-Kotlin file is not compared or mentioned"
+
 # --- root .kts is in scope ------------------------------------------------------------------
 R="$WORK/kts"; mkdir -p "$R"; cd "$R" || exit 1
 git init -q -b main .

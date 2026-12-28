@@ -32,32 +32,27 @@ class TermsForegroundDialogGuardTest {
     }
 
     @Test
-    fun `a foreground return during an in-flight acceptance does not stack a dialog`() {
-        // Agree closes its dialog at once, but accept() is still running and the outcome
-        // has not landed. A foreground return in that window re-collects the outdated
-        // value; the guard must still be held, from the tap until the outcome arrives.
+    fun `the guard is held until an Agree outcome, then released`() {
+        // Models how MainActivity uses the guard: this only flips the flag, it does not run
+        // the wiring. Agree closes its dialog at once while accept() is still running, and
+        // the dialog's dismissal releases nothing — the guard stays held across the call so
+        // a foreground return in that window does not stack the notice on top of the one
+        // accepting. The outcome releases it: ACCEPTED or FAILED, the notice may return on
+        // the next foreground.
         val guard = TermsForegroundDialogGuard()
         guard.onShown()
-        // Agree tapped: the dialog closes, the guard stays held across accept().
+        // Agree tapped, dialog closed, accept() in flight: still held.
         assertFalse(guard.canShow())
-        // The outcome arrives: ACCEPTED releases it; the notice may come on the next return.
-        guard.onDismissed()
-        assertTrue(guard.canShow())
-    }
-
-    @Test
-    fun `a failed acceptance releases the guard for the next foreground`() {
-        val guard = TermsForegroundDialogGuard()
-        guard.onShown()
-        // FAILED: the notice returns on the next foreground.
+        // The outcome lands: released.
         guard.onDismissed()
         assertTrue(guard.canShow())
     }
 
     @Test
     fun `the stale follow-up dialog blocks stacking too`() {
-        // Agree with a stale outcome hands the held guard to the stale variant, which
+        // Models the STALE sequence: Agree hands the held guard to the stale variant, which
         // keeps it until its own dismissal: the gate is still outdated while it is up.
+        // Again, the wiring itself is in MainActivity; this only flips the flag.
         val guard = TermsForegroundDialogGuard()
         guard.onShown() // the Agree dialog; held across accept()
         // STALE landed: the stale variant takes the guard, nothing was released yet.

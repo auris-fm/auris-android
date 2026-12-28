@@ -44,7 +44,7 @@ object TermsUpdatedDialog {
                 if (stale) {
                     setPositiveButton(android.R.string.ok, null)
                 } else {
-                    // The handler runs before the dialog closes the button, so the caller
+                    // The click handler runs before the dialog is dismissed, so the caller
                     // can tell an explicit answer from back or a tap outside: it holds its
                     // one-dialog guard across the acceptance Agree starts, and only an
                     // explicit answer releases it.

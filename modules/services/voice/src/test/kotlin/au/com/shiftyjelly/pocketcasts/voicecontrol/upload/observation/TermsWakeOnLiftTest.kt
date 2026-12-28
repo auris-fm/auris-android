@@ -2,12 +2,16 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation
 
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -27,19 +31,19 @@ class TermsWakeOnLiftTest {
     fun `the hold lifting wakes the loop - nothing else does`() = runTest {
         val reading = MutableReading(initial = true)
         val wakes = AtomicInteger(0)
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
         startTermsWake(scope, reading) { wakes.incrementAndGet() }
         withTimeout(2_000) {
-            while (wakes.get() != 0) org.junit.Assert.fail("starting while held must not fire")
+            while (wakes.get() != 0) fail("starting while held must not fire")
             reading.flow.value = false
-            while (wakes.get() < 1) kotlinx.coroutines.yield()
+            while (wakes.get() < 1) yield()
         }
         assertEquals("the lift fires exactly once", 1, wakes.get())
 
         // A later re-hold (a new terms version) must not fire the wake: only lifts do.
         reading.flow.value = true
-        kotlinx.coroutines.yield()
-        kotlinx.coroutines.yield()
+        yield()
+        yield()
         assertEquals(1, wakes.get())
         scope.cancel()
     }

@@ -134,8 +134,5 @@ enum class TermsAcceptanceOutcome {
     FAILED,
 }
 
-/** The app's shown version is older than the server's current one; retrying cannot succeed. */
-class TermsStaleException(val shownVersion: String) : Exception("terms_outdated for $shownVersion")
-
 /** Signed-in requests held because the account still owes a terms acceptance. */
 class TermsHoldException : IOException("held: the account has not accepted the current terms")

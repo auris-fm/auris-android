@@ -37,6 +37,15 @@ class AnswerTableTest {
     }
 
     @Test
+    fun `403 terms_outdated holds rather than deletes`() {
+        // The account still owes an acceptance, so the recording must survive: the spec keeps
+        // data on the terms hold, and the queue drains once the notice is accepted.
+        assertEquals(Answer.Hold, AnswerTable.classify(403, termsOutdated = true))
+        // Without the marker it stays an ordinary final refusal.
+        assertEquals(Answer.Delete, AnswerTable.classify(403, termsOutdated = false))
+    }
+
+    @Test
     fun `5xx and anything else retries`() {
         for (status in listOf(500, 502, 503, 504, 301, 100)) {
             assertEquals("status $status", Answer.Retry, AnswerTable.classify(status))

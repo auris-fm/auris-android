@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.repositories.fingerprint
 
 import au.com.shiftyjelly.pocketcasts.repositories.cloud.AurisAccountSessionTokenProvider
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintConstants
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -52,17 +53,36 @@ class CloudFingerprintReferenceFetcher(
     // cloud-ingestion.md governs and the only limit on waiting.
     private val client: OkHttpClient,
     private val fetchBudgetMs: Long,
+    /**
+     * Called on a 403 terms_outdated answer (docs/specs/accounts.md#accounts): the fetch fails as
+     * any other, but the refusal is a fact the app must act on — start the hold and raise the
+     * updated-terms notice.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
 ) : CloudReferenceSource {
     // Dagger cannot use Kotlin default values, so production wiring carries the defaults HERE:
     // the graph needs no OkHttpClient or Long binding.
     @Inject
-    constructor(tokenProvider: AurisAccountSessionTokenProvider) : this(
+    constructor(
+        tokenProvider: AurisAccountSessionTokenProvider,
+        termsOutdatedSignalling: TermsOutdatedSignalling,
+    ) : this(
         tokenProvider = tokenProvider,
         client = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .build(),
         fetchBudgetMs = FingerprintConstants.CLOUD_REFERENCE_FETCH_TIMEOUT_MS,
+        onTermsOutdated = termsOutdatedSignalling::onTermsOutdated,
+    )
+
+    /** Convenience for tests and controls that bypass the terms rule. */
+    constructor(
+        tokenProvider: AurisAccountSessionTokenProvider,
+        ignore: Unit = Unit,
+    ) : this(
+        tokenProvider = tokenProvider,
+        termsOutdatedSignalling = TermsOutdatedSignalling { },
     )
 
     /**
@@ -170,6 +190,14 @@ class CloudFingerprintReferenceFetcher(
                         Attempt.Unauthorized
                     }
 
+                    response.code == 403 -> {
+                        if (TERMS_OUTDATED in response.peekBody(64L * 1024L).string()) {
+                            onTermsOutdated?.invoke()
+                        }
+                        Timber.w("CloudFingerprintReferenceFetcher: status 403 for $episodeUuid")
+                        deadAttempt("http-403")
+                    }
+
                     response.code == 304 -> {
                         val etag = response.header("ETag") ?: cachedEtag
                         if (etag == null) {
@@ -235,5 +263,10 @@ class CloudFingerprintReferenceFetcher(
             )
         }
         return matcher
+    }
+
+    private companion object {
+        /** The server's answer body is a short JSON error object; the needle is its code. */
+        private const val TERMS_OUTDATED = "terms_outdated"
     }
 }

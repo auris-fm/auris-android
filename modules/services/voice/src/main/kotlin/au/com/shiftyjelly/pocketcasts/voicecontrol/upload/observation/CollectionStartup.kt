@@ -3,6 +3,7 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import au.com.shiftyjelly.pocketcasts.coroutines.di.ApplicationScope
+import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading
 import au.com.shiftyjelly.pocketcasts.voicecontrol.foreground.ForegroundStateMonitor
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account.VoiceSharingAccountStartup
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.CaptureOutcomeFinalizer
@@ -13,6 +14,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +44,7 @@ class CollectionStartup @Inject constructor(
     private val foregroundStateMonitor: ForegroundStateMonitor,
     @ApplicationContext private val appContext: android.content.Context,
     @ApplicationScope private val appScope: CoroutineScope,
+    private val termsAcceptanceGate: au.com.shiftyjelly.pocketcasts.repositories.sync.TermsOutdatedReading,
     /**
      * Removes the previous upload path's queue root.
      *
@@ -89,6 +92,9 @@ class CollectionStartup @Inject constructor(
         // Sign-in wake: the binding's authority-move slot (single listener, otherwise unused
         // since the presentation fence moved to the owner's session atomic).
         accountStartup.authorityMovedListener = wakes::wake
+        // Terms wake: held recordings have no retry deadline, so nothing else wakes the loop
+        // when the hold lifts — the acceptance does (docs/specs/accounts.md#accounts).
+        startTermsWake(appScope, termsAcceptanceGate, wakes::wake)
         // Foreground wake: every foreground arrival drains.
         appScope.launch {
             foregroundStateMonitor.isInForeground.collect { inForeground ->
@@ -129,5 +135,16 @@ class CollectionStartup @Inject constructor(
             }
             manager.registerDefaultNetworkCallback(callback)
         }
+    }
+}
+
+/**
+ * THE TERMS WAKE: held recordings have no retry deadline, so nothing else wakes the upload loop
+ * when the hold lifts — the acceptance does (docs/specs/accounts.md#accounts). Top-level so the
+ * wake-on-lift rule is testable without the whole composition.
+ */
+internal fun startTermsWake(scope: CoroutineScope, terms: TermsOutdatedReading, wake: () -> Unit): Job = scope.launch {
+    terms.outdated.collect { outdated ->
+        if (!outdated) wake()
     }
 }

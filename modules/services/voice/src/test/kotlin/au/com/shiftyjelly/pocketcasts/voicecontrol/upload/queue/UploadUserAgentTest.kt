@@ -57,7 +57,7 @@ class UploadUserAgentTest {
             queue = queue,
         )
 
-        assertEquals(201, uploader.send(queue.recordings().single()))
+        assertEquals(201, uploader.send(queue.recordings().single())?.statusCode)
 
         val recorded = server.takeRequest()
         val ua = recorded.getHeader("User-Agent")

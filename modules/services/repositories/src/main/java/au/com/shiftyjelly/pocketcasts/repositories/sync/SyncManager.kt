@@ -128,7 +128,13 @@ interface SyncManager : NamedSettingsCaller {
     suspend fun emailChange(newEmail: String, password: String): UserChangeResponse
     suspend fun deleteAccount(): UserChangeResponse
     suspend fun updatePassword(newPassword: String, oldPassword: String)
-    suspend fun <T> getCacheTokenOrLogin(serverCall: suspend (token: AccessToken) -> T): T
+
+    /**
+     * [accountRoute] is the terms-hold exemption (docs/specs/accounts.md#accounts): the
+     * acceptance itself, email change, account deletion. Everything else signed-in is held while
+     * the account owes a terms acceptance.
+     */
+    suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean = false, serverCall: suspend (token: AccessToken) -> T): T
 
     // User Episodes / Files
     suspend fun getFiles(): Response<FilesResponse>

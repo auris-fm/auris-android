@@ -68,7 +68,7 @@ class RecordingUploader(
         synchronized(sendLock) { inFlight.getAndSet(null) }?.cancel()
     }
 
-    suspend fun send(recording: FolderQueue.Recording): Int? {
+    suspend fun send(recording: FolderQueue.Recording): UploadAnswer? {
         // Absent and expired are the same fact here: there is no usable credential. Asking for a
         // token goes through the normal acquisition path, which serves a fresh cached one or mints
         // a new one; only a real failure to obtain one returns null, and that is a retry, not a
@@ -114,7 +114,13 @@ class RecordingUploader(
             withContext(Dispatchers.IO) {
                 // The client carries the whole-call deadline; cancelling here closes the connection
                 // under a blocked write, which no coroutine timeout can do.
-                call.execute().use { it.code }
+                call.execute().use { response ->
+                    // The body is read only on a 403: the one status whose refusal can be about
+                    // the terms rather than the recording (docs/specs/accounts.md#accounts).
+                    val termsRefused = response.code == 403 &&
+                        response.body.string().contains("terms_outdated") == true
+                    UploadAnswer(response.code, termsRefused)
+                }
             }
         } catch (t: Throwable) {
             // No answer, or cancelled. The loop treats that as retryable, never as a refusal.
@@ -159,3 +165,6 @@ internal object PlainRecordLimits {
     const val MAX_METADATA_BYTES = 65_536
     const val MAX_AUDIO_BYTES = 160_044
 }
+
+/** One upload answer: the status code, and whether a `403` was about the terms. */
+data class UploadAnswer(val statusCode: Int?, val termsOutdated: Boolean = false)

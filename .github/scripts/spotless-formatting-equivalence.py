@@ -304,9 +304,10 @@ def equivalent(before, after):
 
 def main():
     base = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
-    # Added, copied, modified or renamed files: a file that exists only on the base has nothing
-    # to compare in the working tree. Deletions are not formatting questions.
-    names = git("diff", "--name-only", "--diff-filter=ACMR", base)
+    # Modified or renamed files only: a file the change adds does not exist on the base, so
+    # `git show base:path` would fail, and a new file has no before-side to compare anyway.
+    # Deletions are not formatting questions.
+    names = git("diff", "--name-only", "--diff-filter=MR", base)
     files = [
         f
         for f in names.split("\n")

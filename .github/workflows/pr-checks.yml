@@ -2,9 +2,9 @@
 # standard ubuntu runners (the repo is public; standard runners cost nothing).
 #
 # Scope: one plain job — unit tests everywhere, lint,
-# and the restricted spotless check. No changed-module detection: the parallel free
-# runners absorb the cost, and the merge queue (Buildkite, on gh-readonly-queue/* and
-# main) remains the full gate unchanged.
+# and the full spotless check. No changed-module detection: the parallel free
+# runners absorb the cost, and main starts clean after the baseline reformat.
+# Buildkite is out of the PR path entirely (it builds main only).
 #
 # The three checks and why each looks as it does:
 # - testDebugUnitTest over every module, with the tests-ran guard: a Gradle
@@ -14,7 +14,7 @@
 # - :app:lintDebug, the same gate the Buildkite "lint errors" label carries: the
 #   build fails on baselined errors. The runner image lags the repo's platform pin
 #   (37, dependencies.gradle.kts), so it is installed first.
-# - spotlessKotlinCheck over the whole tree: main is clean (the baseline reformat PR
+# - spotlessCheck over the whole tree: main is clean (the baseline reformat PR
 #   landed first), so the full check is the gate that keeps it clean. No changed-module
 #   detection and no per-file restriction: the free runners absorb the cost, and a repo
 #   that is clean stays cheap to check.
@@ -88,7 +88,7 @@ jobs:
         run: >-
           ./gradlew --no-daemon --max-workers=2
           testDebugUnitTest :app:lintDebug
-          spotlessKotlinCheck
+          spotlessCheck
       # The evidence is the JUnit XML, not BUILD SUCCESSFUL (see the header).
       - name: Assert tests ran
         if: ${{ always() && github.event_name == 'pull_request' }}

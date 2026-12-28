@@ -282,6 +282,16 @@ KT
 printf 'val msg = %s\nline one\n\nline two\n%s\n' "$T" "$T" > File.kt
 expect fail "adding a blank line inside a raw string is not formatting"
 
+# --- added files are skipped, not compared --------------------------------------------------
+R="$WORK/added"; mkdir -p "$R"; cd "$R" || exit 1
+git init -q -b main .
+git config user.email t@example.invalid; git config user.name t; git config commit.gpgsign false
+printf 'val base = 1\n' > Base.kt
+git add -A && git commit -qm base
+printf 'val added = 2\n' > Added.kt
+git add Added.kt
+expect pass "a file the change adds is skipped (it has no before-side)"
+
 # --- root .kts is in scope ------------------------------------------------------------------
 R="$WORK/kts"; mkdir -p "$R"; cd "$R" || exit 1
 git init -q -b main .

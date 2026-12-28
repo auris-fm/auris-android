@@ -379,9 +379,13 @@ class VoiceIntentDispatcherLifecycleTest {
                     }
                 }
             }
-            assertFalse(
-                "after the handler finished its work the record must be finished",
-                au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id),
+            // The publish sink runs inside publish() BEFORE the record unregisters itself, so the
+            // deferred completing says only that the table was written. Await the finished state
+            // itself (the unregistration) rather than reading it in the same breath as the sink.
+            awaitWedgeGuarded(
+                what = "the timing record to finish after the handler finished its work",
+                pollMs = 5,
+                condition = { !au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord.isActive(id) },
             )
             assertEquals("the invocation must settle exactly once", 1, probe.settleCalls.get())
             assertFalse(

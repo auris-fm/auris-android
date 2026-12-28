@@ -514,16 +514,16 @@ class VoiceControlModeObserverAvailabilityTest {
             // Real time bounds ONLY this outer pump, and generously: its job is to keep the host
             // moving, so a slow machine needs more of it, not less. Expiry here means the harness
             // itself stopped making progress, which is a different failure from the subject's.
-            val pumpDeadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (!outcome.isCompleted) {
-                if (System.currentTimeMillis() > pumpDeadline) {
-                    error("harness pump stalled waiting for $what after ${WEDGE_GUARD_MS}ms of real time")
-                }
-                testScheduler.runCurrent()
-                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                Thread.sleep(10)
-                kotlinx.coroutines.yield()
-            }
+            awaitWedgeGuarded(
+                what = "the harness pump: $what",
+                pollMs = 10,
+                pump = {
+                    testScheduler.runCurrent()
+                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+                    kotlinx.coroutines.yield()
+                },
+                condition = { outcome.isCompleted },
+            )
             outcome.await().getOrThrow()
         } finally {
             job.cancel()
@@ -1171,11 +1171,22 @@ class VoiceControlModeObserverAvailabilityTest {
         val otherAppRule = FakeRule("other_app_playing", VoiceControlRuleGroup.Conflicts)
         val foregroundRule = FakeRule("app_in_foreground", VoiceControlRuleGroup.Context)
         setAirPodsConnected()
-        val harness = startService(modelsReady, otherAppRule, foregroundRule)
+        // THE ORDER IS FORCED, NOT RACED. The platform's SCO link does not come up on its own
+        // (scoEstablishes = false): the acquisition that starts it stays in flight, waiting for
+        // selection, until the test brings the link up. The capture hardware accepts the open
+        // anyway (alwaysCaptureReady), as the real input does once the broadcast has said the
+        // link is up. Setting holdScoDown after the first SCO start was the race this ordering
+        // replaces: whether the acquisition or the hold reached the link first decided whether
+        // the capture came up mid-acquisition or not at all.
+        val harness = startService(
+            modelsReady,
+            otherAppRule,
+            foregroundRule,
+            scoEstablishes = false,
+            alwaysCaptureReady = true,
+        )
         try {
             harness.awaitObserverInstalled()
-            // The acquisition starts but selection never completes while the link is held down.
-            harness.scoPlatform.holdScoDown = true
             settleUntil(
                 "acquisition started",
                 probe = { harness.wedgeState() },
@@ -1190,17 +1201,27 @@ class VoiceControlModeObserverAvailabilityTest {
                 "capture up mid-acquisition",
                 probe = { harness.wedgeState() },
             ) { harness.hardware.attachCount >= 1 }
+            assertNotNull(
+                "staged shape: the acquisition is still in flight when the observer starts the capture",
+                getField(harness.service, "acquisitionJob"),
+            )
 
             // Selection completes; the acquisition returns Acquired through the reuse path.
             harness.scoPlatform.bringScoUp()
-            awaitState("acquisition settled", probe = { harness.wedgeState() }) { harness.monitor.route.value == AudioRoute.Headset(true) }
+            awaitState("acquisition returned", probe = { harness.wedgeState() }) {
+                getField(harness.service, "acquisitionJob") == null
+            }
+            assertTrue(
+                "the reuse path marks the stream an acquisition's",
+                (getField(harness.service, "routeAcquisition") as RouteAcquisition).acquiredForCapture,
+            )
             awaitState("capture committed", probe = { harness.wedgeState() }) { harness.engineStarted() }
             val scoBeforeEnd = harness.scoPlatform.scoStarts
             val attaches = harness.hardware.attachCount
 
             // Self-end: the restart must wait for a FRESH acquisition (one more SCO start),
             // not spend on the just-released routing. The platform answers SCO normally now.
-            harness.scoPlatform.holdScoDown = false
+            harness.scoPlatform.establish = true
             endCaptureByFault(harness)
             awaitState("restarted after the reacquire", probe = { harness.wedgeState() }) { harness.hardware.attachCount >= attaches + 1 }
             assertEquals(
@@ -1465,15 +1486,18 @@ class VoiceControlModeObserverAvailabilityTest {
         // (the route monitor's debounce, the Main dispatcher's delays) is advanced by the pump
         // below, so the only thing this bound catches is a genuinely wedged subject. Its own
         // steps complete in milliseconds when the host runs them.
-        val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-        while (!predicate()) {
-            if (System.currentTimeMillis() > deadline) error("settleUntil timed out waiting for $what; " + probe())
-            testScheduler.runCurrent()
-            monitorScheduler.runCurrent()
-            monitorScheduler.advanceTimeBy(50.milliseconds)
-            runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-            Thread.sleep(5)
-        }
+        awaitWedgeGuarded(
+            what = "settleUntil: $what",
+            pollMs = 5,
+            detail = probe,
+            pump = {
+                testScheduler.runCurrent()
+                monitorScheduler.runCurrent()
+                monitorScheduler.advanceTimeBy(50.milliseconds)
+                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+            },
+            condition = predicate,
+        )
     }
 
     /**
@@ -1720,16 +1744,16 @@ class VoiceControlModeObserverAvailabilityTest {
             testScheduler.advanceTimeBy(2_000.milliseconds)
             // WEDGE GUARD: the loop waits FOR the report, and expiry means the failed fallback
             // start was never logged -- a failure, and on a loaded host it can only be a stall.
-            val deadline = System.currentTimeMillis() + WEDGE_GUARD_MS
-            while (withheldLogs[0] < 1 && System.currentTimeMillis() < deadline) {
-                testScheduler.runCurrent()
-                testScheduler.advanceTimeBy(100.milliseconds)
-                runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
-                Thread.sleep(10)
-            }
-            assertTrue(
-                "the failed fallback start must be reported, not silent (logs=${withheldLogs[0]} " + harness.wedgeState() + ")",
-                withheldLogs[0] >= 1,
+            awaitWedgeGuarded(
+                what = "the failed fallback start to be reported",
+                pollMs = 10,
+                detail = { "logs=${withheldLogs[0]} " + harness.wedgeState() },
+                pump = {
+                    testScheduler.runCurrent()
+                    testScheduler.advanceTimeBy(100.milliseconds)
+                    runCatching { shadowOf(Looper.getMainLooper()).runOneTask() }
+                },
+                condition = { withheldLogs[0] >= 1 },
             )
             assertEquals("the fallback must not open a stream on a mic-less surface", opensBefore, harness.hardware.openCount)
             assertEquals("no attach without a stream", attachBefore, harness.hardware.attachCount)

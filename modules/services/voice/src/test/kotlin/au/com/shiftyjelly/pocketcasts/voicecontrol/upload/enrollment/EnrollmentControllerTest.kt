@@ -191,7 +191,8 @@ class EnrollmentControllerTest {
         subject.applyForOutcome(outcome) {
             startCompeting.countDown()
             // Give the competing issuer every chance to run; a shared critical section keeps it
-            // blocked here, so this wait simply expires.
+            // blocked here, so this wait simply expires. EXPECTED-EXPIRY, not a hang guard: the
+            // expiry is the pass path, so it stays small.
             val deadline = System.currentTimeMillis() + 400
             while (System.currentTimeMillis() < deadline) {
                 if (competingFinished.get()) {
@@ -261,6 +262,7 @@ class EnrollmentControllerTest {
         var observedTransitionDuringEffect = false
         subject.applyForOutcome(outcome) {
             startTransition.countDown()
+            // EXPECTED-EXPIRY, not a hang guard: the wait runs out on the pass path, so it stays small.
             val deadline = System.currentTimeMillis() + 400
             while (System.currentTimeMillis() < deadline) {
                 if (transitionFinished.get()) {

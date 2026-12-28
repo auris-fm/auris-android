@@ -44,8 +44,18 @@ object TermsUpdatedDialog {
                 if (stale) {
                     setPositiveButton(android.R.string.ok, null)
                 } else {
-                    setPositiveButton(LR.string.terms_updated_agree) { _, _ -> onAgree() }
-                    setNegativeButton(LR.string.terms_updated_not_now) { _, _ -> onNotNow() }
+                    // The handler runs before the dialog closes the button, so the caller
+                    // can tell an explicit answer from back or a tap outside: it holds its
+                    // one-dialog guard across the acceptance Agree starts, and only an
+                    // explicit answer releases it.
+                    setPositiveButton(LR.string.terms_updated_agree) { dialog, _ ->
+                        onAgree()
+                        dialog.dismiss()
+                    }
+                    setNegativeButton(LR.string.terms_updated_not_now) { dialog, _ ->
+                        onNotNow()
+                        dialog.dismiss()
+                    }
                 }
             }
             .show()

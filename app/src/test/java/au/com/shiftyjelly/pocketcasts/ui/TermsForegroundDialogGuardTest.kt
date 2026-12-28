@@ -32,15 +32,37 @@ class TermsForegroundDialogGuardTest {
     }
 
     @Test
-    fun `the stale follow-up dialog blocks stacking too`() {
-        // Agree with a stale outcome shows the stale variant while the gate is still
-        // outdated; it must hold the guard until its own dismissal.
+    fun `a foreground return during an in-flight acceptance does not stack a dialog`() {
+        // Agree closes its dialog at once, but accept() is still running and the outcome
+        // has not landed. A foreground return in that window re-collects the outdated
+        // value; the guard must still be held, from the tap until the outcome arrives.
         val guard = TermsForegroundDialogGuard()
         guard.onShown()
-        guard.onDismissed() // Agree's own dialog closes before the outcome lands
-        guard.onShown() // the stale variant
+        // Agree tapped: the dialog closes, the guard stays held across accept().
         assertFalse(guard.canShow())
+        // The outcome arrives: ACCEPTED releases it; the notice may come on the next return.
         guard.onDismissed()
+        assertTrue(guard.canShow())
+    }
+
+    @Test
+    fun `a failed acceptance releases the guard for the next foreground`() {
+        val guard = TermsForegroundDialogGuard()
+        guard.onShown()
+        // FAILED: the notice returns on the next foreground.
+        guard.onDismissed()
+        assertTrue(guard.canShow())
+    }
+
+    @Test
+    fun `the stale follow-up dialog blocks stacking too`() {
+        // Agree with a stale outcome hands the held guard to the stale variant, which
+        // keeps it until its own dismissal: the gate is still outdated while it is up.
+        val guard = TermsForegroundDialogGuard()
+        guard.onShown() // the Agree dialog; held across accept()
+        // STALE landed: the stale variant takes the guard, nothing was released yet.
+        assertFalse(guard.canShow())
+        guard.onDismissed() // the stale variant closes
         assertTrue(guard.canShow())
     }
 }

@@ -293,10 +293,12 @@ object SlotExtractor {
                         out["delta"] = coerced
                     }
                 }
+
                 is Number -> {
                     val d = produced.toDouble()
                     if (!d.isFinite() || !inDeltaBound(tool, d)) out.remove("delta")
                 }
+
                 else -> if (produced != null) out.remove("delta")
             }
             // Zero carries neither direction nor magnitude: treat it as omitted.
@@ -322,6 +324,7 @@ object SlotExtractor {
                     val extractedNumber = (value as Number).toDouble()
                     out[key] = when {
                         existingNumber == null || existingNumber.toDouble() == 0.0 -> value
+
                         else -> {
                             val magnitude = kotlin.math.abs(extractedNumber)
                             if (existingNumber.toDouble() < 0) -magnitude else magnitude
@@ -415,12 +418,11 @@ object SlotExtractor {
     )
 
     /** The adjust bounds on top of the shared delta range: ≤100 volume, ≤4.5 speed. */
-    private fun adjustBound(tool: String): Double? =
-        when (tool) {
-            "volume" -> 100.0
-            "effects" -> 4.5
-            else -> null
-        }
+    private fun adjustBound(tool: String): Double? = when (tool) {
+        "volume" -> 100.0
+        "effects" -> 4.5
+        else -> null
+    }
 
     private fun inConstraint(key: String, value: Any?, tool: String?): Boolean {
         val type = paramType(key) ?: return true
@@ -487,8 +489,7 @@ object SlotExtractor {
         Regex("""\btotal[.?!]?$""", RegexOption.IGNORE_CASE) to "all time",
     )
 
-    private fun matchedPeriod(utterance: String): String? =
-        PERIOD_PATTERNS.firstOrNull { (pattern, _) -> pattern.containsMatchIn(utterance) }?.second
+    private fun matchedPeriod(utterance: String): String? = PERIOD_PATTERNS.firstOrNull { (pattern, _) -> pattern.containsMatchIn(utterance) }?.second
 
     private fun extractMinutes(utterance: String): Double? {
         val pairs = durationPairs(utterance)
@@ -498,12 +499,11 @@ object SlotExtractor {
         return if (total == 0.0) null else total
     }
 
-    private fun toMinutes(value: Number, unit: String): Double =
-        when {
-            unit.startsWith("hour") || unit in setOf("hr", "hrs") -> value.toDouble() * 60
-            unit.startsWith("sec") -> value.toDouble() / 60
-            else -> value.toDouble()
-        }
+    private fun toMinutes(value: Number, unit: String): Double = when {
+        unit.startsWith("hour") || unit in setOf("hr", "hrs") -> value.toDouble() * 60
+        unit.startsWith("sec") -> value.toDouble() / 60
+        else -> value.toDouble()
+    }
 
     private fun extractSpeed(utterance: String): Double? {
         val lower = utterance.lowercase()
@@ -625,6 +625,7 @@ object SlotExtractor {
     private val ORDINAL_CHAPTER_REGEX = Regex(
         """(?i)\b(?:the\s+)?(twelfth|eleventh|tenth|ninth|eighth|seventh|sixth|fifth|fourth|third|second|first)\s+chapter\b""",
     )
+
     // Quantity for the alternatives/correction rules: the amount words only; the unit
     // stays where it is spoken so repeated-unit alternatives keep their last unit.
     private const val QTY = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|couple|half|quarter)"
@@ -632,6 +633,7 @@ object SlotExtractor {
         """\s*(?:of\s+)?(?:more\s+)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%|speed|volume|chapters?)\b""",
         RegexOption.IGNORE_CASE,
     )
+
     // Contrast phrasing names REJECTED values, not replacement requests: "twenty rather
     // than ten" is +20; the rejected quantity phrase goes.
     private val CONTRAST_REGEX = Regex(
@@ -744,13 +746,13 @@ object SlotExtractor {
         return result
     }
 
-    private fun IntRange.intersects(other: IntRange): Boolean =
-        first <= other.last && other.first <= last
+    private fun IntRange.intersects(other: IntRange): Boolean = first <= other.last && other.first <= last
 
     private val CORRECTION_MARKER_REGEX = Regex(
         """\b(?:no|rather|instead|actually|sorry|make\s+that|no\s+wait|I\s+mean)\b""",
         RegexOption.IGNORE_CASE,
     )
+
     // An alternative may ride its unit word between the two amounts ("40 percent or 50
     // percent", "ten seconds or 20") — the last amount stated is the one acted on.
     private val OR_JOIN_REGEX = Regex("""\s*(?:(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|percent|%)\b\s*)?(?:,\s*)?or\b\s*""")
@@ -806,6 +808,7 @@ object SlotExtractor {
     // Actions whose stated delay IS the slot, not a trigger: the sleep timer and "add time"
     // read "in ten minutes" as the value.
     private val DELAY_IS_SLOT = setOf("sleep" to "set", "sleep" to "add_time", "sleep" to "set_by_time")
+
     // Queue placement: "after this one" names the position in the queue.
     private val QUEUE_PLACEMENT = setOf("queue" to "add_top", "queue" to "add_bottom", "queue" to "add", "queue" to "move")
 
@@ -867,12 +870,10 @@ object SlotExtractor {
     }
 
     /** Adjust delta magnitude bound (recognition-pipeline.md "Slot extraction"): ≤100 volume, ≤4.5 speed, inclusive. */
-    private fun inDeltaBound(tool: String, value: Double): Boolean =
-        if (tool == "volume") kotlin.math.abs(value) <= 100.0 else kotlin.math.abs(value) <= 4.5
+    private fun inDeltaBound(tool: String, value: Double): Boolean = if (tool == "volume") kotlin.math.abs(value) <= 100.0 else kotlin.math.abs(value) <= 4.5
 
     /** The unsigned magnitude a directionless adjust utterance states, if any. */
-    private fun extractNamedAmount(utterance: String): Double? =
-        namedDeltaValue(utterance)?.let { kotlin.math.abs(it.first) }
+    private fun extractNamedAmount(utterance: String): Double? = namedDeltaValue(utterance)?.let { kotlin.math.abs(it.first) }
 
     /** (magnitude, sign) from an adjust utterance; sign 0 = no stated direction. */
     private fun namedDeltaValue(utterance: String): Pair<Double, Int>? {
@@ -881,6 +882,7 @@ object SlotExtractor {
         val positive = POSITIVE_DELTA_REGEX.containsMatchIn(lower)
         val value: Double = when {
             HALF_A_POINT_REGEX.containsMatchIn(lower) -> 0.5
+
             else -> {
                 var parsed: Double? = null
                 BY_REGEX.find(lower)?.let { byMatch ->
@@ -928,7 +930,13 @@ object SlotExtractor {
                 parsed ?: return null
             }
         }
-        val sign = if (negative) -1 else if (positive) 1 else 0
+        val sign = if (negative) {
+            -1
+        } else if (positive) {
+            1
+        } else {
+            0
+        }
         return if (sign == 0) value to 0 else (if (sign > 0) value else -kotlin.math.abs(value)) to sign
     }
 
@@ -949,11 +957,10 @@ object SlotExtractor {
     }
 
     /** Numbers an adjust utterance might state as its amount: excludes counted nouns. */
-    private fun amountCandidates(utterance: String): List<MatchResult> =
-        iterNumbers(utterance).filter { m ->
-            val before = utterance.substring(0, m.range.first).lowercase()
-            !COUNTING_WORD_BEFORE_REGEX.containsMatchIn(before) && !isCountedNounAfter(utterance, m.range.last + 1)
-        }
+    private fun amountCandidates(utterance: String): List<MatchResult> = iterNumbers(utterance).filter { m ->
+        val before = utterance.substring(0, m.range.first).lowercase()
+        !COUNTING_WORD_BEFORE_REGEX.containsMatchIn(before) && !isCountedNounAfter(utterance, m.range.last + 1)
+    }
 
     private val COUNTING_WORD_BEFORE_REGEX =
         Regex("""\b(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|speed)\s+\z""")
@@ -963,16 +970,13 @@ object SlotExtractor {
     private val COUNTING_NOUN_AFTER_REGEX =
         Regex("""^[\s-]*(?:episodes?|chapters?|books?|shows?|podcasts?|parts?|tracks?|percent|points?|levels?|steps?|times?|x|speed)\b""")
 
-    private fun isCountedNounAfter(utterance: String, start: Int): Boolean =
-        start <= utterance.length && COUNTING_NOUN_AFTER_REGEX.containsMatchIn(utterance.substring(start))
+    private fun isCountedNounAfter(utterance: String, start: Int): Boolean = start <= utterance.length && COUNTING_NOUN_AFTER_REGEX.containsMatchIn(utterance.substring(start))
 
-
-    private fun iterNumbers(utterance: String): List<MatchResult> =
-        NUMBER_REGEX.findAll(utterance).filter { m ->
-            parseNumberPhrase(m.value) ?: return@filter false
-            val isFractionWord = m.value.lowercase() in FRACTION_WORDS
-            !(isFractionWord && quantityContextAt(utterance, m.range.last + 1) == null)
-        }.toList()
+    private fun iterNumbers(utterance: String): List<MatchResult> = NUMBER_REGEX.findAll(utterance).filter { m ->
+        parseNumberPhrase(m.value) ?: return@filter false
+        val isFractionWord = m.value.lowercase() in FRACTION_WORDS
+        !(isFractionWord && quantityContextAt(utterance, m.range.last + 1) == null)
+    }.toList()
 
     private val FRACTION_WORDS = setOf("half", "quarter", "halves", "quarters", "thirds", "couple")
 
@@ -1021,12 +1025,11 @@ object SlotExtractor {
         return if (seekDirection(lower) == "backward") -seconds else seconds
     }
 
-    private fun seekDirection(text: String): String? =
-        when {
-            BACK_REGEX.containsMatchIn(text) -> "backward"
-            FORWARD_REGEX.containsMatchIn(text) -> "forward"
-            else -> null
-        }
+    private fun seekDirection(text: String): String? = when {
+        BACK_REGEX.containsMatchIn(text) -> "backward"
+        FORWARD_REGEX.containsMatchIn(text) -> "forward"
+        else -> null
+    }
 
     /**
      * When the model's call is incomplete for seek_relative, fill what is missing from the utterance.
@@ -1276,9 +1279,12 @@ object SlotExtractor {
             if (key !in STRING_KEYS || key in out || key == "request") continue
             when {
                 key == "query" && quotes.isNotEmpty() -> out[key] = quotes.last()
+
                 key in setOf("episode", "podcast") && quotes.isNotEmpty() -> out[key] = quotes[0]
+
                 // A stats query's period is a phrase from the utterance ("this week").
                 key == "period" -> matchedPeriod(utterance)?.let { out[key] = it }
+
                 // Bookmark rename states its two quoted spans in order: "rename 'Intro' to
                 // 'Key point'" → ref Intro, title Key point.
                 key in setOf("ref", "title") && tool == "bookmark" && quotes.isNotEmpty() -> {
@@ -1287,6 +1293,7 @@ object SlotExtractor {
                         quotes.size >= 2 -> out[key] = quotes[1]
                     }
                 }
+
                 key == "episode" && tool == "queue" && out[key] == null -> {
                     // The queue's title fill is narrow and start-anchored: the words between
                     // the leading verb and the placement clause are the episode name, unless

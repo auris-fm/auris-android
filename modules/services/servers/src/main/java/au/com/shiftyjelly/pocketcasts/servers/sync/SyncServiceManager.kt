@@ -147,8 +147,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The only refresh the app issues; the legacy `/user/token` route has no caller left.
      */
-    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession =
-        accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
+    suspend fun aurisRefresh(refreshToken: RefreshToken): AurisSession = accountService.aurisRefresh(AurisRefreshRequest(refreshToken = refreshToken))
 
     /**
      * Ask the account service to email a sign-in code (`POST /api/v1/account/email-code`).
@@ -171,8 +170,7 @@ open class SyncServiceManager @Inject constructor(
      * The token is one Credential Manager obtained for the Auris client ID, which the server checks
      * as the audience; a token minted for another app is rejected there, not here.
      */
-    suspend fun aurisGoogleSignIn(idToken: String): AurisSession =
-        accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
+    suspend fun aurisGoogleSignIn(idToken: String): AurisSession = accountService.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = idToken))
 
     /**
      * Exchange an emailed code for a session (`POST /api/v1/account/email`). Signing in and signing
@@ -232,8 +230,7 @@ open class SyncServiceManager @Inject constructor(
      *
      * The route answers `204 No Content`, so there is no body to read: success is the status code.
      */
-    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> =
-        // The Auris origin is the session's audience, so the explicit header is allowed here.
+    suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = // The Auris origin is the session's audience, so the explicit header is allowed here.
         // The token comes from getCacheTokenOrLogin, the one retry path.
         accountService.aurisDeleteAccount("Bearer ${token.value}")
 

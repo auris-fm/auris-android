@@ -40,7 +40,9 @@ class GoogleMlKitTranslator @Inject constructor() : TranslationStage {
     // Downloaded models, refreshed at startup and whenever a download completes. Read from the
     // recognition path, which must never wait on a model query, so it is answered from here.
     private val downloaded = ConcurrentHashMap.newKeySet<String>()
+
     @Volatile private var loadedDownloaded = false
+
     // Languages with a download in flight, so repeated unready utterances start one, not many.
     private val downloading = ConcurrentHashMap.newKeySet<String>()
 

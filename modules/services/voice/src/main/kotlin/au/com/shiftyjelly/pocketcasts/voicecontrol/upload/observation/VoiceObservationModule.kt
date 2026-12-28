@@ -83,6 +83,7 @@ object VoiceObservationModule {
         // The daily keep counter (the wake-only sharing rules): charges each queued recording to its local day.
         keptCounters = keptCounters,
     )
+
     @Provides
     @Singleton
     fun provideSegmentObserver(

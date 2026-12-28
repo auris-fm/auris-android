@@ -209,8 +209,7 @@ object TestRouteMonitorScopeModule {
     @Provides
     @Singleton
     @au.com.shiftyjelly.pocketcasts.voicecontrol.route.RouteMonitorScope
-    fun provideTestRouteMonitorScope(): kotlinx.coroutines.CoroutineScope =
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    fun provideTestRouteMonitorScope(): kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 }
 
 /** Types with no existing provider on this module's classpath. */

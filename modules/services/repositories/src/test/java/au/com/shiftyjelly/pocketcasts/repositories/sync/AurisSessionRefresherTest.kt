@@ -53,10 +53,9 @@ class AurisSessionRefresherTest {
         return AurisSessionRefresher(accounts, service)
     }
 
-    private fun mockService(access: String = "access-new", refresh: String = "refresh-2"): SyncServiceManager =
-        mock {
-            on { aurisRefresh(any()) }.thenAnswer { refresherTestSession(access, refresh) }
-        }
+    private fun mockService(access: String = "access-new", refresh: String = "refresh-2"): SyncServiceManager = mock {
+        on { aurisRefresh(any()) }.thenAnswer { refresherTestSession(access, refresh) }
+    }
 
     @Test
     fun `two concurrent 401 retries refresh exactly once`() = runBlocking {
@@ -159,8 +158,14 @@ class AurisSessionRefresherTest {
             on { peekAccessToken(any()) }.thenAnswer { AccessToken("access-old") }
             on { getRefreshToken(any()) }.thenReturn(refresh)
         }
-        whenever(accounts.setRefreshToken(any())).then { order.add("refresh"); Unit }
-        whenever(accounts.setAccessToken(any())).then { order.add("access"); Unit }
+        whenever(accounts.setRefreshToken(any())).then {
+            order.add("refresh")
+            Unit
+        }
+        whenever(accounts.setAccessToken(any())).then {
+            order.add("access")
+            Unit
+        }
 
         AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
 
@@ -190,15 +195,14 @@ class AurisSessionRefresherTest {
         assertEquals("refresh-1", store.refresh?.value)
     }
 }
+
 /** The Account refresher tests share, since the type carries no behaviour here. */
-internal fun refresherTestAccount(): android.accounts.Account =
-    android.accounts.Account("user@example.com", AccountConstants.ACCOUNT_TYPE)
+internal fun refresherTestAccount(): android.accounts.Account = android.accounts.Account("user@example.com", AccountConstants.ACCOUNT_TYPE)
 
 /** The AurisSession refresher tests construct directly; only the token fields matter to them. */
-internal fun refresherTestSession(access: String, refresh: String) =
-    au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession(
-        accessToken = AccessToken(access),
-        refreshToken = RefreshToken(refresh),
-        expiresIn = 900,
-        account = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount(id = "acc_1"),
-    )
+internal fun refresherTestSession(access: String, refresh: String) = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession(
+    accessToken = AccessToken(access),
+    refreshToken = RefreshToken(refresh),
+    expiresIn = 900,
+    account = au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccount(id = "acc_1"),
+)

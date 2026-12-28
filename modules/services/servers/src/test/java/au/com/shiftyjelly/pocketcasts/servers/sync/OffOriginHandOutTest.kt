@@ -40,14 +40,13 @@ class OffOriginHandOutTest {
         server.shutdown()
     }
 
-    private fun syncServiceManager(retrofit: Retrofit): SyncServiceManager =
-        SyncServiceManager(
-            service = retrofit.create(SyncService::class.java),
-            accountService = retrofit.create(AurisAccountService::class.java),
-            settings = mock<Settings>(),
-            cache = dagger.Lazy { mock<Cache>() },
-            appPlatform = au.com.shiftyjelly.pocketcasts.utils.AppPlatform.Phone,
-        )
+    private fun syncServiceManager(retrofit: Retrofit): SyncServiceManager = SyncServiceManager(
+        service = retrofit.create(SyncService::class.java),
+        accountService = retrofit.create(AurisAccountService::class.java),
+        settings = mock<Settings>(),
+        cache = dagger.Lazy { mock<Cache>() },
+        appPlatform = au.com.shiftyjelly.pocketcasts.utils.AppPlatform.Phone,
+    )
 
     @Test
     fun `the refresh and email-code calls go out without an authorization`() {

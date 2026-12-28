@@ -231,5 +231,4 @@ class AurisEmailCodeSignInTest {
             (result as CodeRequestResult.Failed).message.startsWith("Could not send the code"),
         )
     }
-
 }

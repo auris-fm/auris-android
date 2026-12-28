@@ -104,6 +104,7 @@ class SignInFragment : BaseFragment() {
                 }
 
                 is SignInState.Empty -> Unit
+
                 is SignInState.Loading -> Unit
 
                 is SignInState.Success -> {

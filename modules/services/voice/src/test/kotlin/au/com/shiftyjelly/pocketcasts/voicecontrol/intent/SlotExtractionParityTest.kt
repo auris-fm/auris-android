@@ -88,10 +88,9 @@ class SlotExtractionParityTest {
         assertEquals(FIXTURE_SHA256, bundled)
     }
 
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray())
+        .joinToString("") { "%02x".format(it) }
 
     private companion object {
         const val FIXTURE_SHA256 = "a8f9f042baae5b28ed21eba6b654aeb7c7ed402888127a10407f80436d780bc6"

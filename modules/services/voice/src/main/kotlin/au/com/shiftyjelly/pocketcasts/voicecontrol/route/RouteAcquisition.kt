@@ -467,7 +467,6 @@ class RouteAcquisition(
          * decision, not a private copy. `TYPE_BUILTIN_MIC`, a null (unresolvable) id, and every
          * other type are unconfirmed.
          */
-        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean): Boolean =
-            deviceType != null && ExternalMicrophoneRule.isExternalMicrophone(deviceType, hasUsbOutput)
+        internal fun isConfirmedExternalMicrophone(deviceType: Int?, hasUsbOutput: Boolean): Boolean = deviceType != null && ExternalMicrophoneRule.isExternalMicrophone(deviceType, hasUsbOutput)
     }
 }

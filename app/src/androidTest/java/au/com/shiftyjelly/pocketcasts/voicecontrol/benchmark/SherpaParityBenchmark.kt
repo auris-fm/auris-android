@@ -7,16 +7,16 @@ import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.SenseVoiceBackend
-import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
-import java.util.Locale
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeVad
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.JniWakeWordNative
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -99,20 +99,38 @@ class SherpaParityBenchmark {
             }
         }
         runBlocking {
-            SenseVoiceBackend().also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
-                .let { record("sensevoice", it); it.release() }
+            SenseVoiceBackend().also {
+                it.setModelDir(downloadModelFiles(it))
+                it.ensureReady().getOrThrow()
+            }
+                .let {
+                    record("sensevoice", it)
+                    it.release()
+                }
         }
         runBlocking {
             CanaryFlashBackend { Locale.getDefault() }
-                .also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
-                .let { record("canary", it); it.release() }
+                .also {
+                    it.setModelDir(downloadModelFiles(it))
+                    it.ensureReady().getOrThrow()
+                }
+                .let {
+                    record("canary", it)
+                    it.release()
+                }
         }
         val tagByLang = mapOf("de" to "de-DE", "es" to "es-ES", "fr" to "fr-FR")
         for (localeTag in listOf("de", "es", "fr")) {
             runBlocking {
                 CanaryFlashBackend { Locale.forLanguageTag(tagByLang.getValue(localeTag)) }
-                    .also { it.setModelDir(downloadModelFiles(it)); it.ensureReady().getOrThrow() }
-                    .let { record("canary_$localeTag", it); it.release() }
+                    .also {
+                        it.setModelDir(downloadModelFiles(it))
+                        it.ensureReady().getOrThrow()
+                    }
+                    .let {
+                        record("canary_$localeTag", it)
+                        it.release()
+                    }
             }
         }
 
@@ -188,7 +206,10 @@ class SherpaParityBenchmark {
                 }
                 probs.put(prob)
                 if (prob >= VAD_SPEECH_THRESHOLD) {
-                    if (!inSpeech) { inSpeech = true; firstSpeechFrame = frame }
+                    if (!inSpeech) {
+                        inSpeech = true
+                        firstSpeechFrame = frame
+                    }
                     silenceRun = 0
                     lastSpeechFrame = frame
                 } else if (inSpeech) {
@@ -235,8 +256,7 @@ class SherpaParityBenchmark {
         Log.i(TAG, "Wrote ${results.length()} parity results ($runLabel)")
     }
 
-    private fun wakeDetector(): OpenWakeWordDetector =
-        OpenWakeWordDetector(context, JniWakeWordNative())
+    private fun wakeDetector(): OpenWakeWordDetector = OpenWakeWordDetector(context, JniWakeWordNative())
 
     /** Downloads each pinned model file unless a verified copy is already staged. */
     private fun downloadModelFiles(backend: AsrBackend): File {
@@ -255,9 +275,8 @@ class SherpaParityBenchmark {
         return dir
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
 
     private fun sha256OfFile(file: File): String = sha256(file.readBytes())
 

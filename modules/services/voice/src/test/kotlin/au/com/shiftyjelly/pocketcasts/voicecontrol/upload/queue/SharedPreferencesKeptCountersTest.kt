@@ -19,11 +19,10 @@ class SharedPreferencesKeptCountersTest {
 
     private val account = "a@b.c"
 
-    private fun counters(day: String): SharedPreferencesKeptCounters =
-        SharedPreferencesKeptCounters(
-            ApplicationProvider.getApplicationContext<Application>(),
-            today = { LocalDate.parse(day) },
-        )
+    private fun counters(day: String): SharedPreferencesKeptCounters = SharedPreferencesKeptCounters(
+        ApplicationProvider.getApplicationContext<Application>(),
+        today = { LocalDate.parse(day) },
+    )
 
     @Test
     fun `a new day resets the count`() {

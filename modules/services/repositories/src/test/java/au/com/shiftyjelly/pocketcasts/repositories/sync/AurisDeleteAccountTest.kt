@@ -145,5 +145,4 @@ class AurisDeleteAccountTest {
         assertTrue("the renewed attempt is the outcome", result.success == true)
         verify(service, times(2)).aurisDeleteAccount(any())
     }
-
 }

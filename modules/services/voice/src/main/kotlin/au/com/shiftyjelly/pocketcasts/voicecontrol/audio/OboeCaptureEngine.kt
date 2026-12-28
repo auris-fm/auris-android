@@ -208,8 +208,7 @@ class OboeCaptureHardware : CaptureHardware {
     override fun getSpeechEndStreamPosition(): Long = OboeNative.nativeGetSpeechEndStreamPosition()
     override fun getFramesConsumed(): Long = OboeNative.nativeGetFramesConsumed()
     override fun getCaptureClock(): LongArray? = OboeNative.nativeCaptureClock()
-    override fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int =
-        OboeNative.nativeGetInProgressRange(utteranceGeneration, fromSample, out)
+    override fun getInProgressRange(utteranceGeneration: Long, fromSample: Int, out: ShortArray): Int = OboeNative.nativeGetInProgressRange(utteranceGeneration, fromSample, out)
     override fun getInProgressOrigin(utteranceGeneration: Long): LongArray? {
         val out = LongArray(2)
         OboeNative.nativeGetInProgressOrigin(utteranceGeneration, out)

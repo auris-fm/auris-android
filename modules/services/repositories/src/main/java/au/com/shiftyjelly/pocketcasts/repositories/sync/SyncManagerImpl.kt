@@ -190,7 +190,9 @@ class SyncManagerImpl @Inject constructor(
         LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Refreshing the account session")
         return when (val outcome = sessionRefresher.renew(syncAccountManager.peekAccessToken(account))) {
             is SessionRenewal.Renewed -> outcome.accessToken
+
             is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+
             is SessionRenewal.Unavailable -> {
                 val cause = outcome.cause ?: Exception("The account service did not answer the refresh")
                 LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, cause, "Unable to fetch access token.")
@@ -841,13 +843,15 @@ class SyncManagerImpl @Inject constructor(
      * `401` queue on the refresher instead of each spending the stored refresh token (whose
      * rotation makes the second spender a replay the service answers by revoking the chain).
      */
-    private suspend fun renewSession(observedAccessToken: AccessToken?): AccessToken =
-        when (val outcome = sessionRefresher.renew(observedAccessToken)) {
-            is SessionRenewal.Renewed -> outcome.accessToken
-            is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
-            is SessionRenewal.Unavailable -> throw outcome.cause
+    private suspend fun renewSession(observedAccessToken: AccessToken?): AccessToken = when (val outcome = sessionRefresher.renew(observedAccessToken)) {
+        is SessionRenewal.Renewed -> outcome.accessToken
+
+        is SessionRenewal.Refused -> throw RefreshTokenExpiredException()
+
+        is SessionRenewal.Unavailable ->
+            throw outcome.cause
                 ?: Exception("The account service did not answer the refresh")
-        }
+    }
 
     private fun <T : Any> getCacheTokenOrLoginRxSingle(serverCall: (token: AccessToken) -> Single<T>): Single<T> {
         if (isLoggedIn()) {

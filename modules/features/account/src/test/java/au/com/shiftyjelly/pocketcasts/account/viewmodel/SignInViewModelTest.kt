@@ -60,6 +60,7 @@ class SignInViewModelTest {
 
     private class Observed(private val vm: SignInViewModel) {
         @Volatile var step: SignInViewModel.Step? = vm.step.value
+
         @Volatile var state: SignInState? = vm.signInState.value
 
         init {

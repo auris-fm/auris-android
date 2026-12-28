@@ -184,12 +184,19 @@ class IntentCategoryCoverageTest {
                 // A volume delta is an integer slot (a fractional one is refused, never
                 // truncated); speed takes fractions.
                 "speed" -> 0.5
+
                 "delta" -> if (tool == "volume") 2 else 0.5
+
                 "enabled" -> true
+
                 "mode" -> "skip"
+
                 "position_seconds", "index", "volume" -> 1
+
                 "minutes" -> 5
+
                 "delta_seconds" -> 10
+
                 else -> "value"
             }
         }

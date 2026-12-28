@@ -121,11 +121,10 @@ object InterceptorModule {
 
     @Provides
     @TokenInterceptor
-    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor =
-        AurisTokenInterceptor(
-            tokenHandler = tokenHandler,
-            aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
-        )
+    fun provideTokenInterceptor(tokenHandler: TokenHandler): Interceptor = AurisTokenInterceptor(
+        tokenHandler = tokenHandler,
+        aurisOrigins = BuildConfig.AURIS_TOKEN_ORIGINS.split(","),
+    )
 
     @Provides
     @UserFileInterceptor

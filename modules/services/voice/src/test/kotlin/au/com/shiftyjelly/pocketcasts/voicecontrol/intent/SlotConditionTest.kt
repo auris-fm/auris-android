@@ -13,8 +13,7 @@ import org.junit.Test
  */
 class SlotConditionTest {
 
-    private fun extract(tool: String, action: String, utterance: String) =
-        SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
+    private fun extract(tool: String, action: String, utterance: String) = SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
 
     // Conditions defer, with or without an amount.
     @Test

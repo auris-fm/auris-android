@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.servers.di
 
-
 import android.content.Context
 import androidx.core.os.ConfigurationCompat
 import au.com.shiftyjelly.pocketcasts.models.type.BlazeAdLocation
@@ -280,8 +279,7 @@ class NetworkModule {
 
     @Provides
     @Singleton
-    fun provideAurisAccountService(@AurisAccountRetrofit retrofit: Retrofit): AurisAccountService =
-        retrofit.create()
+    fun provideAurisAccountService(@AurisAccountRetrofit retrofit: Retrofit): AurisAccountService = retrofit.create()
 
     @Provides
     @RefreshServiceRetrofit

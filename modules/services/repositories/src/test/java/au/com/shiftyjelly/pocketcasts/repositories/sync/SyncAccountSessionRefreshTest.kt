@@ -34,10 +34,15 @@ import org.mockito.kotlin.whenever
 @RunWith(MockitoJUnitRunner::class)
 class SyncAccountSessionRefreshTest {
     @Mock private lateinit var settings: Settings
+
     @Mock private lateinit var syncAccountManager: SyncAccountManager
+
     @Mock private lateinit var syncServiceManager: SyncServiceManager
+
     @Mock private lateinit var moshi: Moshi
+
     @Mock private lateinit var notificationManager: NotificationManager
+
     @Mock private lateinit var context: android.content.Context
 
     private lateinit var syncManager: SyncManagerImpl

@@ -5,6 +5,7 @@ import au.com.shiftyjelly.pocketcasts.repositories.playback.LocalPlayer
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackState
 import au.com.shiftyjelly.pocketcasts.repositories.playback.Player
+import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -17,7 +18,6 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import au.com.shiftyjelly.pocketcasts.repositories.playback.PlayerEvent
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 

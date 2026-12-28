@@ -35,10 +35,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertFalse
@@ -46,8 +46,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -62,6 +62,7 @@ class VoiceLifecycleWiringTest {
 
     private val engineStartedOnce = java.util.concurrent.atomic.AtomicInteger(0)
     private val readinessPending = java.util.concurrent.atomic.AtomicInteger(0)
+
     @Test
     fun `the injected cloud sink correlates its real hold and cancellation without request text`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -365,8 +366,7 @@ class VoiceLifecycleWiringTest {
                     return Result.success(Unit)
                 }
 
-                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult =
-                    error("unused")
+                override suspend fun transcribe(samples: FloatArray, sampleRateHz: Int): au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrResult = error("unused")
 
                 override val capabilities = au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrCapabilities(supportedLanguages = setOf("en"))
 
@@ -635,7 +635,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-       var pendingCloud: kotlinx.coroutines.Job? = null
+        var pendingCloud: kotlinx.coroutines.Job? = null
         try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
@@ -871,7 +871,7 @@ class VoiceLifecycleWiringTest {
         val service = VoiceControlService().also { it.voiceSessionGate = au.com.shiftyjelly.pocketcasts.voicecontrol.service.VoiceSessionGate() }
         // The actor must run on the test scheduler: a real IO lane processes Ended events behind
         // the test's back. Accounting is dispatched to the service scope exactly as production.
-       try {
+        try {
             LifecycleLogCapture().use { log ->
                 val context = ApplicationProvider.getApplicationContext<Context>()
                 android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)

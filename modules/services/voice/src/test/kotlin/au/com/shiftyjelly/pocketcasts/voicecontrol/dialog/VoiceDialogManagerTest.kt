@@ -174,7 +174,6 @@ class VoiceDialogManagerTest {
 
         val result = manager.resolve(ToolCall("dialog_control", "confirm", emptyMap()))
 
-
         assertEquals(VoiceIntent.Queue.Clear, result)
         assertFalse(manager.isInProgress)
     }

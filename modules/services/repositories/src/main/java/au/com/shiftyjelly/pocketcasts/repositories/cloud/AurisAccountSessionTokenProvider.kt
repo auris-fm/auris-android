@@ -43,8 +43,7 @@ class SyncAccountTokenProviding @Inject constructor(
 ) : AurisAccountTokenProviding {
     override suspend fun accessToken(): String? = syncAccountManager.getAccessToken()?.value
 
-    override fun peekAccessToken(): String? =
-        syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
+    override fun peekAccessToken(): String? = syncAccountManager.getAccount()?.let(syncAccountManager::peekAccessToken)?.value
 
     override fun refreshToken(): String? = syncAccountManager.getRefreshToken()?.value
 
@@ -77,7 +76,8 @@ class SyncAccountTokenProviding @Inject constructor(
 @Singleton
 class AurisAccountSessionTokenProvider @Inject constructor(
     private val tokens: AurisAccountTokenProviding,
-) : CloudTokenProviding, AurisScopedTokenProviding {
+) : CloudTokenProviding,
+    AurisScopedTokenProviding {
     override suspend fun currentToken(): String? = tokens.accessToken()?.takeIf { it.isNotBlank() }
 
     /**

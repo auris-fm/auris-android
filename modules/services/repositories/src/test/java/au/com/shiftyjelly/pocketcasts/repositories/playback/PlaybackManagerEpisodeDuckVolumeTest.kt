@@ -116,6 +116,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
     }
 
     private var playerPaused = false
+
     /** Thread name captured by the currently installed (outer) fake player's setVolume. */
     private var installedVolumeWriteThreadName: String? = null
 
@@ -486,6 +487,7 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         var handlePlayVolume = LocalPlayer.VOLUME_NORMAL
         var handlePlayCalls = 0
         var handleVolume = LocalPlayer.VOLUME_NORMAL
+
         /** The thread of the last volume write: the player's own setVolume runs on its thread. */
         var volumeWriteThreadName: String? = null
         val playingEvents = localPlayingEvents

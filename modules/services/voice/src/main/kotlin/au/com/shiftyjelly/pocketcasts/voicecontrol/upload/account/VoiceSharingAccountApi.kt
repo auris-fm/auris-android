@@ -298,9 +298,8 @@ class VoiceSharingAccountOperations(
         // `admittedAccount` with a NULL device account is the sign-out send (the sign-out rule): the
         // account has already left the device and this is the departure itself. Any NON-NULL and
         // different device account is another identity — refused (the account-binding rule).
-        fun stale(snapshotAccount: String?): Boolean =
-            (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
-                (admittedSession != null && admittedSession != currentSession())
+        fun stale(snapshotAccount: String?): Boolean = (admittedAccount != null && snapshotAccount?.takeIf { it != admittedAccount } != null) ||
+            (admittedSession != null && admittedSession != currentSession())
 
         val accountName = currentAccountName()
         if (stale(accountName)) return null

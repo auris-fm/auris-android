@@ -32,8 +32,7 @@ class VoiceDialogManager @Inject constructor(
      * [admittedId] is the utterance identity from capture admission; when supplied,
      * a new dialog begin inherits it instead of minting a fresh UUID, so the
      * dialog-to-wire identity matches the original request.
-     */
-    /**
+     *
      * Process a raw tool call before intent mapping. Consumes `dialog_control` tool calls
      * for multi-turn flows. Returns a [VoiceIntent] only when the dialog is complete; returns
      * null while the dialog is still pending.

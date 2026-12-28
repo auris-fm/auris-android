@@ -1,14 +1,14 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.upload.account
 
-import dagger.Lazy
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentController
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentDisclosure
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.enrollment.EnrollmentOutcome
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.InMemoryChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoice
-import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SavedSharingChoiceStore
+import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoicePersistence
 import au.com.shiftyjelly.pocketcasts.voicecontrol.upload.observation.SharingChoiceState
+import dagger.Lazy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -163,13 +163,11 @@ class IntegratedTapOrderingTest {
      * THE MIRROR (spec's bot finding on `561d3c5b6e`): off then ON, with the late WITHDRAW answer
      * landing after the newer enroll applied. A superseded withdrawal's answer must not republish
      * WITHDRAWN — neither in the projection nor over the newer ENROLLED durable record.
-     */
-    /**
+     *
      * THE TAP-TIME ADMISSION vs AN IN-FLIGHT ENROLLMENT: the Off tap's admission step supersedes
      * the parked enrollment attempt and writes the durable WITHDRAWN record. When the enrollment's
      * answer is finally released, the fence refuses its effects — the stop stands.
-     */
-    /**
+     *
      * BOUND-ACCOUNT RACE AT ISSUE: the identity snapshot taken inside issue is
      * validated against the admitted account AND session, before credential acquisition and again
      * after it. Staged with a scripted identity: A at admission and at the entry check, B at the

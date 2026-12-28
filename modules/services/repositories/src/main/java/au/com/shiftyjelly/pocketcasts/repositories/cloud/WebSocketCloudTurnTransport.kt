@@ -57,8 +57,7 @@ class WebSocketCloudTurnTransport(
      * connection opens (dialled) or the adopted send is first used, and cleared when the
      * exchange tears the socket down. Null means no live socket: the interrupt fact cannot
      * travel on this turn and becomes a pending report instead.
-     */
-    /**
+     *
      * The LIVE connection's operations, bound together: the send the interrupt uses and the
      * close termination uses are the SAME socket's operations, dialled or adopted. Whichever
      * path installed them, one reference answers both questions — so termination can never
@@ -103,6 +102,7 @@ class WebSocketCloudTurnTransport(
         val socketOpenedAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         val lastFrameAtNs = java.util.concurrent.atomic.AtomicLong(OPENER_UNKNOWN)
         fun clockNs() = System.nanoTime()
+
         // [atNs] is the moment the event actually happened on the socket. A dialled callback
         // passes its own time; an adopted replay passes the ORIGINAL callback's time, so a
         // duration never measures how long the turn waited to be replayed.
@@ -116,10 +116,11 @@ class WebSocketCloudTurnTransport(
         fun recordEnd(requestId: String, stillNeeded: Boolean, detail: CloudTurnTransportObserver.SocketEndDetail) {
             // ONE end per exchange: the first callback that says the socket ended fixes the detail.
             // Later teardown callbacks are consequences of that end, not new facts.
-                if (endRecorded.compareAndSet(false, true)) {
+            if (endRecorded.compareAndSet(false, true)) {
                 observer?.onConnectionEnded(requestId, stillNeeded, detail)
             }
         }
+
         // Durations are DERIVED, never fabricated: a failure during the upgrade has no socket life
         // to measure, and only a received frame can give a last-frame time. The END time comes
         // from the callback that reported the end (its own, or the adopted event's original
@@ -215,7 +216,7 @@ class WebSocketCloudTurnTransport(
                     )
                     return
                 }
-                        noteOpened()
+                noteOpened()
                 observer?.onSocketOpened(requestId)
                 liveConnection.set(LiveConnection(webSocket::send, webSocket::cancel))
                 sendAuthFrame(requestId) { json -> webSocket.send(json) }

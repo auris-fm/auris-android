@@ -168,7 +168,7 @@ class SlotExtractorTest {
         return SlotExtractor.extract(tool = tool, action = action, utterance = utterance)
     }
 
-    private val ADJUST_DELTA_FIXTURES = listOf(
+    private val adjustDeltaFixtures = listOf(
         // Stated amount riding a unit or sitting next to the direction word.
         Pair("volume", "Bump the volume up 10 percent") to 10.0,
         Pair("volume", "Drop the volume down 7.") to -7.0,
@@ -199,9 +199,8 @@ class SlotExtractorTest {
         assertEquals(-600.0, (r?.params?.get("delta_seconds") as? Number)?.toDouble()!!, 0.0)
     }
 
-    private fun extractedDelta(params: Map<String, Any?>?): Double =
-        (params?.get("delta") as? Number)?.toDouble()
-            ?: error("no extracted delta in $params")
+    private fun extractedDelta(params: Map<String, Any?>?): Double = (params?.get("delta") as? Number)?.toDouble()
+        ?: error("no extracted delta in $params")
 
     @Test
     fun spokenAmountOverBoundIsSlotFailure() {
@@ -230,7 +229,7 @@ class SlotExtractorTest {
 
     @Test
     fun sharedAdjustDeltaFixtures() {
-        for ((key, expected) in ADJUST_DELTA_FIXTURES) {
+        for ((key, expected) in adjustDeltaFixtures) {
             val (tool, utterance) = key
             val extracted = extractAdjust(tool, utterance)
             if (expected == null) {

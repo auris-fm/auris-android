@@ -281,15 +281,14 @@ class SlotExtractorTest {
     }
 
     @Test
-    fun extract_compoundWinner_neverBorrowsTheAbandonedUnit() {
-        // A multi-span compound winner is kept exactly as spoken and never borrows the
-        // abandoned unit: "skip two minutes or one minute thirty" must not become "one
-        // minute thirty minutes" (31 minutes). Core currently reads the bare tail as
-        // ignored (60); the planned core bare-tail rule will make it 90, and this follows
-        // it then. A single-span unitless winner still borrows.
+    fun extract_compoundWinner_bareTailIsTheSmallerUnit() {
+        // A multi-span compound winner keeps its bare tail as the next smaller unit (core
+        // main a2d0dbfa): "skip two minutes or one minute thirty" is 90 — the winner's bare
+        // "thirty" is seconds, never the abandoned "minutes". A single-span unitless winner
+        // still borrows.
         for ((utterance, expected) in listOf(
-            "skip two minutes or one minute thirty" to 60.0,
-            "skip two minutes or one minute and thirty" to 60.0,
+            "skip two minutes or one minute thirty" to 90.0,
+            "skip two minutes or one minute and thirty" to 90.0,
             "rewind one minute thirty or two minutes" to -120.0,
             "skip ten seconds or twenty" to 20.0,
             "rewind two minutes or three" to -180.0,

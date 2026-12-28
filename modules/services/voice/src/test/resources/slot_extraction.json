@@ -1304,5 +1304,474 @@
     "action": "seek_relative",
     "utterance": "skip the 3-episode recap",
     "params": {}
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty seconds",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute and thirty seconds",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "alternatives keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind one minute thirty seconds or two minutes",
+    "params": {
+      "delta_seconds": -120
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip one minute thirty seconds rather than two minutes",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip one minute thirty seconds instead of two minutes",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes, no, one minute thirty seconds",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes, actually one minute and thirty seconds",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty seconds sorry",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty seconds instead",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "hedges read as the stated amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty seconds or so",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "corrections keep the last amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty seconds actually",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "the amount is read from the duration clause only",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two minutes or thirty seconds, the intro is one minute long",
+    "params": {
+      "delta_seconds": -30
+    }
+  },
+  {
+    "rule": "a bare tail is the next smaller unit",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes ten",
+    "params": {
+      "delta_seconds": 130
+    }
+  },
+  {
+    "rule": "a bare tail is the next smaller unit",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute thirty",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "a bare tail is the next smaller unit",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes or one minute and thirty",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "a bare tail is the next smaller unit",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind one minute thirty or two minutes",
+    "params": {
+      "delta_seconds": -120
+    }
+  },
+  {
+    "rule": "a later clause that starts with a correction word replaces the duration",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two minutes or thirty seconds, oh actually one minute long",
+    "params": {
+      "delta_seconds": -60
+    }
+  },
+  {
+    "rule": "a later clause that starts with a correction word replaces the duration",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two minutes or thirty seconds, no, twenty seconds",
+    "params": {
+      "delta_seconds": -20
+    }
+  },
+  {
+    "rule": "a smaller-unit continuation is the same amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip one minute, thirty seconds",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "a smaller-unit continuation is the same amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "go back two minutes, and thirty seconds",
+    "params": {
+      "delta_seconds": -150
+    }
+  },
+  {
+    "rule": "a smaller-unit continuation is the same amount",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "sleep in one hour, ten minutes",
+    "params": {
+      "minutes": 70
+    }
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, then two minutes",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds then two minutes",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, and then two minutes",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds. then two minutes",
+    "params": null
+  },
+  {
+    "rule": "then before the first duration is not a second step",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "ok, then skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "then before the first duration is not a second step",
+    "tool": "playback",
+    "action": "pause",
+    "utterance": "pause, then resume",
+    "params": {}
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds then twenty",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds then two",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten then twenty",
+    "params": null
+  },
+  {
+    "rule": "then leading another command is not a second step",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds then play episode two",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "then leading another command is not a second step",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, then turn the volume to 5",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "then leading another command is not a second step",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "sleep in thirty minutes then stop at episode 3",
+    "params": {
+      "minutes": 30
+    }
+  },
+  {
+    "rule": "a bare number ends the duration clause",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten, the intro is one minute long",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "a bare number ends the duration clause",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "rewind two, the intro is one minute long",
+    "params": {
+      "delta_seconds": -2
+    }
+  },
+  {
+    "rule": "a smaller-unit continuation ignores a trailing word",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip one minute, thirty seconds please",
+    "params": {
+      "delta_seconds": 90
+    }
+  },
+  {
+    "rule": "a bare alternative borrows the compound's last unit",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip two minutes ten or thirty",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "the clause cut leaves an already-correct bare seek alone",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ten seconds, the intro is one minute long",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty, then go back ten",
+    "params": null
+  },
+  {
+    "rule": "a bare number ends the duration clause",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "jump ten, the intro is one minute long",
+    "params": {
+      "delta_seconds": 10
+    }
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty, then jump ten",
+    "params": null
+  },
+  {
+    "rule": "a second step is not more amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "jump thirty, then jump ten",
+    "params": null
+  },
+  {
+    "rule": "a number in a lead-in clause is not the amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "at 10, skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "a number in a lead-in clause is not the amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "ok so 3 things, skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "a direction word alone is a direction-only seek",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "advance",
+    "params": {
+      "direction": "forward"
+    }
+  },
+  {
+    "rule": "second step: same slot only (sleep is not a seek, so the seek after 'then' does not refuse it)",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "sleep in thirty minutes then go back ten",
+    "params": {
+      "minutes": 30
+    }
+  },
+  {
+    "rule": "second step: same slot only (a seek after 'then' is a different slot from the volume set, so the volume stands)",
+    "tool": "volume",
+    "action": "set_volume",
+    "utterance": "volume to 5 then skip ten",
+    "params": {
+      "volume": 5
+    }
+  },
+  {
+    "rule": "bare tail: a counting noun after the bare number stops the compound read (2 episodes, not 2 seconds)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead 30 minutes 2 episodes",
+    "params": {
+      "delta_seconds": 1800
+    }
+  },
+  {
+    "rule": "bare tail: a counting noun with a hyphen also stops the compound read (2-episodes, not 2-seconds)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip ahead 30 minutes 2-episodes",
+    "params": {
+      "delta_seconds": 1800
+    }
+  },
+  {
+    "rule": "second step: same slot only (a seek after 'then' is the seek's slot even with a duration, so the sleep stands)",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "set a sleep timer for thirty minutes then skip ahead two minutes",
+    "params": {
+      "minutes": 30
+    }
+  },
+  {
+    "rule": "second step: same slot (a bare amount after 'then' is more amount for the same slot \u2014 no summing)",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "sleep in thirty minutes then ten more",
+    "params": null
+  },
+  {
+    "rule": "second step: same slot (a unit duration after 'then' is a second step even when it opens another command \u2014 the extractor cannot tell it from more amount)",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "skip thirty seconds, then set a sleep timer for five minutes",
+    "params": null
+  },
+  {
+    "rule": "lead-in bare number before 'then' is not a stated amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "ok so 3 things, then skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "lead-in bare number before 'then' is not a stated amount",
+    "tool": "playback",
+    "action": "seek_relative",
+    "utterance": "at 10, then skip thirty seconds",
+    "params": {
+      "delta_seconds": 30
+    }
+  },
+  {
+    "rule": "lead-in bare number before 'then' is not a stated amount",
+    "tool": "sleep",
+    "action": "set",
+    "utterance": "at 10, then sleep in thirty minutes",
+    "params": {
+      "minutes": 30
+    }
   }
 ]

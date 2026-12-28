@@ -59,9 +59,6 @@
         <meta-data android:name="com.google.android.wearable.media.theme"
                    android:resource="@style/WearMediaTheme"/>
 
-        <meta-data android:name="asset_statements"
-            android:resource="@string/asset_statements" />
-
         <!-- Main activity. Uses standard launch mode as if you go into a episode list and then exit the app, then open using recents the back button was broken. Also when on the updates tab if you click a notification and then you have to back twice. -->
         <activity
                 android:name=".ui.MainActivity"
@@ -130,7 +127,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data
-                    android:host="pocketcasts.com"
+                    android:host="pocketcasts.net"
                     android:scheme="https"
                     android:path="/pair" />
             </intent-filter>
@@ -141,34 +138,7 @@
                 <data
                     android:host="pocketcasts.net"
                     android:scheme="https"
-                    android:path="/pair" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data
-                    android:host="pocketcasts.com"
-                    android:scheme="https"
                     android:path="/playback" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data
-                    android:host="pocketcasts.net"
-                    android:scheme="https"
-                    android:path="/playback" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data
-                    android:host="play.pocketcasts.com"
-                    android:scheme="https"
-                    android:pathPrefix="/podcasts/" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
@@ -176,15 +146,6 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data
                     android:host="play.pocketcasts.net"
-                    android:scheme="https"
-                    android:pathPrefix="/podcasts/" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data
-                    android:host="pocketcasts.com"
                     android:scheme="https"
                     android:pathPrefix="/podcasts/" />
             </intent-filter>
@@ -203,15 +164,6 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data
                     android:host="pocket-casts-main-development.mystagingwebsite.com"
-                    android:scheme="https"
-                    android:pathPrefix="/redeem" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data
-                    android:host="pocketcasts.com"
                     android:scheme="https"
                     android:pathPrefix="/redeem" />
             </intent-filter>
@@ -350,15 +302,6 @@
                 <data android:scheme="https" android:host="lists.pocketcasts.com"/>
             </intent-filter>
 
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https"/>
-                <data android:host="pocketcasts.com"/>
-                <data android:path="/get"/>
-                <data android:pathPrefix="/get/"/>
-            </intent-filter>
 
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

@@ -9,13 +9,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Signing in to an EXISTING account at step 6 of the intro flow must land IN
- *  THE APP (step 7), like the new-account and Not-now paths — not on the Plus
- *  upsell. Other flows keep their previous exits. */
+/** Signing in to an EXISTING account on the account step of first-run setup
+ *  (`InitialOnboarding`) must land IN THE APP, like the new-account and
+ *  Not-now paths — not on the Plus upsell. Other flows keep their previous
+ *  exits. */
 class LoginToExistingAccountExitInfoTest {
 
     @Test
-    fun `intro flow sign-in goes into the app`() {
+    fun `first-run setup sign-in goes into the app`() {
         assertEquals(OnboardingExitInfo.IntoApp, loginToExistingAccountExitInfo(OnboardingFlow.InitialOnboarding))
     }
 

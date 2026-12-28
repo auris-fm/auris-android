@@ -7,6 +7,7 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
+import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsRequest
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -56,14 +57,20 @@ class AurisAccountRoutesTest {
         server.shutdown()
     }
 
-    private fun sessionResponse(): String = """
+    private fun sessionResponse(termsCurrent: Boolean? = true): String {
+        val accountFields = buildString {
+            append("\"id\": \"6f1a3f8e-1c56-4f3d-9d6f-30e1b0f0f5b1\", \"email\": \"person@example.com\"")
+            if (termsCurrent != null) append(", \"terms_current\": $termsCurrent")
+        }
+        return """
         {
           "access_token": "access-1",
           "refresh_token": "refresh-2",
           "expires_in": 900,
-          "account": { "id": "6f1a3f8e-1c56-4f3d-9d6f-30e1b0f0f5b1", "email": "person@example.com" }
+          "account": { $accountFields }
         }
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     @Test
     fun `refresh goes to the account refresh route, not the legacy token route`() = runBlocking {
@@ -93,7 +100,7 @@ class AurisAccountRoutesTest {
                 .setBody(sessionResponse()),
         )
 
-        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = "google-id-token"))
+        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = "google-id-token", termsVersion = "2027-01-01"))
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)
@@ -111,13 +118,84 @@ class AurisAccountRoutesTest {
                 .setBody(sessionResponse()),
         )
 
-        service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456"))
+        service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456", termsVersion = "2027-01-01"))
 
         val recorded = server.takeRequest()
         assertEquals("/api/v1/account/email", recorded.path)
         val body = recorded.body.readUtf8()
         assertTrue(body.contains("\"email\":\"person@example.com\""))
         assertTrue(body.contains("\"code\":\"123456\""))
+    }
+
+    @Test
+    fun `the email sign-in carries the dated terms version the app showed`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456", termsVersion = "2027-01-01"))
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue("the dated version the app showed travels as terms_version: $body", body.contains("\"terms_version\":\"2027-01-01\""))
+    }
+
+    @Test
+    fun `the google sign-in carries the dated terms version the app showed`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        service.aurisGoogleSignIn(AurisGoogleSignInRequest(idToken = "google-id-token", termsVersion = "2027-01-01"))
+
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue("the dated version the app showed travels as terms_version: $body", body.contains("\"terms_version\":\"2027-01-01\""))
+    }
+
+    @Test
+    fun `the session's terms_current is read when the server answers it and absent otherwise`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse(termsCurrent = false)),
+        )
+        val stale = service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456", termsVersion = "2027-01-01"))
+        assertEquals("an account on older terms reads terms_current false", false, stale.account.termsCurrent)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse(termsCurrent = null)),
+        )
+        val withoutField = service.aurisEmailSignIn(AurisEmailSignInRequest(email = "person@example.com", code = "123456", termsVersion = "2027-01-01"))
+        assertEquals("a server without the field reads as unset, not as current", null, withoutField.account.termsCurrent)
+    }
+
+    @Test
+    fun `accepting terms carries the session bearer and answers a current session`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(sessionResponse()),
+        )
+
+        val session = service.aurisAcceptTerms(authorization = "Bearer access-9", request = AurisTermsRequest(termsVersion = "2027-01-01"))
+
+        val recorded = server.takeRequest()
+        assertEquals("POST", recorded.method)
+        assertEquals("/api/v1/account/terms", recorded.path)
+        assertEquals("the route is an account route: it carries the session bearer", "Bearer access-9", recorded.getHeader("Authorization"))
+        val body = recorded.body.readUtf8()
+        assertTrue("the accepted version travels as terms_version: $body", body.contains("\"terms_version\":\"2027-01-01\""))
+        assertEquals("acceptance answers a session", "access-1", session.accessToken.value)
     }
 
     @Test
@@ -146,7 +224,7 @@ class AurisAccountRoutesTest {
                 .setBody("""{"error":"invalid_code"}"""),
         )
 
-        val response = service.aurisEmailSignInBlocking(AurisEmailSignInRequest(email = "person@example.com", code = "000000"))
+        val response = service.aurisEmailSignInBlocking(AurisEmailSignInRequest(email = "person@example.com", code = "000000", termsVersion = "2027-01-01"))
 
         assertEquals(401, response.code())
         val error = response.errorBody()?.string().orEmpty()

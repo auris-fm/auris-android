@@ -19,7 +19,7 @@ class UploaderLoopTest {
     fun `an accepted recording is deleted from the queue`() = runTest {
         val q = queue()
         publish(q, "a")
-        val loop = UploaderLoop(q, { 201 }, {}, now = { 10_000 })
+        val loop = UploaderLoop(q, { UploadAnswer(201) }, {}, now = { 10_000 })
         val r = loop.runOnce()
         assertEquals(1, r.accepted)
         assertEquals(0, q.count())
@@ -32,7 +32,7 @@ class UploaderLoopTest {
         publish(q, "serverError", now = 2_000)
         val loop = UploaderLoop(
             q,
-            { rec -> if (rec.captureId == "refused") 410 else 503 },
+            { rec -> if (rec.captureId == "refused") UploadAnswer(410) else UploadAnswer(503) },
             {},
             now = { 10_000 },
         )
@@ -47,11 +47,29 @@ class UploaderLoopTest {
         val q = queue()
         publish(q, "a")
         var refreshed = 0
-        val loop = UploaderLoop(q, { 401 }, { refreshed++ }, now = { 10_000 })
+        val loop = UploaderLoop(q, { UploadAnswer(401) }, { refreshed++ }, now = { 10_000 })
         val r = loop.runOnce()
         assertEquals(1, r.refreshed)
         assertEquals(1, refreshed)
         assertEquals("a lapsed sign-in must NOT delete the recording", 1, q.count())
+    }
+
+    @Test
+    fun `403 terms_outdated keeps the recording and starts the hold`() = runTest {
+        val q = queue()
+        publish(q, "held")
+        var signalled = 0
+        val loop = UploaderLoop(
+            q,
+            { UploadAnswer(403, termsOutdated = true) },
+            {},
+            onTermsOutdated = { signalled++ },
+            now = { 10_000 },
+        )
+        val r = loop.runOnce()
+        assertEquals(0, r.deleted)
+        assertEquals("a terms hold must NOT delete the recording", 1, q.count())
+        assertEquals(1, signalled)
     }
 
     @Test
@@ -65,7 +83,7 @@ class UploaderLoopTest {
             q,
             { rec ->
                 sent.add(rec.captureId)
-                if (rec.captureId == "stuck") 503 else 201
+                if (rec.captureId == "stuck") UploadAnswer(503) else UploadAnswer(201)
             },
             {},
             now = { 10_000 },
@@ -86,7 +104,7 @@ class UploaderLoopTest {
         var t = 10_000L
         val loop = UploaderLoop(
             q,
-            { 503 },
+            { UploadAnswer(503) },
             {},
             now = { t },
             baseBackoffMs = 60_000,
@@ -110,7 +128,7 @@ class UploaderLoopTest {
         val q = queue()
         publish(q, "a")
         var t = 10_000L
-        val loop = UploaderLoop(q, { 503 }, {}, now = { t }, baseBackoffMs = 60_000)
+        val loop = UploaderLoop(q, { UploadAnswer(503) }, {}, now = { t }, baseBackoffMs = 60_000)
         loop.runOnce()
         assertTrue("premise: the failure scheduled a retry", loop.retryBookkeepingCount() > 0)
         // Age past the queue's expiry; the recording is now gone without any delete() call.
@@ -127,7 +145,7 @@ class UploaderLoopTest {
         val q = queue()
         publish(q, "a")
         var t = 10_000L
-        val loop = UploaderLoop(q, { 503 }, {}, now = { t }, baseBackoffMs = 60_000)
+        val loop = UploaderLoop(q, { UploadAnswer(503) }, {}, now = { t }, baseBackoffMs = 60_000)
         loop.runOnce()
         assertTrue("premise: the failure scheduled a retry", loop.retryBookkeepingCount() > 0)
         // External purge: the folder disappears without the loop's knowledge.
@@ -144,7 +162,7 @@ class UploaderLoopTest {
         var sends = 0
         val loop = UploaderLoop(q, {
             sends++
-            503
+            UploadAnswer(503)
         }, {}, now = { t }, baseBackoffMs = 60_000)
         loop.runOnce()
         assertEquals(1, sends)
@@ -177,7 +195,7 @@ class UploaderLoopTest {
         var sharingOff = false
         val loop = UploaderLoop(
             queue = q,
-            send = { 503 },
+            send = { UploadAnswer(503) },
             refreshSignIn = {},
             gate = { if (sharingOff) GateVerdict.Refuse("recording sharing is off") else GateVerdict.Send },
             now = { t },
@@ -203,7 +221,7 @@ class UploaderLoopTest {
         var cancelled = 0
         val loop = UploaderLoop(
             queue = q,
-            send = { 201 },
+            send = { UploadAnswer(201) },
             refreshSignIn = {},
             gate = { GateVerdict.Refuse("recording sharing is off") },
             cancelInFlightOnce = { cancelled++ },

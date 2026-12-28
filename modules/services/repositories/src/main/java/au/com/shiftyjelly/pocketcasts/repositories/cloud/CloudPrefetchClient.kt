@@ -29,6 +29,12 @@ class CloudPrefetchClient(
     private val baseUrlProvider: () -> String,
     private val tokenProvider: CloudTokenProviding,
     private val okHttpClient: OkHttpClient = sharedClient(),
+    /**
+     * Called when the server answers the hint with 403 terms_outdated
+     * (docs/specs/accounts.md#accounts): the hint is best-effort, but the refusal is a fact the
+     * app must act on — start the hold and raise the updated-terms notice.
+     */
+    private val onTermsOutdated: (() -> Unit)? = null,
 ) : CloudPrefetchHinter {
     /** Convenience for tests and fixed-base call sites. */
     constructor(
@@ -76,6 +82,14 @@ class CloudPrefetchClient(
                 when {
                     response.code == 401 -> {
                         Timber.w("CloudPrefetch: unauthorized")
+                        Outcome.NOT_SENT
+                    }
+
+                    response.code == 403 -> {
+                        if (TERMS_OUTDATED in response.peekBody(64L * 1024L).string()) {
+                            onTermsOutdated?.invoke()
+                        }
+                        Timber.w("CloudPrefetch: forbidden")
                         Outcome.NOT_SENT
                     }
 
@@ -131,6 +145,9 @@ class CloudPrefetchClient(
             .build()
 
         private fun sharedClient(): OkHttpClient = SHARED
+
+        /** The server's answer body is a short JSON error object; the needle is its code. */
+        private const val TERMS_OUTDATED = "terms_outdated"
     }
 }
 

@@ -35,7 +35,7 @@ class SessionRenewalSurvivesOutageTest {
             on { getAccount() }.thenReturn(au.com.shiftyjelly.pocketcasts.repositories.sync.refresherTestAccount())
             on { getRefreshToken(any()) }.thenReturn(refresh)
         }
-        return AurisSessionRefresher(accounts, service)
+        return AurisSessionRefresher(accounts, service, NoTermsFeeding)
     }
 
     private fun offline(): SyncServiceManager = mock {
@@ -80,7 +80,7 @@ class SessionRenewalSurvivesOutageTest {
         }
         val service = http(401)
 
-        val outcome = AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
+        val outcome = AurisSessionRefresher(accounts, service, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertEquals(SessionRenewal.Refused, outcome)
         // THIS is a refusal: the service said the credential is no good, so both tokens go.
@@ -97,7 +97,7 @@ class SessionRenewalSurvivesOutageTest {
             on { getRefreshToken(any()) }.thenReturn(refresh)
         }
 
-        val outcome = AurisSessionRefresher(accounts, service).renew(AccessToken("access-old"))
+        val outcome = AurisSessionRefresher(accounts, service, NoTermsFeeding).renew(AccessToken("access-old"))
 
         assertEquals(SessionRenewal.Renewed(AccessToken("access-new")), outcome)
         // The rotation is stored: the rotated refresh token first, then the access token it vouches for.

@@ -24,7 +24,7 @@
 # same tag on every host, and a stale or re-tagged local image cannot be picked up unless
 # its inputs match. The tag is
 #
-#   auris-android-sdk:0ee6b9bd58e7   # sha256(docker/android-sdk.Dockerfile)[0:12]
+#   auris-android-sdk:83842e0a7baa   # sha256(docker/android-sdk.Dockerfile)[0:12]
 #
 # and each host builds exactly that tag before a job's container starts, via that host's
 # agent-level pre-command hook calling `.buildkite/commands/build-sdk-image.sh` (a
@@ -67,7 +67,7 @@ steps:
     command: ".buildkite/commands/hosted-voice-tests.sh"
     plugins: &la_ci_docker
       - docker#v5.12.0:
-          image: "auris-android-sdk:0ee6b9bd58e7"
+          image: "auris-android-sdk:83842e0a7baa"
           # The image is amd64 on every host (the NDK's prebuilt toolchain is x86_64 only).
           platform: linux/amd64
           workdir: /app

@@ -243,6 +243,11 @@ check "the mirror init script exists and redirects Maven Central" 0 $rc_mirror_f
 grep -Eo -- '--init-script [^ ]+' "$HG" | grep -q "hosted-mirror-init.gradle"
 rc_mirror_pass=$?
 check "hosted-gradle.sh passes the mirror init script" 0 $rc_mirror_pass
+# The GitHub pr-checks job must pass the same script, or the 429 redirect silently
+# covers only the hosted path.
+grep -q -- '--init-script=.buildkite/commands/hosted-mirror-init.gradle' "$DIR/.github/workflows/pr-checks.yml"
+rc_mirror_pr=$?
+check "pr-checks passes the mirror init script" 0 $rc_mirror_pr
 
 # 5d. THE BUILD JVM PRINTS ITS OWN HEAP ARGUMENTS. `--info` does not print the daemon's JVM
 #     arguments, so the log had no line proving the -Xmx4g override was live. The init script

@@ -1,13 +1,24 @@
-// pr-checks only: a Maven Central mirror appended after the settings repositories.
-// With several PR runs downloading at once, GitHub runners' shared egress can draw a
-// 429 from repo.maven.apache.org mid-build; Gradle then moves on to this mirror
-// instead of failing the run. Appended last, so it only serves what Central refuses.
+// pr-checks only: the Google Maven Central mirror serves Central's artifacts in
+// this run, taking repo.maven.apache.org's place in the settings repositories.
+// Several PR runs downloading from Central at once draw 429s from GitHub runners'
+// shared egress, and Gradle does not fall through to a later repository on a
+// server error — only on a 404 — so the mirror must be the repository that is
+// asked first, not a fallback after it. The swap is URL-only: the repository's
+// position, and every other repository, stay exactly as settings.gradle.kts
+// declares them.
 settingsEvaluated {
+    val central = "https://repo.maven.apache.org/maven2/"
+    val mirror = "https://maven-central.storage-download.googleapis.com/maven2"
     dependencyResolutionManagement {
         repositories {
-            maven {
-                url = uri("https://maven-central.storage-download.googleapis.com/maven2")
-            }
+            repositories
+                .filterIsInstance<org.gradle.api.artifacts.repositories.MavenArtifactRepository>()
+                .firstOrNull { it.url.toString() == central }
+                ?.url = uri(mirror)
         }
     }
+    println("pr-checks mirror init: repositories now " +
+        dependencyResolutionManagement.repositories.joinToString(", ") {
+            (it as? org.gradle.api.artifacts.repositories.MavenArtifactRepository)?.url.toString()
+        })
 }

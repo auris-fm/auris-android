@@ -35,7 +35,8 @@ import org.robolectric.shadows.ShadowDialog
 
 /**
  * The foreground terms notice, driven through the REAL activity: which answer holds the
- * one-dialog guard and which releases it, and what the STALE answer hands the guard to.
+ * one-dialog guard and which releases it (ACCEPTED and FAILED release, STALE hands the
+ * guard to the stale dialog), and what a cancel or Not now does.
  *
  * [TermsForegroundDialogGuardTest] only flips the flag itself; the wiring that decides when
  * the flag moves lives in `MainActivity.showTermsForegroundDialog`, and this is the control
@@ -129,6 +130,26 @@ class TermsForegroundDialogWiringTest {
 
         // The outcome lands: the guard is released and the next foreground return shows it.
         acceptOutcome.complete(TermsAcceptanceOutcome.ACCEPTED)
+        idleMainLooper()
+        controller.foregroundReturn()
+        assertEquals(1, termsDialogs().size)
+    }
+
+    @Test
+    fun `a failed acceptance releases the guard, so the notice returns on the next foreground`() {
+        val controller = activity()
+        outdated.value = true
+        idleMainLooper()
+        assertEquals(1, termsDialogs().size)
+
+        termsDialogs().single().getButton(Dialog.BUTTON_POSITIVE).performClick()
+        idleMainLooper()
+        // Still held while accept() is in flight.
+        controller.foregroundReturn()
+        assertTrue(termsDialogs().isEmpty())
+
+        // The outcome lands as FAILED (no answer, or the commit was dropped): released.
+        acceptOutcome.complete(TermsAcceptanceOutcome.FAILED)
         idleMainLooper()
         controller.foregroundReturn()
         assertEquals(1, termsDialogs().size)

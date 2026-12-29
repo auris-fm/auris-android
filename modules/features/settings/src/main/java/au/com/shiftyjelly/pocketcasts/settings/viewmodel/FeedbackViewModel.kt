@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.settings.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult
@@ -21,17 +22,20 @@ import kotlinx.coroutines.withContext
  *
  * Send stays disabled until the message has text. An accepted report ends in [State.sent] (the
  * SDK queues and retries while offline, so the form says it will be sent); a refusal keeps the
- * message and ends in [State.failed], and the user can send again.
+ * message and ends in [State.failed], and the user can send again. The draft lives in
+ * [SavedStateHandle], so a process death while typing does not lose what the user wrote.
  */
 @HiltViewModel
 class FeedbackViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
     private val feedbackSender: FeedbackSender,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(State())
+    private val mutableState = MutableStateFlow(State(message = savedStateHandle[KEY_DRAFT] ?: ""))
     val state: StateFlow<State> = mutableState.asStateFlow()
 
     fun onMessageChange(message: String) {
+        savedStateHandle[KEY_DRAFT] = message
         mutableState.update { it.copy(message = message, failed = false) }
     }
 
@@ -45,6 +49,9 @@ class FeedbackViewModel @Inject constructor(
             } catch (e: Exception) {
                 LogBuffer.e(TAG, e, "Feedback report failed before reaching the SDK")
                 FeedbackSendResult.REFUSED
+            }
+            if (result == FeedbackSendResult.ACCEPTED) {
+                savedStateHandle.remove<String>(KEY_DRAFT)
             }
             mutableState.update {
                 when (result) {
@@ -67,5 +74,6 @@ class FeedbackViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "Feedback"
+        const val KEY_DRAFT = "feedback_draft"
     }
 }

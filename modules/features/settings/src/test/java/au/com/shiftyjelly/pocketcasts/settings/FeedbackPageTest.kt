@@ -2,6 +2,7 @@ package au.com.shiftyjelly.pocketcasts.settings
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -87,7 +88,7 @@ class FeedbackPageTest {
 
     private fun setContent(initial: FeedbackViewModel.State) {
         composeTestRule.setContent {
-            var state by mutableStateOf(initial)
+            var state by remember { mutableStateOf(initial) }
             AppTheme(Theme.ThemeType.LIGHT) {
                 FeedbackPage(
                     state = state,

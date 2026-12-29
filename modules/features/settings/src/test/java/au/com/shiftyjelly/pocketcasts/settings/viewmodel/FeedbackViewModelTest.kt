@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.settings.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSendResult
 import au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender
 import au.com.shiftyjelly.pocketcasts.sharedtest.MainCoroutineRule
@@ -21,8 +22,10 @@ class FeedbackViewModelTest {
     private val sent = mutableListOf<String>()
 
     private fun viewModel(
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
         result: FeedbackSendResult = FeedbackSendResult.ACCEPTED,
     ) = FeedbackViewModel(
+        savedStateHandle = savedStateHandle,
         feedbackSender = object : FeedbackSender {
             override fun send(message: String): FeedbackSendResult {
                 sent += message
@@ -104,9 +107,36 @@ class FeedbackViewModelTest {
     }
 
     @Test
+    fun `the draft survives the view model being recreated after process death`() {
+        val savedStateHandle = SavedStateHandle()
+        val first = viewModel(savedStateHandle)
+        first.onMessageChange("The player stops after a while")
+
+        val restored = viewModel(savedStateHandle)
+
+        assertEquals("The player stops after a while", restored.state.value.message)
+        assertTrue(restored.state.value.canSend)
+    }
+
+    @Test
+    fun `an accepted report clears the saved draft`() = runTest {
+        val savedStateHandle = SavedStateHandle()
+        val first = viewModel(savedStateHandle)
+        first.onMessageChange("The player stops after a while")
+        first.send()
+        advanceUntilIdle()
+
+        val restored = viewModel(savedStateHandle)
+
+        assertEquals("", restored.state.value.message)
+        assertFalse(restored.state.value.canSend)
+    }
+
+    @Test
     fun `send is busy while the report is in flight`() = runTest {
         val ioDispatcher = StandardTestDispatcher(testScheduler)
         val viewModel = FeedbackViewModel(
+            savedStateHandle = SavedStateHandle(),
             feedbackSender = object : FeedbackSender {
                 override fun send(message: String): FeedbackSendResult {
                     sent += message
@@ -133,6 +163,7 @@ class FeedbackViewModelTest {
     @Test
     fun `a sender that throws is a refusal`() = runTest {
         val viewModel = FeedbackViewModel(
+            savedStateHandle = SavedStateHandle(),
             feedbackSender = object : FeedbackSender {
                 override fun send(message: String): FeedbackSendResult = throw IllegalStateException("unreadable log")
             },

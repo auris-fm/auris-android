@@ -71,7 +71,7 @@ class AurisDeleteAccountTest {
 
         assertEquals("a 204 is a completed deletion", true, result.success)
         verify(service).aurisDeleteAccount(any())
-        verify(service, never()).deleteAccount(any())
+        // there is no Pocket Casts delete endpoint anymore to have mistakenly hit
     }
 
     @Test

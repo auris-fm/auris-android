@@ -20,16 +20,4 @@ class AddFileViewModel @Inject constructor(
 ) : ViewModel() {
 
     val signInState: LiveData<SignInState> = userManager.getSignInState().toLiveData()
-
-    suspend fun updateImageOnServer(userEpisode: UserEpisode, imageFile: File) = withContext(Dispatchers.IO) {
-        userEpisodeManager.uploadImageToServer(userEpisode, imageFile)
-    }
-
-    suspend fun updateFileMetadataOnServer(userEpisode: UserEpisode) {
-        userEpisodeManager.updateFiles(listOf(userEpisode))
-    }
-
-    suspend fun deleteImageFromServer(userEpisode: UserEpisode) {
-        userEpisodeManager.deleteImageFromServer(userEpisode)
-    }
 }

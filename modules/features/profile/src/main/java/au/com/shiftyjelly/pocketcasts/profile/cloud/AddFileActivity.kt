@@ -523,7 +523,6 @@ class AddFileActivity :
                     }
 
                     userEpisodeManager.add(userEpisode, playbackManager)
-                    userEpisodeManager.autoUploadToCloudIfReq(userEpisode)
 
                     launch(Dispatchers.Main) {
                         if (isFileChooserMode) {
@@ -585,22 +584,15 @@ class AddFileActivity :
                     val imageFile = saveBitmapToFile()
                     if (imageFile != null) {
                         userEpisode.artworkUrl = imageFile.absolutePath
-                        if (userEpisode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                            viewModel.updateImageOnServer(userEpisode, imageFile)
-                        }
                     }
                 } else {
                     userEpisode.hasCustomImage = false
-                    if (userEpisode.artworkUrl?.isNotEmpty() == true) {
-                        viewModel.deleteImageFromServer(userEpisode)
-                    }
                     userEpisode.artworkUrl = null
                 }
 
                 userEpisode.title = name
                 userEpisode.tintColorIndex = selectedIndex
                 if (userEpisode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                    viewModel.updateFileMetadataOnServer(userEpisode)
                 }
                 userEpisodeManager.update(userEpisode)
 

@@ -113,7 +113,7 @@ fun SetupRoot(
                                         flow = OnboardingFlow.InitialOnboarding,
                                         includePadding = false,
                                         filled = true,
-                                        onComplete = { _, _ -> currentOnTail() },
+                                        onComplete = { _ -> currentOnTail() },
                                     )
                                 },
                                 onContinueWithEmail = { showingEmailSignIn = true },

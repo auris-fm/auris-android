@@ -84,14 +84,11 @@ constructor(
             LogBuffer.i(TAG, "Received WatchSyncAuthData change from phone (identity: ${data.loginIdentity})")
 
             if (!syncManager.isLoggedIn()) {
-                LogBuffer.i(TAG, "Not logged in - attempting login with token")
-                val result = syncManager.loginWithToken(
-                    token = data.refreshToken,
-                    loginIdentity = data.loginIdentity,
-                    signInSource = SignInSource.WatchPhoneSync,
-                )
-                LogBuffer.i(TAG, "Login result: ${result::class.simpleName}")
-                onResult(result)
+                // Signing in by handing the watch a Pocket Casts token is retired with the
+                // Pocket Casts account: there is no endpoint to exchange it against. The watch
+                // signs in through its own emailed-code flow instead.
+                LogBuffer.i(TAG, "Not logged in and token sign-in is retired; skipping")
+                onResult(LoginResult.Failed(message = "Token sign-in is retired", messageId = null))
             } else {
                 LogBuffer.i(TAG, "Already logged in, skipping login")
                 onAlreadyLoggedIn()

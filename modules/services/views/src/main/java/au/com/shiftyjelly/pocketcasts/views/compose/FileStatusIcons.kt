@@ -211,7 +211,6 @@ private fun FileStatusIconsPreview(
                             serverStatus = serverStatus,
                         ),
                         downloadProgress = 40,
-                        uploadProgress = 60,
                         playbackState = PlaybackState(),
                         isInUpNext = true,
                         hasBookmarks = true,

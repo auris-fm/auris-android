@@ -8,11 +8,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
-import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.PlaybackEffects
-import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
 import au.com.shiftyjelly.pocketcasts.repositories.extensions.getArtworkUrl
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsCollector
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadOptions
@@ -33,7 +30,6 @@ import timber.log.Timber
 
 class CastPlayer(
     private val playbackStatsCollector: PlaybackStatsCollector,
-    private val userEpisodeManager: UserEpisodeManager,
     override val onPlayerEvent: (Player, PlayerEvent) -> Unit,
 ) : Player {
 
@@ -163,7 +159,7 @@ class CastPlayer(
         withContext(Dispatchers.Main) {
             episode?.let {
                 state = CastPlaybackState.BUFFERING
-                loadEpisode(it.uuid, currentPositionMs, true, prefetchCastUrlIfLoadNeeded(it.uuid))
+                loadEpisode(it.uuid, currentPositionMs, true)
             }
         }
     }
@@ -202,34 +198,6 @@ class CastPlayer(
 
     override val enforcesEpisodeBoundSeek: Boolean get() = true
 
-    // Upstream 8.26's signed-URL fetch, hoisted out of the seek's critical section:
-    // a suspension point inside `synchronized` is a compile error, and the fetch is
-    // the only suspension loadEpisode needs. Null means "not a UserEpisode" or the
-    // fetch failed; loadEpisode reports the failure through its own error paths.
-    // Outcome of the pre-lock signed-URL fetch. Carrying the failure (not collapsing it to
-    // null) keeps the load-time error message able to name the cause.
-    private sealed interface SignedUrlFetch {
-        data class Url(val url: String) : SignedUrlFetch
-        data class Failed(val cause: Exception) : SignedUrlFetch
-    }
-
-    private suspend fun prefetchCastUrl(episodeUuid: String): SignedUrlFetch? {
-        val ep = episode
-        if (ep !is UserEpisode || ep.uuid != episodeUuid) return null
-        if (ep.serverStatus != UserEpisodeServerStatus.UPLOADED) return null
-        return try {
-            SignedUrlFetch.Url(withContext(Dispatchers.IO) { userEpisodeManager.getSignedPlaybackUrl(ep) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            SignedUrlFetch.Failed(e)
-        }
-    }
-
-    // Fetch ONLY when a load is actually needed: if the episode is already loaded on the
-    // receiver, loadEpisode just resumes it and the fetched URL would be thrown away.
-    private suspend fun prefetchCastUrlIfLoadNeeded(episodeUuid: String): SignedUrlFetch? = if (episodeUuid != remoteEpisodeUuid) prefetchCastUrl(episodeUuid) else null
-
     override suspend fun seekToTimeMsIfEpisode(positionMs: Int, expectedEpisodeUuid: String): Player.EpisodeSeekOutcome {
         // THE SAME CONTRACT AS LocalPlayer, enforced here because a cast player can be RE-POINTED by
         // `setEpisode` while a seek is in flight.
@@ -242,7 +210,6 @@ class CastPlayer(
         // Fetch BEFORE the lock: loadEpisode must not suspend inside `synchronized`. Only when
         // a load is actually pending -- if the episode is already on the receiver the seek
         // resumes it and the URL would be wasted.
-        val prefetchedUrl = prefetchCastUrlIfLoadNeeded(expectedEpisodeUuid)
         val issued = withContext(Dispatchers.Main) {
             synchronized(episodeLock) {
                 if (localEpisodeUuid != expectedEpisodeUuid) {
@@ -279,7 +246,7 @@ class CastPlayer(
                     // THE LOAD IS ISSUED UNDER THIS BOUNDARY; its PendingResult is carried out so the
                     // check and the issue stay one step while the WAIT happens after release. A null
                     // PendingResult means no receiver took the request -- a refusal, not silent success.
-                    loadEpisode(local, positionMs, true, prefetchedUrl)
+                    loadEpisode(local, positionMs, true)
                         ?.let { Issued.Pending(pending = it, positionMs = before) }
                         ?: Issued.Refused
                 }
@@ -327,7 +294,7 @@ class CastPlayer(
                 remoteMediaClient?.seek(seekOptions)
             } else {
                 localEpisodeUuid?.let { uuid ->
-                    loadEpisode(uuid, positionMs, true, prefetchCastUrlIfLoadNeeded(uuid))
+                    loadEpisode(uuid, positionMs, true)
                 }
             }
         }
@@ -439,14 +406,11 @@ class CastPlayer(
     // refusal -- no episode, no podcast, no URL, an unsupported local file, no receiver -- and a caller
     // that treats "returned" as "loaded" reports a load that never happened. That is the same
     // "counting a non-event as delivered" defect as the unawaited seek.
-    // NON-SUSPENDING so it can issue under the caller's lock. Upstream 8.26 fetches
-    // the signed URL inside this function; ours hoists that suspension into
-    // prefetchCastUrl, called before the critical section, and the result is passed in.
+    // NON-SUSPENDING so it can issue under the caller's lock.
     private fun loadEpisode(
         episodeUuid: String,
         currentPositionMs: Int,
         autoPlay: Boolean,
-        signedUrl: SignedUrlFetch?,
     ): com.google.android.gms.common.api.PendingResult<com.google.android.gms.cast.framework.media.RemoteMediaClient.MediaChannelResult>? {
         if (episodeUuid == remoteEpisodeUuid && autoPlay) {
             val client = remoteMediaClient ?: return null
@@ -464,36 +428,7 @@ class CastPlayer(
             return null
         }
         val url = episodeLocation?.uri ?: return null
-        if (episode is UserEpisode && (episode.serverStatus != UserEpisodeServerStatus.UPLOADED || episode.downloadUrl == null)) {
-            onPlayerEvent(this, PlayerEvent.PlayerError("Unable to cast local file"))
-            return null
-        }
-        // A cast device fetches the file itself and cannot send our auth header, so it needs a signed URL.
-        // The fetch itself happened in prefetchCastUrl, outside the caller's critical section.
-        val castUrl = if (episode is UserEpisode) {
-            when (val fetch = signedUrl) {
-                is SignedUrlFetch.Url -> fetch.url
-
-                is SignedUrlFetch.Failed -> {
-                    // A signed URL is a credential: the cause's message can carry the request
-                    // URL, so the USER-VISIBLE error is produced by [Companion.cloudLoadErrorMessage]
-                    // (class name only) and the details go to the log URL-scrubbed.
-                    // No throwable argument: Timber would append the stack trace whose
-                    // first line is the cause's unscrubbed message (the signed URL).
-                    Timber.e("Signed-URL fetch failed for %s: %s: %s", episodeUuid, fetch.cause.javaClass.simpleName, scrubCredential(fetch.cause.message))
-                    onPlayerEvent(this, PlayerEvent.PlayerError(cloudLoadErrorMessage(fetch.cause)))
-                    return null
-                }
-
-                null -> {
-                    onPlayerEvent(this, PlayerEvent.PlayerError("Could not load cloud file"))
-                    return null
-                }
-            }
-        } else {
-            url
-        }
-        val mediaInfo = buildMediaInfo(castUrl, episode, podcast)
+        val mediaInfo = buildMediaInfo(url, episode, podcast)
         val loadOptions = MediaLoadOptions.Builder()
             .setAutoplay(autoPlay)
             .setPlaybackRate(calcPlaybackSpeed())
@@ -666,13 +601,6 @@ class CastPlayer(
 
         /** How long to wait for a receiver to report a cast request's outcome. */
         private const val CAST_RESULT_TIMEOUT_MS = 5_000L
-
-        /** The user-visible failure text for a failed signed-URL fetch: the cause's class
-         *  name only, never its message -- a signed URL is a credential. */
-        internal fun cloudLoadErrorMessage(cause: Exception): String = "Could not load cloud file (${cause.javaClass.simpleName})"
-
-        /** Strips URL-shaped substrings (credentials live in signed-URL query strings). */
-        internal fun scrubCredential(message: String?): String? = message?.replace(Regex("https?://\\S+"), "<url>")
     }
 }
 

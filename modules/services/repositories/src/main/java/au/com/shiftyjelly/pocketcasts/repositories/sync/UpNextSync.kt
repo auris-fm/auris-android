@@ -302,7 +302,8 @@ class UpNextSync @Inject constructor(
             return null
         }
         return if (podcastUuid == Podcast.userPodcast.uuid) {
-            userEpisodeManager.downloadMissingUserEpisode(uuid = episodeUuid, placeholderTitle = title, placeholderPublished = published)
+            // Uploaded files were a Pocket Casts account feature; there is no server to fetch from.
+            null
         } else {
             val skeletonEpisode = buildSkeletonPodcastEpisode(podcastUuid)
             episodeManager.downloadMissingEpisode(episodeUuid = episodeUuid, podcastUuid = podcastUuid, skeletonEpisode = skeletonEpisode, downloadMetaData = false)

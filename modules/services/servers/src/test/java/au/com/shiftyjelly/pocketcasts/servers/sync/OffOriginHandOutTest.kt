@@ -79,31 +79,4 @@ class OffOriginHandOutTest {
         assertEquals("/api/v1/account/refresh", refresh.path)
         assertNull("the refresh is not interceptor-bearered", refresh.getHeader("Authorization"))
     }
-
-    @Test
-    fun `a pocket casts host gets no authorization`() {
-        val retrofit = Retrofit.Builder()
-            .baseUrl(server.url("/"))
-            .client(OkHttpClient())
-            .addConverterFactory(
-                MoshiConverterFactory.create(
-                    Moshi.Builder().add(au.com.shiftyjelly.pocketcasts.preferences.AccessToken::class.java, au.com.shiftyjelly.pocketcasts.preferences.AccessToken.Adapter).add(au.com.shiftyjelly.pocketcasts.preferences.RefreshToken::class.java, au.com.shiftyjelly.pocketcasts.preferences.RefreshToken.Adapter).build(),
-                ),
-            )
-            .build()
-        val manager = syncServiceManager(retrofit)
-        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
-
-        kotlinx.coroutines.runBlocking {
-            manager.emailChange("new@example.com", "pw", AccessToken("session-token"))
-        }
-
-        val recorded = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("POST", recorded.method)
-        assertEquals("/user/change_email", recorded.path)
-        assertNull(
-            "the session credential never reaches a Pocket Casts host",
-            recorded.getHeader("Authorization"),
-        )
-    }
 }

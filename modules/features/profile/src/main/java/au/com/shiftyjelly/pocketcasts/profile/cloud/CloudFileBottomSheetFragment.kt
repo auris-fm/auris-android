@@ -26,9 +26,6 @@ import au.com.shiftyjelly.pocketcasts.profile.databinding.BottomSheetCloudFileBi
 import au.com.shiftyjelly.pocketcasts.repositories.images.PocketCastsImageRequestFactory
 import au.com.shiftyjelly.pocketcasts.repositories.images.loadInto
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeRowDataProvider
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.extensions.getThemeColor
 import au.com.shiftyjelly.pocketcasts.ui.extensions.themed
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -265,62 +262,16 @@ class CloudFileBottomSheetFragment : BottomSheetDialogFragment() {
                     hideErrorDetails = true,
                 )
 
+                // Uploads went with the Pocket Casts files server; the cloud row in the sheet
+                // has nothing left to do.
+                binding.layoutCloud.isVisible = false
+                binding.layoutLockedCloud.isVisible = false
+
                 rowDataJob?.cancel()
                 rowDataJob = viewLifecycleOwner.lifecycleScope.launch {
                     rowDataProvider.userEpisodeRowDataFlow(episode.uuid).collect { data ->
                         binding.fileStatusIconsView.update(data)
                     }
-                }
-
-                binding.lblCloud.text = when (episode.serverStatus) {
-                    UserEpisodeServerStatus.LOCAL -> getString(LR.string.profile_cloud_upload)
-
-                    UserEpisodeServerStatus.UPLOADING, UserEpisodeServerStatus.WAITING_FOR_WIFI, UserEpisodeServerStatus.QUEUED -> getString(LR.string.profile_cloud_cancel_upload)
-
-                    UserEpisodeServerStatus.UPLOADED -> getString(
-                        if (episode.isDownloaded) {
-                            LR.string.profile_cloud_remove
-                        } else if (episode.isDownloading) {
-                            LR.string.cancel_download
-                        } else {
-                            LR.string.download
-                        },
-                    )
-
-                    UserEpisodeServerStatus.MISSING -> ""
-                }
-
-                val cloudRes = when (episode.serverStatus) {
-                    UserEpisodeServerStatus.LOCAL, UserEpisodeServerStatus.MISSING -> PR.drawable.ic_upload_file
-                    UserEpisodeServerStatus.UPLOADING, UserEpisodeServerStatus.WAITING_FOR_WIFI, UserEpisodeServerStatus.QUEUED -> IR.drawable.ic_downloading
-                    UserEpisodeServerStatus.UPLOADED -> if (episode.isDownloaded) IR.drawable.ic_remove_from_cloud else IR.drawable.ic_download
-                }
-                binding.imgIconCloud.setImageResource(cloudRes)
-
-                binding.layoutCloud.setOnClickListener {
-                    when (episode.serverStatus) {
-                        UserEpisodeServerStatus.LOCAL, UserEpisodeServerStatus.MISSING -> upload(episode, Network.isUnmeteredConnection(binding.layoutCloud.context))
-
-                        UserEpisodeServerStatus.UPLOADING, UserEpisodeServerStatus.WAITING_FOR_WIFI, UserEpisodeServerStatus.QUEUED -> viewModel.cancelUpload(episode)
-
-                        UserEpisodeServerStatus.UPLOADED -> if (episode.isDownloaded) {
-                            viewModel.removeEpisode(episode)
-                        } else if (episode.isDownloading) {
-                            viewModel.cancelDownload(episode)
-                        } else {
-                            download(episode, Network.isUnmeteredConnection(binding.layoutCloud.context))
-                        }
-                    }
-
-                    dialog?.dismiss()
-                }
-
-                binding.layoutLockedCloud.setOnClickListener {
-                    viewModel.trackOptionTapped(UploadedFileDetailModalOptionType.UploadUpgradeRequired)
-                    OnboardingLauncher.openOnboardingFlow(
-                        requireActivity(),
-                        OnboardingFlow.Upsell(OnboardingUpgradeSource.FILES),
-                    )
                 }
 
                 binding.layoutDelete.setOnClickListener {
@@ -342,31 +293,6 @@ class CloudFileBottomSheetFragment : BottomSheetDialogFragment() {
                 pocketCastsImageRequestFactory?.create(episode, useEpisodeArtwork = false)?.loadInto(binding.imgFile)
             },
         )
-
-        viewModel.signInState.observe(
-            viewLifecycleOwner,
-            Observer { signInState ->
-                val binding = binding ?: return@Observer
-                val layoutCloud = binding.layoutCloud
-                val layoutLockedCloud = binding.layoutLockedCloud
-                when (signInState) {
-                    is SignInState.SignedIn -> {
-                        if (signInState.subscription != null) {
-                            layoutCloud.isVisible = true
-                            layoutLockedCloud.isVisible = false
-                        } else {
-                            layoutCloud.isVisible = false
-                            layoutLockedCloud.isVisible = true
-                        }
-                    }
-
-                    else -> {
-                        layoutCloud.isVisible = false
-                        layoutLockedCloud.isVisible = true
-                    }
-                }
-            },
-        )
     }
 
     override fun onAttach(context: Context) {
@@ -386,16 +312,6 @@ class CloudFileBottomSheetFragment : BottomSheetDialogFragment() {
                 .show(parentFragmentManager, "download_warning")
         } else {
             viewModel.download(episode)
-        }
-    }
-
-    private fun upload(episode: UserEpisode, isOnWifi: Boolean) {
-        viewModel.trackOptionTapped(UploadedFileDetailModalOptionType.Upload)
-        if (settings.warnOnMeteredNetwork.value && !isOnWifi) {
-            warningsHelper.uploadWarning(args.episodeId, source = SourceView.FILES)
-                .show(parentFragmentManager, "upload_warning")
-        } else {
-            viewModel.uploadEpisode(episode)
         }
     }
 }

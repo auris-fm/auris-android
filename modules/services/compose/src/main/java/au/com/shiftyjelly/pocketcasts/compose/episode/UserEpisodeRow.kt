@@ -75,17 +75,8 @@ fun userEpisodeRowStatus(data: UserEpisodeRowData, context: Context): EpisodeRow
             .let { EpisodeRowStatus(it.text, it.description) }
     }.copy(isUploaded = episode.serverStatus == UserEpisodeServerStatus.UPLOADED)
     return when (episode.serverStatus) {
-        UserEpisodeServerStatus.UPLOADING -> downloadStatus.copy(
-            text = context.getString(LR.string.episode_row_uploading, data.uploadProgress),
-            contentDescription = context.getString(LR.string.episode_row_uploading, data.uploadProgress),
-            iconId = null,
-            progress = data.uploadProgress / 100f,
-        )
-
         UserEpisodeServerStatus.WAITING_FOR_WIFI -> status(LR.string.episode_row_waiting_for_wifi, IR.drawable.ic_waitingforwifi)
-
         UserEpisodeServerStatus.QUEUED -> status(LR.string.episode_row_queued_upload)
-
         else -> downloadStatus
     }.copy(isInUpNext = data.isInUpNext, hasBookmarks = data.hasBookmarks)
 }

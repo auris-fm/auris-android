@@ -48,44 +48,22 @@ class WatchSyncTest {
     }
 
     @Test
-    fun `processAuthDataChange calls syncManager loginWithToken when not logged in`() = runTest {
-        // Given
+    fun `processAuthDataChange reports failure when not logged in - token sign-in is retired`() = runTest {
         val authData = WatchSyncAuthData(testRefreshToken, testLoginIdentity)
-        val expectedResult = LoginResult.Success(
-            AuthResultModel(
-                token = testAccessToken,
-                uuid = "test-uuid",
-                isNewAccount = false,
-            ),
-        )
         var callbackResult: LoginResult? = null
 
         whenever(syncManager.isLoggedIn()).thenReturn(false)
-        whenever(
-            syncManager.loginWithToken(
-                token = testRefreshToken,
-                loginIdentity = testLoginIdentity,
-                signInSource = SignInSource.WatchPhoneSync,
-            ),
-        ).thenReturn(expectedResult)
 
-        // When
         watchSync.processAuthDataChange(
             data = authData,
             onResult = { result -> callbackResult = result },
         )
 
-        // Then
-        verify(syncManager).loginWithToken(
-            token = testRefreshToken,
-            loginIdentity = testLoginIdentity,
-            signInSource = SignInSource.WatchPhoneSync,
-        )
-        assertEquals(expectedResult, callbackResult)
+        assertTrue(callbackResult is LoginResult.Failed)
     }
 
     @Test
-    fun `processAuthDataChange does not call loginWithToken when already logged in`() = runTest {
+    fun `processAuthDataChange does not sign in when already logged in`() = runTest {
         // Given
         val authData = WatchSyncAuthData(testRefreshToken, testLoginIdentity)
         var onResultInvoked = false
@@ -101,66 +79,8 @@ class WatchSyncTest {
         )
 
         // Then
-        verify(syncManager, never()).loginWithToken(any(), any(), any())
         assertTrue("onResult should not be invoked when already logged in", !onResultInvoked)
         assertTrue("onAlreadyLoggedIn should be invoked when already logged in", onAlreadyLoggedInInvoked)
-    }
-
-    @Test
-    fun `processAuthDataChange propagates login failure`() = runTest {
-        // Given
-        val authData = WatchSyncAuthData(testRefreshToken, testLoginIdentity)
-        val expectedFailure = LoginResult.Failed(
-            message = "Invalid credentials",
-            messageId = "error_invalid_credentials",
-        )
-        var callbackResult: LoginResult? = null
-
-        whenever(syncManager.isLoggedIn()).thenReturn(false)
-        whenever(
-            syncManager.loginWithToken(
-                token = testRefreshToken,
-                loginIdentity = testLoginIdentity,
-                signInSource = SignInSource.WatchPhoneSync,
-            ),
-        ).thenReturn(expectedFailure)
-
-        // When
-        watchSync.processAuthDataChange(
-            data = authData,
-            onResult = { result -> callbackResult = result },
-        )
-
-        // Then
-        assertTrue(callbackResult is LoginResult.Failed)
-        assertEquals("Invalid credentials", (callbackResult as LoginResult.Failed).message)
-    }
-
-    @Test
-    fun `processAuthDataChange handles exceptions and returns Failed result`() = runTest {
-        // Given
-        val authData = WatchSyncAuthData(testRefreshToken, testLoginIdentity)
-        val exception = RuntimeException("Network error")
-        var callbackResult: LoginResult? = null
-
-        whenever(syncManager.isLoggedIn()).thenReturn(false)
-        whenever(
-            syncManager.loginWithToken(
-                token = testRefreshToken,
-                loginIdentity = testLoginIdentity,
-                signInSource = SignInSource.WatchPhoneSync,
-            ),
-        ).thenThrow(exception)
-
-        // When
-        watchSync.processAuthDataChange(
-            data = authData,
-            onResult = { result -> callbackResult = result },
-        )
-
-        // Then
-        assertTrue(callbackResult is LoginResult.Failed)
-        assertEquals("Network error", (callbackResult as LoginResult.Failed).message)
     }
 
     @Test
@@ -176,7 +96,6 @@ class WatchSyncTest {
 
         // Then
         verify(syncManager, never()).isLoggedIn()
-        verify(syncManager, never()).loginWithToken(any(), any(), any())
         assertTrue("Callback should not be invoked for null data", !callbackInvoked)
     }
 

@@ -237,38 +237,6 @@ class CloudFilesFragment :
             }
         }
 
-        viewModel.accountUsage.observe(
-            viewLifecycleOwner,
-            Observer { accountOptional ->
-                val binding = binding ?: return@Observer
-
-                accountOptional.get()?.let {
-                    binding.lblFilecount.text = getString(LR.string.profile_cloud_count_files, it.totalFiles)
-
-                    val context = context ?: return@let
-                    val used = Util.formattedBytes(it.usedSize, context = context, minimumBytes = 0)
-                    val total = Util.formattedBytes(it.totalSize, context = context, minimumBytes = 0)
-                    val percentage = ((it.usedSize.toDouble() / it.totalSize.toDouble()) * 100f).roundToInt()
-
-                    if (percentage in 0..100) {
-                        binding.lblPercentage.text = getString(LR.string.profile_cloud_percentage_full, percentage)
-
-                        val color = when (percentage) {
-                            in 80..95 -> ThemeColor.support08(theme.activeTheme)
-                            in 95..101 -> ThemeColor.support05(theme.activeTheme)
-                            else -> ThemeColor.primaryText01(theme.activeTheme)
-                        }
-                        binding.lblPercentage.setTextColor(color)
-                    }
-
-                    binding.lblUsage.text = "$used / $total"
-                }
-
-                binding.layoutUsage.isVisible = accountOptional.isPresent()
-                binding.layoutUsageLocked.isVisible = !binding.layoutUsage.isVisible
-            },
-        )
-
         viewModel.refreshFiles(userInitiated = false)
 
         binding?.swipeRefreshLayout?.let {

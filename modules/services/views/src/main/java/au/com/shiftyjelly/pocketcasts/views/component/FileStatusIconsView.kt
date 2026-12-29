@@ -151,13 +151,7 @@ class FileStatusIconsView @JvmOverloads constructor(
         imgCloud.setup(drawable)
 
         imgCloud.isVisible = episode.serverStatus == UserEpisodeServerStatus.UPLOADED
-        if (episode.serverStatus == UserEpisodeServerStatus.UPLOADING) {
-            imgIcon.isVisible = false
-            imgCloud.isVisible = false
-            progressCircle.isVisible = true
-            lblStatus.text = context.getString(LR.string.episode_row_uploading, data.uploadProgress)
-            progressCircle.setPercent(data.uploadProgress / 100f)
-        } else if (episode.serverStatus == UserEpisodeServerStatus.WAITING_FOR_WIFI) {
+        if (episode.serverStatus == UserEpisodeServerStatus.WAITING_FOR_WIFI) {
             imgIcon.isVisible = true
             progressBar.isVisible = false
             progressCircle.isVisible = false

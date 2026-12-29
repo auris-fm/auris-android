@@ -78,12 +78,6 @@ internal data class FileStatus(
             }.copy(isUploaded = episode.serverStatus == UserEpisodeServerStatus.UPLOADED)
 
             return when (episode.serverStatus) {
-                UserEpisodeServerStatus.UPLOADING -> downloadStatus.copy(
-                    text = FileStatusText.Resource(LR.string.episode_row_uploading, data.uploadProgress),
-                    icon = null,
-                    progressCircle = ProgressCircleState.forPercent(data.uploadProgress / 100f),
-                )
-
                 UserEpisodeServerStatus.WAITING_FOR_WIFI -> FileStatus(
                     text = FileStatusText.Resource(LR.string.episode_row_waiting_for_wifi),
                     icon = FileStatusIcon.WaitingForWifi,

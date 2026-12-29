@@ -17,7 +17,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.AlternateEnclosureMan
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.shownotes.ShowNotesManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.StatsManager
 import com.automattic.android.tracks.crashlogging.CrashLogging
@@ -198,7 +197,6 @@ class PlaybackManagerEpisodeDuckVolumeTest {
         // must be withdrawn, not left in the slot.
         manager.player = CastPlayer(
             playbackStatsCollector = mock(),
-            userEpisodeManager = mock(),
             onPlayerEvent = { _, _ -> },
         )
         manager.onPlayerPlaying()

@@ -55,10 +55,6 @@ import au.com.shiftyjelly.pocketcasts.payment.SubscriptionPlans
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
 import au.com.shiftyjelly.pocketcasts.payment.flatMap
 import au.com.shiftyjelly.pocketcasts.payment.getOrNull
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralSubscriptionPlan
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsClaimGuestPassBannerCard
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsIcon
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsViewModel
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import java.util.Date
 import kotlin.time.Duration.Companion.hours
@@ -228,7 +224,6 @@ internal data class ProfilePageState(
     val miniPlayerPadding: Dp,
     val headerState: ProfileHeaderState,
     val statsState: ProfileStatsState,
-    val referralsState: ReferralsViewModel.UiState,
     val refreshState: RefreshState,
 )
 
@@ -427,15 +422,6 @@ private fun ProfilePageStub(
                 podcastsCount = 50,
                 listenedDuration = 75.hours,
                 savedDuration = 35.minutes,
-            ),
-            referralsState = ReferralsViewModel.UiState.Loaded(
-                referralPlan = SubscriptionPlans.Preview
-                    .findOfferPlan(SubscriptionTier.Plus, BillingCycle.Yearly, SubscriptionOffer.Referral)
-                    .flatMap(ReferralSubscriptionPlan::create)
-                    .getOrNull()!!,
-                showIcon = true,
-                showProfileBanner = true,
-                showHideBannerPopup = false,
             ),
             refreshState = RefreshState.Success(Date()),
         ),

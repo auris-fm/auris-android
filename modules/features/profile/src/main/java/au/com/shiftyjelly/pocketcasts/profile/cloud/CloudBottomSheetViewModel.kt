@@ -98,38 +98,6 @@ class CloudBottomSheetViewModel @Inject constructor(
         }
     }
 
-    fun uploadEpisode(episode: UserEpisode) {
-        userEpisodeManager.uploadToServer(episode, waitForWifi = false)
-        eventHorizon.track(
-            EpisodeUploadQueuedEvent(
-                episodeUuid = episode.uuid,
-                source = source.analyticsValue,
-            ),
-        )
-    }
-
-    fun removeEpisode(episode: UserEpisode) {
-        userEpisodeManager.removeFromCloud(episode)
-        trackOptionTapped(UploadedFileDetailModalOptionType.DeleteFromCloud)
-        eventHorizon.track(
-            EpisodeDeletedFromCloudEvent(
-                episodeUuid = episode.uuid,
-                source = source.analyticsValue,
-            ),
-        )
-    }
-
-    fun cancelUpload(episode: UserEpisode) {
-        userEpisodeManager.cancelUpload(episode)
-        trackOptionTapped(UploadedFileDetailModalOptionType.CancelUpload)
-        eventHorizon.track(
-            EpisodeUploadCancelledEvent(
-                episodeUuid = episode.uuid,
-                source = source.analyticsValue,
-            ),
-        )
-    }
-
     fun cancelDownload(episode: UserEpisode) {
         downloadQueue.cancel(episode.uuid, source)
         trackOptionTapped(UploadedFileDetailModalOptionType.CancelDownload)

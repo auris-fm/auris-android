@@ -77,8 +77,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.ratings.RatingsManager
 import au.com.shiftyjelly.pocketcasts.repositories.ratings.RatingsManagerImpl
-import au.com.shiftyjelly.pocketcasts.repositories.referrals.ReferralManager
-import au.com.shiftyjelly.pocketcasts.repositories.referrals.ReferralManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.search.ImprovedSearchManager
 import au.com.shiftyjelly.pocketcasts.repositories.search.ImprovedSearchManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
@@ -86,8 +84,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryMa
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PersistentPlaybackStatsCollector
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsCollector
 import au.com.shiftyjelly.pocketcasts.repositories.subscription.MockAwarePurchaseApprover
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManagerImpl
 import au.com.shiftyjelly.pocketcasts.repositories.sync.AccountManagerStatusInfo
 import au.com.shiftyjelly.pocketcasts.repositories.sync.GateTermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.repositories.sync.PodcastRefresher
@@ -170,10 +166,6 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindWhatsNewManager(impl: WhatsNewManagerImpl): WhatsNewManager
-
-    @Binds
-    @Singleton
-    abstract fun providesSubscriptionManager(subscriptionManagerImpl: SubscriptionManagerImpl): SubscriptionManager
 
     @Binds
     @Singleton
@@ -264,9 +256,6 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun provideMediaDurationExtractor(mediaDurationExtractorImpl: MediaDurationExtractorImpl): MediaDurationExtractor
-
-    @Binds
-    abstract fun provideReferralManager(referralManagerImpl: ReferralManagerImpl): ReferralManager
 
     @Binds
     abstract fun provideEndOfYearSync(endOfYearSyncImpl: EndOfYearSyncImpl): EndOfYearSync

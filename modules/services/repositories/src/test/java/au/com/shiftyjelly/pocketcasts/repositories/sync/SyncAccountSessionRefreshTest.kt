@@ -88,7 +88,7 @@ class SyncAccountSessionRefreshTest {
 
         assertEquals("access-new", token.value)
         verify(syncServiceManager).aurisRefresh(any())
-        verify(syncServiceManager, never()).loginToken(any())
+        // the legacy token route no longer exists on the service
     }
 
     @Test
@@ -111,7 +111,7 @@ class SyncAccountSessionRefreshTest {
 
         assertEquals("access-held", token.value)
         verify(syncServiceManager, never()).aurisRefresh(any())
-        verify(syncServiceManager, never()).loginToken(any())
+        // the legacy token route no longer exists on the service
     }
 
     @Test

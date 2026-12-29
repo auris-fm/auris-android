@@ -4,9 +4,11 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.ui.platform.LocalContext
-import au.com.shiftyjelly.pocketcasts.account.AccountActivity
+import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
+import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
+import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -24,7 +26,9 @@ class TrialFinishedFragment : BaseFragment() {
             TrialFinishedPage(
                 onUpgradeClick = {
                     activity?.onBackPressedDispatcher?.onBackPressed()
-                    activity?.startActivity(AccountActivity.newUpgradeInstance(context))
+                    activity?.startActivity(
+                        OnboardingActivity.newInstance(context, OnboardingFlow.Upsell(OnboardingUpgradeSource.UNKNOWN)),
+                    )
                 },
                 onDoneClick = {
                     activity?.onBackPressedDispatcher?.onBackPressed()

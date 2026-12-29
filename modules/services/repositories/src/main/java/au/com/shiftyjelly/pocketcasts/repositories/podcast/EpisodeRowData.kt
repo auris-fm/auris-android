@@ -39,7 +39,6 @@ data class EpisodeRowData(
 data class UserEpisodeRowData(
     val episode: UserEpisode,
     val downloadProgress: Int,
-    val uploadProgress: Int,
     val playbackState: PlaybackState,
     val isInUpNext: Boolean,
     val hasBookmarks: Boolean,
@@ -63,14 +62,12 @@ class EpisodeRowDataProvider @Inject constructor(
         return combine(
             userEpisodeManager.episodeFlow(episodeUuid).filterNotNull(),
             downloadProgressFlow(episodeUuid),
-            uploadProgressFlow(episodeUuid),
             playbackStatusFlow(episodeUuid),
             combine(isInUpNextFlow(episodeUuid), hasBookmarksFlow(episodeUuid), ::Pair),
-        ) { episode, downloadProgress, uploadProgress, playbackState, (isInUpNext, hasBookmarks) ->
+        ) { episode, downloadProgress, playbackState, (isInUpNext, hasBookmarks) ->
             UserEpisodeRowData(
                 episode = episode,
                 downloadProgress = downloadProgress,
-                uploadProgress = uploadProgress,
                 playbackState = playbackState,
                 isInUpNext = isInUpNext,
                 hasBookmarks = hasBookmarks,
@@ -101,14 +98,6 @@ class EpisodeRowDataProvider @Inject constructor(
     private fun downloadProgressFlow(episodeUuid: String): Flow<Int> {
         return downloadProgressCache.progressFlow(episodeUuid)
             .map { progress -> progress?.percentage ?: 0 }
-            .distinctUntilChanged()
-    }
-
-    private fun uploadProgressFlow(episodeUuid: String): Flow<Int> {
-        return UploadProgressManager.progressFlow(episodeUuid)
-            .map { (it * 100).roundToInt() }
-            .throttleLatest(1.seconds)
-            .onStart { emit(0) }
             .distinctUntilChanged()
     }
 

@@ -31,7 +31,6 @@ class CloudFilesViewModel @Inject constructor(
     private val cloudFilesManager: CloudFilesManager,
 ) : ViewModel() {
 
-    val accountUsage = userEpisodeManager.accountUsageFlow().asLiveData()
     val signInState = userManager.getSignInState().toLiveData()
 
     data class UiState(
@@ -56,7 +55,6 @@ class CloudFilesViewModel @Inject constructor(
                 )
             }
         }
-        userEpisodeManager.syncFilesInBackground(playbackManager)
     }
 
     fun changeSort(sortOrder: Settings.CloudSortOrder) {

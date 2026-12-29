@@ -81,37 +81,6 @@ class WarningsHelper @Inject constructor(
             .setOnSecondary { download(episodeUuid, waitForWifi = true, source = source) }
     }
 
-    fun uploadWarning(episodeUuid: String, source: SourceView): ConfirmationDialog {
-        val titleRes =
-            if (Network.isWifiConnection(activity)) LR.string.profile_cloud_upload_warning_title_metered_wifi else LR.string.profile_cloud_upload_warning_title_on_wifi
-        return ConfirmationDialog()
-            .setIconId(IR.drawable.ic_wifi)
-            .setTitle(activity.getString(titleRes))
-            .setSummary(activity.getString(LR.string.profile_cloud_upload_warning_summary))
-            .setButtonType(ConfirmationDialog.ButtonType.Normal(activity.getString(LR.string.profile_cloud_upload_warning_button)))
-            .setOnConfirm { upload(episodeUuid, waitForWifi = false, source = source) }
-            .setSecondaryButtonType(ConfirmationDialog.ButtonType.Normal(activity.getString(LR.string.profile_cloud_upload_warning_later)))
-            .setOnSecondary { upload(episodeUuid, waitForWifi = true, source = source) }
-    }
-
-    private fun upload(episodeUuid: String, waitForWifi: Boolean, source: SourceView) {
-        applicationScope.launch {
-            episodeManager.findEpisodeByUuid(episodeUuid)?.let {
-                if (it !is UserEpisode) return@let
-
-                if (!it.isUploaded && !it.isQueuedForUpload && !it.isUploading) {
-                    userEpisodeManager.uploadToServer(it, waitForWifi)
-                    eventHorizon.track(
-                        EpisodeUploadQueuedEvent(
-                            episodeUuid = it.uuid,
-                            source = source.analyticsValue,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
     private fun download(episodeUuid: String, waitForWifi: Boolean, source: SourceView) {
         applicationScope.launch {
             episodeManager.findEpisodeByUuid(episodeUuid)?.let { episode ->

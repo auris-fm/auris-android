@@ -49,7 +49,7 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 @Composable
 fun ContinueWithGoogleButton(
     flow: OnboardingFlow?,
-    onComplete: (GoogleSignInState, Subscription?) -> Unit,
+    onComplete: (GoogleSignInState) -> Unit,
     modifier: Modifier = Modifier,
     fontSize: TextUnit? = null,
     includePadding: Boolean = true,

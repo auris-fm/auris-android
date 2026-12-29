@@ -85,7 +85,7 @@ internal fun UserEpisodeRow(
     colors: EpisodeRowColors = EpisodeRowDefaults.colors(),
 ) {
     val context = LocalContext.current
-    val statusData = rowData ?: UserEpisodeRowData(episode, 0, 0, PlaybackState(), isInUpNext = false, hasBookmarks = false)
+    val statusData = rowData ?: UserEpisodeRowData(episode, 0, PlaybackState(), isInUpNext = false, hasBookmarks = false)
     val playbackState = statusData.playbackState
     val isPlaying = playbackState.isPlaying && playbackState.episodeUuid == episode.uuid
     val buttonType = PlayButtonType.from(episode, streamByDefault, isPlaying)

@@ -99,9 +99,6 @@ open class SyncServiceManager @Inject constructor(
         const val SCOPE_TV = "tv"
         const val SCOPE_WATCH = "watch"
 
-        // Credentials come from UserFileAuthInterceptor, not from the URL.
-        internal const val USER_FILE_PLAYBACK_PATH = "/files/url/token/"
-
         private val userPodcastListRequest = userPodcastListRequest {
             v = Settings.SYNC_API_VERSION.toString()
             m = Settings.SYNC_API_MODEL
@@ -117,30 +114,6 @@ open class SyncServiceManager @Inject constructor(
         AppPlatform.Tv -> SCOPE_TV
         AppPlatform.WearOs -> SCOPE_WATCH
         AppPlatform.Phone, AppPlatform.Automotive -> SCOPE_MOBILE
-    }
-
-    suspend fun register(email: String, password: String): LoginTokenResponse {
-        val request = RegisterRequest(email = email, password = password, scope = scope)
-        return service.register(request)
-    }
-
-    suspend fun login(email: String, password: String): LoginTokenResponse {
-        val request = LoginPocketCastsRequest(email = email, password = password, scope = scope)
-        return service.loginPocketCasts(request)
-    }
-
-    suspend fun loginGoogle(idToken: String): LoginTokenResponse {
-        val request = LoginGoogleRequest(idToken = idToken, scope = scope)
-        return service.loginGoogle(request)
-    }
-
-    /**
-     * Update the access token using the refresh token.
-     * If any 4xx is returned the user should be logged out and asked to login.
-     */
-    suspend fun loginToken(refreshToken: RefreshToken): LoginTokenResponse {
-        val request = LoginTokenRequest(refreshToken = refreshToken)
-        return service.loginToken(request)
     }
 
     /**
@@ -206,41 +179,6 @@ open class SyncServiceManager @Inject constructor(
         request = AurisTermsRequest(termsVersion = termsVersion),
     )
 
-    suspend fun deviceAuthorize(): DeviceAuthorizeResponse {
-        val request = DeviceAuthorizeRequest(scope = scope)
-        return service.deviceAuthorize(request)
-    }
-
-    suspend fun deviceToken(deviceCode: String): DeviceTokenResponse {
-        val request = DeviceTokenRequest(deviceCode = deviceCode)
-        return service.deviceToken(request)
-    }
-
-    suspend fun deviceApprove(token: AccessToken, userCode: String, approve: Boolean) {
-        val request = DeviceApproveRequest(userCode = userCode, deny = !approve)
-        service.deviceApprove(request)
-    }
-
-    suspend fun forgotPassword(email: String): ForgotPasswordResponse {
-        val request = ForgotPasswordRequest(email = email)
-        return service.forgotPassword(request)
-    }
-
-    suspend fun exchangeSonos(token: AccessToken): ExchangeSonosResponse {
-        return service.exchangeSonos()
-    }
-
-    suspend fun emailChange(newEmail: String, password: String, token: AccessToken): UserChangeResponse {
-        val request = EmailChangeRequest(
-            newEmail,
-            password,
-            scope,
-        )
-        return service.emailChange(request)
-    }
-
-    suspend fun deleteAccount(token: AccessToken): UserChangeResponse = service.deleteAccount()
-
     /**
      * Deletes the Auris account (`DELETE /api/v1/account`, docs/specs/accounts.md).
      *
@@ -249,18 +187,6 @@ open class SyncServiceManager @Inject constructor(
      * The token comes from getCacheTokenOrLogin, the one retry path.
      */
     suspend fun aurisDeleteAccount(token: AccessToken): Response<Unit> = accountService.aurisDeleteAccount("Bearer ${token.value}")
-
-    suspend fun updatePassword(newPassword: String, oldPassword: String, token: AccessToken): LoginTokenResponse {
-        val request = UpdatePasswordRequest(newPassword = newPassword, oldPassword = oldPassword, scope = scope)
-        return service.updatePassword(request = request)
-    }
-
-    fun redeemPromoCode(code: String, token: AccessToken): Single<PromoCodeResponse> {
-        val request = PromoCodeRequest(code)
-        return service.redeemPromoCode(request)
-    }
-
-    fun validatePromoCode(code: String): Single<PromoCodeResponse> = service.validatePromoCode(PromoCodeRequest(code))
 
     suspend fun namedSettings(request: NamedSettingsRequest, token: AccessToken): NamedSettingsResponse = service.namedSettings(request)
 
@@ -334,48 +260,6 @@ open class SyncServiceManager @Inject constructor(
 
     fun episodeSync(request: EpisodeSyncRequest, token: AccessToken): Completable = service.episodeProgressSync(request)
 
-    suspend fun subscriptionStatus(token: AccessToken): SubscriptionStatusResponse = service.subscriptionStatus()
-
-    suspend fun subscriptionPurchase(
-        request: SubscriptionPurchaseRequest,
-        token: AccessToken,
-    ): SubscriptionStatusResponse = service.subscriptionPurchase(request)
-
-    suspend fun getFiles(token: AccessToken): Response<FilesResponse> = service.getFiles()
-
-    suspend fun postFiles(files: List<FilePost>, token: AccessToken): Response<Void> {
-        val body = FilePostBody(files)
-        return service.postFiles(body)
-    }
-
-    suspend fun getFileUploadUrl(file: FileUploadData, token: AccessToken): String = service.getFileUploadUrl(file).url
-
-    suspend fun getFileUploadStatus(episodeUuid: String, token: AccessToken): Boolean = service.getFileUploadStatus(episodeUuid).success
-
-    suspend fun getFileImageUploadUrl(imageData: FileImageUploadData, token: AccessToken): String = service.getFileImageUploadUrl(imageData).url
-
-    suspend fun uploadToServer(episode: UserEpisode, url: String, onProgress: (Float) -> Unit) {
-        val path = episode.downloadedFilePath ?: throw IllegalStateException("File is not downloaded")
-        val file = File(path)
-        val requestBody = ProgressRequestBody.create((episode.fileType ?: "audio/mp3").toMediaType(), file, onProgress)
-        service.uploadFile(url, requestBody)
-    }
-
-    suspend fun uploadImageToServer(imageFile: File, url: String) {
-        val requestBody = imageFile.asRequestBody("image/png".toMediaType())
-        service.uploadFile(url, requestBody)
-    }
-
-    suspend fun deleteImageFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteImageFile(episode.uuid)
-
-    suspend fun deleteFromServer(episode: UserEpisode, token: AccessToken): Response<Void> = service.deleteFile(episode.uuid)
-
-    fun getPlaybackUrl(episode: UserEpisode): String = "${Settings.SERVER_API_URL}$USER_FILE_PLAYBACK_PATH${episode.uuid}"
-
-    suspend fun getSignedPlaybackUrl(episode: UserEpisode, token: AccessToken): String = service.getFilePlaybackUrl(episode.uuid).url
-
-    suspend fun getUserEpisode(uuid: String, token: AccessToken): Response<ServerFile> = service.getFile(uuid)
-
     suspend fun loadStats(token: AccessToken): StatsBundle {
         val response = service.loadStats(StatsSummaryRequest(deviceId = settings.getUniqueDeviceId()))
         // Convert the strings to a map of longs
@@ -383,8 +267,6 @@ open class SyncServiceManager @Inject constructor(
         val startedAt = (response[StatsBundle.SERVER_KEY_STARTED_AT] as? String)?.parseIsoDate()
         return StatsBundle(values, startedAt)
     }
-
-    suspend fun getFileUsage(token: AccessToken): FileAccount = service.getFilesUsage()
 
     suspend fun addPodcastRating(podcastUuid: String, rate: Int, token: AccessToken): PodcastRatingResponse {
         val request = PodcastRatingAddRequest.newBuilder()
@@ -440,26 +322,6 @@ open class SyncServiceManager @Inject constructor(
             .setUrl(url)
             .build()
         return service.createWebFeedPodcast(request)
-    }
-
-    // Referral
-    suspend fun getReferralCode(token: AccessToken): Response<ReferralCodeResponse> {
-        return service.getReferralCode()
-    }
-
-    suspend fun getWinbackOffer(token: AccessToken): Response<WinbackResponse> {
-        return service.getWinbackOffer()
-    }
-
-    suspend fun validateReferralCode(token: AccessToken, code: String): Response<ReferralValidationResponse> {
-        return service.validateReferralCode(code)
-    }
-
-    suspend fun redeemReferralCode(token: AccessToken, code: String): Response<ReferralRedemptionResponse> {
-        val request = ReferralRedemptionRequest.newBuilder()
-            .setCode(code)
-            .build()
-        return service.redeemReferralCode(request)
     }
 
     suspend fun signOut() {

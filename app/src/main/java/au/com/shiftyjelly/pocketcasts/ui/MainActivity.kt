@@ -62,9 +62,6 @@ import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
-import au.com.shiftyjelly.pocketcasts.account.AccountActivity
-import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
-import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
@@ -166,8 +163,6 @@ import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
 import au.com.shiftyjelly.pocketcasts.profile.TrialFinishedFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
-import au.com.shiftyjelly.pocketcasts.profile.sonos.SonosAppLinkActivity
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.di.NotificationPermissionChecker
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
@@ -902,12 +897,6 @@ class MainActivity :
                         }
 
                         settings.freeAccountEncouragementLastShown.set(Instant.now(), updateModifiedAt = true)
-
-                        if (Util.isTablet(this@MainActivity)) {
-                            AccountBenefitsFragment().show(supportFragmentManager, "account_benefits_fragment")
-                        } else {
-                            openOnboardingFlow(OnboardingFlow.AccountEncouragement)
-                        }
                     }
                 }
             }
@@ -1424,15 +1413,6 @@ class MainActivity :
                 }
             }
 
-            if (subscription != null) {
-                if (viewModel.shouldShowCancelled(subscription)) {
-                    val cancelledFragment = SubCancelledFragment.newInstance()
-                    showBottomSheet(cancelledFragment)
-                }
-            } else {
-                applicationScope.launch { userEpisodeManager.removeCloudStatusFromFiles(playbackManager) }
-            }
-
             if (viewModel.shouldShowTrialFinished(signinState)) {
                 val trialFinished = TrialFinishedFragment()
                 showBottomSheet(trialFinished) {
@@ -1892,16 +1872,12 @@ class MainActivity :
 
     private fun showAccountUpgradeNowDialog(autoSelectPlus: Boolean = false) {
         val observer: Observer<SignInState> = Observer { value ->
-            val intent = if (value.isSignedInAsFree) {
-                AccountActivity.newUpgradeInstance(this)
-            } else if (autoSelectPlus) {
-                AccountActivity.newAutoSelectPlusInstance(
-                    this,
-                )
-            } else {
-                Intent(this, AccountActivity::class.java)
+            val flow = when {
+                value.isSignedInAsFree -> OnboardingFlow.Upsell(OnboardingUpgradeSource.OVERFLOW_MENU)
+                autoSelectPlus -> OnboardingFlow.AccountUpgrade
+                else -> OnboardingFlow.LoggedOut
             }
-            startActivity(intent)
+            startActivity(OnboardingActivity.newInstance(this, flow))
         }
 
         viewModel.signInState.observeOnce(this, observer)
@@ -2028,13 +2004,6 @@ class MainActivity :
                     openPodcastUrl(deepLink.url)
                 }
 
-                is SonosDeepLink -> {
-                    startActivityForResult(
-                        SonosAppLinkActivity.buildIntent(deepLink.state, this),
-                        SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT,
-                    )
-                }
-
                 is ShareListDeepLink -> {
                     addFragment(ShareListIncomingFragment.newInstance(deepLink.path, SourceView.fromString(deepLink.sourceView)))
                 }
@@ -2056,7 +2025,7 @@ class MainActivity :
                     openTab(VR.id.navigation_podcasts)
                 }
 
-                is UpgradeAccountDeepLink, is PromoCodeDeepLink, is PairDeviceDeepLink ->
+                is SonosDeepLink, is UpgradeAccountDeepLink, is PromoCodeDeepLink, is PairDeviceDeepLink ->
                     openAppForRetiredAccountDeepLink()
 
                 is NativeShareDeepLink -> {
@@ -2146,13 +2115,6 @@ class MainActivity :
             val fragment = PodcastListFragment.newInstance(discoverList)
             addFragment(fragment)
         }
-    }
-
-    private fun openReferralClaim(code: String) {
-        settings.referralClaimCode.set(code, false)
-        openTab(VR.id.navigation_profile)
-        val fragment = ReferralsGuestPassFragment.newInstance(ReferralsGuestPassFragment.ReferralsPageType.Claim)
-        showBottomSheet(fragment)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -2335,16 +2297,6 @@ class MainActivity :
     private fun openAppForRetiredAccountDeepLink() {
         closePlayer()
         openTab(VR.id.navigation_podcasts)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (requestCode == SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT) {
-            setResult(Activity.RESULT_OK, data)
-            finish()
-        }
     }
 
     private fun trackTabOpened(tab: Int, isInitial: Boolean = false) {

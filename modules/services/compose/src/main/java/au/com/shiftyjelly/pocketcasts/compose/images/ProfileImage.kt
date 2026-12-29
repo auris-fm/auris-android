@@ -41,10 +41,9 @@ fun ProfileImage(
                 .alpha(if (showPlaceholder) 0f else 1f),
         )
 
-        // If the gravatar image has not loaded or fails to load (because there is no gravatar image associated
-        // with this account), show the placeholder. We are settings the placeholder this way instead of
-        // setting a placeholder on an AsyncImagePainter because this approach continues showing the placeholder
-        // when there is not a gravatar image associated with the account.
+        // If the avatar image has not loaded or fails to load, show the placeholder. It is set
+        // this way instead of as a placeholder on the AsyncImagePainter so the placeholder keeps
+        // showing when no image exists for the account at all.
         if (showPlaceholder) {
             placeholder()
         }

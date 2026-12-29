@@ -52,15 +52,9 @@ object CloudDeleteHelper {
                     }
                 }
 
-                is DeleteState.Cloud -> {
-                    userEpisodeManager.removeFromCloud(episode)
-                    if (!episode.isDownloaded) {
-                        userEpisodeManager.delete(episode, playbackManager)
-                    }
-                }
-
-                is DeleteState.Everywhere -> {
-                    userEpisodeManager.removeFromCloud(episode)
+                // There is no cloud to delete from: the files server is gone. Every delete is
+                // a local delete of the episode record.
+                is DeleteState.Cloud, is DeleteState.Everywhere -> {
                     userEpisodeManager.delete(episode, playbackManager)
                 }
             }

@@ -24,7 +24,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.searchhistory.SearchHistoryManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
@@ -74,7 +73,6 @@ class UserManagerImpl @Inject constructor(
     @ApplicationContext val application: Context,
     val settings: Settings,
     val syncManager: SyncManager,
-    val subscriptionManager: SubscriptionManager,
     val podcastManager: PodcastManager,
     val userEpisodeManager: UserEpisodeManager,
     private val beforeSignOutHooks: BeforeSignOutHooks,
@@ -95,9 +93,6 @@ class UserManagerImpl @Inject constructor(
 
     companion object {
         private const val KEY_USER_INITIATED = "user_initiated"
-        private const val SUBSCRIPTION_FETCH_MAX_ATTEMPTS = 3
-        private const val SUBSCRIPTION_FETCH_TIMEOUT_MS = 10_000L
-        private const val SUBSCRIPTION_FETCH_RETRY_DELAY_MS = 2_000L
     }
 
     override val coroutineContext: CoroutineContext
@@ -134,13 +129,6 @@ class UserManagerImpl @Inject constructor(
                     settings.cachedSubscription.flow
                         .map { Optional.of(it) }
                         .asFlowable()
-                        .flatMapSingle { maybeSubscription ->
-                            if (maybeSubscription.isPresent()) {
-                                Single.just(maybeSubscription)
-                            } else {
-                                rxSingle { Optional.of(fetchSubscriptionForSignIn()) }
-                            }
-                        }
                         .combineLatest(syncManager.emailFlow().map { it.orEmpty() }.asFlowable())
                         .map { (maybeSubscription, email) ->
                             analyticsController.refreshMetadata()
@@ -157,22 +145,6 @@ class UserManagerImpl @Inject constructor(
                     Flowable.just(SignInState.SignedOut)
                 }
             }
-    }
-
-    private suspend fun fetchSubscriptionForSignIn(): Subscription? {
-        repeat(SUBSCRIPTION_FETCH_MAX_ATTEMPTS) { attempt ->
-            val result = withTimeoutOrNull(SUBSCRIPTION_FETCH_TIMEOUT_MS) {
-                subscriptionManager.fetchFreshSubscriptionResult()
-            }
-            if (result != null && result.isSuccess) {
-                return result.getOrNull()
-            }
-            if (attempt < SUBSCRIPTION_FETCH_MAX_ATTEMPTS - 1) {
-                delay(SUBSCRIPTION_FETCH_RETRY_DELAY_MS * (attempt + 1))
-            }
-        }
-        LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, "Could not determine subscription after sign in; keeping last known subscription")
-        return settings.cachedSubscription.value
     }
 
     override fun signOut(playbackManager: PlaybackManager, wasInitiatedByUser: Boolean): Job? {
@@ -192,8 +164,6 @@ class UserManagerImpl @Inject constructor(
                             .onFailure { LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, it, "Failed to delete episode chats on sign out") }
                     }
 
-                    userEpisodeManager.removeCloudStatusFromFiles(playbackManager)
-
                     settings.marketingOptIn.set(false, updateModifiedAt = false)
 
                     eventHorizon.track(
@@ -209,7 +179,6 @@ class UserManagerImpl @Inject constructor(
                     settings.setEndOfYearShowModal(true)
                     endOfYearSync.reset()
                 }
-                subscriptionManager.clearCachedMembership()
             }
         }
         settings.setFullySignedOut(true)

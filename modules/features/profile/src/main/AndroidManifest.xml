@@ -28,9 +28,6 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
-        <activity
-            android:name="au.com.shiftyjelly.pocketcasts.account.AccountActivity"
-            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".accountmanager.PocketCastsAuthenticatorService"
             android:enabled="true"

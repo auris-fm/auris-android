@@ -135,34 +135,6 @@ class EpisodeRowDataProviderTest {
     }
 
     @Test
-    fun `user episode row data emits the first upload progress immediately and then the latest per window`() = runTest {
-        val episode = UserEpisode(uuid = EPISODE_UUID, publishedDate = Date())
-        userEpisodeManager.stub {
-            on { episodeFlow(EPISODE_UUID) } doReturn flowOf(episode)
-        }
-
-        try {
-            createProvider().userEpisodeRowDataFlow(EPISODE_UUID).test(timeout = 10.seconds) {
-                assertEquals(0, awaitItem().uploadProgress)
-
-                UploadProgressManager.pushProgress(EPISODE_UUID, 0.1f)
-
-                assertEquals(10, awaitItem().uploadProgress)
-
-                UploadProgressManager.pushProgress(EPISODE_UUID, 0.2f)
-                UploadProgressManager.pushProgress(EPISODE_UUID, 0.3f)
-                advanceTimeBy(1.seconds)
-
-                // 20 is dropped, the window only lets the latest value through
-                assertEquals(30, awaitItem().uploadProgress)
-                cancelAndIgnoreRemainingEvents()
-            }
-        } finally {
-            UploadProgressManager.clearProgress(EPISODE_UUID)
-        }
-    }
-
-    @Test
     fun `user episode row data emits once every source has a value`() = runTest {
         val episode = UserEpisode(uuid = EPISODE_UUID, publishedDate = Date())
         userEpisodeManager.stub {
@@ -174,7 +146,6 @@ class EpisodeRowDataProviderTest {
 
             assertEquals(episode, rowData.episode)
             assertEquals(0, rowData.downloadProgress)
-            assertEquals(0, rowData.uploadProgress)
             assertEquals(PlaybackState(episodeUuid = EPISODE_UUID), rowData.playbackState)
             assertEquals(false, rowData.isInUpNext)
             assertEquals(false, rowData.hasBookmarks)

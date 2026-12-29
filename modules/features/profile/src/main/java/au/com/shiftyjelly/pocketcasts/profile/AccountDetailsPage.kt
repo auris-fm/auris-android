@@ -50,7 +50,6 @@ import au.com.shiftyjelly.pocketcasts.compose.theme
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionPlan
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
-import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import kotlin.time.Duration.Companion.days
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
@@ -61,11 +60,6 @@ internal fun AccountDetailsPage(
     theme: Theme.ThemeType,
     onNavigateBack: () -> Unit,
     onClickHeader: () -> Unit,
-    onChangeAvatar: (String) -> Unit,
-    onChangeEmail: () -> Unit,
-    onChangePassword: () -> Unit,
-    onUpgradeToPatron: () -> Unit,
-    onCancelSubscription: (WinbackInitParams) -> Unit,
     onChangeNewsletterSubscription: (Boolean) -> Unit,
     onShowPrivacyPolicy: () -> Unit,
     onShowTermsOfUse: () -> Unit,
@@ -165,11 +159,6 @@ internal fun AccountDetailsPage(
                     AccountSections(
                         state = sectionsState,
                         config = sectionsConfig,
-                        onChangeAvatar = onChangeAvatar,
-                        onChangeEmail = onChangeEmail,
-                        onChangePassword = onChangePassword,
-                        onUpgradeToPatron = onUpgradeToPatron,
-                        onCancelSubscription = onCancelSubscription,
                         onChangeNewsletterSubscription = onChangeNewsletterSubscription,
                         onShowPrivacyPolicy = onShowPrivacyPolicy,
                         onShowTermsOfUse = onShowTermsOfUse,
@@ -308,21 +297,11 @@ private fun AccountDetailsPageStub(
             recommendedPlan = recommendedPlan,
             sectionsState = AccountSectionsState(
                 isSubscribedToNewsLetter = false,
-                email = "noreplay@pocketcasts.com",
-                winbackInitParams = WinbackInitParams.Empty,
-                canChangeCredentials = true,
-                canUpgradeAccount = true,
-                canCancelSubscription = true,
             ),
         ),
         theme = theme,
         onNavigateBack = {},
         onClickHeader = {},
-        onChangeAvatar = {},
-        onChangeEmail = {},
-        onChangePassword = {},
-        onUpgradeToPatron = {},
-        onCancelSubscription = {},
         onChangeNewsletterSubscription = {},
         onShowPrivacyPolicy = {},
         onShowTermsOfUse = {},

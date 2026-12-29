@@ -10,14 +10,11 @@ import au.com.shiftyjelly.pocketcasts.models.to.HistorySyncRequest
 import au.com.shiftyjelly.pocketcasts.models.to.HistorySyncResponse
 import au.com.shiftyjelly.pocketcasts.models.to.StatsBundle
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.preferences.AccountConstants
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.TermsOfService
 import au.com.shiftyjelly.pocketcasts.repositories.notification.NotificationManager
 import au.com.shiftyjelly.pocketcasts.repositories.notification.OnboardingNotificationType
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.UploadProgressManager
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.toUploadData
 import au.com.shiftyjelly.pocketcasts.servers.model.AuthResultModel
 import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
@@ -126,17 +123,6 @@ class SyncManagerImpl @Inject constructor(
 
 // Account
 
-    override suspend fun emailChange(newEmail: String, password: String): UserChangeResponse {
-        val result = getCacheTokenOrLogin(accountRoute = true) { token ->
-            syncServiceManager.emailChange(newEmail, password, token)
-        }
-        if (result.success == true) {
-            syncAccountManager.setEmail(newEmail)
-            eventHorizon.track(UserEmailUpdatedEvent)
-        }
-        return result
-    }
-
     override suspend fun deleteAccount(): UserChangeResponse {
         // The Auris account service owns this account: /user/delete would ask Pocket Casts to
         // delete an account it does not have, leaving the real one alive. The route answers 204,
@@ -163,16 +149,6 @@ class SyncManagerImpl @Inject constructor(
             signOut(action = {})
         }
         return result
-    }
-
-    override suspend fun updatePassword(newPassword: String, oldPassword: String) {
-        val response = getCacheTokenOrLogin { token ->
-            val response = syncServiceManager.updatePassword(newPassword, oldPassword, token)
-            eventHorizon.track(UserPasswordUpdatedEvent)
-            response
-        }
-        syncAccountManager.setRefreshToken(response.refreshToken)
-        syncAccountManager.setAccessToken(response.accessToken)
     }
 
     override fun isLoggedIn(): Boolean = syncAccountManager.isLoggedIn()
@@ -212,22 +188,6 @@ class SyncManagerImpl @Inject constructor(
         action()
         syncAccountManager.signOut()
         isLoggedInObservable.accept(false)
-    }
-
-    override suspend fun loginWithGoogle(
-        idToken: String,
-        signInSource: SignInSource,
-        flow: OnboardingFlowType,
-    ): LoginResult = handleLogin(signInSource, LoginIdentity.Google, flow) {
-        syncServiceManager.loginGoogle(idToken)
-    }
-
-    override suspend fun loginWithToken(
-        token: RefreshToken,
-        loginIdentity: LoginIdentity,
-        signInSource: SignInSource,
-    ): LoginResult = handleLogin(signInSource, loginIdentity) {
-        syncServiceManager.loginToken(token)
     }
 
     override suspend fun aurisRequestEmailCode(email: String): CodeRequestResult = try {
@@ -337,185 +297,6 @@ class SyncManagerImpl @Inject constructor(
         return loginResult
     }
 
-    override suspend fun loginWithEmailAndPassword(
-        email: String,
-        password: String,
-        signInSource: SignInSource,
-    ): LoginResult = handleLogin(signInSource, LoginIdentity.PocketCasts) {
-        syncServiceManager.login(email = email, password = password)
-    }
-
-    override suspend fun deviceAuthorize(): DeviceAuthorizeResponse {
-        return syncServiceManager.deviceAuthorize()
-    }
-
-    override suspend fun deviceApprove(userCode: String, approve: Boolean) = getCacheTokenOrLogin { token ->
-        syncServiceManager.deviceApprove(token, userCode, approve)
-    }
-
-    override suspend fun loginWithDeviceAuth(
-        deviceCode: String,
-        signInSource: SignInSource,
-        isNewAccount: Boolean,
-    ): LoginResult {
-        return try {
-            val response = syncServiceManager.deviceToken(deviceCode)
-            val email = response.email.orEmpty()
-            val uuid = response.uuid.orEmpty()
-            syncAccountManager.addAccount(
-                email = email,
-                uuid = uuid,
-                refreshToken = response.refreshToken,
-                accessToken = response.accessToken,
-                loginIdentity = LoginIdentity.QrCode,
-            )
-            isLoggedInObservable.accept(true)
-            settings.setFullySignedOut(false)
-            settings.setLastModified(null)
-            val result = AuthResultModel(
-                token = response.accessToken,
-                uuid = uuid,
-                isNewAccount = isNewAccount,
-            )
-            trackSignIn(LoginResult.Success(result), signInSource, LoginIdentity.QrCode)
-            LoginResult.Success(result)
-        } catch (ex: HttpException) {
-            val tokenError = ex.parseTokenErrorResponse(moshi)
-            val result = LoginResult.Failed(
-                message = tokenError?.errorDescription ?: context.resources.getString(LR.string.error_login_failed),
-                messageId = tokenError?.error,
-            )
-            if (tokenError?.error != "authorization_pending" && tokenError?.error != "expired_token") {
-                trackSignIn(result, signInSource, LoginIdentity.QrCode, isNewAccount)
-            }
-            result
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: Exception) {
-            Timber.e(ex, "Device auth failed")
-            val result = exceptionToAuthResult(exception = ex, fallbackMessage = LR.string.error_login_failed)
-            trackSignIn(result, signInSource, LoginIdentity.QrCode, isNewAccount)
-            result
-        }
-    }
-
-    private suspend fun handleLogin(
-        signInSource: SignInSource,
-        loginIdentity: LoginIdentity,
-        flow: OnboardingFlowType = OnboardingFlowType.Unknown,
-        loginFunction: suspend () -> LoginTokenResponse,
-    ): LoginResult {
-        val loginResult = try {
-            val response = loginFunction()
-            val result = handleTokenResponse(loginIdentity = loginIdentity, response = response)
-            LoginResult.Success(result)
-        } catch (ex: Exception) {
-            Timber.e(ex, "Failed to sign in with Auris")
-            exceptionToAuthResult(exception = ex, fallbackMessage = LR.string.error_login_failed)
-        }
-
-        trackSignIn(loginResult, signInSource, loginIdentity, flow = flow)
-
-        return loginResult
-    }
-
-    override suspend fun createUserWithEmailAndPassword(
-        email: String,
-        password: String,
-        signInSource: SignInSource.UserInitiated,
-        flow: OnboardingFlowType,
-    ): LoginResult {
-        val loginResult = try {
-            val response = syncServiceManager.register(email = email, password = password)
-            val result = handleTokenResponse(loginIdentity = LoginIdentity.PocketCasts, response = response)
-            LoginResult.Success(result)
-        } catch (ex: Exception) {
-            Timber.e(ex, "Failed to create an Auris account")
-            exceptionToAuthResult(exception = ex, fallbackMessage = LR.string.server_login_unable_to_create_account)
-        }
-        trackRegister(loginResult, signInSource, flow)
-        return loginResult
-    }
-
-    override suspend fun forgotPassword(email: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        try {
-            val response = syncServiceManager.forgotPassword(email = email)
-            if (response.success) {
-                eventHorizon.track(UserPasswordResetEvent)
-                onSuccess()
-            } else {
-                onError(response.message)
-            }
-        } catch (ex: Exception) {
-            Timber.e(ex, "Failed to reset password.")
-            onError(context.resources.getString(LR.string.profile_reset_password_failed))
-        }
-    }
-
-// User Episodes / Files
-
-    override suspend fun getFiles(): Response<FilesResponse> = getCacheTokenOrLogin { token ->
-        syncServiceManager.getFiles(token)
-    }
-
-    override suspend fun getFileUsage(): FileAccount = getCacheTokenOrLogin { token ->
-        syncServiceManager.getFileUsage(token)
-    }
-
-    override suspend fun postFiles(files: List<FilePost>): Response<Void> = getCacheTokenOrLogin { token ->
-        syncServiceManager.postFiles(files, token)
-    }
-
-    override suspend fun getFileUploadStatus(episodeUuid: String): Boolean = getCacheTokenOrLogin { token ->
-        syncServiceManager.getFileUploadStatus(episodeUuid, token)
-    }
-
-    override suspend fun uploadFileToServer(episode: UserEpisode) {
-        val url = getCacheTokenOrLogin { token ->
-            syncServiceManager.getFileUploadUrl(episode.toUploadData(), token)
-        }
-        syncServiceManager.uploadToServer(episode, url) { progress ->
-            UploadProgressManager.pushProgress(episode.uuid, progress)
-        }
-    }
-
-    override suspend fun uploadImageToServer(episode: UserEpisode, imageFile: File) {
-        val uploadUrl = getCacheTokenOrLogin { token ->
-            val imageData = FileImageUploadData(episode.uuid, imageFile.length(), "image/png")
-            syncServiceManager.getFileImageUploadUrl(imageData, token)
-        }
-        syncServiceManager.uploadImageToServer(imageFile, uploadUrl)
-    }
-
-    override suspend fun deleteImageFromServer(episode: UserEpisode): Response<Void> = getCacheTokenOrLogin { token ->
-        syncServiceManager.deleteImageFromServer(episode, token)
-    }
-
-    override suspend fun deleteFromServer(episode: UserEpisode): Response<Void> = getCacheTokenOrLogin { token ->
-        syncServiceManager.deleteFromServer(episode, token)
-    }
-
-    override fun getPlaybackUrl(episode: UserEpisode): String = syncServiceManager.getPlaybackUrl(episode)
-
-    override suspend fun getSignedPlaybackUrl(episode: UserEpisode): String = getCacheTokenOrLogin { token ->
-        syncServiceManager.getSignedPlaybackUrl(episode, token)
-    }
-
-    override suspend fun getUserEpisode(uuid: String): ServerFile? {
-        // If the user doesn't have an active subscription, do not bother grabbing the file
-        if (settings.cachedMembership.value.subscription == null) {
-            return null
-        }
-        val response = getCacheTokenOrLogin { token ->
-            syncServiceManager.getUserEpisode(uuid, token)
-        }
-        return when {
-            response.isSuccessful -> checkNotNull(response.body())
-            response.code() == HttpURLConnection.HTTP_NOT_FOUND -> null
-            else -> throw HttpException(response)
-        }
-    }
-
 // History
 
     override suspend fun historySync(request: HistorySyncRequest): HistorySyncResponse = getCacheTokenOrLogin { token ->
@@ -525,22 +306,6 @@ class SyncManagerImpl @Inject constructor(
     override suspend fun historyYear(year: Int, count: Boolean): HistoryYearResponse = getCacheTokenOrLogin { token ->
         syncServiceManager.historyYear(year, count, token)
     }
-
-// Subscription
-
-    override suspend fun subscriptionStatus(): SubscriptionStatusResponse = getCacheTokenOrLogin { token ->
-        syncServiceManager.subscriptionStatus(token)
-    }
-
-    override suspend fun subscriptionPurchase(request: SubscriptionPurchaseRequest): SubscriptionStatusResponse = getCacheTokenOrLogin { token ->
-        syncServiceManager.subscriptionPurchase(request, token)
-    }
-
-    override fun redeemPromoCodeRxSingle(code: String): Single<PromoCodeResponse> = getCacheTokenOrLoginRxSingle { token ->
-        syncServiceManager.redeemPromoCode(code, token)
-    }
-
-    override fun validatePromoCodeRxSingle(code: String): Single<PromoCodeResponse> = syncServiceManager.validatePromoCode(code)
 
 // Sync
 
@@ -630,10 +395,6 @@ class SyncManagerImpl @Inject constructor(
 
     // Other
 
-    override suspend fun exchangeSonos(): ExchangeSonosResponse = getCacheTokenOrLogin { token ->
-        syncServiceManager.exchangeSonos(token)
-    }
-
     override suspend fun getFilters(): List<PlaylistEntity> = getCacheTokenOrLogin { token ->
         syncServiceManager.getFilters(token)
     }
@@ -668,31 +429,6 @@ class SyncManagerImpl @Inject constructor(
 
     override suspend fun upNextSyncProtobuf(request: UpNextSyncRequestProtobuf): UpNextResponse = getCacheTokenOrLogin { token ->
         syncServiceManager.upNextSyncProtobuf(request, token)
-    }
-
-    // Referral
-    override suspend fun getReferralCode(): Response<ReferralCodeResponse> {
-        return getCacheTokenOrLogin { token ->
-            syncServiceManager.getReferralCode(token)
-        }
-    }
-
-    override suspend fun getWinbackOffer(): Response<WinbackResponse> {
-        return getCacheTokenOrLogin { token ->
-            syncServiceManager.getWinbackOffer(token)
-        }
-    }
-
-    override suspend fun validateReferralCode(code: String): Response<ReferralValidationResponse> {
-        return getCacheTokenOrLogin { token ->
-            syncServiceManager.validateReferralCode(token, code)
-        }
-    }
-
-    override suspend fun redeemReferralCode(code: String): Response<ReferralRedemptionResponse> {
-        return getCacheTokenOrLogin { token ->
-            syncServiceManager.redeemReferralCode(token, code)
-        }
     }
 
 // private methods
@@ -826,15 +562,6 @@ class SyncManagerImpl @Inject constructor(
         eventHorizon.track(event)
     }
 
-    private suspend fun downloadTokens(
-        email: String,
-        refreshToken: RefreshToken,
-        signInType: AccountConstants.SignInType,
-    ): LoginTokenResponse = when (signInType) {
-        AccountConstants.SignInType.Password -> syncServiceManager.login(email = email, password = refreshToken.value)
-        AccountConstants.SignInType.Tokens -> syncServiceManager.loginToken(refreshToken = refreshToken)
-    }
-
     /**
      * The central hold (docs/specs/accounts.md#accounts, mirroring iOS's TokenHelper): while the
      * account still owes a terms acceptance, signed-in requests are held — thrown, not sent, so
@@ -931,27 +658,5 @@ class SyncManagerImpl @Inject constructor(
 
     private fun isHttpClientError(throwable: Throwable?): Boolean {
         return throwable is HttpException && throwable.code() in 400..499
-    }
-
-    private fun handleTokenResponse(loginIdentity: LoginIdentity, response: LoginTokenResponse): AuthResultModel {
-        LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Signed in successfully")
-        // Store details in android account manager
-        syncAccountManager.addAccount(
-            email = response.email,
-            uuid = response.uuid,
-            refreshToken = response.refreshToken,
-            accessToken = response.accessToken,
-            loginIdentity = loginIdentity,
-        )
-        isLoggedInObservable.accept(true)
-
-        settings.setFullySignedOut(false)
-        settings.setLastModified(null)
-
-        return AuthResultModel(
-            token = response.accessToken,
-            uuid = response.uuid,
-            isNewAccount = response.isNew,
-        )
     }
 }

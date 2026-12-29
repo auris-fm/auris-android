@@ -67,38 +67,6 @@ private fun Content(
     navController: NavHostController,
     onUpdateSystemBars: (SystemBarsStyles) -> Unit,
 ) {
-    fun onAccountCreated(rootDestination: String) {
-        fun goToUpsell() {
-            navController.navigate(OnboardingFlowRoutes.PlusUpgrade.routeWithSource(flow.source, forcePurchase = true)) {
-                // clear backstack after account is created
-                popUpTo(rootDestination) {
-                    inclusive = true
-                }
-            }
-        }
-
-        when (flow) {
-            is OnboardingFlow.ReferralLoginOrSignUp -> {
-                exitOnboarding(OnboardingExitInfo.ShowReferralWelcome)
-            }
-
-            is OnboardingFlow.Upsell, is OnboardingFlow.UpsellSuggestedFolder -> {
-                if (flow.source in forcedPurchaseSources) {
-                    goToUpsell()
-                } else {
-                    exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-                }
-            }
-
-            is OnboardingFlow.DeviceApproval, is OnboardingFlow.EpisodeChatSignIn -> exitOnboarding(OnboardingExitInfo.Simple)
-
-            // Sign-in on the account step of first-run setup → into the app (no upsell).
-            is OnboardingFlow.InitialOnboarding -> exitOnboarding(OnboardingExitInfo.IntoApp)
-
-            else -> exitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-        }
-    }
-
     fun finishOnboardingFlow() {
         val exitInfo = if (flow is OnboardingFlow.UpsellSuggestedFolder) {
             OnboardingExitInfo.ApplySuggestedFolders(flow.action)
@@ -121,52 +89,9 @@ private fun Content(
             signInState = signInState,
             featuresViewModel = featuresViewModel,
             state = state,
-            onAccountCreated = { onAccountCreated(rootDestination) },
             exitOnboarding = exitOnboarding,
             finishOnboardingFlow = ::finishOnboardingFlow,
-            onLoginToExistingAccount = { flow, subscription, exitInfo -> onLoginToExistingAccount(flow, subscription, exitInfo, navController) },
         )
-    }
-}
-
-private fun onLoginToExistingAccount(
-    flow: OnboardingFlow,
-    subscription: Subscription?,
-    exitOnboarding: (OnboardingExitInfo) -> Unit,
-    navController: NavHostController,
-) {
-    val directExit = loginToExistingAccountExitInfo(flow)
-    if (directExit != null) {
-        exitOnboarding(directExit)
-        return
-    }
-
-    // Upgrade flows navigate to the upsell instead of exiting.
-    when (flow) {
-        is OnboardingFlow.PlusAccountUpgrade,
-        is OnboardingFlow.PatronAccountUpgrade,
-        is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-        is OnboardingFlow.Upsell,
-        is OnboardingFlow.UpsellSuggestedFolder,
-        is OnboardingFlow.AccountUpgrade,
-        -> {
-            if (subscription == null) {
-                navController.navigate(OnboardingFlowRoutes.PlusUpgrade.routeWithSource(source = flow.source, forcePurchase = true)) {
-                    // clear backstack after successful login
-                    popUpTo(OnboardingFlowRoutes.LOG_IN_OR_SIGN_UP) { inclusive = true }
-                }
-            } else {
-                val exitInfo = if (flow is OnboardingFlow.UpsellSuggestedFolder) {
-                    OnboardingExitInfo.ApplySuggestedFolders(flow.action)
-                } else {
-                    OnboardingExitInfo.Simple
-                }
-                exitOnboarding(exitInfo)
-            }
-        }
-
-        // this should never happen, login is not initiated from welcome screen
-        else -> Unit
     }
 }
 

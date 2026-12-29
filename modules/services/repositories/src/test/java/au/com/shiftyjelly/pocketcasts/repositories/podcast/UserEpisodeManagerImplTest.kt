@@ -51,10 +51,7 @@ class UserEpisodeManagerImplTest {
         userEpisodeManagerImpl = UserEpisodeManagerImpl(
             appDatabase = appDatabase,
             settings = mock(),
-            syncManager = syncManager,
             downloadQueue = mock(),
-            context = mock(),
-            eventHorizon = EventHorizon(TestEventSink()),
         )
     }
 
@@ -95,52 +92,6 @@ class UserEpisodeManagerImplTest {
         userEpisodeManagerImpl.deselectChapterIndexForEpisode(3, userEpisode)
 
         assertEquals(ChapterIndices(listOf(1, 2, 3)), userEpisode.deselectedChapters)
-    }
-
-    @Test
-    fun `download missing user episode keeps an episode that is already on the server`() = runTest {
-        val userEpisode = UserEpisode(uuid = "uuid", publishedDate = Date(), serverStatus = UserEpisodeServerStatus.UPLOADED)
-        whenever(userEpisodeDao.findEpisodeByUuid("uuid")).thenReturn(userEpisode)
-
-        val episode = userEpisodeManagerImpl.downloadMissingUserEpisode("uuid", placeholderTitle = null, placeholderPublished = null)
-
-        assertEquals(userEpisode, episode)
-        verify(userEpisodeDao, never()).insertOrReplace(any())
-    }
-
-    @Test
-    fun `download missing user episode replaces a missing episode with the server copy`() = runTest {
-        val missingEpisode = UserEpisode(uuid = "uuid", publishedDate = Date(), serverStatus = UserEpisodeServerStatus.MISSING)
-        whenever(userEpisodeDao.findEpisodeByUuid("uuid")).thenReturn(missingEpisode)
-        whenever(syncManager.getUserEpisode("uuid")).thenReturn(serverFile("uuid", "Server title"))
-
-        userEpisodeManagerImpl.downloadMissingUserEpisode("uuid", placeholderTitle = "Placeholder", placeholderPublished = null)
-
-        verify(userEpisodeDao).insertOrReplace(argThat { title == "Server title" && serverStatus == UserEpisodeServerStatus.UPLOADED })
-    }
-
-    @Test
-    fun `download missing user episode substitutes a placeholder when the server does not have the file`() = runTest {
-        val missingEpisode = UserEpisode(uuid = "uuid", publishedDate = Date(), serverStatus = UserEpisodeServerStatus.MISSING)
-        whenever(userEpisodeDao.findEpisodeByUuid("uuid")).thenReturn(missingEpisode)
-        whenever(syncManager.getUserEpisode("uuid")).thenReturn(null)
-
-        userEpisodeManagerImpl.downloadMissingUserEpisode("uuid", placeholderTitle = "Placeholder", placeholderPublished = null)
-
-        verify(userEpisodeDao).insertOrReplace(argThat { uuid == "uuid" && title == "Placeholder" && serverStatus == UserEpisodeServerStatus.MISSING })
-    }
-
-    @Test
-    fun `download missing user episode writes nothing when the server request fails`() = runTest {
-        whenever(userEpisodeDao.findEpisodeByUuid("uuid")).thenReturn(null)
-        whenever(syncManager.getUserEpisode("uuid")).thenThrow(RuntimeException("Server unavailable"))
-
-        val failure = runCatching {
-            userEpisodeManagerImpl.downloadMissingUserEpisode("uuid", placeholderTitle = null, placeholderPublished = null)
-        }.exceptionOrNull()
-
-        assertEquals("Server unavailable", failure?.message)
-        verify(userEpisodeDao, never()).insertOrReplace(any())
     }
 
     private fun serverFile(uuid: String, title: String) = ServerFile(

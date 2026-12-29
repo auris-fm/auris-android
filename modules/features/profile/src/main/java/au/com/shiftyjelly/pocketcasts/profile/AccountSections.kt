@@ -40,9 +40,7 @@ import au.com.shiftyjelly.pocketcasts.compose.ThemeColors
 import au.com.shiftyjelly.pocketcasts.compose.components.HorizontalDivider
 import au.com.shiftyjelly.pocketcasts.compose.components.TextH40
 import au.com.shiftyjelly.pocketcasts.compose.components.TextP50
-import au.com.shiftyjelly.pocketcasts.compose.patronPurple
 import au.com.shiftyjelly.pocketcasts.compose.theme
-import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.images.R as IR
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
@@ -50,11 +48,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 @Composable
 internal fun AccountSections(
     state: AccountSectionsState,
-    onChangeAvatar: (String) -> Unit,
-    onChangeEmail: () -> Unit,
-    onChangePassword: () -> Unit,
-    onUpgradeToPatron: () -> Unit,
-    onCancelSubscription: (WinbackInitParams) -> Unit,
     onChangeNewsletterSubscription: (Boolean) -> Unit,
     onShowPrivacyPolicy: () -> Unit,
     onShowTermsOfUse: () -> Unit,
@@ -75,36 +68,6 @@ internal fun AccountSections(
             group.forEachIndexed { sectionIndex, section ->
                 HorizontalDivider()
                 when (section) {
-                    AccountSection.ChangeAvatar -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = { state.email?.let(onChangeAvatar) },
-                    )
-
-                    AccountSection.ChangeEmail -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = onChangeEmail,
-                    )
-
-                    AccountSection.ChangePassword -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = onChangePassword,
-                    )
-
-                    AccountSection.UpgradeToPatron -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = onUpgradeToPatron,
-                    )
-
-                    AccountSection.CancelSubscription -> ButtonSection(
-                        section = section,
-                        config = config,
-                        onClick = { onCancelSubscription(state.winbackInitParams) },
-                    )
-
                     AccountSection.Newsletter -> SwitchSection(
                         isToggled = state.isSubscribedToNewsLetter,
                         section = section,
@@ -163,51 +126,11 @@ internal data class AccountSectionsConfig(
 
 internal data class AccountSectionsState(
     val isSubscribedToNewsLetter: Boolean,
-    val email: String?,
-    val winbackInitParams: WinbackInitParams,
-    val availableSections: List<AccountSection>,
+    val availableSections: List<AccountSection> = AccountSection.entries.toList(),
 ) {
-    constructor(
-        isSubscribedToNewsLetter: Boolean,
-        email: String?,
-        winbackInitParams: WinbackInitParams,
-        canChangeCredentials: Boolean,
-        canUpgradeAccount: Boolean,
-        canCancelSubscription: Boolean,
-    ) : this(
-        isSubscribedToNewsLetter = isSubscribedToNewsLetter,
-        email = email,
-        winbackInitParams = winbackInitParams,
-        availableSections = buildList {
-            addAll(AccountSection.entries)
-            if (email == null) {
-                remove(AccountSection.ChangeAvatar)
-            }
-            // Pocket Casts account management is gone: the account service owns the account, and
-            // there is no password, no subscription and no email change to offer. These are not
-            // per-user conditions that a future state might flip back on -- the screens behind
-            // them no longer exist for us -- so they are removed unconditionally rather than
-            // handed a flag that could be passed in wrong.
-            remove(AccountSection.ChangeEmail)
-            remove(AccountSection.ChangePassword)
-            remove(AccountSection.UpgradeToPatron)
-            // Cancelling is retired too, and for a reason worth stating: a Pocket Casts
-            // subscription belongs to the Pocket Casts app's package, so Play's subscription page
-            // cancels it, not this app. And the only account that could have one is a Pocket Casts
-            // session, which the discard at process start removes before any settings render. A row
-            // that can only appear for a state we delete is dead code.
-            remove(AccountSection.CancelSubscription)
-        },
-    )
-
     companion object {
         fun empty() = AccountSectionsState(
             isSubscribedToNewsLetter = false,
-            email = null,
-            winbackInitParams = WinbackInitParams.Empty,
-            canChangeCredentials = false,
-            canUpgradeAccount = false,
-            canCancelSubscription = false,
         )
     }
 }
@@ -220,28 +143,6 @@ internal enum class AccountSection(
     val titleColor: @Composable ThemeColors.() -> Color = { primaryInteractive01 },
     val descriptionColor: @Composable ThemeColors.() -> Color = { primaryInteractive01 },
 ) {
-    ChangeAvatar(
-        iconId = IR.drawable.ic_profile_circle,
-        titleId = LR.string.profile_change_avatar,
-    ),
-    ChangeEmail(
-        iconId = IR.drawable.ic_mail,
-        titleId = LR.string.profile_change_email_address,
-    ),
-    ChangePassword(
-        iconId = IR.drawable.ic_password,
-        titleId = LR.string.profile_change_password,
-    ),
-    UpgradeToPatron(
-        iconId = IR.drawable.ic_patron,
-        titleId = LR.string.profile_upgrade_to_patron,
-        iconTint = { Color.patronPurple },
-        titleColor = { Color.patronPurple },
-    ),
-    CancelSubscription(
-        iconId = IR.drawable.ic_subscription_cancel,
-        titleId = LR.string.profile_cancel_subscription,
-    ),
     Newsletter(
         iconId = IR.drawable.ic_newsletter,
         titleId = LR.string.profile_pocket_casts_newsletter,
@@ -274,11 +175,6 @@ internal enum class AccountSection(
     companion object {
         val groupedSections = listOf(
             listOf(
-                ChangeAvatar,
-                ChangeEmail,
-                ChangePassword,
-                UpgradeToPatron,
-                CancelSubscription,
                 Newsletter,
             ),
             listOf(
@@ -411,15 +307,7 @@ private fun AccountSectionsPreview() {
             AccountSections(
                 state = AccountSectionsState(
                     isSubscribedToNewsLetter = false,
-                    email = "",
-                    availableSections = AccountSection.entries,
-                    winbackInitParams = WinbackInitParams.Empty,
                 ),
-                onChangeAvatar = { },
-                onChangeEmail = { },
-                onChangePassword = { },
-                onUpgradeToPatron = { },
-                onCancelSubscription = { },
                 onChangeNewsletterSubscription = { },
                 onShowPrivacyPolicy = { },
                 onShowTermsOfUse = { },

@@ -446,36 +446,8 @@ class UpNextSyncTest {
         ) { createPodcastEpisode() }
 
         assertEquals(null, result)
-        verify(userEpisodeManager, never()).downloadMissingUserEpisode(any(), anyOrNull(), anyOrNull())
+        // the missing-episode server fetch is retired with the files endpoints
         verify(episodeManager, never()).downloadMissingEpisode(any(), any(), any(), any())
-    }
-
-    @Test
-    fun `importMissingEpisode downloads user episode when podcast uuid is user podcast`() = runTest {
-        val userEpisode = createUserEpisode(uuid = "episode1")
-        val published = Date()
-
-        whenever(
-            userEpisodeManager.downloadMissingUserEpisode(
-                uuid = "episode1",
-                placeholderTitle = "Test Episode",
-                placeholderPublished = published,
-            ),
-        ).thenReturn(userEpisode)
-
-        val result = upNextSync.importMissingEpisode(
-            podcastUuid = Podcast.userPodcast.uuid,
-            episodeUuid = "episode1",
-            title = "Test Episode",
-            published = published,
-        ) { createPodcastEpisode() }
-
-        assertEquals(userEpisode, result)
-        verify(userEpisodeManager).downloadMissingUserEpisode(
-            uuid = eq("episode1"),
-            placeholderTitle = eq("Test Episode"),
-            placeholderPublished = any(),
-        )
     }
 
     @Test

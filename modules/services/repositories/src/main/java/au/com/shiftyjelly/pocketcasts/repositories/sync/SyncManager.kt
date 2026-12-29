@@ -63,13 +63,6 @@ interface SyncManager : NamedSettingsCaller {
     fun emailFlow(): Flow<String?>
     suspend fun signOut(action: suspend () -> Unit = {})
 
-    /** [flow] is the onboarding flow reported on `user_account_created` when this creates an account. */
-    suspend fun loginWithGoogle(
-        idToken: String,
-        signInSource: SignInSource,
-        flow: OnboardingFlowType = OnboardingFlowType.Unknown,
-    ): LoginResult
-
     /**
      * Exchange a Google ID token from Credential Manager for a session.
      *
@@ -104,30 +97,9 @@ interface SyncManager : NamedSettingsCaller {
         signInSource: SignInSource,
     ): LoginResult
 
-    suspend fun loginWithEmailAndPassword(email: String, password: String, signInSource: SignInSource): LoginResult
-    suspend fun loginWithToken(token: RefreshToken, loginIdentity: LoginIdentity, signInSource: SignInSource): LoginResult
-    suspend fun deviceAuthorize(): DeviceAuthorizeResponse
-
-    suspend fun deviceApprove(userCode: String, approve: Boolean)
-
-    /**
-     * [isNewAccount] is a caller assertion that this pairing is a signup, not server truth the way
-     * AuthResultModel.isNewAccount carries it elsewhere. It drives new-account analytics attribution
-     * (and the value stored in that field), so each caller must set it deliberately.
-     */
-    suspend fun loginWithDeviceAuth(deviceCode: String, signInSource: SignInSource, isNewAccount: Boolean): LoginResult
-    suspend fun createUserWithEmailAndPassword(
-        email: String,
-        password: String,
-        signInSource: SignInSource.UserInitiated,
-        flow: OnboardingFlowType = OnboardingFlowType.Unknown,
-    ): LoginResult
-    suspend fun forgotPassword(email: String, onSuccess: () -> Unit, onError: (String) -> Unit)
     suspend fun getAccessToken(account: Account): AccessToken
     fun getRefreshToken(): RefreshToken?
-    suspend fun emailChange(newEmail: String, password: String): UserChangeResponse
     suspend fun deleteAccount(): UserChangeResponse
-    suspend fun updatePassword(newPassword: String, oldPassword: String)
 
     /**
      * [accountRoute] is the terms-hold exemption (docs/specs/accounts.md#accounts): the
@@ -136,28 +108,9 @@ interface SyncManager : NamedSettingsCaller {
      */
     suspend fun <T> getCacheTokenOrLogin(accountRoute: Boolean = false, serverCall: suspend (token: AccessToken) -> T): T
 
-    // User Episodes / Files
-    suspend fun getFiles(): Response<FilesResponse>
-    suspend fun getFileUploadStatus(episodeUuid: String): Boolean
-    suspend fun uploadFileToServer(episode: UserEpisode)
-    suspend fun uploadImageToServer(episode: UserEpisode, imageFile: File)
-    suspend fun postFiles(files: List<FilePost>): Response<Void>
-    suspend fun getUserEpisode(uuid: String): ServerFile?
-    suspend fun getFileUsage(): FileAccount
-    suspend fun deleteImageFromServer(episode: UserEpisode): Response<Void>
-    suspend fun deleteFromServer(episode: UserEpisode): Response<Void>
-    fun getPlaybackUrl(episode: UserEpisode): String
-    suspend fun getSignedPlaybackUrl(episode: UserEpisode): String
-
     // History
     suspend fun historySync(request: HistorySyncRequest): HistorySyncResponse
     suspend fun historyYear(year: Int, count: Boolean): HistoryYearResponse
-
-    // Subscription
-    suspend fun subscriptionStatus(): SubscriptionStatusResponse
-    suspend fun subscriptionPurchase(request: SubscriptionPurchaseRequest): SubscriptionStatusResponse
-    fun redeemPromoCodeRxSingle(code: String): Single<PromoCodeResponse>
-    fun validatePromoCodeRxSingle(code: String): Single<PromoCodeResponse>
 
     // Sync
     suspend fun getLastSyncAtOrThrow(): String
@@ -186,8 +139,6 @@ interface SyncManager : NamedSettingsCaller {
     suspend fun getPodcastRating(podcastUuid: String): PodcastRatingResponse
     suspend fun getPodcastRatings(): PodcastRatingsResponse?
 
-    // Other
-    suspend fun exchangeSonos(): ExchangeSonosResponse
     suspend fun getFilters(): List<PlaylistEntity>
     suspend fun loadStats(): StatsBundle
     suspend fun upNextSync(request: UpNextSyncRequest): UpNextSyncResponse
@@ -195,10 +146,4 @@ interface SyncManager : NamedSettingsCaller {
     suspend fun getBookmarks(): List<Bookmark>
     suspend fun sendAnonymousFeedback(subject: String, inbox: String, message: String): Response<Void>
     suspend fun sendFeedback(subject: String, inbox: String, message: String): Response<Void>
-
-    // Referral
-    suspend fun getReferralCode(): Response<ReferralCodeResponse>
-    suspend fun getWinbackOffer(): Response<WinbackResponse>
-    suspend fun validateReferralCode(code: String): Response<ReferralValidationResponse>
-    suspend fun redeemReferralCode(code: String): Response<ReferralRedemptionResponse>
 }

@@ -3,7 +3,6 @@ package au.com.shiftyjelly.pocketcasts.account.viewmodel
 import android.os.Looper
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.CodeRequestResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -44,10 +43,9 @@ class SignInViewModelTest {
     val coroutineRule = MainCoroutineRule()
 
     private val syncManager: SyncManager = mock()
-    private val subscriptionManager: SubscriptionManager = mock()
     private val podcastManager: PodcastManager = mock()
 
-    private fun viewModel() = SignInViewModel(syncManager, subscriptionManager, podcastManager)
+    private fun viewModel() = SignInViewModel(syncManager, podcastManager)
 
     /**
      * Observe both fields the way the screen does.

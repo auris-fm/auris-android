@@ -60,7 +60,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
-import au.com.shiftyjelly.pocketcasts.repositories.podcast.toServerPostFile
 import au.com.shiftyjelly.pocketcasts.repositories.shownotes.ShowNotesManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.NotificationBroadcastReceiver
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -701,13 +700,6 @@ open class PlaybackManager @Inject constructor(
                     EpisodeSyncRequest.STATUS_IN_PROGRESS,
                 )
                 syncManager.episodeSyncRxCompletable(request)
-            }
-
-            episode is UserEpisode && episode.isUploaded -> {
-                rxCompletable {
-                    episode.playedUpToMs = playbackState.positionMs
-                    userEpisodeManager.updateFiles(listOf(episode))
-                }
             }
 
             else -> {
@@ -2465,22 +2457,6 @@ open class PlaybackManager @Inject constructor(
                         .doOnError { Timber.e("Could not sync episode completion ${it.message}") }
                         .onErrorComplete()
                         .subscribe()
-                } else if (episode is UserEpisode) {
-                    userEpisodeManager.findEpisodeByUuid(episode.uuid)?.let { userEpisode ->
-                        // Fire and forget so completion handling does not wait on the network before auto play
-                        applicationScope.launch(Dispatchers.IO) {
-                            try {
-                                val response = syncManager.postFiles(listOf(userEpisode.toServerPostFile()))
-                                if (response.isSuccessful) {
-                                    Timber.d("Synced user episode completion")
-                                } else {
-                                    Timber.e("Could not sync user episode completion ${response.code()}")
-                                }
-                            } catch (e: Exception) {
-                                Timber.e("Could not sync user episode completion ${e.message}")
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -2862,12 +2838,7 @@ open class PlaybackManager @Inject constructor(
             }
 
             is UserEpisode -> {
-                val userEpisode = userEpisodeManager.findEpisodeByUuid(currentUpNextEpisode.uuid)
-                if (userEpisode?.serverStatus == UserEpisodeServerStatus.MISSING) {
-                    userEpisodeManager.downloadMissingUserEpisode(currentUpNextEpisode.uuid, placeholderTitle = currentUpNextEpisode.title, placeholderPublished = null)
-                } else {
-                    userEpisode
-                }
+                userEpisodeManager.findEpisodeByUuid(currentUpNextEpisode.uuid)
             }
 
             else -> {
@@ -2911,11 +2882,7 @@ open class PlaybackManager @Inject constructor(
                 }
             }
 
-            is UserEpisode -> {
-                if (episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                    episode.downloadUrl = userEpisodeManager.getPlaybackUrl(episode)
-                }
-            }
+            is UserEpisode -> Unit
         }
 
         // Resolve the HLS alternate enclosure so streamUrl reflects the stream that will play.

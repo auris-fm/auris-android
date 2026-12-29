@@ -1,12 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.repositories.podcast
 
-import android.content.Context
-import androidx.work.Constraints
-import androidx.work.Data
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.models.db.AppDatabase
 import au.com.shiftyjelly.pocketcasts.models.entity.ChapterIndices
@@ -17,40 +10,17 @@ import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadQueue
 import au.com.shiftyjelly.pocketcasts.repositories.download.DownloadType
-import au.com.shiftyjelly.pocketcasts.repositories.download.task.UploadEpisodeTask
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
-import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
-import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
-import au.com.shiftyjelly.pocketcasts.servers.sync.FileUploadData
-import au.com.shiftyjelly.pocketcasts.servers.sync.ServerFile
-import au.com.shiftyjelly.pocketcasts.utils.Optional
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
-import com.automattic.eventhorizon.EpisodeUploadFailedEvent
-import com.automattic.eventhorizon.EpisodeUploadFinishedEvent
-import com.automattic.eventhorizon.EventHorizon
-import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.File
-import java.net.HttpURLConnection
 import java.util.Date
-import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import retrofit2.HttpException
 import timber.log.Timber
 
 interface UserEpisodeManager {
@@ -62,13 +32,6 @@ interface UserEpisodeManager {
     fun episodeFlow(uuid: String): Flow<UserEpisode?>
     suspend fun findEpisodeByUuid(uuid: String): UserEpisode?
     suspend fun findEpisodesByUuids(episodeUuids: List<String>): List<UserEpisode>
-    fun uploadToServer(userEpisode: UserEpisode, waitForWifi: Boolean)
-    suspend fun performUploadToServer(userEpisode: UserEpisode, playbackManager: PlaybackManager)
-    fun removeFromCloud(userEpisode: UserEpisode)
-    fun cancelUpload(userEpisode: UserEpisode)
-    suspend fun syncFiles(playbackManager: PlaybackManager)
-    fun getPlaybackUrl(userEpisode: UserEpisode): String
-    suspend fun getSignedPlaybackUrl(userEpisode: UserEpisode): String
     suspend fun updateDownloadedFilePath(episode: UserEpisode, filePath: String)
     suspend fun updateFileType(episode: UserEpisode, fileType: String)
     suspend fun updateSizeInBytes(episode: UserEpisode, sizeInBytes: Long)
@@ -76,17 +39,8 @@ interface UserEpisodeManager {
     suspend fun updateEpisodeStatus(episode: UserEpisode, status: EpisodeDownloadStatus)
     suspend fun updateDownloadErrorDetails(episode: UserEpisode, errorDetails: String?)
     suspend fun updateDownloadTaskId(episode: UserEpisode, taskId: String?)
-    fun accountUsageFlow(): Flow<Optional<FileAccount>>
     fun userEpisodesSortedFlow(sortOrder: Settings.CloudSortOrder): Flow<List<UserEpisode>>
     suspend fun deletePlayedEpisodeIfReq(episode: UserEpisode, playbackManager: PlaybackManager)
-    fun autoUploadToCloudIfReq(episode: UserEpisode)
-    suspend fun downloadMissingUserEpisode(uuid: String, placeholderTitle: String?, placeholderPublished: Date?): UserEpisode?
-    fun syncFilesInBackground(playbackManager: PlaybackManager)
-    suspend fun uploadImageToServer(userEpisode: UserEpisode, imageFile: File)
-    suspend fun updateFiles(files: List<UserEpisode>)
-    suspend fun deleteImageFromServer(userEpisode: UserEpisode)
-    fun monitorUploads(context: Context)
-    suspend fun removeCloudStatusFromFiles(playbackManager: PlaybackManager)
     suspend fun markAsPlayed(episode: UserEpisode, playbackManager: PlaybackManager)
     suspend fun markAllAsPlayed(episodes: List<UserEpisode>, playbackManager: PlaybackManager)
     suspend fun markAllAsUnplayed(episodes: List<UserEpisode>)
@@ -95,81 +49,16 @@ interface UserEpisodeManager {
     suspend fun deselectChapterIndexForEpisode(chapterIndex: Int, episode: UserEpisode)
 }
 
-object UploadProgressManager {
-    private val uploadProgress = MutableStateFlow(mapOf<String, Float>())
-
-    internal fun pushProgress(episodeUuid: String, progress: Float) {
-        uploadProgress.update { it + (episodeUuid to progress) }
-    }
-
-    fun progressFlow(episodeUuid: String): Flow<Float> {
-        return uploadProgress.mapNotNull { it[episodeUuid] }
-    }
-
-    fun clearProgress(episodeUuid: String) {
-        uploadProgress.update { it - episodeUuid }
-    }
-}
-
-private const val WORK_MANAGER_UPLOAD_TASK = "uploadTask"
-
 class UserEpisodeManagerImpl @Inject constructor(
     appDatabase: AppDatabase,
-    val syncManager: SyncManager,
     val settings: Settings,
     val downloadQueue: DownloadQueue,
-    @ApplicationContext val context: Context,
-    val eventHorizon: EventHorizon,
 ) : UserEpisodeManager,
     CoroutineScope {
     override val coroutineContext: CoroutineContext
         get() = Dispatchers.IO
 
-    // Null until the first usage load; Optional has identity equality so every write still re-emits
-    private val usageState = MutableStateFlow<Optional<FileAccount>?>(null)
     private val userEpisodeDao = appDatabase.userEpisodeDao()
-    private val upNextDao = appDatabase.upNextDao()
-
-    override fun monitorUploads(context: Context) {
-        WorkManager.getInstance(context).getWorkInfosByTagLiveData(WORK_MANAGER_UPLOAD_TASK)
-            .observeForever { tasks ->
-                launch {
-                    tasks.forEach { task ->
-                        userEpisodeDao.findByUploadTaskId(task.id.toString())?.let { userEpisode ->
-                            when (task.state) {
-                                WorkInfo.State.BLOCKED -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.WAITING_FOR_WIFI)
-                                }
-
-                                WorkInfo.State.SUCCEEDED -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.UPLOADED)
-                                    userEpisodeDao.updateUploadTaskId(userEpisode.uuid, null)
-                                }
-
-                                WorkInfo.State.FAILED -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.LOCAL)
-                                    userEpisodeDao.updateUploadError(userEpisode.uuid, task.outputData.getString(UploadEpisodeTask.OUTPUT_ERROR_MESSAGE))
-                                    userEpisodeDao.updateUploadTaskId(userEpisode.uuid, null)
-                                }
-
-                                WorkInfo.State.RUNNING -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.UPLOADING)
-                                }
-
-                                WorkInfo.State.CANCELLED -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.LOCAL)
-                                    userEpisodeDao.updateUploadTaskId(userEpisode.uuid, null)
-                                }
-
-                                WorkInfo.State.ENQUEUED -> {
-                                    userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.QUEUED)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-    }
 
     override suspend fun add(episode: UserEpisode, playbackManager: PlaybackManager) {
         userEpisodeDao.insert(episode)
@@ -185,7 +74,6 @@ class UserEpisodeManagerImpl @Inject constructor(
 
     override suspend fun deleteAll(episodes: List<UserEpisode>, playbackManager: PlaybackManager) {
         episodes.forEach { episode ->
-            cancelUpload(episode)
             playbackManager.removeEpisode(episodeToRemove = episode, source = SourceView.FILES, userInitiated = false)
         }
         val uuids = episodes.map(UserEpisode::uuid)
@@ -220,266 +108,6 @@ class UserEpisodeManagerImpl @Inject constructor(
         return userEpisodeDao.findEpisodesByUuids(episodeUuids)
     }
 
-    override suspend fun downloadMissingUserEpisode(uuid: String, placeholderTitle: String?, placeholderPublished: Date?): UserEpisode? = withContext(Dispatchers.IO) {
-        val existingEpisode = userEpisodeDao.findEpisodeByUuid(uuid)
-        // A file already marked as missing is worth re-downloading, so treat it as if it were absent
-        if (existingEpisode != null && existingEpisode.serverStatus != UserEpisodeServerStatus.MISSING) {
-            return@withContext existingEpisode
-        }
-
-        val serverFile = syncManager.getUserEpisode(uuid)
-        val episode = serverFile?.toUserEpisode()
-            ?: UserEpisode(uuid = uuid, title = placeholderTitle ?: "Unable to find episode", publishedDate = placeholderPublished ?: Date(), serverStatus = UserEpisodeServerStatus.MISSING)
-        userEpisodeDao.insertOrReplace(episode)
-        userEpisodeDao.findEpisodeByUuid(uuid)
-    }
-
-    override fun syncFilesInBackground(playbackManager: PlaybackManager) {
-        launch {
-            try {
-                syncFiles(playbackManager)
-            } catch (e: Exception) {
-                Timber.e("Could not sync cloud files: ${e.message}")
-            }
-        }
-    }
-
-    override suspend fun updateFiles(files: List<UserEpisode>) = withContext(Dispatchers.IO) {
-        val response = syncManager.postFiles(files.toServerPost())
-        if (!response.isSuccessful) {
-            throw HttpException(response)
-        }
-    }
-
-    private suspend fun syncFiles(playbackManager: PlaybackManager, syncArtworkChanges: Boolean) {
-        val episodesToSync = userEpisodeDao.findUserEpisodesToSyncBlocking()
-        if (episodesToSync.isNotEmpty()) {
-            val response = withContext(Dispatchers.IO) {
-                syncManager.postFiles(episodesToSync.toServerPost())
-            }
-            if (response.isSuccessful) {
-                LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Synced cloud files successfully")
-                userEpisodeDao.markAllSyncedBlocking()
-            } else {
-                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, "Couldn't sync cloud files")
-                throw HttpException(response)
-            }
-        }
-
-        val response = syncManager.getFiles()
-        if (!response.isSuccessful) {
-            throw HttpException(response)
-        }
-        if (response.code() == HttpURLConnection.HTTP_NOT_MODIFIED) {
-            // Do nothing
-            return
-        }
-        val responseBody = response.body() ?: return
-
-        usageState.value = Optional.of(responseBody.account)
-
-        val playingEpisodeUUID = (playbackManager.getCurrentEpisode() as? UserEpisode)?.uuid
-        val existingFiles = userEpisodeDao.findAllUuids().toMutableList()
-        responseBody.files.forEach {
-            val existingFile = findEpisodeByUuid(it.uuid)
-            if (existingFile != null) {
-                var didChange = false
-                var playingEpisodePlayedUpToChanged = false
-
-                existingFiles.remove(existingFile.uuid)
-
-                if (existingFile.title != it.title) {
-                    existingFile.title = it.title
-                    didChange = true
-                }
-
-                if (existingFile.duration != it.duration.toDouble() && it.duration > 0) {
-                    existingFile.duration = it.duration.toDouble()
-                    didChange = true
-                }
-
-                if (existingFile.sizeInBytes != it.size) {
-                    existingFile.sizeInBytes = it.size
-                    didChange = true
-                }
-
-                if (syncArtworkChanges && existingFile.hasCustomImage != it.hasCustomImage) {
-                    existingFile.hasCustomImage = it.hasCustomImage
-                    didChange = true
-                }
-
-                if (existingFile.tintColorIndex != it.colour) {
-                    existingFile.tintColorIndex = it.colour
-                    didChange = true
-                }
-
-                if (syncArtworkChanges && existingFile.artworkUrl != it.imageUrl) {
-                    existingFile.artworkUrl = it.imageUrl
-                    didChange = true
-                }
-
-                if (existingFile.playedUpTo != it.playedUpTo.toDouble()) {
-                    existingFile.playedUpTo = it.playedUpTo.toDouble()
-                    existingFile.playedUpToModified = null
-                    didChange = true
-
-                    if (playingEpisodeUUID == existingFile.uuid) {
-                        // This is the currently loaded episode, we need to seek the player
-                        playingEpisodePlayedUpToChanged = true
-                    }
-                }
-
-                if (it.playingStatus != existingFile.playingStatus) {
-                    existingFile.playingStatus = it.playingStatus
-                    existingFile.playingStatusModified = null
-                    didChange = true
-                }
-
-                if (existingFile.serverStatus != UserEpisodeServerStatus.UPLOADED) {
-                    existingFile.serverStatus = UserEpisodeServerStatus.UPLOADED
-                    didChange = true
-                }
-
-                if (didChange) {
-                    userEpisodeDao.update(existingFile)
-
-                    if (playingEpisodePlayedUpToChanged && !playbackManager.isPlaying()) {
-                        playbackManager.seekIfPlayingToTimeMs(existingFile.uuid, (it.playedUpTo * 1000))
-                    }
-                }
-            } else {
-                val newEpisode = it.toUserEpisode()
-                add(newEpisode, playbackManager)
-
-                if (newEpisode.canQueueForAutoDownload && settings.cloudAutoDownload.value && settings.cachedSubscription.value != null) {
-                    downloadQueue.enqueue(newEpisode.uuid, DownloadType.Automatic(bypassAutoDownloadStatus = false), SourceView.UNKNOWN)
-                }
-            }
-        }
-
-        // Clean up any files that have been deleted on the server
-        existingFiles.forEach {
-            val episode = findEpisodeByUuid(it)
-            if (episode != null) {
-                if (!episode.isDownloaded) {
-                    // Remove file not found on server only if it is not added to up-next to prevent it from being removed from up-next (Github Issue#356)
-                    if (!upNextDao.containsEpisodeBlocking(episode.uuid)) {
-                        playbackManager.removeEpisode(episode, source = SourceView.UNKNOWN, userInitiated = false)
-                        userEpisodeDao.delete(episode)
-                    }
-                } else {
-                    if (episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                        userEpisodeDao.updateServerStatus(episode.uuid, UserEpisodeServerStatus.LOCAL)
-                    }
-                }
-            }
-        }
-    }
-
-    override suspend fun syncFiles(playbackManager: PlaybackManager) {
-        syncFiles(playbackManager = playbackManager, syncArtworkChanges = true)
-    }
-
-    override fun uploadToServer(userEpisode: UserEpisode, waitForWifi: Boolean) {
-        val networkType = if (waitForWifi) NetworkType.UNMETERED else NetworkType.CONNECTED
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(networkType)
-            .build()
-
-        val inputData = Data.Builder()
-            .putString(UploadEpisodeTask.INPUT_EPISODE_UUID, userEpisode.uuid)
-            .build()
-
-        val task = OneTimeWorkRequestBuilder<UploadEpisodeTask>()
-            .setInputData(inputData)
-            .setConstraints(constraints)
-            .addTag(WORK_MANAGER_UPLOAD_TASK)
-            .build()
-
-        WorkManager.getInstance(context).enqueue(task)
-
-        launch {
-            if (waitForWifi) {
-                userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.WAITING_FOR_WIFI)
-            }
-
-            userEpisodeDao.updateUploadTaskId(userEpisode.uuid, task.id.toString())
-        }
-    }
-
-    override suspend fun performUploadToServer(userEpisode: UserEpisode, playbackManager: PlaybackManager) {
-        Timber.d("Starting upload of ${userEpisode.uuid}")
-        val artworkUrl = userEpisode.artworkUrl
-        val imageFile = if (artworkUrl != null && userEpisode.artworkUrl?.startsWith("/") == true) File(artworkUrl) else null
-
-        userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.UPLOADING)
-        userEpisodeDao.updateUploadError(userEpisode.uuid, null)
-        syncManager.uploadFileToServer(userEpisode)
-        if (imageFile != null) {
-            uploadImageToServer(userEpisode, imageFile)
-        }
-        // let the file upload report to upload to the api server
-        delay(1.seconds)
-        // the api server will call S3 to check the file exists if it doesn't know
-        val success = try {
-            syncManager.getFileUploadStatus(userEpisode.uuid)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Timber.e(e)
-            false
-        }
-        if (success) {
-            eventHorizon.track(EpisodeUploadFinishedEvent(episodeUuid = userEpisode.uuid))
-            userEpisodeDao.updateServerStatus(userEpisode.uuid, serverStatus = UserEpisodeServerStatus.UPLOADED)
-        } else {
-            eventHorizon.track(EpisodeUploadFailedEvent(episodeUuid = userEpisode.uuid))
-            userEpisodeDao.updateUploadError(userEpisode.uuid, "Upload failed")
-        }
-
-        try {
-            syncFiles(playbackManager = playbackManager, syncArtworkChanges = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Timber.e(e)
-        }
-    }
-
-    override suspend fun uploadImageToServer(userEpisode: UserEpisode, imageFile: File) = syncManager.uploadImageToServer(userEpisode, imageFile)
-
-    override fun cancelUpload(userEpisode: UserEpisode) {
-        if (userEpisode.uploadTaskId == null) return
-        WorkManager.getInstance(context).cancelWorkById(UUID.fromString(userEpisode.uploadTaskId))
-        removeFromCloud(userEpisode) // Cancels upload request on server
-    }
-
-    override fun removeFromCloud(userEpisode: UserEpisode) {
-        launch {
-            try {
-                UploadProgressManager.clearProgress(userEpisode.uuid)
-                syncManager.deleteFromServer(userEpisode)
-                userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.LOCAL)
-                usageState.value = Optional.of(syncManager.getFileUsage())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, e, "Could not remove file from cloud ${userEpisode.uuid} - ${userEpisode.title}")
-            }
-        }
-    }
-
-    override suspend fun deleteImageFromServer(userEpisode: UserEpisode) = withContext(Dispatchers.IO) {
-        syncManager.deleteImageFromServer(userEpisode)
-        userEpisode.hasCustomImage = false
-        userEpisode.artworkUrl = null
-        update(userEpisode)
-    }
-
-    override fun getPlaybackUrl(userEpisode: UserEpisode) = syncManager.getPlaybackUrl(userEpisode)
-
-    override suspend fun getSignedPlaybackUrl(userEpisode: UserEpisode) = syncManager.getSignedPlaybackUrl(userEpisode)
-
     override suspend fun updateEpisodeStatus(episode: UserEpisode, status: EpisodeDownloadStatus) {
         userEpisodeDao.updateEpisodeStatusBlocking(episode.uuid, status)
     }
@@ -508,10 +136,6 @@ class UserEpisodeManagerImpl @Inject constructor(
         userEpisodeDao.updateDownloadTaskId(episode.uuid, taskId)
     }
 
-    override fun accountUsageFlow(): Flow<Optional<FileAccount>> {
-        return usageState.filterNotNull()
-    }
-
     override suspend fun deletePlayedEpisodeIfReq(episode: UserEpisode, playbackManager: PlaybackManager) {
         if (settings.deleteLocalFileAfterPlaying.value) {
             downloadQueue.cancel(episode.uuid, SourceView.PLAYER).join()
@@ -520,37 +144,6 @@ class UserEpisodeManagerImpl @Inject constructor(
                 userEpisodeDao.delete(episode)
             }
         }
-
-        if (settings.deleteCloudFileAfterPlaying.value && episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-            removeFromCloud(episode)
-            if (!episode.isDownloaded) {
-                delete(episode, playbackManager)
-            }
-        }
-    }
-
-    override fun autoUploadToCloudIfReq(episode: UserEpisode) {
-        if (settings.cloudAutoUpload.value && settings.cachedSubscription.value != null) {
-            uploadToServer(episode, settings.cloudDownloadOnlyOnWifi.value)
-        }
-    }
-
-    override suspend fun removeCloudStatusFromFiles(playbackManager: PlaybackManager) = withContext(Dispatchers.IO) {
-        userEpisodeDao.findUserEpisodesDesc().forEach {
-            if (!it.isDownloaded) { // Cloud only
-                delete(it, playbackManager)
-            } else if (it.isDownloaded && it.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                userEpisodeDao.updateServerStatus(it.uuid, UserEpisodeServerStatus.LOCAL)
-            }
-        }
-
-        // Cancel all uploads
-        WorkManager.getInstance(context).cancelAllWorkByTag(WORK_MANAGER_UPLOAD_TASK)
-
-        // Clear usage
-        usageState.value = Optional.empty()
-
-        return@withContext // Need this to satisfy the type for implicit return (which is dumb)
     }
 
     override suspend fun markAsPlayed(episode: UserEpisode, playbackManager: PlaybackManager) {
@@ -582,48 +175,4 @@ class UserEpisodeManagerImpl @Inject constructor(
         episode.deselectedChapters = ChapterIndices(deselectedChapterIndices + chapterIndex)
         userEpisodeDao.update(episode)
     }
-}
-
-fun UserEpisode.toServerPostFile(): FilePost {
-    return FilePost(
-        uuid = this.uuid,
-        title = this.title,
-        colour = this.tintColorIndex,
-        playedUpTo = this.playedUpTo.roundToInt(),
-        playingStatus = this.playingStatus.ordinal + 1,
-        duration = this.duration.roundToInt(),
-        hasCustomImage = this.hasCustomImage,
-    )
-}
-
-private fun List<UserEpisode>.toServerPost(): List<FilePost> = this.map { it.toServerPostFile() }
-
-fun UserEpisode.toUploadData(): FileUploadData {
-    return FileUploadData(
-        uuid = this.uuid,
-        title = this.title,
-        colour = this.tintColorIndex,
-        duration = this.duration.roundToInt(),
-        contentType = fileType ?: "audio/mp3",
-    )
-}
-
-fun ServerFile.toUserEpisode(): UserEpisode {
-    return UserEpisode(
-        uuid = this.uuid,
-        fileType = this.contentType,
-        duration = this.duration.toDouble(),
-        artworkUrl = this.imageUrl,
-        playedUpTo = this.playedUpTo.toDouble(),
-        playedUpToModified = this.playedUpToModified,
-        playingStatus = this.playingStatus,
-        playingStatusModified = this.playingStatusModified,
-        publishedDate = this.publishedDate,
-        sizeInBytes = this.size,
-        title = this.title,
-        serverStatus = UserEpisodeServerStatus.UPLOADED,
-        hasCustomImage = this.hasCustomImage,
-        tintColorIndex = this.colour,
-        addedDate = this.publishedDate,
-    )
 }

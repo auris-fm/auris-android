@@ -206,9 +206,7 @@ class DownloadEpisodeWorker @AssistedInject constructor(
                 episode.copy(downloadUrl = freshDownloadUrl)
             }
 
-            is UserEpisode -> {
-                episode.copy(downloadUrl = userEpisodeManager.getPlaybackUrl(episode))
-            }
+            is UserEpisode -> episode
         }
     }
 

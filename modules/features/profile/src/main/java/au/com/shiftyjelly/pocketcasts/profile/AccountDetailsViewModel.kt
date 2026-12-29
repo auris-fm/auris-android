@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.account.onboarding.upgrade.OnboardingSubscriptionPlan
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
-import au.com.shiftyjelly.pocketcasts.models.type.SubscriptionPlatform
 import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
 import au.com.shiftyjelly.pocketcasts.payment.PaymentClient
 import au.com.shiftyjelly.pocketcasts.payment.PaymentResult
@@ -12,12 +11,10 @@ import au.com.shiftyjelly.pocketcasts.payment.SubscriptionOffer
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
 import au.com.shiftyjelly.pocketcasts.payment.getOrNull
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackInitParams
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceGate
 import au.com.shiftyjelly.pocketcasts.repositories.sync.TermsAcceptanceOutcome
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
-import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.toDurationFromNow
@@ -93,7 +90,7 @@ class AccountDetailsViewModel @Inject constructor(
                 val subscription = state.subscription
                 AccountHeaderState(
                     email = state.email,
-                    imageUrl = Gravatar.getUrl(state.email),
+                    imageUrl = null,
                     subscription = if (subscription == null) {
                         SubscriptionHeaderState.Free
                     } else if (subscription.isAutoRenewing) {
@@ -158,44 +155,17 @@ class AccountDetailsViewModel @Inject constructor(
     internal val sectionsState = combine(
         signInState.asFlow(),
         marketingOptIn,
-    ) { signInState, marketingOptIn ->
-        val signedInState = signInState as? SignInState.SignedIn
+    ) { _, marketingOptIn ->
         AccountSectionsState(
             isSubscribedToNewsLetter = marketingOptIn,
-            email = signedInState?.email,
-            winbackInitParams = computeWinbackParams(signInState),
-            canChangeCredentials = !syncManager.isGoogleLogin(),
-            canUpgradeAccount = signedInState?.isSignedInAsPlus == true,
-            canCancelSubscription = signedInState?.isSignedInAsPaid == true,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Lazily,
         initialValue = AccountSectionsState(
             isSubscribedToNewsLetter = false,
-            email = null,
-            winbackInitParams = WinbackInitParams.Empty,
-            canChangeCredentials = false,
-            canUpgradeAccount = false,
-            canCancelSubscription = false,
         ),
     )
-
-    private suspend fun computeWinbackParams(signInState: SignInState): WinbackInitParams {
-        val subscription = (signInState as? SignInState.SignedIn)?.subscription
-
-        return if (subscription?.platform != SubscriptionPlatform.Android) {
-            WinbackInitParams.Empty
-        } else {
-            when (val subscriptionsResult = paymentClient.loadAcknowledgedSubscriptions()) {
-                is PaymentResult.Failure -> WinbackInitParams.Empty
-
-                is PaymentResult.Success -> WinbackInitParams(
-                    hasGoogleSubscription = subscriptionsResult.value.any { it.isAutoRenewing },
-                )
-            }
-        }
-    }
 
     internal val miniPlayerInset = settings.bottomInset.stateIn(
         scope = viewModelScope,

@@ -12,10 +12,8 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
@@ -47,7 +45,6 @@ class GoogleSignInButtonViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val podcastManager: PodcastManager,
     private val syncManager: SyncManager,
-    private val subscriptionManager: SubscriptionManager,
 ) : ViewModel() {
 
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
@@ -72,7 +69,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
      */
     fun startGoogleOneTapSignIn(
         flow: OnboardingFlow?,
-        onSuccess: (GoogleSignInState, Subscription?) -> Unit,
+        onSuccess: (GoogleSignInState) -> Unit,
         onError: suspend () -> Unit,
         activity: Activity,
         onLegacySignInIntent: (Intent) -> Unit,
@@ -152,7 +149,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
     fun onGoogleLegacySignInResult(
         result: ActivityResult,
         flow: OnboardingFlow?,
-        onSuccess: (GoogleSignInState, Subscription?) -> Unit,
+        onSuccess: (GoogleSignInState) -> Unit,
         onError: () -> Unit,
     ) {
         viewModelScope.launch {
@@ -179,7 +176,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
     private suspend fun signInWithGoogleToken(
         idToken: String,
         flow: OnboardingFlow?,
-        onSuccess: (GoogleSignInState, Subscription?) -> Unit,
+        onSuccess: (GoogleSignInState) -> Unit,
         onError: suspend () -> Unit,
     ) {
         // The account service, not the Pocket Casts endpoint: this ID token was minted for the
@@ -193,8 +190,7 @@ class GoogleSignInButtonViewModel @Inject constructor(
         when (authResult) {
             is LoginResult.Success -> {
                 podcastManager.refreshPodcastsAfterSignIn()
-                val subscription = subscriptionManager.fetchFreshSubscription()
-                onSuccess(GoogleSignInState(isNewAccount = authResult.result.isNewAccount), subscription)
+                onSuccess(GoogleSignInState(isNewAccount = authResult.result.isNewAccount))
             }
 
             is LoginResult.Failed -> {
@@ -203,3 +199,5 @@ class GoogleSignInButtonViewModel @Inject constructor(
         }
     }
 }
+
+data class GoogleSignInState(val isNewAccount: Boolean)

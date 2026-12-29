@@ -19,12 +19,9 @@ import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import au.com.shiftyjelly.pocketcasts.account.ChangeEmailFragment
-import au.com.shiftyjelly.pocketcasts.account.ChangePwdFragment
 import au.com.shiftyjelly.pocketcasts.compose.extensions.contentWithoutConsumedInsets
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.profile.champion.PocketCastsChampionBottomSheetDialog
-import au.com.shiftyjelly.pocketcasts.profile.winback.WinbackFragment
 import au.com.shiftyjelly.pocketcasts.repositories.playback.PlaybackManager
 import au.com.shiftyjelly.pocketcasts.repositories.playback.UpNextQueue
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
@@ -39,14 +36,11 @@ import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
-import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.extensions.pxToDp
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
 import au.com.shiftyjelly.pocketcasts.views.dialog.ConfirmationDialog
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseFragment
-import com.automattic.eventhorizon.AccountDetailsCancelTappedEvent
-import com.automattic.eventhorizon.AccountDetailsChangeAvatarEvent
 import com.automattic.eventhorizon.AccountDetailsShowPrivacyPolicyEvent
 import com.automattic.eventhorizon.AccountDetailsShowTosEvent
 import com.automattic.eventhorizon.EventHorizon
@@ -122,28 +116,6 @@ class AccountDetailsFragment : BaseFragment() {
                 if (state.headerState.subscription.isChampion) {
                     PocketCastsChampionBottomSheetDialog().show(childFragmentManager, "pocket_casts_champion_dialog")
                 }
-            },
-            onChangeAvatar = { email ->
-                eventHorizon.track(AccountDetailsChangeAvatarEvent)
-                Gravatar.refreshGravatarTimestamp()
-                requireActivity().startActivity(Intent(Intent.ACTION_VIEW, Gravatar.getGravatarChangeAvatarUrl(email).toUri()))
-            },
-            onChangeEmail = {
-                (requireActivity() as FragmentHostListener).addFragment(ChangeEmailFragment.newInstance())
-            },
-            onChangePassword = {
-                (requireActivity() as FragmentHostListener).addFragment(ChangePwdFragment.newInstance())
-            },
-            onUpgradeToPatron = {
-                val source = OnboardingUpgradeSource.ACCOUNT_DETAILS
-                val onboardingFlow = OnboardingFlow.PatronAccountUpgrade(source)
-                OnboardingLauncher.openOnboardingFlow(requireActivity(), onboardingFlow)
-            },
-            onCancelSubscription = { winbackParams ->
-                eventHorizon.track(AccountDetailsCancelTappedEvent)
-                WinbackFragment
-                    .create(winbackParams)
-                    .show(childFragmentManager, "subscription_winback")
             },
             onChangeNewsletterSubscription = { isChecked ->
                 accountViewModel.updateNewsletter(isChecked)

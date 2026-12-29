@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.CodeRequestResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.LoginResult
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SignInSource
@@ -25,7 +24,6 @@ import au.com.shiftyjelly.pocketcasts.localization.R as LR
 class SignInViewModel
 @Inject constructor(
     private val syncManager: SyncManager,
-    private val subscriptionManager: SubscriptionManager,
     private val podcastManager: PodcastManager,
 ) : AccountViewModel() {
 
@@ -114,7 +112,6 @@ class SignInViewModel
         }
         signInState.postValue(SignInState.Loading)
 
-        subscriptionManager.clearCachedMembership()
         viewModelScope.launch {
             val result = syncManager.aurisSignInWithEmailCode(
                 email = address,

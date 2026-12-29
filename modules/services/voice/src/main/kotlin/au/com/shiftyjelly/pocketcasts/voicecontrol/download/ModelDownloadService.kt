@@ -5,6 +5,7 @@ import android.app.job.JobParameters
 import android.app.job.JobService
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.VoiceLanguage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,6 +35,8 @@ class ModelDownloadService : JobService() {
     @Inject lateinit var notifications: ModelDownloadNotifications
 
     @Inject lateinit var translationStage: au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
+
+    @Inject lateinit var voiceLanguage: VoiceLanguage
 
     private lateinit var notificationManager: NotificationManager
 
@@ -82,10 +85,7 @@ class ModelDownloadService : JobService() {
                 ensureAsr = { modelManager.ensureModel(it.requiredModel) },
                 ensureLfm = modelManager::ensureLfmModel,
                 warmTranslation = {
-                    TranslationModelWarmup.warm(
-                        translationStage,
-                        sourceLanguage = java.util.Locale.getDefault().language,
-                    )
+                    TranslationModelWarmup.warm(translationStage, voiceLanguage)
                 },
                 onReady = controller::onVerifiedReady,
                 onFailed = controller::onFailed,

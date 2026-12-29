@@ -7,7 +7,6 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -29,7 +28,8 @@ import timber.log.Timber
  */
 @Singleton
 class CanaryFlashBackend @Inject constructor(
-    private val currentLocale: () -> Locale,
+    /** The language voice runs in: the chosen one, or the phone's locale. */
+    private val voiceLanguage: VoiceLanguage,
 ) : AsrBackend {
 
     private var recognizer: OfflineRecognizer? = null
@@ -192,7 +192,8 @@ class CanaryFlashBackend @Inject constructor(
         loadVerified = false
     }
 
-    private fun canarySourceLanguage(): String = currentLocale().language
+    @VisibleForTesting
+    internal fun canarySourceLanguage(): String = voiceLanguage.resolved()
 
     /** Source language tied to the loaded recognizer (null if not ready). */
     @VisibleForTesting

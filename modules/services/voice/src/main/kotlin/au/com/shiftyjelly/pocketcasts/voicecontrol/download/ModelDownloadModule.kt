@@ -4,6 +4,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackendSelector
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.VoiceLanguage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelDownloadState
 import au.com.shiftyjelly.pocketcasts.voicecontrol.model.ModelManager
 import dagger.Module
@@ -65,6 +66,7 @@ object ModelDownloadModule {
         manager: ModelManager,
         selector: AsrBackendSelector,
         translationAvailability: TranslationModelAvailability,
+        voiceLanguage: VoiceLanguage,
     ): DiskVerifier = DiskVerifier(
         modelsVerified = {
             val backend = selector.select()
@@ -72,7 +74,7 @@ object ModelDownloadModule {
                 manager.isModelReadyVerified(backend.requiredModel) &&
                 manager.isLfmModelReady()
         },
-        sourceLanguage = { java.util.Locale.getDefault().language },
+        sourceLanguage = { voiceLanguage.resolved() },
         translationAvailability = translationAvailability,
     )
 

@@ -1163,7 +1163,6 @@ Language: it
     <string name="error_invalid_password_length">Inserisci una password che sia lunga almeno 6 caratteri.</string>
     <string name="error_invalid_email_address">Inserisci un indirizzo e-mail valido.</string>
     <string name="error_no_network">Nessuna connessione di rete rilevata. Riprova più tardi.</string>
-    <string name="settings_privacy_crash_link_short">Collega il tuo account</string>
     <string name="log_in_with_plus">Accedi con un account Plus</string>
     <string name="log_in_watch_requires_plus">Accedi con un account Plus per usare questa app o effettuare l\'aggiornamento visitando</string>
     <string name="enter_password">Inserisci la password</string>
@@ -1401,8 +1400,6 @@ Language: it
     <string name="end_of_year_launch_modal_primary_button_title">Visualizza Le mie riproduzioni 2025</string>
     <string name="settings_show_played_summary">Gli episodi che hai terminato di riprodurre verranno ancora visualizzati</string>
     <string name="settings_show_played">Mostra gli episodi riprodotti</string>
-    <string name="settings_privacy_crash_link_summary">Consentici di collegare il tuo account Auris ai rapporti sugli arresti anomali.</string>
-    <string name="settings_privacy_crash_link">Collega il tuo account agli arresti anomali</string>
     <string name="settings_privacy_crash_summary">Consentici di raccogliere rapporti sugli arresti anomali.</string>
     <string name="settings_privacy_crash">Rapporti sugli arresti anomali</string>
     <string name="settings_privacy_analytics_summary">Consentici di raccogliere i dati analitici.</string>

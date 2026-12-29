@@ -1164,7 +1164,6 @@ Language: sv_SE
     <string name="error_invalid_password_length">Ange ett lösenord som är minst 6 tecken långt.</string>
     <string name="error_no_network">Ingen nätverksanslutning upptäckt. Försök igen senare.</string>
     <string name="error_server_failed">Ett internt serverfel inträffade. Försök igen senare.</string>
-    <string name="settings_privacy_crash_link_short">Länka ditt konto</string>
     <string name="log_in_with_plus">Logga in med ett Plus-konto</string>
     <string name="log_in_watch_requires_plus">Logga in med ett Plus-konto för att använda den här appen eller uppgradera genom att besöka</string>
     <string name="enter_password">Ditt lösenord</string>
@@ -1404,8 +1403,6 @@ Language: sv_SE
     <string name="settings_show_played">Visa spelade avsnitt</string>
     <string name="settings_title_privacy">Integritet</string>
     <string name="profile_privacy_policy_read">Läs integritetspolicy</string>
-    <string name="settings_privacy_crash_link_summary">Tillåt oss att länka ditt Auris-konto till kraschrapporter.</string>
-    <string name="settings_privacy_crash_link">Länka ditt konto till krascher</string>
     <string name="settings_privacy_crash_summary">Tillåt oss att samla in kraschrapporter.</string>
     <string name="settings_privacy_crash">Kraschrapporter</string>
     <string name="settings_privacy_analytics_summary">Tillåt oss att samla in analyser.</string>

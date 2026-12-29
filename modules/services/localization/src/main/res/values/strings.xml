@@ -2036,9 +2036,6 @@
     <string name="settings_privacy_analytics_third_party_summary">Allow us to use trusted third-party services to collect anonymous data.</string>
     <string name="settings_privacy_crash">Crash reports</string>
     <string name="settings_privacy_crash_summary">Allow us to collect crash reports.</string>
-    <string name="settings_privacy_crash_link">Link your account to crashes</string>
-    <string name="settings_privacy_crash_link_short">Link your account</string>
-    <string name="settings_privacy_crash_link_summary">Allow us to link your Auris account to crash reports.</string>
     <string name="settings_open_on_phone">Open on phone</string>
     <string name="settings_could_not_open_on_phone">Unable to open on phone</string>
 

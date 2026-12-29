@@ -569,7 +569,6 @@ interface Settings : RemoteConfigFetchSettings {
 
     val collectAnalytics: ReadWriteSetting<Boolean>
     val sendCrashReports: UserSetting<Boolean>
-    val linkCrashReportsToUser: UserSetting<Boolean>
 
     fun setEndOfYearShowBadge2025(value: Boolean)
     fun getEndOfYearShowBadge2025(): Boolean

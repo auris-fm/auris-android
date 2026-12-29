@@ -47,9 +47,11 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
 
     override val sentryDSN: String = BuildConfig.SENTRY_DSN
 
-    override val user: Flow<CrashLoggingUser?> = observeUser.invoke().map { userMail ->
-        userMail?.let {
-            CrashLoggingUser(email = it.email)
+    // The Sentry user is the Auris account ID only: no email, no name, and nothing when
+    // signed out (feedback-and-error-triage.md).
+    override val user: Flow<CrashLoggingUser?> = observeUser.invoke().map { user ->
+        user?.let {
+            CrashLoggingUser(userID = it.id)
         }
     }
 

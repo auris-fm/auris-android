@@ -87,7 +87,6 @@ Language: en_GB
     <string name="error_server_failed">Internal server error occurred. Please try again later.</string>
     <string name="error_invalid_email_address">Please enter a valid email address.</string>
     <string name="error_invalid_password_length">Please enter a password that is at least 6 characters long.</string>
-    <string name="settings_privacy_crash_link_short">Link your account</string>
     <string name="log_in_with_plus">Please log in with a Plus account</string>
     <string name="log_in_watch_requires_plus">Log in with a Plus account to use this app or upgrade visiting</string>
     <string name="enter_email">Enter email</string>
@@ -311,8 +310,6 @@ Language: en_GB
     <string name="settings_privacy_summary">Allowing us to collect analytics and crash reports helps us build a better app. We understand if you would prefer not to share this information.</string>
     <string name="settings_title_privacy">Privacy</string>
     <string name="profile_privacy_policy_read">Read privacy policy</string>
-    <string name="settings_privacy_crash_link_summary">Allow us to link your Auris account to crash reports.</string>
-    <string name="settings_privacy_crash_link">Link your account to crashes</string>
     <string name="settings_privacy_crash_summary">Allow us to collect crash reports.</string>
     <string name="settings_privacy_crash">Crash reports</string>
     <string name="settings_privacy_analytics_summary">Allow us to collect analytics.</string>

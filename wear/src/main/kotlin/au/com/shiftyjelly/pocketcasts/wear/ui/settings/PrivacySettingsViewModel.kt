@@ -18,14 +18,12 @@ class PrivacySettingsViewModel @Inject constructor(
     data class State(
         val sendAnalytics: Boolean,
         val sendCrashReports: Boolean,
-        val linkCrashReportsToUser: Boolean,
     )
 
     private val _state = MutableStateFlow(
         State(
             sendAnalytics = settings.collectAnalytics.value,
             sendCrashReports = settings.sendCrashReports.value,
-            linkCrashReportsToUser = settings.linkCrashReportsToUser.value,
         ),
     )
     val state = _state.asStateFlow()
@@ -38,10 +36,5 @@ class PrivacySettingsViewModel @Inject constructor(
     fun onCrashReportingChanged(enabled: Boolean) {
         userAnalyticsSettings.updateCrashReportsSetting(enabled)
         _state.update { it.copy(sendCrashReports = enabled) }
-    }
-
-    fun onLinkCrashReportsToUserChanged(enabled: Boolean) {
-        userAnalyticsSettings.updateLinkAccountSetting(enabled)
-        _state.update { it.copy(linkCrashReportsToUser = enabled) }
     }
 }

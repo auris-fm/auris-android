@@ -95,11 +95,11 @@ class PocketCastsCrashLoggingDataProviderTest {
     }
 
     @Test
-    fun `should provide user if available`() = runTest {
-        fakeObserveUser.emitUser(User("mail"))
+    fun `should provide the account id as the Sentry user id only`() = runTest {
+        fakeObserveUser.emitUser(User("5a1c2e7d-account"))
 
         sut.user.test {
-            assertEquals(CrashLoggingUser(userID = null, email = "mail", username = null), expectMostRecentItem())
+            assertEquals(CrashLoggingUser(userID = "5a1c2e7d-account", email = null, username = null), expectMostRecentItem())
         }
     }
 

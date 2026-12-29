@@ -183,6 +183,8 @@ class SyncManagerImpl @Inject constructor(
 
     override fun getEmail(): String? = syncAccountManager.getEmail()
 
+    override fun getUuid(): String? = syncAccountManager.getUuid()
+
     override fun emailFlow() = syncAccountManager.emailFlow().distinctUntilChanged()
 
     override suspend fun getAccessToken(account: Account): AccessToken = syncAccountManager.peekAccessToken(account)

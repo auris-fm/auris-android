@@ -597,7 +597,7 @@ class SettingsImpl @Inject constructor(
     }
 
     override fun clearUserPreferences() {
-        val preservedKeys = listOf(collectAnalytics, sendCrashReports, linkCrashReportsToUser)
+        val preservedKeys = listOf(collectAnalytics, sendCrashReports)
             .flatMap { setting -> listOf(setting.sharedPrefKey, "${setting.sharedPrefKey}ModifiedAt") }
             .toSet() + setOf(
             PROCESSED_SIGNOUT_KEY,
@@ -1518,12 +1518,6 @@ class SettingsImpl @Inject constructor(
     override val sendCrashReports = UserSetting.BoolPref(
         sharedPrefKey = "SendCrashReportsKey",
         defaultValue = true,
-        sharedPrefs = sharedPreferences,
-    )
-
-    override val linkCrashReportsToUser = UserSetting.BoolPref(
-        sharedPrefKey = "LinkCrashReportsToUserKey",
-        defaultValue = false,
         sharedPrefs = sharedPreferences,
     )
 

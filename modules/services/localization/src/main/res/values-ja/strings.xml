@@ -1164,7 +1164,6 @@ Language: ja_JP
     <string name="error_invalid_password_length">パスワードは少なくとも6文字以上にしてください。</string>
     <string name="error_invalid_email_address">有効なメールアドレスを入力してください。</string>
     <string name="error_no_network">ネットワーク接続が検出されませんでした。 後でもう一度お試しください。</string>
-    <string name="settings_privacy_crash_link_short">アカウントをリンクする</string>
     <string name="log_in_with_plus">Plus アカウントでログインしてください</string>
     <string name="log_in_watch_requires_plus">Plus アカウントでログインしてこのアプリを使用するかアクセスをアップグレードする</string>
     <string name="enter_password">パスワードを入力</string>
@@ -1402,8 +1401,6 @@ Language: ja_JP
     <string name="end_of_year_launch_modal_primary_button_title">マイプレイバック2025を表示</string>
     <string name="settings_show_played_summary">プレイを終了したエピソードは、引き続き表示されます。</string>
     <string name="settings_show_played">「再生されたエピソードを表示」</string>
-    <string name="settings_privacy_crash_link_summary">クラッシュレポートへの Auris アカウントのリンクを許可します。 </string>
-    <string name="settings_privacy_crash_link">アカウントをクラッシュにリンク</string>
     <string name="settings_privacy_crash_summary">クラッシュレポートの収集を許可します。</string>
     <string name="settings_privacy_crash">クラッシュレポート</string>
     <string name="settings_privacy_analytics_summary">アナリティクスの収集を許可します。</string>

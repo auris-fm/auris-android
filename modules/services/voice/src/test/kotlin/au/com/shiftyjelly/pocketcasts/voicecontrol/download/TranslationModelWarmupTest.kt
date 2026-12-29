@@ -1,6 +1,8 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.VoiceLanguage
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -49,6 +51,20 @@ class TranslationModelWarmupTest {
         whenever(stage.isReady(any())).thenReturn(true)
         assertTrue(TranslationModelWarmup.warm(stage, sourceLanguage = "zh").isSuccess)
         verify(stage, never()).startDownload(any())
+    }
+
+    @Test
+    fun `the chosen language on an English phone downloads its translation model`() = runTest {
+        val stage = mock<TranslationStage>()
+        var installed = false
+        val download = launch { installed = true }
+        whenever(stage.isReady(any())).thenAnswer { installed }
+        whenever(stage.startDownload(any())).thenReturn(download)
+        val voiceLanguage = VoiceLanguage(currentLocale = { Locale.ENGLISH }, languageOverride = { "ja" })
+
+        assertTrue(TranslationModelWarmup.warm(stage, voiceLanguage).isSuccess)
+        verify(stage).startDownload("ja")
+        verify(stage, never()).startDownload("en")
     }
 
     @Test

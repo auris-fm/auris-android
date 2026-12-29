@@ -929,7 +929,7 @@ class VoiceControlService : Service() {
         if (backend == null) {
             Timber.w(
                 "[VoicePipeline] ASR locale unsupported (lang=%s); stopping",
-                java.util.Locale.getDefault().language,
+                asrBackendSelector.resolvedLanguage(),
             )
             serviceScope.launch(Dispatchers.Main) { stopSelf() }
             return

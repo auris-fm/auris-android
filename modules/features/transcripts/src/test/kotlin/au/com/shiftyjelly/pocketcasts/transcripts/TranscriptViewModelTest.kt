@@ -286,26 +286,21 @@ class TranscriptViewModelTest {
             val state = awaitItem()
 
             // Set free trial flag because it is avaialable by default in the test PaymentClient
-            assertEquals(UiState.Empty.copy(isFreeTrialAvailable = true), state)
+            assertEquals(UiState.Empty.copy(isFreeTrialAvailable = true, isPlusUser = true), state)
         }
     }
 
     @Test
-    fun `update plus user status`() = runTest {
+    fun `plus user status is always true, the entitlement grants it`() = runTest {
         viewModel.uiState.test {
-            skipItems(1)
+            assertTrue(awaitItem().isPlusUser)
 
             signInStateFlow.emit(SignInState.SignedIn("email", Subscription.PlusPreview))
-            assertTrue(awaitItem().isPlusUser)
-
             signInStateFlow.emit(SignInState.SignedIn("email", subscription = null))
-            assertFalse(awaitItem().isPlusUser)
-
-            signInStateFlow.emit(SignInState.SignedIn("email", Subscription.PatronPreview))
-            assertTrue(awaitItem().isPlusUser)
-
             signInStateFlow.emit(SignInState.SignedOut)
-            assertFalse(awaitItem().isPlusUser)
+
+            // The status never flips false, so no further state is emitted.
+            expectNoEvents()
         }
     }
 
@@ -770,21 +765,6 @@ class TranscriptViewModelTest {
         syncedStateFlow.value = FingerprintTimingManager.State.Active(coverage = 1)
 
         awaitUiState { it.transcriptState is TranscriptState.Loaded && it.playingEpisodeUuid == "other-uuid" }
-        drainEvents()
-
-        val seekTarget = viewModel.seekToTranscriptEntry(TranscriptEntry.Text("Line", startTimeMs = 30_000))
-
-        assertEquals(TranscriptViewModel.TapSeekResult.Unavailable, seekTarget)
-        assertTrue(eventSink.isEmpty())
-    }
-
-    @Test
-    fun `do not track seek events when paywall is visible`() = runTest {
-        setUpTapToSeek()
-        signInStateFlow.value = SignInState.SignedOut
-        syncedStateFlow.value = FingerprintTimingManager.State.Active(coverage = 1)
-
-        awaitSyncedActive()
         drainEvents()
 
         val seekTarget = viewModel.seekToTranscriptEntry(TranscriptEntry.Text("Line", startTimeMs = 30_000))

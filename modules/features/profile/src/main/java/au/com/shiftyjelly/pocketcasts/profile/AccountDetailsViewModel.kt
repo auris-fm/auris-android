@@ -165,8 +165,10 @@ class AccountDetailsViewModel @Inject constructor(
             email = signedInState?.email,
             winbackInitParams = computeWinbackParams(signInState),
             canChangeCredentials = !syncManager.isGoogleLogin(),
-            canUpgradeAccount = signedInState?.isSignedInAsPlus == true,
-            canCancelSubscription = signedInState?.isSignedInAsPaid == true,
+            // The account service grants no purchase and no cancelable
+            // subscription: upgrade and cancel rows never exist.
+            canUpgradeAccount = false,
+            canCancelSubscription = false,
         )
     }.stateIn(
         scope = viewModelScope,

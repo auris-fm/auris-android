@@ -154,68 +154,53 @@ class CloudSettingsViewModelTest {
     }
 
     @Test
-    fun `isSignedInAsPlusOrPatron is false when signed out`() = runTest {
+    fun `isSignedInAsPlusOrPatron is true when signed out`() = runTest {
         cloudAutoUploadFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
             assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
 
     @Test
-    fun `isSignedInAsPlusOrPatron is false when signed in as a free user`() = runTest {
+    fun `isSignedInAsPlusOrPatron is true when signed in as a free user`() = runTest {
         signedInAs(subscription = null)
         cloudAutoUploadFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
             assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
 
     @Test
-    fun `isUpgradeBannerVisible is true when not Plus or Patron and not previously dismissed`() = runTest {
-        createViewModel().uiState.test {
-            assertTrue(awaitItem().isUpgradeBannerVisible)
-        }
-    }
-
-    @Test
-    fun `isUpgradeBannerVisible is false when signed in as Plus even if not previously dismissed`() = runTest {
-        signedInAs(Subscription.PlusPreview)
-
+    fun `isUpgradeBannerVisible is false, signed in or not`() = runTest {
         createViewModel().uiState.test {
             assertFalse(awaitItem().isUpgradeBannerVisible)
         }
     }
 
     @Test
-    fun `isUpgradeBannerVisible is false when previously dismissed even if not Plus or Patron`() = runTest {
+    fun `isUpgradeBannerVisible is false when previously dismissed`() = runTest {
         whenever(settings.getUpgradeClosedCloudSettings()).thenReturn(true)
         cloudAutoUploadFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
             assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.isSignedInAsPlusOrPatron)
             assertFalse(state.isUpgradeBannerVisible)
         }
     }
 
     @Test
-    fun `onUpgradeBannerDismissed persists the setting, hides the banner, and tracks the event`() = runTest {
+    fun `onUpgradeBannerDismissed persists the setting and tracks the event`() = runTest {
         val viewModel = createViewModel()
 
-        viewModel.uiState.test {
-            assertTrue(awaitItem().isUpgradeBannerVisible)
-
-            viewModel.onUpgradeBannerDismissed(SourceView.FILES_SETTINGS)
-
-            assertFalse(awaitItem().isUpgradeBannerVisible)
-        }
+        viewModel.onUpgradeBannerDismissed(SourceView.FILES_SETTINGS)
 
         verify(settings).setUpgradeClosedCloudSettings(true)
         assertEquals(

@@ -7,20 +7,23 @@ import java.time.Instant
 sealed interface SignInState {
     val isSignedIn: Boolean
 
+    // One entitlement decision (accounts.md): every Pocket Casts Plus feature is
+    // granted, signed in or not. Nothing reads as free.
     val isSignedInAsFree: Boolean
+        get() = false
 
     val isSignedOut: Boolean
         get() = !isSignedIn
 
     val isNoAccountOrFree: Boolean
-        get() = !isSignedIn || isSignedInAsFree
+        get() = false
 
     val isSignedInAsPlus: Boolean
 
     val isSignedInAsPatron: Boolean
 
     val isSignedInAsPlusOrPatron: Boolean
-        get() = isSignedInAsPlus || isSignedInAsPatron
+        get() = true
 
     val isSignedInAsPaid: Boolean
 
@@ -34,9 +37,6 @@ sealed interface SignInState {
     ) : SignInState {
         override val isSignedIn
             get() = true
-
-        override val isSignedInAsFree
-            get() = subscription == null
 
         override val isSignedInAsPlus
             get() = subscription?.tier == SubscriptionTier.Plus
@@ -60,9 +60,6 @@ sealed interface SignInState {
 
     data object SignedOut : SignInState {
         override val isSignedIn
-            get() = false
-
-        override val isSignedInAsFree
             get() = false
 
         override val isSignedInAsPlus

@@ -68,6 +68,7 @@ class SentryFeedbackSenderTest {
                 },
             )
         }
+        SentryReportOptions.apply(Sentry.getCurrentScopes().options)
         sender = SentryFeedbackSender(logDirectory = logDir, localeProvider = LocaleProvider { Locale.forLanguageTag("de-DE") })
     }
 
@@ -98,6 +99,8 @@ class SentryFeedbackSenderTest {
         assertEquals(listOf(SentryItemType.Feedback, SentryItemType.Attachment), items.map { it.header.type })
 
         val report = feedbackReport(envelope)
+        assertFalse("the feedback report drops the sending thread's stack traces", report.has("threads"))
+        assertFalse("the feedback report drops the device's install id", report.getJSONObject("contexts").getJSONObject("device").has("id"))
         val feedback = report.getJSONObject("contexts").getJSONObject("feedback")
         assertEquals(setOf("message"), feedback.fieldNames())
         assertEquals("The app crashes on launch", feedback.getString("message"))
@@ -148,6 +151,7 @@ class SentryFeedbackSenderTest {
         assertFalse(tags.containsKey("app_language"))
         assertTrue("the signed-out empty user stayed on the scope", crashEvent.user?.id != "")
         assertTrue(crashEvent.breadcrumbs.orEmpty().any { it.message == "opened Help & feedback" })
+        assertTrue("a crash keeps the device id", crashEvent.contexts.device?.id != null)
     }
 
     @Test
@@ -214,6 +218,7 @@ class SentryFeedbackSenderTest {
                 },
             )
         }
+        SentryReportOptions.apply(Sentry.getCurrentScopes().options)
 
         Sentry.captureException(RuntimeException("dropped before"))
         assertEquals(FeedbackSendResult.ACCEPTED, sender.send("still sent"))

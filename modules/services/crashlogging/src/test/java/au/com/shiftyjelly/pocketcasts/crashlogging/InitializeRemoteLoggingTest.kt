@@ -30,6 +30,15 @@ internal class InitializeRemoteLoggingTest {
     }
 
     @Test
+    fun `should turn client reports off once the SDK is started`() {
+        io.sentry.Sentry.getCurrentScopes().options.isSendClientReports = true
+
+        sut()
+
+        assertTrue(io.sentry.Sentry.getCurrentScopes().options.isSendClientReports.not())
+    }
+
+    @Test
     fun `should rest encrypted logging upload states`() {
         encryptedLogging.enqueueSendingEncryptedLogs(
             "",

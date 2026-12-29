@@ -91,7 +91,7 @@ internal fun AddFilePage(
             backgroundColor = colors.secondaryUi01,
             modifier = toolbarModifier,
             actions = {
-                if (state.titleRes != null && !state.isReadOnly) {
+                if (state.titleRes != null) {
                     SaveAction(onSaveClick)
                 }
             },
@@ -137,7 +137,7 @@ internal fun AddFilePage(
             AddFileImageButton(
                 text = stringResource(state.imageButtonRes),
                 isLockVisible = state.isReadOnly,
-                onClick = { if (!state.isReadOnly) onImageButtonClick() },
+                onClick = onImageButtonClick,
                 modifier = Modifier.padding(top = 8.dp),
             )
             AddFileColourPicker(

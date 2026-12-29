@@ -128,35 +128,11 @@ class DataSyncProcess(
             logProcess("playlists-data-full") {
                 playlistSync.fullSync()
             }
-            val hasBookmarks = logProcess("bookmarks-data-full") {
+            logProcess("bookmarks-data-full") {
                 bookmarkSync.fullSync()
-            }
-            if (hasBookmarks) {
-                logProcess("bookmarks-passages-full") {
-                    runCatching { rehydrateBookmarkPassages() }
-                        .onFailure { error ->
-                            if (error is CancellationException) throw error
-                            logError("bookmark passage rehydration failed", error)
-                        }
-                }
             }
             runCatching { Instant.parse(lastSyncAt) }.getOrDefault(Instant.now())
         }
-    }
-
-    // The full-sync bookmark list omits the passage fields; they only travel on the incremental
-    // sync records, so pull them once with a since-zero update after the initial full sync.
-    private suspend fun rehydrateBookmarkPassages() {
-        // Pocket Casts' bookmark sync records carry the passages: hard off in
-        // code, whatever the flags say.
-        return
-        val request = syncUpdateRequest {
-            deviceUtcTimeMs = System.currentTimeMillis()
-            lastModified = Instant.EPOCH.toEpochMilli()
-            deviceId = settings.getUniqueDeviceId()
-        }
-        val response = syncManager.syncUpdateOrThrow(request)
-        bookmarkSync.processIncrementalResponse(response.recordsList.mapNotNull(Record::bookmarkOrNull))
     }
 
     private suspend fun syncIncrementalData(lastSyncTime: Instant): Instant {

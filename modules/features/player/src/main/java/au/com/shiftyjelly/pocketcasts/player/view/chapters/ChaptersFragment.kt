@@ -70,7 +70,7 @@ class ChaptersFragment : BaseFragment() {
                     isTogglingChapters = state.isTogglingChapters,
                     showSubscriptionIcon = state.showSubscriptionIcon,
                     onChapterClick = viewModel::playChapter,
-                    onSkipChaptersClick = viewModel::enableTogglingOrUpsell,
+                    onSkipChaptersClick = viewModel::enableTogglingChapters,
                     onTurnOffGeneratedClick = ::turnOffGeneratedChapters,
                     emptyState = state.emptyState,
                     episodeUuid = state.episodeUuid,

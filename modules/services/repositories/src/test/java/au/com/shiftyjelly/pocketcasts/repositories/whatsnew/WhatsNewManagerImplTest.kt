@@ -5,8 +5,9 @@ import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
-import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewServiceManager
 import au.com.shiftyjelly.pocketcasts.sharedtest.InMemoryFeatureFlagRule
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
+import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import com.jakewharton.rxrelay2.BehaviorRelay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -32,7 +33,6 @@ class WhatsNewManagerImplTest {
     val featureFlagRule = InMemoryFeatureFlagRule()
 
     private lateinit var readStateStore: WhatsNewReadStateStore
-    private val serviceManager = mock<WhatsNewServiceManager>()
     private val syncManager = mock<SyncManager>()
     private lateinit var settings: Settings
 
@@ -54,7 +54,6 @@ class WhatsNewManagerImplTest {
     }
 
     private fun TestScope.manager() = WhatsNewManagerImpl(
-        serviceManager = serviceManager,
         readStateStore = readStateStore,
         settings = settings,
         syncManager = syncManager,
@@ -63,18 +62,30 @@ class WhatsNewManagerImplTest {
     )
 
     @Test
-    fun `the catalog is a hard off and never fetched`() = runTest {
+    fun `the catalog is a hard off with the flag on`() = runTest {
+        FeatureFlag.setEnabled(Feature.WHATS_NEW_FEED, true)
         val manager = manager()
 
         manager.refreshIfNeeded()
         manager.refresh()
 
         assertNull(manager.catalog.value)
-        org.mockito.kotlin.verifyNoInteractions(serviceManager)
+    }
+
+    @Test
+    fun `the catalog is a hard off with the flag off`() = runTest {
+        FeatureFlag.setEnabled(Feature.WHATS_NEW_FEED, false)
+        val manager = manager()
+
+        manager.refreshIfNeeded()
+        manager.refresh()
+
+        assertNull(manager.catalog.value)
     }
 
     @Test
     fun `the feed stays empty and never syncs read state to Pocket Casts`() = runTest {
+        FeatureFlag.setEnabled(Feature.WHATS_NEW_FEED, true)
         val manager = manager()
 
         manager.refreshIfNeeded()

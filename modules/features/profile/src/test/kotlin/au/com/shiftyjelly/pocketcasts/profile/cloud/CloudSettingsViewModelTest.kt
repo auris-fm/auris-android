@@ -1,6 +1,5 @@
 package au.com.shiftyjelly.pocketcasts.profile.cloud
 
-import app.cash.turbine.expectNoEvents
 import app.cash.turbine.test
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink

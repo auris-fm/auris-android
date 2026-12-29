@@ -683,14 +683,14 @@ class DeepLinkFactoryTest {
     }
 
     @Test
-    fun upsell() {
+    fun upsellResolvesToNothing() {
         val intent = Intent()
             .setAction(ACTION_VIEW)
             .setData(Uri.parse("pktc://upsell"))
 
         val deepLink = factory.create(intent)
 
-        assertEquals(UpsellDeepLink, deepLink)
+        assertNull(deepLink)
     }
 
     @Test

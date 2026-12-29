@@ -196,7 +196,7 @@ class ChaptersViewModel @AssistedInject constructor(
         }
     }
 
-    fun enableTogglingOrUpsell(enable: Boolean) {
+    fun enableTogglingChapters(enable: Boolean) {
         if (uiState.value.canSkipChapters) {
             isTogglingChapters.value = enable
             trackSkipChaptersToggled(enable)
@@ -320,7 +320,6 @@ class ChaptersViewModel @AssistedInject constructor(
             canSkipChapters = true,
             showHeader = episode is PodcastEpisode,
             isGeneratedChaptersOff = chapters.hasHiddenGeneratedChapters,
-            showUpsell = false,
             canGenerateChapters = false,
             generatedChaptersStatus = generatedChaptersStatus,
         )
@@ -383,13 +382,11 @@ class ChaptersViewModel @AssistedInject constructor(
         val canSkipChapters: Boolean = true,
         val showHeader: Boolean = false,
         val isGeneratedChaptersOff: Boolean = false,
-        val showUpsell: Boolean = false,
         val canGenerateChapters: Boolean = false,
         val generatedChaptersStatus: GeneratedChaptersStatus = GeneratedChaptersStatus.NotEnabled,
     ) {
         val chaptersCount = allChapters.size
         val generatedChaptersPrompt get() = when {
-            showUpsell -> GeneratedChaptersPromptType.PlusUpsell
             emptyState == EmptyState.NoChaptersYet -> GeneratedChaptersPromptType.NoChaptersYet
             emptyState == EmptyState.GeneratedChaptersOff -> GeneratedChaptersPromptType.GeneratedChaptersOff
             else -> null
@@ -407,7 +404,7 @@ class ChaptersViewModel @AssistedInject constructor(
                 GeneratedChaptersStatus.Loaded -> EmptyState.NoGeneratedChapters
             }
         }
-        val showChaptersTab get() = chaptersCount > 0 || emptyState != null || showUpsell
+        val showChaptersTab get() = chaptersCount > 0 || emptyState != null
         val deselectedChaptersCount get() = allChapters.count { !it.chapter.selected }
         val chapters get() = if (isTogglingChapters) allChapters else allChapters.filter { it.chapter.selected }
         val showSubscriptionIcon get() = !isTogglingChapters && !canSkipChapters

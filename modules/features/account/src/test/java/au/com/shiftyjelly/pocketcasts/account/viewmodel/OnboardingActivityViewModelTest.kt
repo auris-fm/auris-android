@@ -53,12 +53,12 @@ class OnboardingActivityViewModelTest {
     }
 
     @Test
-    fun `given plus promtion exit info for free user, when exit onboarding, then finish with DoneShowPlusPromotion`() = runTest {
+    fun `given plus promtion exit info for an account without a subscription, when exit onboarding, then finish with Done`() = runTest {
         initViewModel(subscription = null)
 
         viewModel.finishState.test {
             viewModel.onExitOnboarding(OnboardingExitInfo.ShowPlusPromotion)
-            assert(awaitItem() == OnboardingFinish.DoneShowPlusPromotion)
+            assert(awaitItem() == OnboardingFinish.Done)
         }
     }
 

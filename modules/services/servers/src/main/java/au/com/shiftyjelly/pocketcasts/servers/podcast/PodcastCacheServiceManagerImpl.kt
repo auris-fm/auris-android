@@ -5,8 +5,6 @@ import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastRatings
 import au.com.shiftyjelly.pocketcasts.models.entity.SuggestedFolder
 import au.com.shiftyjelly.pocketcasts.servers.discover.EpisodeSearch
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichResponse
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,10 +89,6 @@ class PodcastCacheServiceManagerImpl @Inject constructor(
         request: EpisodeChatStarterQuestionsRequest,
     ): EpisodeChatStarterQuestionsResponse {
         return service.episodeChatStarterQuestions(request)
-    }
-
-    override suspend fun enrichBookmark(request: BookmarkEnrichRequest): BookmarkEnrichResponse {
-        return service.enrichBookmark(request)
     }
 
     private fun Map<String, List<String>>.toSuggestedFolders(): List<SuggestedFolder> {

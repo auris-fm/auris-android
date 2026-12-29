@@ -183,11 +183,12 @@ class AddFileActivity :
 
     var dataUri: Uri? = null
 
-    fun updateForm(readOnly: Boolean, loading: Boolean) {
+    private fun updateForm(loading: Boolean) {
+        val form = AddFileForm.Editable
         isLoading = loading
-        isReadOnly = readOnly
-        // Pocket Casts Plus has no upsell in this app: the banner never shows.
-        isUpgradeVisible = false
+        isReadOnly = form.isReadOnly
+        isUpgradeVisible = form.isUpgradeVisible
+        isImageClickable = form.isImageClickable
     }
 
     @UnstableApi
@@ -240,12 +241,10 @@ class AddFileActivity :
             }
         }
 
-        updateForm(readOnly = true, loading = true)
-        // The form stays read-only: the files API is Pocket Casts' account
-        // storage, and the account service grants none. No banner and no
-        // upsell either.
-        updateForm(readOnly = true, loading = false)
-        isImageClickable = false
+        // The form is always editable and saving is local only: no Pocket
+        // Casts call, no banner and no upsell.
+        updateForm(loading = true)
+        updateForm(loading = false)
 
         val existingUuid = this.existingUuid
         launchedFileChooser = savedInstanceState?.getBoolean(STATE_LAUNCHED_FILE_CHOOSER, false) ?: false
@@ -428,9 +427,7 @@ class AddFileActivity :
     }
 
     private fun saveFile() {
-        // The form stays read-only: files are local only, never saved to
-        // Pocket Casts' account storage.
-        if (isReadOnly || name.isEmpty()) {
+        if (name.isEmpty()) {
             return
         }
 

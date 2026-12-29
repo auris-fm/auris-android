@@ -306,10 +306,10 @@ class ChaptersViewModelTest {
         chaptersViewModel.uiState.test {
             assertFalse(awaitItem().isTogglingChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(true)
+            chaptersViewModel.enableTogglingChapters(true)
             assertTrue(awaitItem().isTogglingChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(false)
+            chaptersViewModel.enableTogglingChapters(false)
             assertFalse(awaitItem().isTogglingChapters)
         }
     }
@@ -321,10 +321,10 @@ class ChaptersViewModelTest {
         chaptersViewModel.uiState.test {
             assertTrue(awaitItem().canSkipChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(true)
+            chaptersViewModel.enableTogglingChapters(true)
             assertTrue(awaitItem().isTogglingChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(false)
+            chaptersViewModel.enableTogglingChapters(false)
             assertFalse(awaitItem().isTogglingChapters)
         }
     }
@@ -442,7 +442,7 @@ class ChaptersViewModelTest {
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertFalse(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertFalse(state.showChaptersTab)
             chaptersViewModel.trackChaptersShown(ChaptersShownSource.EpisodeDetails)
             cancelAndIgnoreRemainingEvents()
@@ -613,7 +613,7 @@ class ChaptersViewModelTest {
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertFalse(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertFalse(state.showChaptersTab)
         }
     }
@@ -624,7 +624,7 @@ class ChaptersViewModelTest {
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -634,7 +634,7 @@ class ChaptersViewModelTest {
         subscriptionFlow.value = null
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -646,7 +646,7 @@ class ChaptersViewModelTest {
         episodeFlow.value = episode.copy(hasGeneratedTranscript = false)
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -659,7 +659,7 @@ class ChaptersViewModelTest {
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertFalse(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertFalse(state.showChaptersTab)
         }
     }
@@ -671,7 +671,7 @@ class ChaptersViewModelTest {
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -683,7 +683,7 @@ class ChaptersViewModelTest {
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertFalse(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertNull(state.emptyState)
         }
     }

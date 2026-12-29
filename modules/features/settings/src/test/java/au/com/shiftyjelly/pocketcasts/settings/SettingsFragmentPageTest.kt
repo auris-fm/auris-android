@@ -30,7 +30,7 @@ class SettingsFragmentPageTest {
     }
 
     @Test
-    fun `a signed in free account sees no Plus upsell row`() {
+    fun `a signed in account without a subscription sees no Plus upsell row`() {
         setContent(SignInState.SignedIn(email = "someone@example.com", subscription = null))
 
         composeTestRule.onNodeWithText("General").assertExists()

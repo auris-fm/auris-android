@@ -4,47 +4,29 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
-import au.com.shiftyjelly.pocketcasts.preferences.Settings
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import au.com.shiftyjelly.pocketcasts.localization.R as LR
 
 @HiltViewModel
-class WhatsNewViewModel @Inject constructor(
-    settings: Settings,
-) : ViewModel() {
-    val state: StateFlow<UiState> = settings.cachedSubscription.flow
-        .map { subscription ->
-            UiState.Loaded(
-                feature = WhatsNewFeature.SyncedTranscripts(isUserEntitled = subscription != null),
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = UiState.Loading,
-        )
+class WhatsNewViewModel @Inject constructor() : ViewModel() {
+    // The entitlement grants every Plus feature: the sheet is always shown
+    // as an entitled user sees it, with no subscription read and no upsell.
+    val state: StateFlow<UiState> = MutableStateFlow<UiState>(
+        UiState.Loaded(feature = WhatsNewFeature.SyncedTranscripts(isUserEntitled = true)),
+    )
 
     private val _navigationState: MutableSharedFlow<NavigationState> = MutableSharedFlow()
     val navigationState = _navigationState.asSharedFlow()
 
     fun onConfirm() {
         viewModelScope.launch {
-            val feature = (state.value as? UiState.Loaded)?.feature ?: return@launch
-            val target = if (feature.isUserEntitled) {
-                NavigationState.ForceClose
-            } else {
-                NavigationState.StartUpsellFlow(source = OnboardingUpgradeSource.SYNCED_TRANSCRIPTS)
-            }
-            _navigationState.emit(target)
+            _navigationState.emit(NavigationState.ForceClose)
         }
     }
 
@@ -84,11 +66,6 @@ class WhatsNewViewModel @Inject constructor(
     sealed class NavigationState(
         open val shouldCloseOnConfirm: Boolean = true,
     ) {
-        data class StartUpsellFlow(
-            val source: OnboardingUpgradeSource,
-            override val shouldCloseOnConfirm: Boolean = true,
-        ) : NavigationState()
-
         data object ForceClose : NavigationState()
     }
 }

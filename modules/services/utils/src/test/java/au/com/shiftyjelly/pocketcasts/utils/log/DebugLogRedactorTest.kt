@@ -51,6 +51,12 @@ class DebugLogRedactorTest {
     }
 
     @Test
+    fun `a sentence ending in a dotted name is not an unsigned jwt`() {
+        val text = "stopped at Player.State. next Episode2.Done."
+        assertEquals(text, DebugLogRedactor.redact(text))
+    }
+
+    @Test
     fun `ordinary dotted identifiers survive`() {
         val text = "au.com.shiftyjelly.pocketcasts.utils.log loaded version 1.2.3"
         assertEquals(text, DebugLogRedactor.redact(text))

@@ -29,20 +29,24 @@ object FeedbackLogAttachment {
      * (through the rotated backup when `debug.log` holds less), each line cut to
      * [MAX_LINE_BYTES]. Empty when there is no log yet.
      */
-    fun read(logDir: File): ByteArray = LogBuffer.locked {
-        val newestTail = tail(File(logDir, LOG_FILE_NAME), MAX_BYTES)
-        val backupTail = tail(File(logDir, BACKUP_FILE_NAME), MAX_BYTES - newestTail.size)
-        // The backup is the older file, so its lines come first.
-        val bytes = backupTail + newestTail
+    fun read(logDir: File): ByteArray {
+        // Only the reads hold the log buffer's lock, so a rotation cannot change the files
+        // between their length check and the read; redaction runs outside it, where writes go on.
+        val bytes = LogBuffer.locked {
+            val newestTail = tail(File(logDir, LOG_FILE_NAME), MAX_BYTES)
+            val backupTail = tail(File(logDir, BACKUP_FILE_NAME), MAX_BYTES - newestTail.size)
+            // The backup is the older file, so its lines come first.
+            backupTail + newestTail
+        }
         if (bytes.isEmpty()) {
-            return@locked bytes
+            return bytes
         }
 
         val lines = String(bytes, Charsets.UTF_8).split('\n')
         val redacted = lines.map { line -> DebugLogRedactor.redact(line).let(::cutToLineLimit) }
         // Redaction can grow a line ([REDACTED] is longer than a short email), so the byte budget
         // is applied again here, dropping the oldest lines and keeping the newest.
-        newestLinesWithin(redacted).toByteArray(Charsets.UTF_8)
+        return newestLinesWithin(redacted).toByteArray(Charsets.UTF_8)
     }
 
     private fun newestLinesWithin(lines: List<String>): String {

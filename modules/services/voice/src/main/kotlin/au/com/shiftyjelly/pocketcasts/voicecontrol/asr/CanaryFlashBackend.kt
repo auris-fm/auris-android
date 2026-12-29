@@ -23,7 +23,8 @@ import timber.log.Timber
  * Canary Flash is a distilled multilingual model with native speech translation to
  * English. It runs through sherpa-onnx `OfflineRecognizer` with an `OfflineCanaryModelConfig`
  * that selects source/target languages. For the de/es/fr cohort the default task is
- * **translate** (`srcLang` = OS locale, `tgtLang` = "en") so commands arrive as English,
+ * **translate** (`srcLang` = the voice language: the chosen language, otherwise the phone's
+ * locale; `tgtLang` = "en") so commands arrive as English,
  * matching the monolingual intent-router design.
  */
 @Singleton

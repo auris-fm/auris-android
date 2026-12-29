@@ -1104,13 +1104,8 @@ class PodcastFragment : BaseFragment() {
             adapter?.setSignInState(signInState)
         }
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                settings.cachedSubscription.flow.collect { subscription ->
-                    adapter?.setBookmarksAvailable(subscription != null)
-                }
-            }
-        }
+        // The entitlement grants bookmarks.
+        adapter?.setBookmarksAvailable(true)
 
         viewModel.podcast.observe(
             viewLifecycleOwner,

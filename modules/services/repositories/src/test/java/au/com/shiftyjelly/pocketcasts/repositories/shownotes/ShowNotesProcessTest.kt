@@ -522,13 +522,8 @@ class ShowNotesProcessTest {
                 language = "Language 2",
                 isGenerated = false,
             ),
-            Transcript(
-                episodeUuid = "episode-id",
-                url = "https://test.com/generated_transcripts/podcast-id/episode-id.vtt",
-                type = "text/vtt",
-                isGenerated = true,
-            ),
         )
+        // The generated transcript entry is hard off in code.
         verify(transcriptDao).replaceAll(expected1)
     }
 

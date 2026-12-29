@@ -9,7 +9,6 @@ import androidx.lifecycle.viewModelScope
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.compose.PodcastColors
 import au.com.shiftyjelly.pocketcasts.compose.theme
-import au.com.shiftyjelly.pocketcasts.coroutines.flow.combine
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
@@ -56,6 +55,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -188,18 +188,15 @@ class BookmarksViewModel
         val isMultiSelectingFlow = multiSelectHelper.isMultiSelectingLive.asFlow()
         val selectedListFlow = multiSelectHelper.selectedListLive.asFlow()
         val bookmarkSearchResults = bookmarkSearchHandler.getBookmarkSearchResultsFlow()
+        // The entitlement grants bookmarks: the upsell state is unreachable.
         combine(
             bookmarksFlow,
             isMultiSelectingFlow,
             selectedListFlow,
-            settings.cachedSubscription.flow,
             settings.artworkConfiguration.flow,
             bookmarkSearchResults,
-        ) { bookmarks, isMultiSelecting, selectedList, subscription, artworkConfiguration, searchResults ->
-            val isPaidUser = subscription != null
-            _uiState.value = if (!isPaidUser) {
-                UiState.Upsell(sourceView)
-            } else if (bookmarks.isEmpty()) {
+        ) { bookmarks, isMultiSelecting, selectedList, artworkConfiguration, searchResults ->
+            _uiState.value = if (bookmarks.isEmpty()) {
                 UiState.Empty(sourceView)
             } else {
                 val searchText = (_uiState.value as? UiState.Loaded)?.searchText ?: ""

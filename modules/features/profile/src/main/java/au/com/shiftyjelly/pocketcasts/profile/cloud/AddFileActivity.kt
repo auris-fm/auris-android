@@ -39,7 +39,6 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.compose.AppTheme
-import au.com.shiftyjelly.pocketcasts.deeplink.CloudFilesDeepLink
 import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
 import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
@@ -263,7 +262,9 @@ class AddFileActivity :
 
         updateForm(readOnly = true, loading = true)
         viewModel.signInState.observe(this) { signInState ->
-            freeSubscription = signInState.isNoAccountOrFree
+            // The form stays read-only: the files API is Pocket Casts' account
+            // storage, and the account service grants none.
+            freeSubscription = true
             updateForm(freeSubscription, false)
             isImageClickable = true
         }
@@ -529,7 +530,7 @@ class AddFileActivity :
                         if (isFileChooserMode) {
                             finish()
                         } else {
-                            startActivity(CloudFilesDeepLink.toIntent(this@AddFileActivity))
+                            finish()
                             finish()
                         }
                     }

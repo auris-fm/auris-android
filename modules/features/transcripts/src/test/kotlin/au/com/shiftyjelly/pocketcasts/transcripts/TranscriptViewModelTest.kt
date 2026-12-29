@@ -13,7 +13,6 @@ import au.com.shiftyjelly.pocketcasts.models.type.EpisodeDownloadStatus
 import au.com.shiftyjelly.pocketcasts.models.type.SignInState
 import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.payment.PaymentClient
-import au.com.shiftyjelly.pocketcasts.repositories.bookmark.BookmarkManager
 import au.com.shiftyjelly.pocketcasts.repositories.chat.ChatManager
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.ChapterSeekResult
 import au.com.shiftyjelly.pocketcasts.repositories.fingerprint.FingerprintTimingManager
@@ -91,7 +90,6 @@ class TranscriptViewModelTest {
         on { userSeeks } doReturn userSeeksFlow
     }
     private val episodeManager = mock<EpisodeManager>()
-    private val bookmarkManager = mock<BookmarkManager>()
     private val chatManager = mock<ChatManager>()
     private val context = mock<Context> {
         on { getString(any()) } doReturn "Bookmark"
@@ -120,14 +118,13 @@ class TranscriptViewModelTest {
                 return SharingResponse(isSuccessful = true, feedbackMessage = null, error = null)
             }
         },
-        bookmarkManager = bookmarkManager,
         chatManager = chatManager,
         fingerprintTimingManager = fingerprintTimingManager,
         playbackManager = playbackManager,
     )
 
     @Test
-    fun `create bookmark from a transcript selection`() = runTest {
+    fun `bookmark from a selection is a hard off`() = runTest {
         val selected = "The AI revolution is underhyped."
         transcriptManager.avaiableTranscript = Transcript.Text(
             entries = listOf(TranscriptEntry.Text(selected, startTimeMs = 10_000)),
@@ -137,110 +134,20 @@ class TranscriptViewModelTest {
             episodeUuid = "episode-id",
             podcastUuid = "podcast-id",
         )
-        whenever(episodeManager.findByUuid("episode-id"))
-            .thenReturn(PodcastEpisode(uuid = "episode-id", podcastUuid = "podcast-id", publishedDate = Date()))
-        whenever(fingerprintTimingManager.playbackTimeMs(any())).thenReturn(12_000)
-        whenever(
-            bookmarkManager.add(any(), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull()),
-        ).thenReturn(Bookmark(uuid = "bookmark-id"))
 
         viewModel.loadTranscript("episode-id")
         runCurrent()
+
+        viewModel.uiState.test {
+            viewModel.loadTranscript("episode-uuid")
+            assertFalse(awaitItem().isBookmarkFromSelectionAvailable)
+            cancelAndIgnoreRemainingEvents()
+        }
 
         viewModel.messages.test {
             viewModel.createBookmarkFromSelection(selected)
-            assertEquals(TranscriptMessage.OpenBookmarkEditor("bookmark-id", isNewBookmark = true, fromEpisode = false), awaitItem())
+            expectNoEvents()
         }
-
-        // Generated transcript: reference time (10s) is mapped to the 12s playback time and kept.
-        verify(bookmarkManager).add(
-            episode = any(),
-            timeSecs = eq(12),
-            title = any(),
-            creationSource = any(),
-            addedAt = any(),
-            passage = eq(selected),
-            passageLocation = eq(0),
-            referenceTime = eq(10),
-        )
-    }
-
-    @Test
-    fun `flag the editor as existing when a bookmark already sits at that time`() = runTest {
-        val selected = "The AI revolution is underhyped."
-        transcriptManager.avaiableTranscript = Transcript.Text(
-            entries = listOf(TranscriptEntry.Text(selected, startTimeMs = 10_000)),
-            type = TranscriptType.Vtt,
-            url = "https://example.com/transcript.vtt",
-            isGenerated = true,
-            episodeUuid = "episode-id",
-            podcastUuid = "podcast-id",
-        )
-        whenever(episodeManager.findByUuid("episode-id"))
-            .thenReturn(PodcastEpisode(uuid = "episode-id", podcastUuid = "podcast-id", publishedDate = Date()))
-        whenever(fingerprintTimingManager.playbackTimeMs(any())).thenReturn(12_000)
-        whenever(bookmarkManager.findByEpisodeTime(any(), eq(12))).thenReturn(Bookmark(uuid = "bookmark-id"))
-        whenever(
-            bookmarkManager.add(any(), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull()),
-        ).thenReturn(Bookmark(uuid = "bookmark-id"))
-
-        viewModel.loadTranscript("episode-id")
-        runCurrent()
-
-        viewModel.messages.test {
-            viewModel.createBookmarkFromSelection(selected)
-            assertEquals(TranscriptMessage.OpenBookmarkEditor("bookmark-id", isNewBookmark = false, fromEpisode = false), awaitItem())
-        }
-    }
-
-    @Test
-    fun `flag the bookmark as created from the episode when the transcript is shown there`() = runTest {
-        viewModel = createViewModel(TranscriptViewModel.Source.Episode)
-        val selected = "The AI revolution is underhyped."
-        transcriptManager.avaiableTranscript = Transcript.Text(
-            entries = listOf(TranscriptEntry.Text(selected, startTimeMs = 10_000)),
-            type = TranscriptType.Vtt,
-            url = "https://example.com/transcript.vtt",
-            isGenerated = true,
-            episodeUuid = "episode-id",
-            podcastUuid = "podcast-id",
-        )
-        whenever(episodeManager.findByUuid("episode-id"))
-            .thenReturn(PodcastEpisode(uuid = "episode-id", podcastUuid = "podcast-id", publishedDate = Date()))
-        whenever(fingerprintTimingManager.playbackTimeMs(any())).thenReturn(12_000)
-        whenever(
-            bookmarkManager.add(any(), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull()),
-        ).thenReturn(Bookmark(uuid = "bookmark-id"))
-
-        viewModel.loadTranscript("episode-id")
-        runCurrent()
-
-        viewModel.messages.test {
-            viewModel.createBookmarkFromSelection(selected)
-            assertEquals(TranscriptMessage.OpenBookmarkEditor("bookmark-id", isNewBookmark = true, fromEpisode = true), awaitItem())
-        }
-    }
-
-    @Test
-    fun `emit bookmark failed when the selection cannot be located`() = runTest {
-        transcriptManager.avaiableTranscript = Transcript.Text(
-            entries = listOf(TranscriptEntry.Text("The AI revolution is underhyped.", startTimeMs = 10_000)),
-            type = TranscriptType.Vtt,
-            url = "https://example.com/transcript.vtt",
-            isGenerated = true,
-            episodeUuid = "episode-id",
-            podcastUuid = "podcast-id",
-        )
-
-        viewModel.loadTranscript("episode-id")
-        runCurrent()
-
-        viewModel.messages.test {
-            viewModel.createBookmarkFromSelection("text that is not in the transcript")
-            assertEquals(TranscriptMessage.BookmarkFailed, awaitItem())
-        }
-
-        verify(bookmarkManager, never()).add(any(), any(), any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -260,7 +167,7 @@ class TranscriptViewModelTest {
     }
 
     @Test
-    fun `bookmark from selection becomes available when playback starts after the transcript is loaded`() = runTest {
+    fun `bookmark from selection stays unavailable while playback starts after the transcript is loaded`() = runTest {
         transcriptManager.avaiableTranscript = Transcript.TextPreview.copy(isGenerated = true)
         signInStateFlow.value = SignInState.SignedIn("email", Subscription.PlusPreview)
 
@@ -273,9 +180,10 @@ class TranscriptViewModelTest {
             syncedStateFlow.value = FingerprintTimingManager.State.Active(coverage = 1)
 
             var state = awaitItem()
-            while (!state.isBookmarkFromSelectionAvailable) {
+            while (!state.isSyncedActive) {
                 state = awaitItem()
             }
+            assertFalse(state.isBookmarkFromSelectionAvailable)
             cancelAndIgnoreRemainingEvents()
         }
     }

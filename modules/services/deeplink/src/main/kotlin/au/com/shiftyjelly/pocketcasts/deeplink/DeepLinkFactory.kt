@@ -57,7 +57,6 @@ class DeepLinkFactory(
         ShareListNativeAdapter(),
         SubscribeOnAndroidAdapter(),
         AppleAdapter(),
-        CloudFilesAdapter(),
         UpsellAdapter(),
         UpgradeAccountAdapter(),
         FeaturesAdapter(),
@@ -394,20 +393,6 @@ private class AppleAdapter : DeepLinkAdapter {
 
         return if (intent.action == ACTION_VIEW && host in listOf("itunes.apple.com", "podcasts.apple.com") && uriData != null) {
             ShowPodcastFromUrlDeepLink(uriData.toString())
-        } else {
-            null
-        }
-    }
-}
-
-private class CloudFilesAdapter : DeepLinkAdapter {
-    override fun create(intent: Intent): DeepLink? {
-        val uriData = intent.data
-        val scheme = uriData?.scheme
-        val host = uriData?.host
-
-        return if (intent.action == ACTION_VIEW && scheme == "pktc" && host == "cloudfiles") {
-            CloudFilesDeepLink
         } else {
             null
         }

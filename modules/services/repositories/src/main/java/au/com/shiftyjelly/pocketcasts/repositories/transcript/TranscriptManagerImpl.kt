@@ -9,11 +9,9 @@ import au.com.shiftyjelly.pocketcasts.models.to.ChapterOrigin
 import au.com.shiftyjelly.pocketcasts.models.to.DbChapter
 import au.com.shiftyjelly.pocketcasts.models.to.Transcript
 import au.com.shiftyjelly.pocketcasts.models.to.TranscriptType
-import au.com.shiftyjelly.pocketcasts.repositories.BuildConfig
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.ChapterManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.EpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.GeneratedChaptersAvailability
-import au.com.shiftyjelly.pocketcasts.repositories.shownotes.generatedTranscriptUrl
 import au.com.shiftyjelly.pocketcasts.servers.podcast.TranscriptService
 import au.com.shiftyjelly.pocketcasts.utils.Network
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -32,7 +30,6 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -41,14 +38,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.CacheControl
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import retrofit2.HttpException
 import timber.log.Timber
 import au.com.shiftyjelly.pocketcasts.models.entity.Transcript as DbTranscript
 
@@ -59,24 +55,22 @@ class TranscriptManagerImpl @Inject constructor(
     private val episodeManager: EpisodeManager,
     private val chapterManager: ChapterManager,
     @ApplicationScope private val applicationScope: CoroutineScope,
-    private val generatedChaptersAvailability: GeneratedChaptersAvailability,
-    private val moshi: Moshi,
+    generatedChaptersAvailability: GeneratedChaptersAvailability,
+    moshi: Moshi,
     private val parsers: Map<TranscriptType, @JvmSuppressWildcards TranscriptParser>,
     private val eventHorizon: EventHorizon,
     @ApplicationContext private val context: Context,
 ) : TranscriptManager {
     private val transcriptUrlBlacklist = ConcurrentHashMap<String, String>()
     private val lruCache = LruCache<String, Transcript>(maxSize = 20)
-    private val generatedLruCache = LruCache<String, Transcript.Text>(maxSize = 5)
-    private val metaAdapter = moshi.adapter(EpisodeMetaResponse::class.java)
-    private val generatedChaptersLoads = ConcurrentHashMap<String, Deferred<GeneratedChaptersResult>>()
 
     override fun observeIsTranscriptAvailable(episodeUuid: String): Flow<Boolean> {
         return transcriptDao.observeTranscripts(episodeUuid).map { it.isNotEmpty() }
     }
 
     override fun observeIsGeneratedTranscriptAvailable(episodeUuid: String): Flow<Boolean> {
-        return transcriptDao.observeTranscripts(episodeUuid).map { transcripts -> transcripts.any { it.isGenerated } }
+        // Generated transcripts come only from Pocket Casts: hard off in code.
+        return flowOf(false)
     }
 
     override suspend fun loadTranscript(
@@ -95,12 +89,9 @@ class TranscriptManagerImpl @Inject constructor(
     }
 
     override suspend fun loadGeneratedTranscript(episodeUuid: String): Transcript.Text? {
-        val generated = loadLocalTranscripts(episodeUuid).firstOrNull { it.isGenerated } ?: return null
-        generatedLruCache[generated.url]?.let { return it }
-        val parserWithTranscript = associateWithParser(generated) ?: return null
-        val transcript = readTranscript(parserWithTranscript) as? Transcript.Text ?: return null
-        generatedLruCache.put(generated.url, transcript)
-        return transcript
+        // Generated transcripts come only from Pocket Casts: hard off in code,
+        // no flag, remote or local, can load one.
+        return null
     }
 
     private suspend fun findAndCacheTranscript(episodeUuid: String): Transcript? {
@@ -126,6 +117,9 @@ class TranscriptManagerImpl @Inject constructor(
                 .firstOrNull()
         }
         return availableTranscripts
+            // Generated transcripts come only from Pocket Casts: hard off in
+            // code, so cached ones never load and never fetch.
+            ?.filterNot { it.isGenerated }
             ?.filter { it.url !in transcriptUrlBlacklist[episodeUuid].orEmpty() }
             ?.sortedWith(TranscriptsComparator)
             .orEmpty()
@@ -183,109 +177,8 @@ class TranscriptManagerImpl @Inject constructor(
     }
 
     override suspend fun loadGeneratedChapters(episodeUuid: String): GeneratedChaptersResult {
-        if (!generatedChaptersAvailability.isAllowed()) return GeneratedChaptersResult.Unavailable
-
-        val load = generatedChaptersLoads.computeIfAbsent(episodeUuid) {
-            applicationScope.async(start = CoroutineStart.LAZY) {
-                fetchGeneratedChapters(episodeUuid).also { result -> forgetGeneratedChaptersLoad(episodeUuid, result) }
-            }
-        }
-        load.start()
-        return load.await()
-    }
-
-    private fun forgetGeneratedChaptersLoad(episodeUuid: String, result: GeneratedChaptersResult) {
-        if (result == GeneratedChaptersResult.Failed) {
-            applicationScope.launch {
-                delay(FAILED_GENERATED_CHAPTERS_REUSE)
-                generatedChaptersLoads.remove(episodeUuid)
-            }
-        } else {
-            generatedChaptersLoads.remove(episodeUuid)
-        }
-    }
-
-    private suspend fun fetchGeneratedChapters(episodeUuid: String): GeneratedChaptersResult {
-        return try {
-            if (chapterManager.hasChapters(episodeUuid)) return GeneratedChaptersResult.Loaded
-
-            val episode = episodeManager.findByUuid(episodeUuid)
-            if (episode == null || !episode.hasGeneratedTranscript) return GeneratedChaptersResult.Unavailable
-
-            val transcriptUrl = generatedTranscriptUrl(BuildConfig.SERVER_SHOW_NOTES_URLS.toHttpUrl(), episode.podcastUuid, episodeUuid)
-            val metaUrl = transcriptUrl.removeSuffix(".vtt") + "-meta.json"
-            val meta = metaAdapter.fromJson(downloadMeta(episodeUuid, metaUrl).decodeToString())
-            if (!generatedChaptersAvailability.isAllowed()) return GeneratedChaptersResult.Unavailable
-            if (saveAiChapters(episodeUuid, meta?.chapters)) {
-                GeneratedChaptersResult.Loaded
-            } else {
-                GeneratedChaptersResult.Unavailable
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: HttpException) {
-            if (e.code() == HTTP_NOT_FOUND) {
-                GeneratedChaptersResult.Unavailable
-            } else {
-                Timber.tag("GeneratedChapters").e(e, "Failed to load generated chapters for episode $episodeUuid")
-                GeneratedChaptersResult.Failed
-            }
-        } catch (e: Exception) {
-            Timber.tag("GeneratedChapters").e(e, "Failed to load generated chapters for episode $episodeUuid")
-            GeneratedChaptersResult.Failed
-        }
-    }
-
-    private suspend fun downloadMeta(episodeUuid: String, metaUrl: String): ByteArray {
-        val response = transcriptService.getTranscriptResponse(metaUrl)
-        val networkResponse = response.raw().networkResponse?.takeIf { it.code != HTTP_NOT_MODIFIED }
-        val body = response.body()
-        if (!response.isSuccessful || body == null) {
-            if (networkResponse != null) trackMetaDownload(episodeUuid, bytes = 0L, success = false)
-            throw HttpException(response)
-        }
-        val bytes = body.use { it.bytes() }
-        if (networkResponse != null) {
-            val bytesReceived = networkResponse.header("Content-Length")?.toLongOrNull() ?: bytes.size.toLong()
-            trackMetaDownload(episodeUuid, bytes = bytesReceived, success = true)
-        }
-        return bytes
-    }
-
-    private suspend fun trackMetaDownload(episodeUuid: String, bytes: Long, success: Boolean) {
-        eventHorizon.track(
-            GeneratedChaptersFileDownloadedEvent(
-                file = GeneratedChaptersFileType.Meta,
-                bytes = bytes,
-                isMetered = Network.isActiveNetworkMetered(context),
-                trigger = GeneratedChaptersDownloadTriggerType.ChaptersTab,
-                success = success,
-                episodeUuid = episodeUuid,
-                podcastUuid = episodeManager.findByUuid(episodeUuid)?.podcastUuid ?: AnalyticsTracker.INVALID_OR_NULL_VALUE,
-            ),
-        )
-    }
-
-    private suspend fun saveAiChapters(episodeUuid: String, chapters: List<EpisodeMetaResponse.MetaChapter>?): Boolean {
-        if (chapters.isNullOrEmpty()) return false
-
-        val dbChapters = chapters
-            .mapNotNull { chapter ->
-                val title = chapter.title?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val startTime = chapter.startTime?.takeIf { it >= 0 } ?: return@mapNotNull null
-                DbChapter(
-                    index = 0,
-                    episodeUuid = episodeUuid,
-                    startTimeMs = startTime * 1000,
-                    title = title,
-                    origin = ChapterOrigin.Generated,
-                )
-            }
-            .mapIndexed { index, chapter -> chapter.copy(index = index) }
-        if (dbChapters.isEmpty()) return false
-        chapterManager.updateChapters(episodeUuid, dbChapters)
-        Timber.tag("GeneratedChapters").d("Saved ${dbChapters.size} AI chapters for episode $episodeUuid")
-        return true
+        // Generated chapters come only from Pocket Casts: hard off in code.
+        return GeneratedChaptersResult.Unavailable
     }
 
     override fun resetInvalidTranscripts(

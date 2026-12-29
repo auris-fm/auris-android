@@ -122,7 +122,9 @@ internal enum class ProfileSection(
     companion object {
         fun visibleEntries(): List<ProfileSection> = entries.filter { section ->
             when (section) {
-                Blogs -> FeatureFlag.isEnabled(Feature.BLOGS)
+                // The blog-to-podcast flow calls Pocket Casts' web-feeds service.
+                // Hard off in code: no flag, remote or local, can turn it on.
+                Blogs -> false
 
                 // Cloud files are Pocket Casts file uploads: the storage and the upload endpoint
                 // are the Pocket Casts account's. The account service has no file storage, so the

@@ -381,30 +381,9 @@ class UserEpisodeManagerImpl @Inject constructor(
     }
 
     override fun uploadToServer(userEpisode: UserEpisode, waitForWifi: Boolean) {
-        val networkType = if (waitForWifi) NetworkType.UNMETERED else NetworkType.CONNECTED
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(networkType)
-            .build()
-
-        val inputData = Data.Builder()
-            .putString(UploadEpisodeTask.INPUT_EPISODE_UUID, userEpisode.uuid)
-            .build()
-
-        val task = OneTimeWorkRequestBuilder<UploadEpisodeTask>()
-            .setInputData(inputData)
-            .setConstraints(constraints)
-            .addTag(WORK_MANAGER_UPLOAD_TASK)
-            .build()
-
-        WorkManager.getInstance(context).enqueue(task)
-
-        launch {
-            if (waitForWifi) {
-                userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.WAITING_FOR_WIFI)
-            }
-
-            userEpisodeDao.updateUploadTaskId(userEpisode.uuid, task.id.toString())
-        }
+        // Cloud files are Pocket Casts account storage: uploading is a hard
+        // off in code, whatever the settings or subscription say.
+        return
     }
 
     override suspend fun performUploadToServer(userEpisode: UserEpisode, playbackManager: PlaybackManager) {
@@ -530,9 +509,9 @@ class UserEpisodeManagerImpl @Inject constructor(
     }
 
     override fun autoUploadToCloudIfReq(episode: UserEpisode) {
-        if (settings.cloudAutoUpload.value && settings.cachedSubscription.value != null) {
-            uploadToServer(episode, settings.cloudDownloadOnlyOnWifi.value)
-        }
+        // Cloud files are Pocket Casts account storage and the account service
+        // grants none: auto-upload is a hard off in code, whatever the settings
+        // or subscription say.
     }
 
     override suspend fun removeCloudStatusFromFiles(playbackManager: PlaybackManager) = withContext(Dispatchers.IO) {

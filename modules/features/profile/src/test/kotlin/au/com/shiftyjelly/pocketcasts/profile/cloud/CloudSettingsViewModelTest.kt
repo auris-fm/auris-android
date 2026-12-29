@@ -1,5 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.profile.cloud
 
+import app.cash.turbine.expectNoEvents
 import app.cash.turbine.test
 import au.com.shiftyjelly.pocketcasts.analytics.SourceView
 import au.com.shiftyjelly.pocketcasts.analytics.testing.TestEventSink
@@ -103,35 +104,35 @@ class CloudSettingsViewModelTest {
     }
 
     @Test
-    fun `uiState reflects the initial preference values from settings`() = runTest {
+    fun `uiState reflects the local preference values, storage switches stay hard off`() = runTest {
         cloudAddToUpNextFlow.value = true
         deleteLocalFileAfterPlayingFlow.value = true
-        deleteCloudFileAfterPlayingFlow.value = false
+        deleteCloudFileAfterPlayingFlow.value = true
         cloudAutoUploadFlow.value = true
-        cloudAutoDownloadFlow.value = false
+        cloudAutoDownloadFlow.value = true
         cloudDownloadOnlyOnWifiFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
             assertTrue(state.cloudAddToUpNext)
             assertTrue(state.deleteLocalFileAfterPlaying)
+            // The Pocket Casts storage switches never reflect the settings.
             assertFalse(state.deleteCloudFileAfterPlaying)
-            assertTrue(state.cloudAutoUpload)
+            assertFalse(state.cloudAutoUpload)
             assertFalse(state.cloudAutoDownload)
-            assertTrue(state.cloudDownloadOnlyOnWifi)
+            assertFalse(state.cloudDownloadOnlyOnWifi)
         }
     }
 
     @Test
-    fun `uiState emits updated preference values as settings flows change`() = runTest {
+    fun `storage switches stay hard off whatever the settings flows emit`() = runTest {
+        cloudAutoUploadFlow.value = true
+        cloudDownloadOnlyOnWifiFlow.value = true
+
         createViewModel().uiState.test {
-            assertFalse(awaitItem().cloudAutoUpload)
-
-            cloudAutoUploadFlow.value = true
-            assertTrue(awaitItem().cloudAutoUpload)
-
-            cloudDownloadOnlyOnWifiFlow.value = true
-            assertTrue(awaitItem().cloudDownloadOnlyOnWifi)
+            val state = awaitItem()
+            assertFalse(state.cloudAutoUpload)
+            assertFalse(state.cloudDownloadOnlyOnWifi)
         }
     }
 
@@ -155,11 +156,11 @@ class CloudSettingsViewModelTest {
 
     @Test
     fun `isSignedInAsPlusOrPatron is true when signed out`() = runTest {
-        cloudAutoUploadFlow.value = true
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
+            assertTrue(state.cloudAddToUpNext)
             assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
@@ -167,11 +168,11 @@ class CloudSettingsViewModelTest {
     @Test
     fun `isSignedInAsPlusOrPatron is true when signed in as a free user`() = runTest {
         signedInAs(subscription = null)
-        cloudAutoUploadFlow.value = true
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
+            assertTrue(state.cloudAddToUpNext)
             assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
@@ -186,11 +187,11 @@ class CloudSettingsViewModelTest {
     @Test
     fun `isUpgradeBannerVisible is false when previously dismissed`() = runTest {
         whenever(settings.getUpgradeClosedCloudSettings()).thenReturn(true)
-        cloudAutoUploadFlow.value = true
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
+            assertTrue(state.cloudAddToUpNext)
             assertTrue(state.isSignedInAsPlusOrPatron)
             assertFalse(state.isUpgradeBannerVisible)
         }

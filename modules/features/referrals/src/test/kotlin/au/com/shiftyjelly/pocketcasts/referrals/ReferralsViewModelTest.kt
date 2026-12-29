@@ -60,44 +60,44 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `referrals gift icon is shown if signed out, the entitlement grants it`() = runTest {
+    fun `referrals gift icon is hard off for a signed out account`() = runTest {
         initViewModel(SignInState.SignedOut)
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 
     @Test
-    fun `referrals gift icon is shown for a free account, the entitlement grants it`() = runTest {
+    fun `referrals gift icon is hard off for a free account`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription = null),
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 
     @Test
-    fun `referrals gift icon is shown for plus account`() = runTest {
+    fun `referrals gift icon is hard off for a plus account`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription.copy(tier = SubscriptionTier.Plus)),
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 
     @Test
-    fun `referrals gift icon is shown for patron account`() = runTest {
+    fun `referrals gift icon is hard off for a patron account`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription.copy(tier = SubscriptionTier.Patron)),
         )
 
         viewModel.state.test {
-            assertEquals(true, (awaitItem() as UiState.Loaded).showIcon)
+            assertEquals(false, (awaitItem() as UiState.Loaded).showIcon)
         }
     }
 

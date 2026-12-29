@@ -312,7 +312,7 @@ class ChaptersViewModel @AssistedInject constructor(
         subscriptionAndStatus: Pair<Subscription?, GeneratedChaptersStatus>,
         isToggling: Boolean,
     ): UiState {
-        val (subscription, generatedChaptersStatus) = subscriptionAndStatus
+        val (_, generatedChaptersStatus) = subscriptionAndStatus
         val isGeneratedChaptersEpisode = episode is PodcastEpisode && FeatureFlag.isEnabled(Feature.GENERATED_CHAPTERS)
         return UiState(
             episodeUuid = episode.uuid,
@@ -320,11 +320,13 @@ class ChaptersViewModel @AssistedInject constructor(
             allChapters = chapters.toChapterStates(playbackPosition(playbackState, episode)),
             hasGeneratedChapters = chapters.hasGeneratedChapters,
             isTogglingChapters = isToggling,
-            canSkipChapters = subscription != null,
+            // The entitlement grants chapter skipping; generated chapters stay
+            // off because only Pocket Casts produces them.
+            canSkipChapters = true,
             showHeader = episode is PodcastEpisode,
             isGeneratedChaptersOff = chapters.hasHiddenGeneratedChapters,
-            showUpsell = subscription == null && chapters.isEmpty() && isGeneratedChaptersEpisode,
-            canGenerateChapters = subscription != null && isGeneratedChaptersEpisode,
+            showUpsell = false,
+            canGenerateChapters = false,
             generatedChaptersStatus = generatedChaptersStatus,
         )
     }

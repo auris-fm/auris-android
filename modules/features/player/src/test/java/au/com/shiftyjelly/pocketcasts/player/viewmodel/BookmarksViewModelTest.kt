@@ -115,9 +115,6 @@ class BookmarksViewModelTest {
 
     @Before
     fun setUp() = runTest {
-        val userSetting = mock<UserSetting<Subscription?>>()
-        whenever(userSetting.flow).thenReturn(cachedSubscription)
-        whenever(settings.cachedSubscription).thenReturn(userSetting)
         whenever(episodeManager.findEpisodeByUuid(episodeUuid)).thenReturn(episode)
         whenever(bookmarkManager.findEpisodeBookmarksFlow(episode, BookmarksSortTypeDefault.TIMESTAMP)).thenReturn(flowOf(emptyList()))
         val playerBookmarksSortType = mock<UserSetting<BookmarksSortTypeDefault>> {
@@ -154,12 +151,12 @@ class BookmarksViewModelTest {
     }
 
     @Test
-    fun `given feature not available, when bookmarks loaded, then Upsell state shown`() = runTest {
+    fun `given no bookmarks, when bookmarks loaded, then Upsell state is never shown`() = runTest {
         cachedSubscription.value = null
 
         bookmarksViewModel.loadBookmarks(episodeUuid, SourceView.PLAYER)
 
-        assertTrue(bookmarksViewModel.uiState.value is BookmarksViewModel.UiState.Upsell)
+        assertFalse(bookmarksViewModel.uiState.value is BookmarksViewModel.UiState.Upsell)
     }
 
     @Test

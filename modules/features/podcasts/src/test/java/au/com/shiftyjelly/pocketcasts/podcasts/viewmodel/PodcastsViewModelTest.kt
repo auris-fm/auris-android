@@ -97,7 +97,7 @@ class PodcastsViewModelTest {
     }
 
     @Test
-    fun `hides played podcasts for free users`() = runTest {
+    fun `hides played podcasts regardless of the raw tier`() = runTest {
         // The entitlement grants folders to every user, so the home grid shows the folder too.
         val viewModel = createViewModel(hidePlayedPodcasts = true, subscription = null)
 

@@ -124,6 +124,7 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(platform(libs.firebase.bom))
+    implementation(platform(libs.sentry.bom))
 
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)

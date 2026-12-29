@@ -17,6 +17,8 @@ dependencies {
     ksp(libs.moshi.kotlin.codegen)
 
     api(libs.automattic.crashlogging)
+    api(platform(libs.sentry.bom))
+    implementation(libs.sentry.android.core)
     api(libs.dagger.hilt.android)
     api(libs.encryptedlogging)
 

@@ -75,10 +75,6 @@ internal class PodcastSync(
                 record {
                     podcast = syncUserPodcast {
                         uuid = localPodcast.uuid
-                        // Folders stay local: never upload the folder assignment.
-                        folderUuid = stringValue {
-                            value = Folder.HOME_FOLDER_UUID
-                        }
                         isDeleted = boolValue {
                             value = !localPodcast.isSubscribed
                         }

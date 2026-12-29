@@ -9,10 +9,6 @@ import au.com.shiftyjelly.pocketcasts.models.entity.Bookmark
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
 import au.com.shiftyjelly.pocketcasts.models.entity.PodcastEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
-import au.com.shiftyjelly.pocketcasts.models.type.Subscription
-import au.com.shiftyjelly.pocketcasts.models.type.SubscriptionPlatform
-import au.com.shiftyjelly.pocketcasts.payment.BillingCycle
-import au.com.shiftyjelly.pocketcasts.payment.SubscriptionTier
 import au.com.shiftyjelly.pocketcasts.player.view.bookmark.search.BookmarkSearchHandler
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.UserSetting
@@ -32,7 +28,6 @@ import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.views.multiselect.MultiSelectBookmarksHelper
 import com.automattic.eventhorizon.EventHorizon
 import io.reactivex.Single
-import java.time.Instant
 import java.util.Date
 import java.util.UUID
 import junit.framework.TestCase.assertFalse
@@ -102,16 +97,6 @@ class BookmarksViewModelTest {
 
     private val episodeUuid = UUID.randomUUID().toString()
     private val episode = UserEpisode(episodeUuid, publishedDate = Date())
-    private val cachedSubscription = MutableStateFlow<Subscription?>(
-        Subscription(
-            tier = SubscriptionTier.Plus,
-            billingCycle = BillingCycle.Monthly,
-            platform = SubscriptionPlatform.Android,
-            expiryDate = Instant.now(),
-            isAutoRenewing = true,
-            giftDays = 0,
-        ),
-    )
 
     @Before
     fun setUp() = runTest {
@@ -152,8 +137,6 @@ class BookmarksViewModelTest {
 
     @Test
     fun `given no bookmarks, when bookmarks loaded, then Upsell state is never shown`() = runTest {
-        cachedSubscription.value = null
-
         bookmarksViewModel.loadBookmarks(episodeUuid, SourceView.PLAYER)
 
         assertFalse(bookmarksViewModel.uiState.value is BookmarksViewModel.UiState.Upsell)

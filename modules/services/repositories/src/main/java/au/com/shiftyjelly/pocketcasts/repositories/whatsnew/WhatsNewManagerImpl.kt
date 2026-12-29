@@ -160,8 +160,10 @@ class WhatsNewManagerImpl @Inject constructor(
     private val WhatsNewMessage.pollId get() = (content as? WhatsNewContent.Research)?.research?.poll?.pollId
 
     private suspend fun refreshCatalog(cacheControl: CacheControl?) {
-        FeatureFlag.awaitProvidersInitialised()
-        if (!FeatureFlag.isEnabled(Feature.WHATS_NEW_FEED)) return
+        // What's New is served by Pocket Casts: hard off in code, whatever the
+        // flags say.
+        return
+        @Suppress("UNREACHABLE_CODE")
 
         refreshLock.withLock {
             withContext(ioDispatcher) {
@@ -176,8 +178,10 @@ class WhatsNewManagerImpl @Inject constructor(
     }
 
     private suspend fun performReadStateSync() {
-        FeatureFlag.awaitProvidersInitialised()
-        if (!FeatureFlag.isEnabled(Feature.WHATS_NEW_FEED) || !syncManager.isLoggedIn()) return
+        // What's New is served by Pocket Casts: hard off in code, whatever the
+        // flags say.
+        return
+        @Suppress("UNREACHABLE_CODE")
         val generation = accountGeneration.get()
         val messageIds = _catalog.value?.messages?.map(WhatsNewMessage::id)?.toSet().orEmpty()
         if (messageIds.isEmpty()) return

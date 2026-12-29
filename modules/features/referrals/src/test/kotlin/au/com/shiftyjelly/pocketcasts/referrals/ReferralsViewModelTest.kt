@@ -69,7 +69,7 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `referrals gift icon is hard off for a free account`() = runTest {
+    fun `referrals gift icon is hard off for an account without a subscription`() = runTest {
         initViewModel(
             SignInState.SignedIn(email, subscription = null),
         )
@@ -124,7 +124,7 @@ class ReferralsViewModelTest {
     }
 
     @Test
-    fun `profile banner is hidden if signed in as free and referral code not empty`() = runTest {
+    fun `profile banner is hidden when signed in without a subscription and the referral code is not empty`() = runTest {
         initViewModel(
             signInState = SignInState.SignedIn(email, subscription = null),
             referralCode = referralClaimCode,

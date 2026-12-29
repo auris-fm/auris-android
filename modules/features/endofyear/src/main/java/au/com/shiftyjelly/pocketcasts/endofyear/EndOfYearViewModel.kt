@@ -13,7 +13,6 @@ import au.com.shiftyjelly.pocketcasts.models.type.Subscription
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearStats
-import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearSync
 import au.com.shiftyjelly.pocketcasts.servers.list.ListServiceManager
 import au.com.shiftyjelly.pocketcasts.sharing.SharingRequest
 import au.com.shiftyjelly.pocketcasts.utils.accessibility.AccessibilityManager
@@ -58,7 +57,6 @@ class EndOfYearViewModel @AssistedInject constructor(
     @Assisted private val year: Year,
     @Assisted private val topListTitle: String,
     @Assisted private val source: StoriesSource,
-    private val endOfYearSync: EndOfYearSync,
     private val endOfYearManager: EndOfYearManager,
     settings: Settings,
     private val listServiceManager: ListServiceManager,
@@ -126,15 +124,10 @@ class EndOfYearViewModel @AssistedInject constructor(
         syncJob = viewModelScope.launch {
             syncState.emit(SyncState.Syncing)
 
-            val isSynced = endOfYearSync.sync(year)
-            if (!isSynced) {
-                trackFailedToLoad()
-                _syncFailedSignal.complete(Unit)
-                return@launch
-            }
-
-            eoyStatsAction.run(year, viewModelScope).await()
-            syncState.emit(SyncState.Synced)
+            // Year in review builds on Pocket Casts' servers: hard off in code,
+            // whatever the flags say.
+            trackFailedToLoad()
+            _syncFailedSignal.complete(Unit)
         }
     }
 

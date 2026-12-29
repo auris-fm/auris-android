@@ -196,15 +196,10 @@ class ChaptersViewModel @AssistedInject constructor(
         }
     }
 
-    private val _showUpsell = MutableSharedFlow<Unit>()
-    val showUpsell = _showUpsell.asSharedFlow()
-
     fun enableTogglingOrUpsell(enable: Boolean) {
         if (uiState.value.canSkipChapters) {
             isTogglingChapters.value = enable
             trackSkipChaptersToggled(enable)
-        } else {
-            viewModelScope.launch { _showUpsell.emit(Unit) }
         }
     }
 
@@ -385,7 +380,7 @@ class ChaptersViewModel @AssistedInject constructor(
         private val allChapters: List<ChapterState> = emptyList(),
         val hasGeneratedChapters: Boolean = false,
         val isTogglingChapters: Boolean = false,
-        val canSkipChapters: Boolean = false,
+        val canSkipChapters: Boolean = true,
         val showHeader: Boolean = false,
         val isGeneratedChaptersOff: Boolean = false,
         val showUpsell: Boolean = false,

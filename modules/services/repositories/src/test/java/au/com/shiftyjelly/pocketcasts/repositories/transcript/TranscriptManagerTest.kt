@@ -275,6 +275,13 @@ class TranscriptManagerTest {
     }
 
     @Test
+    fun `a generated transcript alone never loads as a transcript`() = runTest {
+        localTranscriptsFlow.value = listOf(generatedVttTranscript)
+
+        assertNull(transcriptManager.loadTranscript("episode-id"))
+    }
+
+    @Test
     fun `do not load unknown transcript format`() = runTest {
         localTranscriptsFlow.value = listOf(createDbTranscript(type = "unknown"))
 

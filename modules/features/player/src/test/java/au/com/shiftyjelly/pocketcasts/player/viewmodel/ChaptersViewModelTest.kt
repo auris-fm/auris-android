@@ -606,7 +606,7 @@ class ChaptersViewModelTest {
     }
 
     @Test
-    fun `no upsell for free users on a podcast episode without chapters`() = runTest {
+    fun `no upsell on a podcast episode without chapters`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         subscriptionFlow.value = null
         chaptersFlow.value = Chapters()

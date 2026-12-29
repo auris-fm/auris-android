@@ -66,6 +66,13 @@ class AddFilePageTest {
         assertEquals(0, composeTestRule.onAllNodesWithText("Learn more about Pocket Casts Plus").fetchSemanticsNodes().size)
     }
 
+    @Test
+    fun `hides the save action when the form is read-only`() {
+        setContent(state.copy(isReadOnly = true), onClick = {})
+
+        assertEquals(0, composeTestRule.onAllNodesWithText("SAVE").fetchSemanticsNodes().size)
+    }
+
     private fun setContent(state: AddFilePageState, onClick: (String) -> Unit) {
         composeTestRule.setContent {
             ThemedContent {

@@ -544,14 +544,14 @@ class DeepLinkFactoryTest {
     }
 
     @Test
-    fun cloudFiles() {
+    fun cloudFilesResolvesToNothing() {
         val intent = Intent()
             .setAction(ACTION_VIEW)
             .setData(Uri.parse("pktc://cloudfiles"))
 
         val deepLink = factory.create(intent)
 
-        assertEquals(CloudFilesDeepLink, deepLink)
+        assertNull(deepLink)
     }
 
     @Test

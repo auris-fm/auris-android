@@ -34,7 +34,7 @@ class UpNextViewModelTest {
     }
 
     @Test
-    fun `initial state isSignedInAsPaidUser is true for a free user, the entitlement grants it`() = runTest {
+    fun `initial state isSignedInAsPaidUser is true for an account without a subscription, the entitlement grants it`() = runTest {
         val viewModel = initViewModel(isPaidUser = false)
 
         assertEquals(true, viewModel.isSignedInAsPaidUser.value)

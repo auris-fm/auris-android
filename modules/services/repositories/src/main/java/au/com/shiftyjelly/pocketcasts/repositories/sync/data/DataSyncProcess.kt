@@ -147,7 +147,9 @@ class DataSyncProcess(
     // The full-sync bookmark list omits the passage fields; they only travel on the incremental
     // sync records, so pull them once with a since-zero update after the initial full sync.
     private suspend fun rehydrateBookmarkPassages() {
-        if (!FeatureFlag.isEnabled(Feature.SMART_BOOKMARKS)) return
+        // Pocket Casts' bookmark sync records carry the passages: hard off in
+        // code, whatever the flags say.
+        return
         val request = syncUpdateRequest {
             deviceUtcTimeMs = System.currentTimeMillis()
             lastModified = Instant.EPOCH.toEpochMilli()

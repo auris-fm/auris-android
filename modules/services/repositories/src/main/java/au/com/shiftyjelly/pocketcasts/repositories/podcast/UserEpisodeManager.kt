@@ -221,164 +221,16 @@ class UserEpisodeManagerImpl @Inject constructor(
     }
 
     override suspend fun downloadMissingUserEpisode(uuid: String, placeholderTitle: String?, placeholderPublished: Date?): UserEpisode? = withContext(Dispatchers.IO) {
-        val existingEpisode = userEpisodeDao.findEpisodeByUuid(uuid)
-        // A file already marked as missing is worth re-downloading, so treat it as if it were absent
-        if (existingEpisode != null && existingEpisode.serverStatus != UserEpisodeServerStatus.MISSING) {
-            return@withContext existingEpisode
-        }
-
-        val serverFile = syncManager.getUserEpisode(uuid)
-        val episode = serverFile?.toUserEpisode()
-            ?: UserEpisode(uuid = uuid, title = placeholderTitle ?: "Unable to find episode", publishedDate = placeholderPublished ?: Date(), serverStatus = UserEpisodeServerStatus.MISSING)
-        userEpisodeDao.insertOrReplace(episode)
+        // Cloud files are Pocket Casts account storage: fetching one from the
+        // server is a hard off in code, whatever the settings say.
         userEpisodeDao.findEpisodeByUuid(uuid)
     }
 
-    override fun syncFilesInBackground(playbackManager: PlaybackManager) {
-        launch {
-            try {
-                syncFiles(playbackManager)
-            } catch (e: Exception) {
-                Timber.e("Could not sync cloud files: ${e.message}")
-            }
-        }
-    }
+    override fun syncFilesInBackground(playbackManager: PlaybackManager) = Unit
 
-    override suspend fun updateFiles(files: List<UserEpisode>) = withContext(Dispatchers.IO) {
-        val response = syncManager.postFiles(files.toServerPost())
-        if (!response.isSuccessful) {
-            throw HttpException(response)
-        }
-    }
+    override suspend fun updateFiles(files: List<UserEpisode>) = Unit
 
-    private suspend fun syncFiles(playbackManager: PlaybackManager, syncArtworkChanges: Boolean) {
-        val episodesToSync = userEpisodeDao.findUserEpisodesToSyncBlocking()
-        if (episodesToSync.isNotEmpty()) {
-            val response = withContext(Dispatchers.IO) {
-                syncManager.postFiles(episodesToSync.toServerPost())
-            }
-            if (response.isSuccessful) {
-                LogBuffer.i(LogBuffer.TAG_BACKGROUND_TASKS, "Synced cloud files successfully")
-                userEpisodeDao.markAllSyncedBlocking()
-            } else {
-                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, "Couldn't sync cloud files")
-                throw HttpException(response)
-            }
-        }
-
-        val response = syncManager.getFiles()
-        if (!response.isSuccessful) {
-            throw HttpException(response)
-        }
-        if (response.code() == HttpURLConnection.HTTP_NOT_MODIFIED) {
-            // Do nothing
-            return
-        }
-        val responseBody = response.body() ?: return
-
-        usageState.value = Optional.of(responseBody.account)
-
-        val playingEpisodeUUID = (playbackManager.getCurrentEpisode() as? UserEpisode)?.uuid
-        val existingFiles = userEpisodeDao.findAllUuids().toMutableList()
-        responseBody.files.forEach {
-            val existingFile = findEpisodeByUuid(it.uuid)
-            if (existingFile != null) {
-                var didChange = false
-                var playingEpisodePlayedUpToChanged = false
-
-                existingFiles.remove(existingFile.uuid)
-
-                if (existingFile.title != it.title) {
-                    existingFile.title = it.title
-                    didChange = true
-                }
-
-                if (existingFile.duration != it.duration.toDouble() && it.duration > 0) {
-                    existingFile.duration = it.duration.toDouble()
-                    didChange = true
-                }
-
-                if (existingFile.sizeInBytes != it.size) {
-                    existingFile.sizeInBytes = it.size
-                    didChange = true
-                }
-
-                if (syncArtworkChanges && existingFile.hasCustomImage != it.hasCustomImage) {
-                    existingFile.hasCustomImage = it.hasCustomImage
-                    didChange = true
-                }
-
-                if (existingFile.tintColorIndex != it.colour) {
-                    existingFile.tintColorIndex = it.colour
-                    didChange = true
-                }
-
-                if (syncArtworkChanges && existingFile.artworkUrl != it.imageUrl) {
-                    existingFile.artworkUrl = it.imageUrl
-                    didChange = true
-                }
-
-                if (existingFile.playedUpTo != it.playedUpTo.toDouble()) {
-                    existingFile.playedUpTo = it.playedUpTo.toDouble()
-                    existingFile.playedUpToModified = null
-                    didChange = true
-
-                    if (playingEpisodeUUID == existingFile.uuid) {
-                        // This is the currently loaded episode, we need to seek the player
-                        playingEpisodePlayedUpToChanged = true
-                    }
-                }
-
-                if (it.playingStatus != existingFile.playingStatus) {
-                    existingFile.playingStatus = it.playingStatus
-                    existingFile.playingStatusModified = null
-                    didChange = true
-                }
-
-                if (existingFile.serverStatus != UserEpisodeServerStatus.UPLOADED) {
-                    existingFile.serverStatus = UserEpisodeServerStatus.UPLOADED
-                    didChange = true
-                }
-
-                if (didChange) {
-                    userEpisodeDao.update(existingFile)
-
-                    if (playingEpisodePlayedUpToChanged && !playbackManager.isPlaying()) {
-                        playbackManager.seekIfPlayingToTimeMs(existingFile.uuid, (it.playedUpTo * 1000))
-                    }
-                }
-            } else {
-                val newEpisode = it.toUserEpisode()
-                add(newEpisode, playbackManager)
-
-                if (newEpisode.canQueueForAutoDownload && settings.cloudAutoDownload.value && settings.cachedSubscription.value != null) {
-                    downloadQueue.enqueue(newEpisode.uuid, DownloadType.Automatic(bypassAutoDownloadStatus = false), SourceView.UNKNOWN)
-                }
-            }
-        }
-
-        // Clean up any files that have been deleted on the server
-        existingFiles.forEach {
-            val episode = findEpisodeByUuid(it)
-            if (episode != null) {
-                if (!episode.isDownloaded) {
-                    // Remove file not found on server only if it is not added to up-next to prevent it from being removed from up-next (Github Issue#356)
-                    if (!upNextDao.containsEpisodeBlocking(episode.uuid)) {
-                        playbackManager.removeEpisode(episode, source = SourceView.UNKNOWN, userInitiated = false)
-                        userEpisodeDao.delete(episode)
-                    }
-                } else {
-                    if (episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                        userEpisodeDao.updateServerStatus(episode.uuid, UserEpisodeServerStatus.LOCAL)
-                    }
-                }
-            }
-        }
-    }
-
-    override suspend fun syncFiles(playbackManager: PlaybackManager) {
-        syncFiles(playbackManager = playbackManager, syncArtworkChanges = true)
-    }
+    override suspend fun syncFiles(playbackManager: PlaybackManager) = Unit
 
     override fun uploadToServer(userEpisode: UserEpisode, waitForWifi: Boolean) {
         // Cloud files are Pocket Casts account storage: uploading is a hard
@@ -387,73 +239,20 @@ class UserEpisodeManagerImpl @Inject constructor(
     }
 
     override suspend fun performUploadToServer(userEpisode: UserEpisode, playbackManager: PlaybackManager) {
-        Timber.d("Starting upload of ${userEpisode.uuid}")
-        val artworkUrl = userEpisode.artworkUrl
-        val imageFile = if (artworkUrl != null && userEpisode.artworkUrl?.startsWith("/") == true) File(artworkUrl) else null
-
-        userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.UPLOADING)
-        userEpisodeDao.updateUploadError(userEpisode.uuid, null)
-        syncManager.uploadFileToServer(userEpisode)
-        if (imageFile != null) {
-            uploadImageToServer(userEpisode, imageFile)
-        }
-        // let the file upload report to upload to the api server
-        delay(1.seconds)
-        // the api server will call S3 to check the file exists if it doesn't know
-        val success = try {
-            syncManager.getFileUploadStatus(userEpisode.uuid)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Timber.e(e)
-            false
-        }
-        if (success) {
-            eventHorizon.track(EpisodeUploadFinishedEvent(episodeUuid = userEpisode.uuid))
-            userEpisodeDao.updateServerStatus(userEpisode.uuid, serverStatus = UserEpisodeServerStatus.UPLOADED)
-        } else {
-            eventHorizon.track(EpisodeUploadFailedEvent(episodeUuid = userEpisode.uuid))
-            userEpisodeDao.updateUploadError(userEpisode.uuid, "Upload failed")
-        }
-
-        try {
-            syncFiles(playbackManager = playbackManager, syncArtworkChanges = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Timber.e(e)
-        }
+        // Cloud files are Pocket Casts account storage: uploading is a hard
+        // off in code, whatever the settings say.
     }
 
-    override suspend fun uploadImageToServer(userEpisode: UserEpisode, imageFile: File) = syncManager.uploadImageToServer(userEpisode, imageFile)
+    override suspend fun uploadImageToServer(userEpisode: UserEpisode, imageFile: File) = Unit
 
-    override fun cancelUpload(userEpisode: UserEpisode) {
-        if (userEpisode.uploadTaskId == null) return
-        WorkManager.getInstance(context).cancelWorkById(UUID.fromString(userEpisode.uploadTaskId))
-        removeFromCloud(userEpisode) // Cancels upload request on server
-    }
+    override fun cancelUpload(userEpisode: UserEpisode) = Unit
 
     override fun removeFromCloud(userEpisode: UserEpisode) {
-        launch {
-            try {
-                UploadProgressManager.clearProgress(userEpisode.uuid)
-                syncManager.deleteFromServer(userEpisode)
-                userEpisodeDao.updateServerStatus(userEpisode.uuid, UserEpisodeServerStatus.LOCAL)
-                usageState.value = Optional.of(syncManager.getFileUsage())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LogBuffer.e(LogBuffer.TAG_BACKGROUND_TASKS, e, "Could not remove file from cloud ${userEpisode.uuid} - ${userEpisode.title}")
-            }
-        }
+        // Cloud files are Pocket Casts account storage: deleting on the server
+        // is a hard off in code, whatever the settings say.
     }
 
-    override suspend fun deleteImageFromServer(userEpisode: UserEpisode) = withContext(Dispatchers.IO) {
-        syncManager.deleteImageFromServer(userEpisode)
-        userEpisode.hasCustomImage = false
-        userEpisode.artworkUrl = null
-        update(userEpisode)
-    }
+    override suspend fun deleteImageFromServer(userEpisode: UserEpisode) = Unit
 
     override fun getPlaybackUrl(userEpisode: UserEpisode) = syncManager.getPlaybackUrl(userEpisode)
 
@@ -497,13 +296,6 @@ class UserEpisodeManagerImpl @Inject constructor(
 
             if (episode.serverStatus == UserEpisodeServerStatus.LOCAL) {
                 userEpisodeDao.delete(episode)
-            }
-        }
-
-        if (settings.deleteCloudFileAfterPlaying.value && episode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-            removeFromCloud(episode)
-            if (!episode.isDownloaded) {
-                delete(episode, playbackManager)
             }
         }
     }

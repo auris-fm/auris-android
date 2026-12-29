@@ -5,8 +5,6 @@ import au.com.shiftyjelly.pocketcasts.models.to.LongestEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.RatingStats
 import au.com.shiftyjelly.pocketcasts.models.to.TopPodcast
 import au.com.shiftyjelly.pocketcasts.utils.extensions.toEpochMillis
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import java.time.Clock
 import java.time.Instant
 import java.time.Year
@@ -27,11 +25,9 @@ class EndOfYearManagerImpl @Inject constructor(
         return isFeatureEnabled(year) && getTotalPlaybackTime(epochStart, epochEnd) > 5.minutes
     }
 
-    private fun isFeatureEnabled(year: Year) = when (year.value) {
-        2025 -> FeatureFlag.isEnabled(Feature.END_OF_YEAR_2025)
-        2026 -> FeatureFlag.isEnabled(Feature.PLAYBACK_2026)
-        else -> false
-    }
+    // Year in review stories build on Pocket Casts' servers: hard off in code,
+    // whatever the flags say.
+    private fun isFeatureEnabled(year: Year) = false
 
     override suspend fun getStats(year: Year): EndOfYearStats = coroutineScope {
         val thisYearStart = year.toEpochMillis(clock.zone)

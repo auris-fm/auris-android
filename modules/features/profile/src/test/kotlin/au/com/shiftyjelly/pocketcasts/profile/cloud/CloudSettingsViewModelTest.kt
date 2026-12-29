@@ -166,7 +166,7 @@ class CloudSettingsViewModelTest {
     }
 
     @Test
-    fun `isSignedInAsPlusOrPatron is true when signed in as a free user`() = runTest {
+    fun `isSignedInAsPlusOrPatron is true when signed in without a subscription`() = runTest {
         signedInAs(subscription = null)
         cloudAddToUpNextFlow.value = true
 

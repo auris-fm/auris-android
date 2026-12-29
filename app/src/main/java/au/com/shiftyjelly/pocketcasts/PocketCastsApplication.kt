@@ -49,6 +49,7 @@ import au.com.shiftyjelly.pocketcasts.utils.TimberDebugTree
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
+import au.com.shiftyjelly.pocketcasts.utils.log.LogBufferTree
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBufferUncaughtExceptionHandler
 import au.com.shiftyjelly.pocketcasts.utils.log.RxJavaUncaughtExceptionHandling
 import au.com.shiftyjelly.pocketcasts.voicecontrol.gate.LiveConditionMonitor
@@ -464,6 +465,8 @@ class PocketCastsApplication :
 
     private fun setupLogging() {
         LogBuffer.setup(File(filesDir, "logs").absolutePath)
+        // Every build type, release included: the feedback report attaches this file.
+        Timber.plant(LogBufferTree())
         if (BuildConfig.DEBUG) {
             Timber.plant(TimberDebugTree())
         }

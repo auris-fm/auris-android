@@ -1,9 +1,9 @@
-package au.com.shiftyjelly.pocketcasts.debuglog
+package au.com.shiftyjelly.pocketcasts.utils.log
 
 /**
- * Replaces the three things that must never leave the device (docs/specs/debug-log-upload.md):
- * a bearer credential, any JWT-shaped string, and any email address. Runs on the SENDER's
- * thread, in addition to the app's existing log redaction — never as a replacement for it.
+ * Replaces the three things that must never leave the device (feedback-and-error-triage.md,
+ * What the apps send): a bearer credential, any JWT-shaped string, and any email address. The
+ * feedback report runs the log it attaches through this before sending.
  *
  * The JWT shape is deliberately conservative: three base64url parts of at least eight
  * characters, each carrying a digit or an uppercase letter. A real JWT always satisfies

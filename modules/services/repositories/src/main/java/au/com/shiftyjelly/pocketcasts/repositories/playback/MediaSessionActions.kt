@@ -139,7 +139,7 @@ internal class MediaSessionActions(
     suspend fun performPlayFromSearchSuspend(searchTerm: String?) {
         val query: String = searchTerm?.trim()?.lowercase() ?: return
 
-        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "performPlayFromSearch query: %s", query)
+        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "performPlayFromSearch query chars=%d", query.length)
 
         val sourceView = SourceView.MEDIA_BUTTON_BROADCAST_SEARCH_ACTION
 
@@ -160,7 +160,7 @@ internal class MediaSessionActions(
         for (option in options) {
             val matchingPodcast: Podcast? = podcastManager.searchPodcastByTitleBlocking(option)
             if (matchingPodcast != null) {
-                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played podcast from search %s.", option)
+                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played podcast from search (option=%d)", options.indexOf(option))
                 playPodcast(podcast = matchingPodcast, sourceView = sourceView)
                 return
             }
@@ -168,7 +168,7 @@ internal class MediaSessionActions(
 
         for (option in options) {
             val matchingEpisode = episodeManager.findFirstBySearchQuery(option) ?: continue
-            LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played episode from search %s.", option)
+            LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played episode from search (option=%d)", options.indexOf(option))
             playbackManager.playNow(episode = matchingEpisode, sourceView = sourceView)
             return
         }
@@ -182,13 +182,13 @@ internal class MediaSessionActions(
                 ?: continue
             val episodes = playlist.episodes.toPodcastEpisodes()
             if (episodes.isNotEmpty()) {
-                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played playlist from search %s.", option)
+                LogBuffer.i(LogBuffer.TAG_PLAYBACK, "User played playlist from search (option=%d)", options.indexOf(option))
                 playbackManager.playEpisodes(episodes = episodes, sourceView = sourceView)
                 return
             }
         }
 
-        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "No search results for: %s", query)
+        LogBuffer.i(LogBuffer.TAG_PLAYBACK, "No search results for a query of %d chars", query.length)
         onSearchFailed?.invoke("No search results")
     }
 

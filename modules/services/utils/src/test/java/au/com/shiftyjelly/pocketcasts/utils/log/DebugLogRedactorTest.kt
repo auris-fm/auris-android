@@ -1,4 +1,4 @@
-package au.com.shiftyjelly.pocketcasts.debuglog
+package au.com.shiftyjelly.pocketcasts.utils.log
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +35,7 @@ class DebugLogRedactorTest {
 
     @Test
     fun `ordinary dotted identifiers survive`() {
-        val text = "au.com.shiftyjelly.pocketcasts.debuglog loaded version 1.2.3"
+        val text = "au.com.shiftyjelly.pocketcasts.utils.log loaded version 1.2.3"
         assertEquals(text, DebugLogRedactor.redact(text))
     }
 }

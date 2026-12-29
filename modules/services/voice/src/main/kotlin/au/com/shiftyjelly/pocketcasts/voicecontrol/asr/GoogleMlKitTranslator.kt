@@ -124,7 +124,7 @@ class GoogleMlKitTranslator @Inject constructor() :
                 Result.success(translated)
             }
         } catch (e: Exception) {
-            Timber.e(e, "ML Kit translation failed for %s: '%s'", sourceLanguage, text)
+            Timber.e(e, "ML Kit translation failed for %s (chars=%d)", sourceLanguage, text.length)
             Result.failure(e)
         }
     }

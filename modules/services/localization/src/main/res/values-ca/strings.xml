@@ -2706,4 +2706,9 @@ Language: ca
     <string name="onboarding_setup_terms_link">Condicions del servei</string>
     <string name="onboarding_setup_privacy_link">Política de privadesa</string>
     <string name="onboarding_setup_account_guest">Continua com a convidat</string>
+    <string name="feedback_form_title">Envia comentaris</string>
+    <string name="feedback_form_message_placeholder">El teu missatge, el registre de diagnòstic de l\'app, el teu ID de compte d\'Auris si has iniciat sessió, la versió de l\'app i els detalls del dispositiu s\'envien a l\'equip d\'Auris i es llegeixen amb l\'ajuda de la IA. Llegim cada missatge, però no podem prometre una resposta.</string>
+    <string name="feedback_form_send">Envia</string>
+    <string name="feedback_form_sent">Gràcies, els teus comentaris s\'enviaran</string>
+    <string name="feedback_form_send_failed">No s\'han pogut enviar els teus comentaris. Torna-ho a provar.</string>
 </resources>

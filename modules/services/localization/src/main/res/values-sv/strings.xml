@@ -2706,4 +2706,9 @@ Language: sv_SE
     <string name="onboarding_setup_terms_link">Användarvillkoren</string>
     <string name="onboarding_setup_privacy_link">Integritetspolicyn</string>
     <string name="onboarding_setup_account_guest">Fortsätt som gäst</string>
+    <string name="feedback_form_title">Skicka feedback</string>
+    <string name="feedback_form_message_placeholder">Ditt meddelande, appens diagnostiska logg, ditt Auris-konto-ID om du är inloggad, appversion och enhetsinformation skickas till Auris-teamet och läses med hjälp av AI. Vi läser varje meddelande, men kan inte lova ett svar.</string>
+    <string name="feedback_form_send">Skicka</string>
+    <string name="feedback_form_sent">Tack, din feedback kommer att skickas</string>
+    <string name="feedback_form_send_failed">Din feedback kunde inte skickas. Försök igen.</string>
 </resources>

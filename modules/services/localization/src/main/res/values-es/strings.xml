@@ -2706,4 +2706,9 @@ Language: es
     <string name="onboarding_setup_terms_link">Términos del servicio</string>
     <string name="onboarding_setup_privacy_link">Política de privacidad</string>
     <string name="onboarding_setup_account_guest">Continuar como invitado</string>
+    <string name="feedback_form_title">Enviar comentarios</string>
+    <string name="feedback_form_message_placeholder">Tu mensaje, el registro de diagnóstico de la app, tu ID de cuenta de Auris si has iniciado sesión, la versión de la app y los detalles del dispositivo se envían al equipo de Auris y se leen con ayuda de IA. Leemos todos los mensajes, pero no podemos prometer una respuesta.</string>
+    <string name="feedback_form_send">Enviar</string>
+    <string name="feedback_form_sent">Gracias, tus comentarios se enviarán</string>
+    <string name="feedback_form_send_failed">No se pudieron enviar tus comentarios. Inténtalo de nuevo.</string>
 </resources>

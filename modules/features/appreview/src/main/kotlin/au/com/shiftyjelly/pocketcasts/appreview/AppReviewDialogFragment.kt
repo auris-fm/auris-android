@@ -16,7 +16,7 @@ import androidx.fragment.compose.content
 import androidx.lifecycle.lifecycleScope
 import au.com.shiftyjelly.pocketcasts.compose.CallOnce
 import au.com.shiftyjelly.pocketcasts.preferences.model.AppReviewReason
-import au.com.shiftyjelly.pocketcasts.settings.HelpFragment
+import au.com.shiftyjelly.pocketcasts.settings.FeedbackFragment
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireParcelable
 import au.com.shiftyjelly.pocketcasts.views.fragments.BaseDialogFragment
@@ -76,7 +76,7 @@ class AppReviewDialogFragment : BaseDialogFragment() {
 
     private fun goToHelpAndFeedback() {
         val hostListener = requireActivity() as FragmentHostListener
-        hostListener.addFragment(HelpFragment())
+        hostListener.addFragment(FeedbackFragment())
         hostListener.closeBottomSheet()
         hostListener.closePlayer()
         dismiss()

@@ -2705,4 +2705,9 @@ Language: nl
     <string name="onboarding_setup_terms_link">Servicevoorwaarden</string>
     <string name="onboarding_setup_privacy_link">Privacybeleid</string>
     <string name="onboarding_setup_account_guest">Doorgaan als gast</string>
+    <string name="feedback_form_title">Feedback versturen</string>
+    <string name="feedback_form_message_placeholder">Je bericht, het diagnostische logboek van de app, je Auris-account-ID als je bent ingelogd, de app-versie en apparaatgegevens worden naar het Auris-team gestuurd en met hulp van AI gelezen. We lezen elk bericht, maar kunnen geen antwoord beloven.</string>
+    <string name="feedback_form_send">Versturen</string>
+    <string name="feedback_form_sent">Bedankt, je feedback wordt verstuurd</string>
+    <string name="feedback_form_send_failed">Je feedback kon niet worden verstuurd. Probeer het opnieuw.</string>
 </resources>

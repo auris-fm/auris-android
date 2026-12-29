@@ -1415,4 +1415,9 @@ Language: nb_NO
     <string name="onboarding_setup_terms_link">Bruksvilkårene</string>
     <string name="onboarding_setup_privacy_link">Personvernerklæringen</string>
     <string name="onboarding_setup_account_guest">Fortsett som gjest</string>
+    <string name="feedback_form_title">Send tilbakemelding</string>
+    <string name="feedback_form_message_placeholder">Meldingen din, appens diagnostikklogg, Auris-konto-ID-en din hvis du er pålogget, appversjon og enhetsdetaljer sendes til Auris-teamet og leses med hjelp av AI. Vi leser hver melding, men kan ikke love et svar.</string>
+    <string name="feedback_form_send">Send</string>
+    <string name="feedback_form_sent">Takk, tilbakemeldingen din blir sendt</string>
+    <string name="feedback_form_send_failed">Tilbakemeldingen din kunne ikke sendes. Prøv igjen.</string>
 </resources>

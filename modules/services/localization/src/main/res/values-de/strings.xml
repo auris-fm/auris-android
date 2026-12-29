@@ -2706,4 +2706,9 @@ Language: de
     <string name="onboarding_setup_terms_link">Nutzungsbedingungen</string>
     <string name="onboarding_setup_privacy_link">Datenschutzerklärung</string>
     <string name="onboarding_setup_account_guest">Als Gast fortfahren</string>
+    <string name="feedback_form_title">Feedback senden</string>
+    <string name="feedback_form_message_placeholder">Deine Nachricht, das Diagnoseprotokoll der App, deine Auris-Konto-ID (wenn du angemeldet bist), App-Version und Gerätedetails werden an das Auris-Team gesendet und mit Hilfe von KI gelesen. Wir lesen jede Nachricht, können aber keine Antwort versprechen.</string>
+    <string name="feedback_form_send">Senden</string>
+    <string name="feedback_form_sent">Danke, dein Feedback wird gesendet</string>
+    <string name="feedback_form_send_failed">Dein Feedback konnte nicht gesendet werden. Bitte versuche es erneut.</string>
 </resources>

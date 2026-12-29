@@ -2678,4 +2678,9 @@ Language: el_GR
     <string name="onboarding_setup_terms_link">Όρους Χρήσης</string>
     <string name="onboarding_setup_privacy_link">Πολιτική Απορρήτου</string>
     <string name="onboarding_setup_account_guest">Συνέχεια ως επισκέπτης</string>
+    <string name="feedback_form_title">Αποστολή σχολίων</string>
+    <string name="feedback_form_message_placeholder">Το μήνυμά σας, το αρχείο διαγνωστικών της εφαρμογής, το αναγνωριστικό του λογαριασμού σας στο Auris αν είστε συνδεδεμένοι, η έκδοση της εφαρμογής και τα στοιχεία της συσκευής αποστέλλονται στην ομάδα του Auris και διαβάζονται με τη βοήθεια AI. Διαβάζουμε κάθε μήνυμα, αλλά δεν μπορούμε να υποσχεθούμε απάντηση.</string>
+    <string name="feedback_form_send">Αποστολή</string>
+    <string name="feedback_form_sent">Ευχαριστούμε, τα σχόλιά σας θα αποσταλούν</string>
+    <string name="feedback_form_send_failed">Δεν ήταν δυνατή η αποστολή των σχολίων σας. Δοκιμάστε ξανά.</string>
 </resources>

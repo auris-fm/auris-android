@@ -2748,4 +2748,9 @@ Language: ru
     <string name="onboarding_setup_terms_link">Условиями обслуживания</string>
     <string name="onboarding_setup_privacy_link">Политикой конфиденциальности</string>
     <string name="onboarding_setup_account_guest">Продолжить как гость</string>
+    <string name="feedback_form_title">Отправить отзыв</string>
+    <string name="feedback_form_message_placeholder">Ваше сообщение, диагностический журнал приложения, ваш ID аккаунта Auris (если вы вошли), версия приложения и сведения об устройстве отправляются команде Auris и читаются с помощью ИИ. Мы читаем каждое сообщение, но не можем обещать ответ.</string>
+    <string name="feedback_form_send">Отправить</string>
+    <string name="feedback_form_sent">Спасибо, ваш отзыв будет отправлен</string>
+    <string name="feedback_form_send_failed">Не удалось отправить отзыв. Попробуйте ещё раз.</string>
 </resources>

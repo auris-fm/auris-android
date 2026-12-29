@@ -2664,4 +2664,9 @@ Language: ja_JP
     <string name="onboarding_setup_terms_link">利用規約</string>
     <string name="onboarding_setup_privacy_link">プライバシーポリシー</string>
     <string name="onboarding_setup_account_guest">ゲストとして続ける</string>
+    <string name="feedback_form_title">フィードバックを送信</string>
+    <string name="feedback_form_message_placeholder">メッセージ、アプリの診断ログ、ログインしている場合はAurisアカウントID、アプリのバージョン、端末の詳細がAurisチームに送信され、AIの支援を受けて読まれます。すべてのメッセージを読みますが、返信をお約束することはできません。</string>
+    <string name="feedback_form_send">送信</string>
+    <string name="feedback_form_sent">ありがとうございます。フィードバックは送信されます</string>
+    <string name="feedback_form_send_failed">フィードバックを送信できませんでした。もう一度お試しください。</string>
 </resources>

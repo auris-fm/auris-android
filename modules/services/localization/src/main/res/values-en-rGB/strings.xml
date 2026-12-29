@@ -1381,4 +1381,9 @@ Language: en_GB
     <string name="add_to_up_next">Add to Up Next</string>
     <string name="in_progress">In progress</string>
     <string name="onboarding_setup_wake_prompt">“Auris”</string>
+    <string name="feedback_form_title">Send feedback</string>
+    <string name="feedback_form_message_placeholder">Your message, the app\'s diagnostic log, your Auris account ID if you\'re signed in, app version and device details are sent to the Auris team and read with the help of AI. We read every message, but can\'t promise a reply.</string>
+    <string name="feedback_form_send">Send</string>
+    <string name="feedback_form_sent">Thanks, your feedback will be sent</string>
+    <string name="feedback_form_send_failed">Your feedback could not be sent. Please try again.</string>
 </resources>

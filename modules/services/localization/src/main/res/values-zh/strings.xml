@@ -2664,4 +2664,9 @@ Language: zh_CN
     <string name="onboarding_setup_terms_link">服务条款</string>
     <string name="onboarding_setup_privacy_link">隐私政策</string>
     <string name="onboarding_setup_account_guest">以访客身份继续</string>
+    <string name="feedback_form_title">发送反馈</string>
+    <string name="feedback_form_message_placeholder">您的消息、应用的诊断日志、您登录后的 Auris 账号 ID、应用版本和设备详细信息会发送给 Auris 团队，并在 AI 的帮助下阅读。我们会阅读每条消息，但不能承诺回复。</string>
+    <string name="feedback_form_send">发送</string>
+    <string name="feedback_form_sent">谢谢，您的反馈将会发送</string>
+    <string name="feedback_form_send_failed">您的反馈无法发送。请重试。</string>
 </resources>

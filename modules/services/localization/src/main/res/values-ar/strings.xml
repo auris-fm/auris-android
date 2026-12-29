@@ -2842,4 +2842,9 @@ Language: ar
     <string name="onboarding_setup_terms_link">شروط الخدمة</string>
     <string name="onboarding_setup_privacy_link">سياسة الخصوصية</string>
     <string name="onboarding_setup_account_guest">المتابعة كضيف</string>
+    <string name="feedback_form_title">إرسال ملاحظات</string>
+    <string name="feedback_form_message_placeholder">تُرسل رسالتك وسجل التشخيص الخاص بالتطبيق ومعرّف حساب Auris إذا كنت مسجّلًا للدخول وإصدار التطبيق وتفاصيل الجهاز إلى فريق Auris ويقرؤها الفريق بمساعدة الذكاء الاصطناعي. نحن نقرأ كل رسالة، لكننا لا نستطيع وعدك بالرد.</string>
+    <string name="feedback_form_send">إرسال</string>
+    <string name="feedback_form_sent">شكرًا، سوف تُرسل ملاحظاتك</string>
+    <string name="feedback_form_send_failed">تعذّر إرسال ملاحظاتك. يُرجى المحاولة مرة أخرى.</string>
 </resources>

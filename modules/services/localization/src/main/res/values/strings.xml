@@ -3161,4 +3161,9 @@
     <string name="terms_updated_agree">Agree to updated Terms</string>
     <string name="terms_updated_not_now">Not now</string>
     <string name="terms_updated_stale">These terms are out of date. Update the app to continue.</string>
+    <string name="feedback_form_title">Send feedback</string>
+    <string name="feedback_form_message_placeholder">Your message, the app\'s diagnostic log, your Auris account ID if you\'re signed in, app version and device details are sent to the Auris team and read with the help of AI. We read every message, but can\'t promise a reply.</string>
+    <string name="feedback_form_send">Send</string>
+    <string name="feedback_form_sent">Thanks, your feedback will be sent</string>
+    <string name="feedback_form_send_failed">Your feedback could not be sent. Please try again.</string>
 </resources>

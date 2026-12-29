@@ -2704,4 +2704,9 @@ Language: fr
     <string name="onboarding_setup_terms_link">Conditions d\'utilisation</string>
     <string name="onboarding_setup_privacy_link">Politique de confidentialité</string>
     <string name="onboarding_setup_account_guest">Continuer en tant qu\'invité</string>
+    <string name="feedback_form_title">Envoyer des commentaires</string>
+    <string name="feedback_form_message_placeholder">Ton message, le journal de diagnostic de l\'app, ton identifiant de compte Auris si tu es connecté(e), la version de l\'app et les détails de l\'appareil sont envoyés à l\'équipe Auris et lus avec l\'aide de l\'IA. Nous lisons chaque message, mais ne pouvons pas promettre de réponse.</string>
+    <string name="feedback_form_send">Envoyer</string>
+    <string name="feedback_form_sent">Merci, tes commentaires seront envoyés</string>
+    <string name="feedback_form_send_failed">Tes commentaires n\'ont pas pu être envoyés. Réessaie.</string>
 </resources>

@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.crashlogging.feedback
 
 import au.com.shiftyjelly.pocketcasts.crashlogging.LocaleProvider
+import io.sentry.Breadcrumb
 import io.sentry.Hint
 import io.sentry.ITransportFactory
 import io.sentry.Sentry
@@ -134,7 +135,8 @@ class SentryFeedbackSenderTest {
     }
 
     @Test
-    fun `a crash after a feedback carries neither tag`() {
+    fun `a crash after a feedback carries neither tag, no empty user and keeps its breadcrumbs`() {
+        Sentry.addBreadcrumb(Breadcrumb().apply { message = "opened Help & feedback" })
         sender.send("first the feedback")
         envelopes.clear()
 
@@ -144,6 +146,20 @@ class SentryFeedbackSenderTest {
         val tags = crashEvent.tags.orEmpty()
         assertFalse(tags.containsKey("source"))
         assertFalse(tags.containsKey("app_language"))
+        assertTrue("the signed-out empty user stayed on the scope", crashEvent.user?.id != "")
+        assertTrue(crashEvent.breadcrumbs.orEmpty().any { it.message == "opened Help & feedback" })
+    }
+
+    @Test
+    fun `the feedback report carries no breadcrumbs and no attachments besides the log`() {
+        Sentry.addBreadcrumb(Breadcrumb().apply { message = "opened Help & feedback" })
+
+        sender.send("no breadcrumbs please")
+
+        val envelope = envelopes.single()
+        assertEquals(listOf(SentryItemType.Feedback, SentryItemType.Attachment), envelope.items.toList().map { it.header.type })
+        val report = feedbackReport(envelope)
+        assertFalse("feedback must not carry breadcrumbs", report.has("breadcrumbs") && report.optJSONArray("breadcrumbs")!!.length() > 0)
     }
 
     @Test
@@ -157,6 +173,12 @@ class SentryFeedbackSenderTest {
         val user = feedbackReport(envelopes.single()).getJSONObject("user")
         assertEquals(setOf("id"), user.fieldNames())
         assertEquals("5a1c2e7d-account", user.getString("id"))
+
+        envelopes.clear()
+        Sentry.captureException(RuntimeException("boom"))
+        val crashEvent = envelopes.single().items.first { it.header.type == SentryItemType.Event }
+            .getEvent(Sentry.getCurrentScopes().options.serializer)!!
+        assertEquals("the scope user is still the account", "5a1c2e7d-account", crashEvent.user?.id)
     }
 
     @Test
@@ -193,8 +215,9 @@ class SentryFeedbackSenderTest {
             )
         }
 
+        Sentry.captureException(RuntimeException("dropped before"))
         assertEquals(FeedbackSendResult.ACCEPTED, sender.send("still sent"))
-        Sentry.captureException(RuntimeException("dropped"))
+        Sentry.captureException(RuntimeException("dropped after"))
 
         assertEquals(1, envelopes.size)
         assertEquals("still sent", feedbackReport(envelopes.single()).getJSONObject("contexts").getJSONObject("feedback").getString("message"))

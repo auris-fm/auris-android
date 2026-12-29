@@ -32,7 +32,10 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
         ).toMap(),
     )
 
-    override val buildType: String = BuildConfig.BUILD_TYPE
+    // The crash logging library reports this as the Sentry environment. Triage only lists
+    // production issues: Play release builds are production, staging (the debug build) is
+    // staging, and the non-distributed build types stay development.
+    override val buildType: String = sentryEnvironment(BuildConfig.BUILD_TYPE)
 
     override val enableCrashLoggingLogs: Boolean = false
 
@@ -105,5 +108,14 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
         const val GLOBAL_TAG_INSTALL_SOURCE = "app.install_source"
         const val MOBILE_ERROR_SAMPLING = 0.3
         const val EXTRA_UUID = "uuid"
+        const val ENVIRONMENT_PRODUCTION = "production"
+        const val ENVIRONMENT_STAGING = "staging"
+        const val ENVIRONMENT_DEVELOPMENT = "development"
+
+        internal fun sentryEnvironment(buildType: String): String = when (buildType) {
+            "release" -> ENVIRONMENT_PRODUCTION
+            "debug" -> ENVIRONMENT_STAGING
+            else -> ENVIRONMENT_DEVELOPMENT
+        }
     }
 }

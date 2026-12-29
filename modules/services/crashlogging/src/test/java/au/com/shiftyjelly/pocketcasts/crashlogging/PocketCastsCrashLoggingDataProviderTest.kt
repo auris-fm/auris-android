@@ -45,6 +45,18 @@ class PocketCastsCrashLoggingDataProviderTest {
     )
 
     @Test
+    fun `the release configuration reports the production Sentry environment`() {
+        assertEquals("production", PocketCastsCrashLoggingDataProvider.sentryEnvironment("release"))
+    }
+
+    @Test
+    fun `the staging build reports staging and the other build types development`() {
+        assertEquals("staging", PocketCastsCrashLoggingDataProvider.sentryEnvironment("debug"))
+        assertEquals("development", PocketCastsCrashLoggingDataProvider.sentryEnvironment("debugProd"))
+        assertEquals("development", PocketCastsCrashLoggingDataProvider.sentryEnvironment("prototype"))
+    }
+
+    @Test
     fun `should provide specific error sampling for mobile platform`() {
         fakeBuildDataProvider.buildPlatform = "mobile"
 

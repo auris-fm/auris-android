@@ -7,9 +7,7 @@ import com.automattic.android.tracks.crashlogging.EventLevel
 import com.automattic.android.tracks.crashlogging.ExtraKnownKey
 import com.automattic.android.tracks.crashlogging.PerformanceMonitoringConfig
 import com.automattic.android.tracks.crashlogging.ReleaseName
-import java.io.File
 import java.util.Locale
-import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -19,9 +17,6 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
     observeUser: ObserveUser,
     private val crashReportPermissionCheck: CrashReportPermissionCheck,
     private val buildDataProvider: BuildDataProvider,
-    private val logQueueing: LogQueueing,
-    private val applicationFilesDir: File,
-    private val connectionStatusProvider: ConnectionStatusProvider,
     localeProvider: LocaleProvider,
 ) : CrashLoggingDataProvider {
 
@@ -63,33 +58,14 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
     }
 
     override fun extraKnownKeys(): List<ExtraKnownKey> {
-        return listOf(EXTRA_UUID)
+        return emptyList()
     }
 
     override fun provideExtrasForEvent(
         currentExtras: Map<ExtraKnownKey, String>,
         eventLevel: EventLevel,
     ): Map<ExtraKnownKey, String> {
-        return currentExtras + if (currentExtras[EXTRA_UUID] == null) {
-            appendEncryptedLogsUuid(eventLevel)
-        } else {
-            emptyMap()
-        }
-    }
-
-    private fun appendEncryptedLogsUuid(eventLevel: EventLevel): Map<ExtraKnownKey, String> {
-        val uuid = UUID.randomUUID().toString()
-        // Attach the uuid only when a log was actually accepted. Asking the queue
-        // rather than recognising a wrapper type means ANY refusing implementation
-        // suppresses the extra, so triage is never pointed at a log that does not
-        // exist.
-        val queued = logQueueing.tryEnqueueLog(
-            uuid,
-            File(applicationFilesDir, "debug.log"),
-            shouldUploadImmediately = eventLevel != EventLevel.FATAL &&
-                connectionStatusProvider.isConnected(),
-        )
-        return if (queued) mapOf(EXTRA_UUID to uuid) else emptyMap()
+        return currentExtras
     }
 
     override fun shouldDropWrappingException(module: String, type: String, value: String): Boolean {
@@ -107,7 +83,6 @@ internal class PocketCastsCrashLoggingDataProvider @Inject constructor(
         const val GLOBAL_TAG_APP_PLATFORM = "app.platform"
         const val GLOBAL_TAG_INSTALL_SOURCE = "app.install_source"
         const val MOBILE_ERROR_SAMPLING = 0.3
-        const val EXTRA_UUID = "uuid"
         const val ENVIRONMENT_PRODUCTION = "production"
         const val ENVIRONMENT_STAGING = "staging"
         const val ENVIRONMENT_DEVELOPMENT = "development"

@@ -20,7 +20,6 @@ dependencies {
     api(platform(libs.sentry.bom))
     implementation(libs.sentry.android.core)
     api(libs.dagger.hilt.android)
-    api(libs.encryptedlogging)
 
     api(projects.modules.services.coroutines)
 

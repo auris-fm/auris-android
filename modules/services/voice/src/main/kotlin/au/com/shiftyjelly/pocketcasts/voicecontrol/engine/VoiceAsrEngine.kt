@@ -16,7 +16,6 @@ import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.VoiceSegmenterResult
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentEndNs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.captureTimeOfSegmentStartMs
 import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.TurnTimingRecord
-import au.com.shiftyjelly.pocketcasts.voicecontrol.diagnostics.VoiceTurnRequestId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.AudioFeedbackRenderer
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.EarconId
 import au.com.shiftyjelly.pocketcasts.voicecontrol.feedback.SpokenLine
@@ -1510,16 +1509,12 @@ class VoiceAsrEngine @Inject constructor(
         // A different-speaker drop is the ONLY close that must not re-arm the grace timer
         // (the utterance never extended the window); the body reports it through this flag.
         var droppedBySpeakerCheck = false
-        // Lines logged while this turn is in flight carry its request_id:
-        // set at admission, cleared when the segment settles, so later lines are unattributed.
-        VoiceTurnRequestId.current = request.admittedId
         try {
             transcribeSegmentBody(segment, request, timing, onSpeakerDrop = { droppedBySpeakerCheck = true }) { dispatched = true }
         } catch (ce: java.util.concurrent.CancellationException) {
             cancelled = true
             throw ce
         } finally {
-            VoiceTurnRequestId.current = null
             gracePeriodSignal.noteUtteranceSettled(resetTimer = !droppedBySpeakerCheck)
             if (!dispatched && TurnTimingRecord.isActive(request.admittedId)) {
                 TurnTimingRecord.finishFor(request.admittedId, cancelled = cancelled, failed = true)

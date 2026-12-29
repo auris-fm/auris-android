@@ -119,7 +119,7 @@ class PocketCastsCrashLoggingDataProviderTest {
     @Test
     fun `an error event carries no log uuid or other extra`() {
         // The attached log on a feedback report is the only way app logs leave the device; an
-        // error event no longer points at an uploaded log.
+        // error event carries no log pointer.
         assertTrue(sut.extraKnownKeys().isEmpty())
         assertTrue(sut.provideExtrasForEvent(emptyMap(), EventLevel.FATAL).isEmpty())
     }

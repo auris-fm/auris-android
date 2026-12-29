@@ -1510,7 +1510,7 @@ class VoiceAsrEngine @Inject constructor(
         // A different-speaker drop is the ONLY close that must not re-arm the grace timer
         // (the utterance never extended the window); the body reports it through this flag.
         var droppedBySpeakerCheck = false
-        // Lines logged while this turn is in flight carry its request_id (debug-log-upload.md):
+        // Lines logged while this turn is in flight carry its request_id:
         // set at admission, cleared when the segment settles, so later lines are unattributed.
         VoiceTurnRequestId.current = request.admittedId
         try {

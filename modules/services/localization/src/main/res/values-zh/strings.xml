@@ -1148,12 +1148,8 @@ Language: zh_CN
     <string name="empty_play_state">选择一集以开始</string>
     <string name="settings_beta_features">测试版功能</string>
     <string name="settings_watch_logs">Watch 日志</string>
-    <string name="settings_help_phone_unavailable_message">请在手机连接手表后重试。</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">如果您的手机当前已配对，它将显示一个包含日志的弹出窗口</string>
     <string name="settings_help_send_logs_to_phone">将日志发送到手机</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">请先将您的手表与已安装 Auris 的手机配对，然后再继续。</string>
-    <string name="settings_help_contact_support_no_phone_connection">请将您的手表与已安装 Auris 的手机配对，以查看您的日志或联系支持人员</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">如果您的手机当前已配对，它将显示一个包含日志的电子邮件支持弹出窗口</string>
     <string name="podcast_loading">正在加载您的播客</string>
     <string name="podcasts_subscribe_on_phone">在您的手机上关注播客，它们就会显示在此处。</string>
     <string name="settings_could_not_open_on_phone">无法在手机上打开</string>
@@ -1711,7 +1707,6 @@ Language: zh_CN
     <string name="settings_status_service_refresh">刷新服务</string>
     <string name="settings_status_service_internet_help">无法连接到互联网。 尝试在不同的网络上连接（例如移动数据）。</string>
     <string name="settings_status_service_internet_summary">检查网络的状态。</string>
-    <string name="settings_status_send_report">发送报告</string>
     <string name="settings_status_run">立即运行</string>
     <string name="settings_status_service_internet">互联网连接</string>
     <string name="settings_status_description">检查您与重要服务的连接。 这有助于诊断网络、代理、VPN、广告拦截和安全应用程序的问题。</string>
@@ -1839,7 +1834,6 @@ Language: zh_CN
     <string name="settings_import_opml_progress">%1$d 个播客，共 %2$d 个</string>
     <string name="settings_import_file">选择文件</string>
     <string name="settings_import_choose_file">选择 OPML 文件。</string>
-    <string name="settings_help_contact_support">联系支持人员</string>
     <string name="settings_help_cant_load">无法加载帮助和反馈。\n请检查您的网络连接，然后再试一次。</string>
     <string name="settings_get_plus_and_more">获取 Pocket Casts Plus 以解锁此功能及更多功能！</string>
     <string name="settings_general_player">播放器</string>
@@ -1899,7 +1893,6 @@ Language: zh_CN
     <string name="settings_storage_free_out_of">空间 - 可用 %1$s (共 %2$s)</string>
     <string name="plus_slash_month">%s/月</string>
     <string name="settings_notification_vibrate_never">从不</string>
-    <string name="settings_logs">日志</string>
     <string name="settings_show_archived_summary_hide">您关注的新播客不会显示已存档的剧集。</string>
     <string name="settings_podcast_episode_grouping_summary_none">您关注的新播客不会对其剧集进行分组。</string>
     <string name="settings_export_send_email_summary">以超级呆板（但广受支持）的 OPML 格式导出您的播客。</string>

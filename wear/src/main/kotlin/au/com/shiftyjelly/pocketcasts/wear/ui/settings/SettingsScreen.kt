@@ -50,7 +50,6 @@ fun SettingsScreen(
     signInClick: () -> Unit,
     navigateToPrivacySettings: () -> Unit,
     navigateToAbout: () -> Unit,
-    navigateToHelp: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -71,7 +70,6 @@ fun SettingsScreen(
             onRefreshClick = viewModel::refresh,
             onPrivacyClick = navigateToPrivacySettings,
             onAboutClick = navigateToAbout,
-            onHelpClick = navigateToHelp,
         )
     }
 }
@@ -87,7 +85,6 @@ private fun Content(
     onRefreshClick: () -> Unit,
     onPrivacyClick: () -> Unit,
     onAboutClick: () -> Unit,
-    onHelpClick: () -> Unit,
 ) {
     val context = LocalContext.current
     ScalingLazyColumn(columnState = scrollState) {
@@ -209,14 +206,6 @@ private fun Content(
 
         item {
             WatchListChip(
-                title = stringResource(LR.string.settings_title_help),
-                iconRes = IR.drawable.ic_help,
-                onClick = onHelpClick,
-            )
-        }
-
-        item {
-            WatchListChip(
                 title = stringResource(LR.string.settings_title_about),
                 iconRes = SR.drawable.settings_about,
                 onClick = onAboutClick,
@@ -305,7 +294,6 @@ private fun SettingsScreenPreview_unchecked() {
             onRefreshClick = {},
             onPrivacyClick = {},
             onAboutClick = {},
-            onHelpClick = {},
         )
     }
 }
@@ -336,7 +324,6 @@ private fun SettingsScreenPreview_checked() {
             onRefreshClick = {},
             onPrivacyClick = {},
             onAboutClick = {},
-            onHelpClick = {},
         )
     }
 }

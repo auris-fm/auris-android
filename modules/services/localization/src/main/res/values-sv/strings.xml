@@ -1148,12 +1148,8 @@ Language: sv_SE
     <string name="empty_play_state">Välj ett avsnitt för att börja</string>
     <string name="settings_beta_features">Betafunktioner</string>
     <string name="settings_watch_logs">Watch-loggar</string>
-    <string name="settings_help_phone_unavailable_message">Försök igen när din telefon är ansluten till din klocka.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Om din telefon är parkopplad kommer ett popup-meddelande med dina loggar att visas</string>
     <string name="settings_help_send_logs_to_phone">Skicka loggar till telefon</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Parkoppla din klocka med en telefon som har Auris installerat innan du fortsätter.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Parkoppla din klocka med en telefon som har Auris installerat för att visa dina logga eller kontakta supporten</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Om din telefon är parkopplad kommer ett popup-meddelande med en uppmaning om att e-posta supporten med dina loggar bifogade att visas</string>
     <string name="podcast_loading">Laddar dina podcasts</string>
     <string name="podcasts_subscribe_on_phone">Följ podcasts på din telefon så visas de här.</string>
     <string name="settings_could_not_open_on_phone">Kunde inte öppnas på telefonen</string>
@@ -1708,7 +1704,6 @@ Language: sv_SE
     <string name="settings_status_service_refresh">Tjänsten Uppdatera</string>
     <string name="settings_status_service_internet_help">Det gick inte att ansluta till internet. Prova att ansluta till ett annat nätverk (t.ex. mobildata).</string>
     <string name="settings_status_service_internet_summary">Kontrollera ditt nätverks status.</string>
-    <string name="settings_status_send_report">Skicka rapport</string>
     <string name="settings_status_run">Kör nu</string>
     <string name="settings_status_service_internet">Internetanslutning</string>
     <string name="settings_status_description">Kontrollera din anslutning med viktiga tjänster Det hjälper till att diagnostisera problem med ditt nätverk, proxyservrar, VPN samt annonsblockerings- och säkerhetsappar.</string>
@@ -1831,7 +1826,6 @@ Language: sv_SE
     <string name="settings_import_opml_progress">%1$d av %2$d podcasts</string>
     <string name="settings_import_file">Välj fil</string>
     <string name="settings_import_choose_file">Välj en OPML-fil.</string>
-    <string name="settings_help_contact_support">Kontakta supporten</string>
     <string name="settings_help_cant_load">Det gick inte att läsa in Hjälp och feedback.\nKontrollera din internetanslutning och försök igen.</string>
     <string name="settings_general_player">Spelare</string>
     <string name="settings_general_defaults">Standardinställningar</string>
@@ -1898,7 +1892,6 @@ Language: sv_SE
     <string name="settings_status_service_hosts_help">Den vanligaste orsaken är att du har en annonsblockerare konfigurerad på din telefon eller i ditt nätverk. Du måste avblockera den här domänen för att ladda ner podcasts. Observera att Auris inte är värd för dina podcasts eller väljer vilken värdtjänst som används för dem. Det är upp till showens skapare och ligger utanför vår kontroll.</string>
     <string name="plus_slash_month">%s/månad</string>
     <string name="settings_notification_vibrate_never">Aldrig</string>
-    <string name="settings_logs">Loggar</string>
     <string name="plus_trial_finished_detail">Din gratis provperiod har nått sitt slut. Ditt konto har nu nedgraderats till gratis.</string>
     <string name="settings_show_archived_summary_show">Nya podcasts som du följer kommer att visa arkiverade avsnitt.</string>
     <string name="settings_show_archived_summary_hide">Nya podcasts som du följer kommer inte att visa arkiverade avsnitt.</string>

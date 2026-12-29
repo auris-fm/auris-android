@@ -1122,12 +1122,8 @@ Language: el_GR
     <string name="player_play_failed_check_internet">Αδυναμία φόρτωσης podcast. Παρακαλώ έλεγξε τη σύνδεση στο διαδίκτυο και δοκίμασε ξανά.</string>
     <string name="settings_beta_features">Βeta χαρακτηριστικά</string>
     <string name="settings_help_send_logs_to_phone">Αποστολή αρχείων καταγραφής στο τηλέφωνο</string>
-    <string name="settings_help_phone_unavailable_message">Παρακαλώ δοκίμασε ξανά όταν το τηλέφωνό σου είναι συνδεδεμένο με το ρολόι σου.</string>
     <string name="settings_watch_logs">Καταγραφές ρολογιού</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Αν το τηλέφωνό σου είναι αυτή τη στιγμή συνδεδεμένο, θα εμφανιστεί ένα αναδυόμενο παράθυρο με τα αρχεία καταγραφής σου</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Σύνδεσε το ρολόι σου με ένα τηλέφωνο που έχει εγκατεστημένο το Auris πριν προχωρήσεις.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Παρακαλώ σύνδεσε το ρολόι σου με ένα τηλέφωνο που έχει εγκατεστημένο το Auris για να δεις τις καταγραφές σου ή να επικοινωνήσεις με την υποστήριξη.</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Αν το τηλέφωνό σου είναι αυτή τη στιγμή συνδεδεμένο, θα εμφανιστεί ένα αναδυόμενο παράθυρο για να στείλεις email υποστήριξης με τα αρχεία καταγραφής σου επισυναπτόμενα.</string>
     <string name="podcast_loading">Φόρτωση των podcasts σου</string>
     <string name="podcasts_subscribe_on_phone">Ακολούθησε τα podcasts στο τηλέφωνό σου και θα εμφανιστούν εδώ.</string>
     <string name="settings_could_not_open_on_phone">Αδυναμία ανοίγματος στο τηλέφωνο</string>
@@ -1627,7 +1623,6 @@ Language: el_GR
     <string name="settings_show_artwork">Εμφάνιση εξωφύλλου στην οθόνη κλειδώματος</string>
     <string name="settings_show_archived_action_show">Εμφάνιση</string>
     <string name="settings">Ρυθμίσεις</string>
-    <string name="settings_status_send_report">Αποστολή αναφοράς</string>
     <string name="settings_export_send_email">Αποστολή email</string>
     <string name="settings_select_podcasts">Επίλεξε Podcasts</string>
     <string name="plus_select_payment_frequency">Επίλεξε Συχνότητα Πληρωμής</string>
@@ -1692,7 +1687,6 @@ Language: el_GR
     <string name="settings_notifications_new_episodes">Νέα Επεισόδια</string>
     <string name="settings_manage_downloads_total">Σύνολο</string>
     <string name="settings_manage_downloads_include_starred">Συμπερίληψη αγαπημένων</string>
-    <string name="settings_logs">Καταγραφές</string>
     <string name="settings_lock_image">κλείδωμα εικόνας</string>
     <string name="settings_learn_more">Μάθε περισσότερα</string>
     <string name="settings_keep_screen_awake_summary">Αν είναι ενεργό, η οθόνη δεν θα κλειδώνει κατά την αναπαραγωγή.</string>
@@ -1747,7 +1741,6 @@ Language: el_GR
     <string name="settings_import_opml_progress">%1$d από %2$d podcasts</string>
     <string name="settings_import_file_summary">Αν έχεις podcasts σε άλλη εφαρμογή ή υπηρεσία, το Auris μπορεί να τα εισάγει από ένα αρχείο OPML.</string>
     <string name="settings_import_choose_file">Επίλεξε ένα αρχείο OPML.</string>
-    <string name="settings_help_contact_support">Επικοινωνία με Υποστήριξη</string>
     <string name="settings_view">Προβολή</string>
     <string name="settings_version">Έκδοση %1$s (%2$s)</string>
     <string name="settings_title_playback">Γενικά</string>

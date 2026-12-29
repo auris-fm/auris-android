@@ -1148,12 +1148,8 @@ Language: ja_JP
     <string name="empty_play_state">開始するエピソードを選ぶ</string>
     <string name="settings_beta_features">ベータ版の機能</string>
     <string name="settings_watch_logs">Watch ログ</string>
-    <string name="settings_help_phone_unavailable_message">スマートフォンがウォッチに接続されているときにもう一度お試しください。</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">スマートフォンが現在ペアリングされている場合は、ログのポップアップが表示されます</string>
     <string name="settings_help_send_logs_to_phone">スマートフォンにログを送信</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">続行する前に Auris がインストールされているスマートフォンをウォッチとペアリングしてください。</string>
-    <string name="settings_help_contact_support_no_phone_connection">ログを表示したりサポートに連絡したりするには Auris がインストールされているスマートフォンとウォッチをペアリングしてください</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">スマートフォンが現在ペアリングされている場合は、ポップアップが表示され、サポートにログが添付されたメールが送信されます</string>
     <string name="podcast_loading">ポッドキャストを読み込み中</string>
     <string name="podcasts_subscribe_on_phone">スマートフォンでポッドキャストをフォローすると、こちらに表示されます。</string>
     <string name="settings_could_not_open_on_phone">スマートフォンを開けません</string>
@@ -1711,7 +1707,6 @@ Language: ja_JP
     <string name="settings_status_service_refresh">サービスの再読み込み</string>
     <string name="settings_status_service_internet_help">インターネットに接続できません。 別のネットワーク (モバイルデータなど) に接続してみてください。</string>
     <string name="settings_status_service_internet_summary">ネットワークのステータスを確認してください。</string>
-    <string name="settings_status_send_report">レポートを送信</string>
     <string name="settings_status_run">今すぐ実行</string>
     <string name="settings_status_service_internet">インターネット接続</string>
     <string name="settings_status_description">重要なサービスとの接続を確認してください。 これは、ネットワーク、プロキシ、VPN、広告ブロックアプリ、セキュリティアプリの問題を診断するのに役立ちます。</string>
@@ -1839,7 +1834,6 @@ Language: ja_JP
     <string name="settings_import_opml_progress">%2$d件中%1$d件のポッドキャスト</string>
     <string name="settings_import_file">ファイルを選択</string>
     <string name="settings_import_choose_file">OPML ファイルを選択します。</string>
-    <string name="settings_help_contact_support">サポートに問い合わせる</string>
     <string name="settings_help_cant_load">ヘルプ &amp; フィードバックを読み込めませんでした。\nネットワーク接続を確認して、もう一度お試しください。</string>
     <string name="settings_get_plus_and_more">Pocket Casts Plus を取得してこれらの機能を利用しましょう !</string>
     <string name="settings_general_player">プレーヤー</string>
@@ -1899,7 +1893,6 @@ Language: ja_JP
     <string name="settings_status_service_ad_blocker_help_singular">最も一般的な原因は、スマートフォンかネットワークで広告ブロッカーを設定していることです。 ドメイン %s のブロックを解除する必要があります</string>
     <string name="plus_slash_month">%s / 月</string>
     <string name="settings_notification_vibrate_never">なし</string>
-    <string name="settings_logs">ログ</string>
     <string name="settings_show_archived_summary_show">フォローする新しいポッドキャストにアーカイブ済みエピソードが表示されます。</string>
     <string name="settings_show_archived_summary_hide">フォローする新しいポッドキャストにアーカイブ済みエピソードが表示されません。</string>
     <string name="settings_podcast_episode_grouping_summary_none">フォローする新しいポッドキャストでエピソードがグループ化されません。</string>

@@ -95,11 +95,9 @@ fun StatusPage(
             )
         }
         item {
-            val context = LocalContext.current
             StatusPageContent(
                 state = viewModel.uiState.collectAsState().value,
                 onRun = viewModel::run,
-                onSendReport = { viewModel.sendReport(context) },
             )
         }
     }
@@ -109,7 +107,6 @@ fun StatusPage(
 private fun StatusPageContent(
     state: StatusUiState,
     onRun: () -> Unit,
-    onSendReport: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -130,7 +127,6 @@ private fun StatusPageContent(
             is StatusUiState.ListServices -> StatusServicesPage(
                 state = state,
                 onRun = onRun,
-                onSendReport = onSendReport,
             )
         }
     }
@@ -156,7 +152,6 @@ private fun StatusWelcomePage(
 private fun StatusServicesPage(
     state: StatusUiState.ListServices,
     onRun: () -> Unit,
-    onSendReport: () -> Unit,
 ) {
     val context = LocalContext.current
     Column {
@@ -180,13 +175,6 @@ private fun StatusServicesPage(
                 enabled = !state.running,
             ) {
                 Text(stringResource(LR.string.settings_status_retry))
-            }
-            Spacer(modifier = Modifier.width(24.dp))
-            Button(
-                onClick = onSendReport,
-                enabled = !state.running,
-            ) {
-                Text(stringResource(LR.string.settings_status_send_report))
             }
         }
     }

@@ -67,9 +67,6 @@ class DatabaseExportHelper @Inject constructor(
         try {
             exportFolder.mkdirs()
 
-            // Copy debug logs into export folder
-            writeLogs(exportFolder)
-
             // Copy preferences into export folder
             writePreferences(exportFolder)
 
@@ -80,18 +77,6 @@ class DatabaseExportHelper @Inject constructor(
         } catch (e: Exception) {
             LogBuffer.e(TAG, "Database export prepare failed with error: ${e.message}")
             null
-        }
-    }
-
-    private fun writeLogs(
-        exportFolder: File,
-    ) {
-        try {
-            val inputFile = File(File(context.filesDir, "logs"), "debug.log")
-            val outputFile = File(exportFolder, "logs.txt")
-            fileUtil.copy(src = inputFile, dst = outputFile)
-        } catch (e: IOException) {
-            Timber.e("Writing log file failed with error: $e")
         }
     }
 

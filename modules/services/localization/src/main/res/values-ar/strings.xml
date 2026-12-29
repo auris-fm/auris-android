@@ -1147,12 +1147,8 @@ Language: ar
     <string name="empty_play_state">اختيار حلقة للبدء</string>
     <string name="player_play_failed_check_internet">يتعذر تحميل البودكاست. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.</string>
     <string name="settings_beta_features">ميزات بيتا</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">في حال اقتران هاتفك حاليًا، سيعرض نافذة منبثقة لدعم البريد الإلكتروني باستخدام سجلاتك المرفقة</string>
-    <string name="settings_help_contact_support_no_phone_connection">يرجى إقران ساعتك بهاتف يتم تثبيت Auris به لعرض سجلاتك أو دعم جهات الاتصال</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">يرجى إقران ساعتك بهاتف يتم تثبيت Auris به قبل المتابعة.</string>
     <string name="settings_help_send_logs_to_phone">إرسال السجلات إلى الهاتف</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">في حال اقتران هاتفك حاليًا، سيعرض نافذة منبثقة تتضمن سجلاتك</string>
-    <string name="settings_help_phone_unavailable_message">يرجى المحاولة مجددًا عند اتصال هاتفك بساعتك.</string>
     <string name="settings_watch_logs">سجلات الساعة</string>
     <string name="podcast_loading">تحميل حلقات البودكاست الخاصة بك</string>
     <string name="podcasts_subscribe_on_phone">اتبع حلقات البث الصوتس على هاتفك وستظهر هنا.</string>
@@ -1664,7 +1660,6 @@ Language: ar
     <string name="settings_status_service_refresh">تحديث الخدمة</string>
     <string name="settings_status_service_internet_help">يتعذر الاتصال بالإنترنت. حاول الاتصال على شبكة مختلفة (على سبيل المثال، بيانات هاتف).</string>
     <string name="settings_status_service_internet_summary">تحقَّق من حالة شبكتك.</string>
-    <string name="settings_status_send_report">إرسال تقرير</string>
     <string name="settings_status_run">التشغيل الآن</string>
     <string name="settings_status_service_internet">اتصال الإنترنت</string>
     <string name="settings_status_description">تحقَّق من اتصالك باستخدام خدمات مهمة. يساعدك هذا على تشخصيص المشكلات مع شبكتك، والبروكسي وVPN ومنع الإعلانات وتطبيقات الأمان.</string>
@@ -1825,7 +1820,6 @@ Language: ar
     <string name="settings_import_opml_progress">⁦%1$d⁩ من ⁦%2$d⁩ من البث الصوتي</string>
     <string name="settings_import_file">تحديد ملف</string>
     <string name="settings_import_choose_file">اختر ملف OPML.</string>
-    <string name="settings_help_contact_support">اتصل بالدعم</string>
     <string name="settings_help_cant_load">تعذر تحميل المساعدة والملاحظات.\nيرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.</string>
     <string name="settings_get_plus_and_more">قم بتنزيل Pocket Casts Plus لفتح هذه الميزة والمزيد!</string>
     <string name="settings_general_player">المُشغِّل</string>
@@ -1897,7 +1891,6 @@ Language: ar
     <string name="plus_learn_more_button">أعرف أكثر</string>
     <string name="plus_learn_more_about_plus">معرفة المزيد حول Pocket Casts Plus</string>
     <string name="plus_desktop_apps">تطبيقات سطح المكتب</string>
-    <string name="settings_logs">السجلات</string>
     <string name="settings_show_archived_summary_show">ستعرض حلقات البث الصوتي الجديدة التي تتابعها الحلقات التي تمت أرشفتها.</string>
     <string name="settings_show_archived_summary_hide">لن تعرض حلقات البث الصوتي الجديدة التي تتابعها الحلقات التي تمت أرشفتها.</string>
     <string name="settings_podcast_episode_grouping_summary_none">لن يتم تجميع حلقات البث الصوتي الجديدة التي تتابعها.</string>

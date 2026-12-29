@@ -1148,12 +1148,8 @@ Language: ko_KR
     <string name="empty_play_state">시작할 에피소드 선택</string>
     <string name="settings_beta_features">베타 기능</string>
     <string name="settings_watch_logs">시계 로그</string>
-    <string name="settings_help_phone_unavailable_message">스마트폰이 시계에 연결되면 다시 시도하세요.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">스마트폰이 현재 페어링되어 있으면 로그가 있는 팝업이 표시됩니다.</string>
     <string name="settings_help_send_logs_to_phone">스마트폰에 로그 보내기</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">진행하기 전에 Auris가 설치되어 있는 스마트폰과 시계를 페어링하세요.</string>
-    <string name="settings_help_contact_support_no_phone_connection">로그를 보거나 지원을 문의하려면 Auris가 설치되어 있는 스마트폰과 시계를 페어링하세요.</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">스마트폰이 현재 페어링되어 있으면 로그가 첨부된 이메일을 지원팀에 보내는 팝업이 표시됩니다.</string>
     <string name="podcast_loading">팟캐스트 로드하기</string>
     <string name="podcasts_subscribe_on_phone">스마트폰에서 팟캐스트를 팔로우하면 여기에 팟캐스트가 표시됩니다.</string>
     <string name="settings_could_not_open_on_phone">스마트폰을 열 수 없음</string>
@@ -1664,7 +1660,6 @@ Language: ko_KR
     <string name="settings_status_service_refresh">새로 고침 서비스</string>
     <string name="settings_status_service_internet_help">인터넷에 연결할 수 없습니다. 다른 네트워크에 연결해 보세요(예: 모바일 데이터).</string>
     <string name="settings_status_service_internet_summary">네트워크 상태를 확인하세요.</string>
-    <string name="settings_status_send_report">보고서 보내기</string>
     <string name="settings_status_run">지금 실행</string>
     <string name="settings_status_service_internet">인터넷 연결</string>
     <string name="settings_status_description">중요한 서비스의 연결을 확인하세요. 네트워크, 프록시, VPN, 광고 차단 및 보안 앱의 문제 진단에 도움이 됩니다.</string>
@@ -1825,7 +1820,6 @@ Language: ko_KR
     <string name="settings_import_opml_progress">팟캐스트 %1$d/%2$d개</string>
     <string name="settings_import_file">파일 선택</string>
     <string name="settings_import_choose_file">OPML 파일을 선택합니다.</string>
-    <string name="settings_help_contact_support">후원 문의</string>
     <string name="settings_help_cant_load">도움말 및 피드백을 로드할 수 없습니다.\n인터넷 연결을 확인하고 다시 시도하세요.</string>
     <string name="settings_get_plus_and_more">이 기능 등을 잠금 해제하려면 Pocket Casts Plus를 받으세요!</string>
     <string name="settings_general_player">플레이어</string>
@@ -1899,7 +1893,6 @@ Language: ko_KR
     <string name="plus_learn_more_about_plus">Pocket Casts Plus 더 알아보기</string>
     <string name="plus_desktop_apps">데스크톱 앱</string>
     <string name="settings_notification_vibrate_never">안 함</string>
-    <string name="settings_logs">로그</string>
     <string name="settings_show_archived_summary_show">팔로우하는 새 팟캐스트에 아카이빙한 에피소드가 표시됩니다.</string>
     <string name="settings_show_archived_summary_hide">팔로우하는 새 팟캐스트에 아카이빙한 에피소드가 표시되지 않습니다.</string>
     <string name="settings_podcast_episode_grouping_summary_none">팔로우하는 새 팟캐스트의 에피소드가 그룹화되지 않습니다.</string>

@@ -1148,12 +1148,8 @@ Language: zh_TW
     <string name="empty_play_state">挑選單集以開始</string>
     <string name="settings_beta_features">Beta 功能</string>
     <string name="settings_watch_logs">手錶記錄</string>
-    <string name="settings_help_phone_unavailable_message">請將手機連結至手錶後再試一次。</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">如果你的手機目前已完成配對，手機畫面就會顯示包含記錄的快顯視窗</string>
     <string name="settings_help_send_logs_to_phone">將記錄傳送至手機</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">請將你的手錶與已安裝 Auris 的手機配對，再繼續操作。</string>
-    <string name="settings_help_contact_support_no_phone_connection">請將你的手錶與已安裝 Auris 的手機配對，以觀看記錄或聯絡支援團隊</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">如果你的手機目前已完成配對，手機畫面就會顯示快顯視窗，以便你將記錄附加至電子郵件並傳送給支援團隊</string>
     <string name="podcast_loading">正在載入你的 Podcast</string>
     <string name="podcasts_subscribe_on_phone">在手機上追蹤 Podcast，訂閱內容就會顯示於此處。</string>
     <string name="settings_could_not_open_on_phone">無法在手機上開啟</string>
@@ -1694,7 +1690,6 @@ Language: zh_TW
     <string name="settings_status_service_refresh">重新整理服務</string>
     <string name="settings_status_service_internet_help">無法連線到網際網路。 請嘗試連線不同網路 (例如行動數據)。</string>
     <string name="settings_status_service_internet_summary">請檢查你的網路狀態。</string>
-    <string name="settings_status_send_report">傳送報告</string>
     <string name="settings_status_run">立即執行</string>
     <string name="settings_status_service_internet">網際網路連線</string>
     <string name="settings_status_description">請檢查重要服務的連線。 這有助於診斷網路、Proxy、VPN、廣告封鎖和安全性應用程式的問題。</string>
@@ -1804,7 +1799,6 @@ Language: zh_TW
     <string name="settings_import_opml_progress">%1$d 個 Podcast，共 %2$d 個</string>
     <string name="settings_import_file">選擇檔案</string>
     <string name="settings_import_choose_file">選擇 OPML 檔案。</string>
-    <string name="settings_help_contact_support">聯絡支援團隊</string>
     <string name="settings_help_cant_load">無法載入說明和意見反應。\n請檢查你的網際網路連線並再試一次。</string>
     <string name="settings_get_plus_and_more">取得 Pocket Casts Plus 即可解鎖此功能及其他功能！</string>
     <string name="settings_general_player">播放器</string>
@@ -1875,7 +1869,6 @@ Language: zh_TW
     <string name="settings_auto_archive_episode_limit">單集限制</string>
     <string name="plus_slash_month">%s /月</string>
     <string name="settings_notification_vibrate_never">永不</string>
-    <string name="settings_logs">記錄</string>
     <string name="settings_theme_light">淺色</string>
     <string name="settings_theme_dark">深色</string>
     <string name="plus_learn_more_about_plus">深入了解 Pocket Casts Plus</string>

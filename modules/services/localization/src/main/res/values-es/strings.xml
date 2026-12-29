@@ -1148,12 +1148,8 @@ Language: es
     <string name="empty_play_state">Elige un episodio para empezar</string>
     <string name="settings_beta_features">Funciones beta</string>
     <string name="settings_watch_logs">Registros del reloj</string>
-    <string name="settings_help_phone_unavailable_message">Vuelve a intentarlo cuando el teléfono esté conectado con el reloj.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Si actualmente el teléfono está emparejado, se mostrará una ventana emergente con los registros</string>
     <string name="settings_help_send_logs_to_phone">Enviar registros al teléfono</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Antes de continuar, empareja tu reloj con un teléfono que tenga Auris instalado.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Empareja tu reloj con un teléfono que tenga Auris instalado para ver los registros o contactar con el soporte técnico</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Si actualmente el teléfono está emparejado, se mostrará una ventana emergente para enviar un correo electrónico con los registros adjuntos al soporte técnico</string>
     <string name="podcast_loading">Cargando los pódcast</string>
     <string name="podcasts_subscribe_on_phone">Sigue los pódcasts en tu teléfono y aparecerán aquí.</string>
     <string name="settings_could_not_open_on_phone">No se puede abrir en el teléfono</string>
@@ -1704,7 +1700,6 @@ Language: es
     <string name="settings_status_service_refresh">Servicio de actualización</string>
     <string name="settings_status_service_internet_help">No se ha podido conectar a Internet. Intenta conectarte a una red diferente (por ejemplo, a los datos móviles).</string>
     <string name="settings_status_service_internet_summary">Comprueba el estado de la red.</string>
-    <string name="settings_status_send_report">Enviar un informe</string>
     <string name="settings_status_run">Ejecutar ahora</string>
     <string name="settings_status_service_internet">Conexión a Internet</string>
     <string name="settings_status_description">Comprueba tu conexión con servicios importantes. Esto nos ayuda a diagnosticar problemas de redes, proxies, VPN, bloqueadores de publicidad y aplicaciones de seguridad.</string>
@@ -1829,7 +1824,6 @@ Language: es
     <string name="settings_import_opml_progress">%1$d de %2$d podcasts</string>
     <string name="settings_import_file">Elegir archivo</string>
     <string name="settings_import_choose_file">Elige un archivo OPML.</string>
-    <string name="settings_help_contact_support">Contactar con el soporte</string>
     <string name="settings_help_cant_load">No se ha podido cargar Ayuda y comentarios.\nPor favor, revisa tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="settings_get_plus_and_more">Consigue Pocket Casts Plus para desbloquear esta función y mucho más.</string>
     <string name="settings_general_player">Reproductor</string>
@@ -1899,7 +1893,6 @@ Language: es
     <string name="settings_podcast_artwork">Carátula del podcast</string>
     <string name="plus_slash_month">%s/mes</string>
     <string name="settings_notification_vibrate_never">Nunca</string>
-    <string name="settings_logs">Registros</string>
     <string name="settings_show_archived_summary_show">Los pódcasts que sigas mostrarán los episodios archivados.</string>
     <string name="settings_show_archived_summary_hide">Los pódcasts nuevos que sigas no mostrarán los episodios archivados.</string>
     <string name="settings_podcast_episode_grouping_summary_none">Los pódcasts nuevos que sigas no agruparán sus episodios.</string>

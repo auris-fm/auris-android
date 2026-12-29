@@ -19,6 +19,7 @@ import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -64,21 +65,23 @@ class DatabaseExportHelperTest {
     }
 
     @Test
-    fun `prepareExportFolder copies logs, shared prefs, database files into export folder`() = runTest {
+    fun `prepareExportFolder copies shared prefs and database files, never the app log`() = runTest {
         whenever(mockFile.name).thenReturn(DATABASE_PATH)
         initDatabaseExportHelper(mockFile)
 
         databaseExportHelper.prepareExportFolder(exportFolder)
 
-        verify(fileUtil).copy(
-            eq(File(context.filesDir, "logs/debug.log")),
-            eq(File(exportFolder, "/logs.txt")),
-        )
         verify(fileUtil).copyPreferences(
             eq(sharedPrefs),
             eq(File(exportFolder, "/preferences.xml")),
         )
         verify(fileUtil).copy(eq(mockFile), eq(File(exportFolder, DATABASE_PATH)))
+        // The export zip can be shared; the app log only leaves the device with a feedback report.
+        verify(fileUtil, never()).copy(
+            eq(File(context.filesDir, "logs/debug.log")),
+            eq(File(exportFolder, "/logs.txt")),
+        )
+        verify(fileUtil, never()).copy(any(), eq(File(exportFolder, "/logs.txt")))
     }
 
     @Test

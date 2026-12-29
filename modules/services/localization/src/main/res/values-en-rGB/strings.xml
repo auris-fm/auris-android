@@ -73,12 +73,8 @@ Language: en_GB
     <string name="empty_play_state">Pick an episode to begin</string>
     <string name="settings_beta_features">Beta features</string>
     <string name="settings_watch_logs">Watch logs</string>
-    <string name="settings_help_phone_unavailable_message">Please try again when your phone is connected to your watch.</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">If your phone is currently paired, it will show a pop-up with your logs</string>
     <string name="settings_help_send_logs_to_phone">Send Logs To Phone</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Please pair your watch with a phone that has Auris installed before proceeding.</string>
-    <string name="settings_help_contact_support_no_phone_connection">Please pair your watch with a phone that has Auris installed to view your logs or contact support</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">If your phone is currently paired, it will show a pop-up to email support with your logs attached</string>
     <string name="podcast_loading">Loading your podcasts</string>
     <string name="settings_could_not_open_on_phone">Unable to open on phone</string>
     <string name="settings_about_terms_of_service_available_at">Our Terms of service are available at %s</string>
@@ -569,7 +565,6 @@ Language: en_GB
     <string name="settings_status_service_refresh">Refresh Service</string>
     <string name="settings_status_service_internet_help">Unable to connect to the internet. Try connecting on a different network (e.g. mobile data).</string>
     <string name="settings_status_service_internet_summary">Check the status of your network.</string>
-    <string name="settings_status_send_report">Send report</string>
     <string name="settings_status_run">Run now</string>
     <string name="settings_status_service_internet">Internet Connection</string>
     <string name="settings_status_description">Check your connection with important services. This helps diagnose issues with your network, proxies, VPN, ad blocking and security apps.</string>
@@ -731,7 +726,6 @@ Language: en_GB
     <string name="settings_import_opml_progress">%1$d of %2$d podcasts</string>
     <string name="settings_import_file">Select file</string>
     <string name="settings_import_choose_file">Choose an OPML file.</string>
-    <string name="settings_help_contact_support">Contact Support</string>
     <string name="settings_help_cant_load">Could not load Help &amp; Feedback.\nPlease check your internet connection and try again.</string>
     <string name="settings_get_plus_and_more">Get Pocket Casts Plus to unlock this feature and more!</string>
     <string name="settings_general_player">Player</string>
@@ -804,7 +798,6 @@ Language: en_GB
     <string name="plus_learn_more_button">Learn More</string>
     <string name="plus_learn_more_about_plus">Learn more about Pocket Casts Plus</string>
     <string name="plus_desktop_apps">Desktop Apps</string>
-    <string name="settings_logs">Logs</string>
     <string name="plus_cloud_storage">Cloud Storage</string>
     <string name="profile_expiry_date_unknown">Unknown</string>
     <string name="profile_yearly">Yearly</string>

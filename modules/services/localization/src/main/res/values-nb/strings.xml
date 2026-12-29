@@ -62,12 +62,8 @@ Language: nb_NO
     <string name="empty_play_state">Velg en episode for å begynne</string>
     <string name="player_play_failed_check_internet">Kunne ikke laste podcast. Kontroller internettilkoblingen og prøv på nytt.</string>
     <string name="settings_beta_features">Betafunksjoner</string>
-    <string name="settings_help_contact_support_email_sent_to_phone">Hvis telefonen din er paret, vises en popup-melding om å sende e-post til brukerstøtte med loggene vedlagt</string>
-    <string name="settings_help_contact_support_no_phone_connection">Par klokken med en telefon som har Auris installert for å se logger eller kontakte brukerstøtte</string>
-    <string name="settings_help_contact_support_wear_requires_nearby_phone">Par klokken med en telefon som har Auris installert før du fortsetter.</string>
     <string name="settings_help_send_logs_to_phone">Send logger til telefon</string>
     <string name="settings_help_logs_sent_to_phone_check_phone">Hvis telefonen din er paret, vises en popup-melding med loggene</string>
-    <string name="settings_help_phone_unavailable_message">Prøv på nytt når telefonen er koblet til klokken.</string>
     <string name="settings_watch_logs">Klokkelogger</string>
     <string name="podcast_loading">Laster podcastene dine</string>
     <string name="settings_could_not_open_on_phone">Kan ikke åpne på telefon</string>
@@ -558,7 +554,6 @@ Language: nb_NO
     <string name="settings_status_service_refresh">Oppdateringstjeneste</string>
     <string name="settings_status_service_internet_help">Kan ikke koble til Internett. Prøv å koble til på et annet nettverk (f.eks. mobildata).</string>
     <string name="settings_status_service_internet_summary">Kontroller statusen til nettverket.</string>
-    <string name="settings_status_send_report">Send rapport</string>
     <string name="settings_status_run">Kjør nå</string>
     <string name="settings_status_service_internet">Internett-tilkobling</string>
     <string name="settings_status_description">Kontroller tilkoblingen med viktige tjenester. Dette bidrar til å diagnostisere problemer med nettverk, proxyer, VPN, annonseblokkering og sikkerrhetsapper.</string>
@@ -719,7 +714,6 @@ Language: nb_NO
     <string name="settings_import_opml_progress">%1$d av %2$d podcaster</string>
     <string name="settings_import_file">Velg fil</string>
     <string name="settings_import_choose_file">Velg en OPML-fil.</string>
-    <string name="settings_help_contact_support">Kontakt støtte</string>
     <string name="settings_help_cant_load">Kunne ikke laste inn hjelp og tilbakemeldinger.\nKontroller internettilkoblingen og prøv på nytt.</string>
     <string name="settings_get_plus_and_more">Skaff deg Pocket Casts Plus for å frigjøre denne funksjonen og mer!</string>
     <string name="settings_general_player">Avspiller</string>
@@ -791,7 +785,6 @@ Language: nb_NO
     <string name="plus_learn_more_button">Finn ut mer</string>
     <string name="plus_learn_more_about_plus">Finn ut mer om Pocket Casts Plus</string>
     <string name="plus_desktop_apps">Skrivebordsapper</string>
-    <string name="settings_logs">Logger</string>
     <string name="plus_cloud_storage">Lagring i skyen</string>
     <string name="profile_expiry_date_unknown">Ukjent</string>
     <string name="profile_yearly">Årlig</string>

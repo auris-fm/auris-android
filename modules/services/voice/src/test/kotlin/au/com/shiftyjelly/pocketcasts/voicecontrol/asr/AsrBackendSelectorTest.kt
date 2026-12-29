@@ -25,8 +25,7 @@ class AsrBackendSelectorTest {
     ): AsrBackendSelector = AsrBackendSelector(
         senseVoiceBackend = lazyOf(senseVoiceBackend),
         canaryFlashBackend = lazyOf(canaryFlashBackend),
-        currentLocale = { locale },
-        languageOverride = { languageOverride },
+        voiceLanguage = VoiceLanguage(currentLocale = { locale }, languageOverride = { languageOverride }),
     )
 
     @Test
@@ -44,7 +43,9 @@ class AsrBackendSelectorTest {
     @Before
     fun setUp() {
         senseVoiceBackend = SenseVoiceBackend()
-        canaryFlashBackend = CanaryFlashBackend(currentLocale = { Locale.getDefault() })
+        canaryFlashBackend = CanaryFlashBackend(
+            voiceLanguage = VoiceLanguage(currentLocale = { Locale.getDefault() }, languageOverride = { "" }),
+        )
         selector = buildSelector()
     }
 

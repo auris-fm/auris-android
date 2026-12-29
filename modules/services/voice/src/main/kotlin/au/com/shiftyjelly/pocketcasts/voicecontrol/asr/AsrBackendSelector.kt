@@ -2,7 +2,6 @@ package au.com.shiftyjelly.pocketcasts.voicecontrol.asr
 
 import au.com.shiftyjelly.pocketcasts.preferences.voice.VoiceLanguages
 import dagger.Lazy
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -10,12 +9,8 @@ import javax.inject.Singleton
 class AsrBackendSelector @Inject constructor(
     private val senseVoiceBackend: Lazy<SenseVoiceBackend>,
     private val canaryFlashBackend: Lazy<CanaryFlashBackend>,
-    private val currentLocale: () -> Locale,
-    /** A language the user chose in the intro's offer (ISO 639-1, empty = none).
-     *  It wins over the OS locale so the chosen language's models are the ones
-     *  selected and downloaded. */
-    @au.com.shiftyjelly.pocketcasts.voicecontrol.download.LanguageOverrideFn
-    private val languageOverride: () -> String,
+    /** The language the user chose in the intro's offer, or the OS locale when none was chosen. */
+    private val voiceLanguage: VoiceLanguage,
 ) {
 
     /**
@@ -25,8 +20,9 @@ class AsrBackendSelector @Inject constructor(
     var manualOverride: String? = null
 
     /**
-     * Selects the ASR backend for the current OS locale, or `null` when the locale is
-     * outside the product language set (unsupported; there is no fallback).
+     * Selects the ASR backend for the voice language ([VoiceLanguage.resolved]), or `null`
+     * when that language is outside the product language set (unsupported; there is no
+     * fallback).
      */
     fun select(): AsrBackend? {
         val override = manualOverride
@@ -45,15 +41,15 @@ class AsrBackendSelector @Inject constructor(
     }
 
     private fun selectByMatrix(): AsrBackend? {
-        // Product matrix (by OS locale):
+        // Product matrix (by voice language):
         // 1. zh/ja/ko/yue -> SenseVoiceBackend (native text -> ML Kit translation)
         // 2. de/es/fr      -> CanaryFlashBackend (native translate to English)
         // 3. en            -> SenseVoiceBackend (fast non-autoregressive path; no translation)
         // 4. otherwise     -> unsupported (null)
-        val osLang = languageOverride().takeIf { it.isNotBlank() } ?: currentLocale().language
+        val language = voiceLanguage.resolved()
         return when {
-            osLang in VoiceLanguages.SUPPORTED_LANGUAGES -> {
-                when (osLang) {
+            language in VoiceLanguages.SUPPORTED_LANGUAGES -> {
+                when (language) {
                     in CANARY_FLASH_LANGS -> canaryFlashBackend.get()
                     else -> senseVoiceBackend.get()
                 }
@@ -62,6 +58,9 @@ class AsrBackendSelector @Inject constructor(
             else -> null
         }
     }
+
+    /** The language the backend is selected for: the chosen voice language, or the phone's locale. */
+    fun resolvedLanguage(): String = voiceLanguage.resolved()
 
     companion object {
         /** The languages the selector's matrix answers for; kept in sync with [VoiceLanguages]. */

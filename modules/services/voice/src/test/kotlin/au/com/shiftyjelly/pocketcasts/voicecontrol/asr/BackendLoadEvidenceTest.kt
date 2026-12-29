@@ -50,7 +50,7 @@ class BackendLoadEvidenceTest {
 
     @Test
     fun `canary claims no artifact before any load, after a failed load, or after release`() {
-        val backend = CanaryFlashBackend(currentLocale = { java.util.Locale.US })
+        val backend = CanaryFlashBackend(voiceLanguage = VoiceLanguage(currentLocale = { java.util.Locale.US }, languageOverride = { "" }))
         assertNull("no load has happened yet", backend.loadedModelRef())
         runCatching { kotlinx.coroutines.runBlocking { backend.ensureReady() } }
         assertNull("a failed load cannot claim the artifact", backend.loadedModelRef())

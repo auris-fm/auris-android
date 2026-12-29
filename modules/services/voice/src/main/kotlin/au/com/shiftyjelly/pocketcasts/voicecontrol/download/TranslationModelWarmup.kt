@@ -1,6 +1,7 @@
 package au.com.shiftyjelly.pocketcasts.voicecontrol.download
 
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.TranslationStage
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.VoiceLanguage
 
 /**
  * Onboarding: "Translation model (zh/ja/ko/yue phones). Where the platform downloads it
@@ -13,6 +14,9 @@ object TranslationModelWarmup {
     /** Languages the first-launch warmup covers (the product translation set). */
     // de/es/fr translate natively inside the Canary backend; only zh/ja/ko/yue use ML Kit.
     val warmLanguages = setOf("zh", "yue", "ja", "ko")
+
+    /** Warms the model for the language voice runs in: the chosen one, or the phone's locale. */
+    suspend fun warm(stage: TranslationStage, voiceLanguage: VoiceLanguage): Result<Unit> = warm(stage, sourceLanguage = voiceLanguage.resolved())
 
     /**
      * Awaits the model install: on the first-launch job Ready means INSTALLED (the recognition-pipeline spec's

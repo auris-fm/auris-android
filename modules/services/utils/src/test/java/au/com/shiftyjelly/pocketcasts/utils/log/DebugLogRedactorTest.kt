@@ -38,4 +38,20 @@ class DebugLogRedactorTest {
         val text = "au.com.shiftyjelly.pocketcasts.utils.log loaded version 1.2.3"
         assertEquals(text, DebugLogRedactor.redact(text))
     }
+
+    @Test
+    fun `a jwt-shaped string inside a longer dotted run is replaced and its neighbours stay`() {
+        val out = DebugLogRedactor.redact("run au.com.$jwtHeaderOther.A_b4cD8eF6g_H8kLm2.eF6gH8iJ9kLm3nO4.au.fm end")
+        assertFalse(out.contains(jwtHeaderOther))
+        assertEquals("run au.com.[REDACTED].au.fm end", out)
+    }
+
+    @Test
+    fun `a long line holding no jwt is redacted without backtracking`() {
+        val line = "O".repeat(200_000)
+        val started = System.nanoTime()
+        assertEquals(line, DebugLogRedactor.redact(line))
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertTrue("redacting 200 KiB took $millis ms", millis < 2_000)
+    }
 }

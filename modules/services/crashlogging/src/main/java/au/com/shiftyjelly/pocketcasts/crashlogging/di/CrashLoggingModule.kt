@@ -11,6 +11,8 @@ import au.com.shiftyjelly.pocketcasts.crashlogging.KeyGuardedEncryptedLogging
 import au.com.shiftyjelly.pocketcasts.crashlogging.LocaleProvider
 import au.com.shiftyjelly.pocketcasts.crashlogging.LogQueueing
 import au.com.shiftyjelly.pocketcasts.crashlogging.PocketCastsCrashLoggingDataProvider
+import au.com.shiftyjelly.pocketcasts.crashlogging.feedback.FeedbackSender
+import au.com.shiftyjelly.pocketcasts.crashlogging.feedback.SentryFeedbackSender
 import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import au.com.shiftyjelly.pocketcasts.utils.Util
 import com.automattic.android.tracks.crashlogging.CrashLogging
@@ -32,6 +34,9 @@ abstract class CrashLoggingModule {
 
     @Binds
     internal abstract fun bindLocaleProvider(localeProvider: ContextBasedLocaleProvider): LocaleProvider
+
+    @Binds
+    internal abstract fun bindFeedbackSender(feedbackSender: SentryFeedbackSender): FeedbackSender
 
     companion object {
         @Provides

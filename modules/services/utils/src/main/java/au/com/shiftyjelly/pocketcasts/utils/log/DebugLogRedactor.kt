@@ -16,12 +16,14 @@ object DebugLogRedactor {
 
     private val BEARER = Regex("(?i)\\bbearer\\s+[A-Za-z0-9._~+/-]+=*")
 
-    private val JWT = Regex(
-        "[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}",
-    ).let { jwt -> jwt to Regex("[0-9A-Z]") }
+    // A candidate run of base64url parts joined by dots. One greedy pass, no alternation, so
+    // redacting a long line stays linear even when it holds no JWT at all.
+    private val JWT_RUN = Regex("[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*")
 
+    // The lookbehind makes the scan linear: inside a long token only the run's first character
+    // can start a match, so the engine does not retry the address body at every position.
     private val EMAIL = Regex(
-        "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+",
+        "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+",
     )
 
     /** A part that is all lowercase letters is a package segment, not base64url. */
@@ -29,10 +31,36 @@ object DebugLogRedactor {
 
     fun redact(message: String): String {
         var out = BEARER.replace(message, "Bearer $REDACTED")
-        out = JWT.first.replace(out) { m ->
-            val parts = m.value.split('.')
-            if (parts.all(::looksBase64)) REDACTED else m.value
-        }
+        out = JWT_RUN.replace(out) { m -> redactJwtRun(m.value) }
         return EMAIL.replace(out, REDACTED)
     }
+
+    /**
+     * Replaces every triple of consecutive parts of a dotted run that is JWT-shaped: three
+     * base64url parts of at least [MIN_PART] characters, each carrying a digit or an uppercase
+     * letter. Any other part of the run stays as it is.
+     */
+    private fun redactJwtRun(run: String): String {
+        if ('.' !in run) return run
+        val parts = run.split('.')
+        return buildString(run.length) {
+            var i = 0
+            while (i < parts.size) {
+                val jwt = i + 2 < parts.size && parts[i].isJwtPart() && parts[i + 1].isJwtPart() && parts[i + 2].isJwtPart()
+                if (jwt) {
+                    if (isNotEmpty()) append('.')
+                    append(REDACTED)
+                    i += 3
+                } else {
+                    if (isNotEmpty()) append('.')
+                    append(parts[i])
+                    i++
+                }
+            }
+        }
+    }
+
+    private fun String.isJwtPart(): Boolean = length >= MIN_PART && looksBase64(this)
+
+    private const val MIN_PART = 8
 }

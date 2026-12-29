@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.AsrBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.CanaryFlashBackend
 import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.SenseVoiceBackend
+import au.com.shiftyjelly.pocketcasts.voicecontrol.asr.VoiceLanguage
 import au.com.shiftyjelly.pocketcasts.voicecontrol.audio.NativeVad
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.JniWakeWordNative
 import au.com.shiftyjelly.pocketcasts.voicecontrol.wakeword.OpenWakeWordDetector
@@ -109,7 +110,9 @@ class SherpaParityBenchmark {
                 }
         }
         runBlocking {
-            CanaryFlashBackend { Locale.getDefault() }
+            CanaryFlashBackend(
+                VoiceLanguage(currentLocale = { Locale.getDefault() }, languageOverride = { "" }),
+            )
                 .also {
                     it.setModelDir(downloadModelFiles(it))
                     it.ensureReady().getOrThrow()
@@ -122,7 +125,12 @@ class SherpaParityBenchmark {
         val tagByLang = mapOf("de" to "de-DE", "es" to "es-ES", "fr" to "fr-FR")
         for (localeTag in listOf("de", "es", "fr")) {
             runBlocking {
-                CanaryFlashBackend { Locale.forLanguageTag(tagByLang.getValue(localeTag)) }
+                CanaryFlashBackend(
+                    VoiceLanguage(
+                        currentLocale = { Locale.forLanguageTag(tagByLang.getValue(localeTag)) },
+                        languageOverride = { "" },
+                    ),
+                )
                     .also {
                         it.setModelDir(downloadModelFiles(it))
                         it.ensureReady().getOrThrow()

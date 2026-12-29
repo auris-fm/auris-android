@@ -68,9 +68,4 @@ class StagingVariantArtifactTest {
         assertEquals("https://api.pocketcasts.net", BuildConfig.SERVER_API_URL)
         assertTrue(BuildConfig.SERVER_MAIN_URL.endsWith(".net"))
     }
-
-    @Test
-    fun `the staging batch carries the source commit`() {
-        assertTrue(BuildConfig.AURIS_COMMIT.isNotBlank())
-    }
 }

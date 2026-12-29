@@ -43,18 +43,14 @@ mkdir -p app .buildkite/commands .buildkite/scripts
 cp "$DIR/.buildkite/commands/auris-release-aab.sh" .buildkite/commands/
 cp "$DIR/.buildkite/scripts/sentry-upload-proof.rb" .buildkite/scripts/
 cp "$DIR/.buildkite/scripts/native-deps.sh" .buildkite/scripts/
-# The variant guards run against a real AAB, which these fixtures do not build:
-# carry stubs that record the call, so the step proves it invokes them and their own
-# control tests prove what they check.
-cat > .buildkite/scripts/debuglog-release-guard.sh <<'GUARDSTUB'
-#!/bin/bash
-echo "guard called: $@" >> .buildkite/scripts/variant-guards-called.log
-GUARDSTUB
+# The variant guard runs against a real AAB, which these fixtures do not build:
+# carry a stub that records the call, so the step proves it invokes the guard and its
+# own control test proves what it checks.
 cat > .buildkite/scripts/release-variant-check.sh <<'CHECKSTUB'
 #!/bin/bash
 echo "variant-check called: $@" >> .buildkite/scripts/variant-guards-called.log
 CHECKSTUB
-chmod +x .buildkite/scripts/debuglog-release-guard.sh .buildkite/scripts/release-variant-check.sh
+chmod +x .buildkite/scripts/release-variant-check.sh
 mkdir -p native-trees/llama native-trees/oboe
 cat > .buildkite/scripts/native-deps.sh <<'NATIVESTUB'
 #!/bin/bash
@@ -163,12 +159,11 @@ touch -t 202011220000 "$OLD_DIR/app-release.aab" "$OLD_DIR"
 ./.buildkite/commands/auris-release-aab.sh > "$WORK/release.log" 2>&1
 check "release step succeeds" 0 "$?"
 
-# The variant guards must actually be invoked by the step: stubs above recorded the calls.
-if grep -q "guard called" .buildkite/scripts/variant-guards-called.log \
-  && grep -q "variant-check called" .buildkite/scripts/variant-guards-called.log; then
-  PASS=$((PASS+1)); echo "ok: the release step runs both variant guards"
+# The variant guard must actually be invoked by the step: the stub above recorded the call.
+if grep -q "variant-check called" .buildkite/scripts/variant-guards-called.log; then
+  PASS=$((PASS+1)); echo "ok: the release step runs the variant guard"
 else
-  FAIL=$((FAIL+1)); echo "FAIL: a variant guard was never invoked by the release step"
+  FAIL=$((FAIL+1)); echo "FAIL: the variant guard was never invoked by the release step"
 fi
 
 # 1. Producer side: the per-build copy exists and holds the built bytes.

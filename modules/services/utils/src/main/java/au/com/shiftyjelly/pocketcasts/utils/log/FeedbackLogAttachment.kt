@@ -29,17 +29,34 @@ object FeedbackLogAttachment {
      * (through the rotated backup when `debug.log` holds less), each line cut to
      * [MAX_LINE_BYTES]. Empty when there is no log yet.
      */
-    fun read(logDir: File): ByteArray {
+    fun read(logDir: File): ByteArray = LogBuffer.locked {
         val newestTail = tail(File(logDir, LOG_FILE_NAME), MAX_BYTES)
         val backupTail = tail(File(logDir, BACKUP_FILE_NAME), MAX_BYTES - newestTail.size)
         // The backup is the older file, so its lines come first.
         val bytes = backupTail + newestTail
-        if (bytes.isEmpty()) return bytes
+        if (bytes.isEmpty()) {
+            return@locked bytes
+        }
 
         val lines = String(bytes, Charsets.UTF_8).split('\n')
-        return lines.joinToString("\n") { line ->
-            DebugLogRedactor.redact(line).let(::cutToLineLimit)
-        }.toByteArray(Charsets.UTF_8)
+        val redacted = lines.map { line -> DebugLogRedactor.redact(line).let(::cutToLineLimit) }
+        // Redaction can grow a line ([REDACTED] is longer than a short email), so the byte budget
+        // is applied again here, dropping the oldest lines and keeping the newest.
+        newestLinesWithin(redacted).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun newestLinesWithin(lines: List<String>): String {
+        val kept = ArrayDeque<String>()
+        var used = 0
+        for (line in lines.asReversed()) {
+            val size = line.toByteArray(Charsets.UTF_8).size + if (kept.isEmpty()) 0 else 1
+            if (used + size > MAX_BYTES) {
+                break
+            }
+            kept.addFirst(line)
+            used += size
+        }
+        return kept.joinToString("\n")
     }
 
     /** `android-1.0.0-9692-20261229T0315Z.log`: platform, version, build and UTC time to the minute. */

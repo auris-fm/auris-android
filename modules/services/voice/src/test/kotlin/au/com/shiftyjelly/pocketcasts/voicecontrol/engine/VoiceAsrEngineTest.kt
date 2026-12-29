@@ -1952,6 +1952,47 @@ class VoiceAsrEngineTest {
     }
 
     @Test
+    fun `intent log names the intent category and never the request text`() = runTest {
+        // voice-control-core.md, Logging: no log line holds text the user spoke or typed. The
+        // intent line names the routed intent by the same category the record publishes, never
+        // the intent's own toString() -- CloudRoute(request=...) carries the spoken request, and
+        // ByTitle/Rename/Remove their titles.
+        val logs = mutableListOf<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                logs += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val recognizer = RecordingRecognizer(VoiceIntent.CloudRoute(request = "play the secret thing"))
+            this.nondiscardFixture(recognizer)
+            engine.start(
+                backend = FakeAsrBackend("play the secret thing"),
+                audioRoute = AudioRoute.Speaker,
+                listeningMode = ListeningMode.Continuous,
+                playbackBufferProvider = { PlaybackReference(FloatArray(0), 16_000, startPositionMs = null) },
+                micExposureProvider = { MicExposure.Exposed },
+                onIntent = { _, _, _ -> false },
+            )
+            advanceUntilIdle()
+
+            val intentLog = logs.single { it.startsWith("[VoicePipeline] intent ") }
+            assertTrue(
+                "Expected the intent category, got: $intentLog",
+                intentLog.matches(Regex("""\[VoicePipeline\] intent cloud_route \d+ms chars=\d+""")),
+            )
+            assertFalse(
+                "the request text must not be logged, got: $intentLog",
+                intentLog.contains("play the secret thing"),
+            )
+            engine.stop()
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+
+    @Test
     fun `translate fail blank and noop drop with ERROR earcon and skip intent`() = runTest {
         data class Case(
             val label: String,

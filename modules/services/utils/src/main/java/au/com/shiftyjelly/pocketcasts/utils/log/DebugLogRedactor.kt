@@ -5,10 +5,11 @@ package au.com.shiftyjelly.pocketcasts.utils.log
  * What the apps send): a bearer credential, any JWT-shaped string, and any email address. The
  * feedback report runs the log it attaches through this before sending.
  *
- * The JWT shape is deliberately conservative: three base64url parts of at least eight
- * characters, each carrying a digit or an uppercase letter. A real JWT always satisfies
- * this (its payload hashes do); ordinary dotted identifiers such as
- * `au.com.shiftyjelly.pocketcasts` are all-lowercase and stay intact.
+ * The JWT shape is deliberate: three base64url parts joined by dots, the third (signature)
+ * allowed to be empty for an unsigned JWT, and every non-empty part carrying an uppercase letter
+ * or a mix of letters and digits. A real JWT always satisfies this (its header is base64 of JSON,
+ * starting `eyJ`); ordinary dotted identifiers such as `au.com.shiftyjelly.pocketcasts` are
+ * all-lowercase and version numbers are digits only, so they stay intact.
  */
 object DebugLogRedactor {
 
@@ -18,7 +19,7 @@ object DebugLogRedactor {
 
     // A candidate run of base64url parts joined by dots. One greedy pass, no alternation, so
     // redacting a long line stays linear even when it holds no JWT at all.
-    private val JWT_RUN = Regex("[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*")
+    private val JWT_RUN = Regex("[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]*)*")
 
     // The lookbehind makes the scan linear: inside a long token only the run's first character
     // can start a match, so the engine does not retry the address body at every position.
@@ -26,8 +27,8 @@ object DebugLogRedactor {
         "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+",
     )
 
-    /** A part that is all lowercase letters is a package segment, not base64url. */
-    private fun looksBase64(part: String): Boolean = part.any { it.isDigit() || it.isUpperCase() }
+    /** A package segment is all lowercase letters and a version part all digits; neither is base64url. */
+    private fun looksBase64(part: String): Boolean = part.any { it.isUpperCase() } || (part.any { it.isLetter() } && part.any { it.isDigit() })
 
     fun redact(message: String): String {
         var out = BEARER.replace(message, "Bearer $REDACTED")
@@ -37,8 +38,8 @@ object DebugLogRedactor {
 
     /**
      * Replaces every triple of consecutive parts of a dotted run that is JWT-shaped: three
-     * base64url parts of at least [MIN_PART] characters, each carrying a digit or an uppercase
-     * letter. Any other part of the run stays as it is.
+     * base64url parts joined by dots (the third may be empty), each non-empty part looking
+     * base64url. Any other part of the run stays as it is.
      */
     private fun redactJwtRun(run: String): String {
         if ('.' !in run) return run
@@ -46,7 +47,10 @@ object DebugLogRedactor {
         return buildString(run.length) {
             var i = 0
             while (i < parts.size) {
-                val jwt = i + 2 < parts.size && parts[i].isJwtPart() && parts[i + 1].isJwtPart() && parts[i + 2].isJwtPart()
+                val jwt = i + 2 < parts.size &&
+                    parts[i].isJwtPart() &&
+                    parts[i + 1].isJwtPart() &&
+                    (parts[i + 2].isEmpty() || parts[i + 2].isJwtPart())
                 if (jwt) {
                     if (isNotEmpty()) append('.')
                     append(REDACTED)
@@ -60,7 +64,5 @@ object DebugLogRedactor {
         }
     }
 
-    private fun String.isJwtPart(): Boolean = length >= MIN_PART && looksBase64(this)
-
-    private const val MIN_PART = 8
+    private fun String.isJwtPart(): Boolean = isNotEmpty() && looksBase64(this)
 }

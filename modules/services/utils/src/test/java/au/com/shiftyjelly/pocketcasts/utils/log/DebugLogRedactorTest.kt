@@ -27,6 +27,23 @@ class DebugLogRedactorTest {
     }
 
     @Test
+    fun `an unsigned jwt with an empty third part is replaced`() {
+        val out = DebugLogRedactor.redact("token=$jwtHeaderOther.A_b4cD8eF6g_H8kLm2. expired")
+        assertFalse(out.contains(jwtHeaderOther))
+        assertFalse(out.contains("A_b4cD8eF6g_H8kLm2"))
+        assertTrue(out.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun `a jwt whose parts are shorter than eight characters is replaced`() {
+        val out = DebugLogRedactor.redact("token=$jwtHeader.eyJhIjoxfQ.sig1 next")
+        assertFalse(out.contains(jwtHeader))
+        assertFalse(out.contains("eyJhIjoxfQ"))
+        assertFalse(out.contains("sig1"))
+        assertTrue(out.contains("[REDACTED]"))
+    }
+
+    @Test
     fun `an email address is replaced`() {
         val out = DebugLogRedactor.redact("user merlin@example.co.uk signed in from 10.0.0.1")
         assertFalse(out.contains("merlin@example.co.uk"))

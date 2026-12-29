@@ -25,6 +25,7 @@ object LogBuffer {
     const val TAG_CONNECTIVITY = "Connectivity"
     const val TAG_DOWNLOAD = "Download"
 
+    private const val TAG_LOG_BUFFER = "LogBuffer"
     private const val LOG_FILE_NAME = "debug.log"
     private const val LOG_BACKUP_FILE_NAME = "debug.log.1"
 
@@ -49,6 +50,14 @@ object LogBuffer {
         logPath = File(dirPath, LOG_FILE_NAME).absolutePath
         logBackupPath = File(dirPath, LOG_BACKUP_FILE_NAME).absolutePath
     }
+
+    /**
+     * Runs [block] while no line is written and no file rotated: the same monitor [add] holds.
+     * A reader of the log files (the feedback attachment) takes it so a rotation between its
+     * length check and its read cannot leave it with a partial file or a line seen twice.
+     */
+    @Synchronized
+    fun <T> locked(block: () -> T): T = block()
 
     @Synchronized
     private fun add(message: String?) {
@@ -76,7 +85,9 @@ object LogBuffer {
                 writer.flush()
             }
         } catch (e: IOException) {
-            Timber.w(e, "Unable to write log buffer %s", logPath)
+            // Not Timber: LogBufferTree writes every Timber line back through add(), so a
+            // failing write reported through Timber would recurse until StackOverflowError.
+            Log.w(TAG_LOG_BUFFER, "Unable to write log buffer $path", e)
         }
     }
 

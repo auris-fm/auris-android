@@ -1875,7 +1875,7 @@ class VoiceAsrEngine @Inject constructor(
         if (intent != null) {
             Timber.i(
                 "[VoicePipeline] intent %s %dms chars=%d",
-                intent,
+                intentCategory(intent) ?: intent::class.simpleName,
                 elapsedMs,
                 input.routerTranscript.length,
             )

@@ -1,8 +1,11 @@
 package au.com.shiftyjelly.pocketcasts.utils.log
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,5 +87,63 @@ class LogBufferTreeTest {
 
         val lines = logLines().filter { it.contains("debug detail") }
         assertEquals(1, lines.size)
+    }
+
+    @Test
+    fun `a locked read holds the monitor LogBuffer writes under`() {
+        // The feedback attachment reads the log files under this lock, so a rotation cannot run
+        // between its length check and its read.
+        var holdsInside = false
+        var writeInside = false
+        LogBuffer.locked {
+            holdsInside = Thread.holdsLock(LogBuffer)
+            LogBuffer.i("Voice", "written while locked")
+            writeInside = logLines().any { it.endsWith("written while locked") }
+        }
+
+        assertTrue(holdsInside)
+        assertTrue(writeInside)
+    }
+
+    @Test
+    fun `a write from another thread waits while the log is locked`() {
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val reader = Thread {
+            LogBuffer.locked {
+                locked.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        reader.start()
+        assertTrue(locked.await(5, TimeUnit.SECONDS))
+
+        var wrote = false
+        val writer = Thread {
+            LogBuffer.i("Voice", "after the read")
+            wrote = true
+        }
+        writer.start()
+        writer.join(200)
+        assertFalse("the write must wait for the lock", wrote)
+
+        release.countDown()
+        writer.join(5_000)
+        reader.join(5_000)
+        assertTrue(wrote)
+        assertTrue(logLines().any { it.endsWith("after the read") })
+    }
+
+    @Test
+    fun `a write that fails reports the failure without looping back into the log file`() {
+        // A disk-full or unwritable path makes the file write throw IOException. Reporting that
+        // failure through Timber sends it straight back into LogBufferTree -> LogBuffer.add(),
+        // which fails again: one recursion per log line until StackOverflowError, in release too.
+        // The write failure goes to android.util.Log instead, so Timber.i returns normally.
+        val logFile = File(logDir, "debug.log").apply { mkdirs() }
+
+        Timber.i("turn started")
+
+        assertTrue("debug.log must stay the unwritable directory", logFile.isDirectory)
     }
 }

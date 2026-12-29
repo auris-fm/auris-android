@@ -93,6 +93,26 @@ class FeedbackLogAttachmentTest {
     }
 
     @Test
+    fun `redaction that grows the text stays within the 256 KiB limit`() {
+        // [REDACTED] is longer than the short email it replaces, so the cut is taken again after
+        // redacting: the attachment never exceeds its budget, and the newest line survives.
+        val line = "a@b.co " + "x".repeat(993)
+        val raw = (0 until 261).joinToString("\n") { line } + "\n"
+        assertTrue(raw.toByteArray().size <= FeedbackLogAttachment.MAX_BYTES)
+        write("debug.log", raw)
+
+        val content = read()
+
+        assertTrue(
+            "redacted attachment is ${content.toByteArray().size} bytes",
+            content.toByteArray().size <= FeedbackLogAttachment.MAX_BYTES,
+        )
+        val lines = content.lines().filter(String::isNotEmpty)
+        assertTrue(lines.first().startsWith("[REDACTED] "))
+        assertTrue(lines.last().startsWith("[REDACTED] "))
+    }
+
+    @Test
     fun `the file name holds platform, version, build and the UTC time to the minute`() {
         val name = FeedbackLogAttachment.fileName(
             platform = "android",

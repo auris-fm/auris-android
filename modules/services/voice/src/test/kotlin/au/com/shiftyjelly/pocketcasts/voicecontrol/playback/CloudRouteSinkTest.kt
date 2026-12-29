@@ -3416,6 +3416,48 @@ class CloudRouteSinkTest {
     }
 
     @Test
+    fun `a refused dispatch logs the request length and never the request text`() = runTest {
+        // voice-control-core.md, Logging: the refusal's warning names the cause, and the request
+        // it could not send only by its length -- the request is the user's spoken text.
+        val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += message
+            }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            val deps = TestDeps()
+            val sink = deps.sink()
+            val request = "play the secret thing"
+
+            sink.routeToCloud(request, playbackContext, admitted = null)
+            sink.prepareTurn(
+                request = request,
+                context = playbackContext,
+                isLiveGraceTurn = false,
+                capturedOrigin = 1,
+                isWakeOriginated = false,
+                hint = null,
+                logicalRequestId = null,
+                isRetry = false,
+                sourceLanguage = null,
+                speechStartedAtMs = null,
+                captureId = null,
+            )
+
+            val refusals = lines.filter { it.contains("no admitted request identity") }
+            assertEquals(2, refusals.size)
+            for (line in refusals) {
+                assertTrue("Expected the request length, got: $line", line.contains("chars=${request.length}"))
+                assertFalse("the request text must not be logged, got: $line", line.contains("secret"))
+            }
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+    }
+
+    @Test
     fun `free text turns carry no route hint and typed entry supplies one`() = runTest {
         val deps = TestDeps()
         val sink = deps.sink()

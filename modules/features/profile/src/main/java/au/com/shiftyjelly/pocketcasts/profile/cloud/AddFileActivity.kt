@@ -592,8 +592,6 @@ class AddFileActivity :
 
                 userEpisode.title = name
                 userEpisode.tintColorIndex = selectedIndex
-                if (userEpisode.serverStatus == UserEpisodeServerStatus.UPLOADED) {
-                }
                 userEpisodeManager.update(userEpisode)
 
                 finish()

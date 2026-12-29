@@ -1739,18 +1739,6 @@ class SettingsImpl @Inject constructor(
         sharedPrefs = sharedPreferences,
     )
 
-    override val referralClaimCode = UserSetting.StringPref(
-        sharedPrefKey = "referralCode",
-        defaultValue = "",
-        sharedPrefs = sharedPreferences,
-    )
-
-    override val showReferralWelcome = UserSetting.BoolPref(
-        sharedPrefKey = "showReferralWelcome",
-        defaultValue = false,
-        sharedPrefs = sharedPreferences,
-    )
-
     private val _playerOrUpNextBottomSheetState = MutableSharedFlow<Int>(onBufferOverflow = BufferOverflow.DROP_OLDEST, replay = 1)
     override val playerOrUpNextBottomSheetState: Flow<Int>
         get() = _playerOrUpNextBottomSheetState.asSharedFlow().distinctUntilChanged()

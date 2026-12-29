@@ -1,7 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.sync
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
-import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import com.pocketcasts.service.api.UuidListResponse
 import com.pocketcasts.service.api.UuidsRequest
 import dagger.Lazy
@@ -37,7 +36,7 @@ class SyncServiceManagerWhatsNewTest {
             .baseUrl(server.url("/"))
             .build()
             .create<au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService>()
-        manager = SyncServiceManager(service, accountService, mock(), Lazy { mock() }, AppPlatform.Phone)
+        manager = SyncServiceManager(service, accountService, mock(), Lazy { mock() })
     }
 
     @After

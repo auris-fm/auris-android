@@ -103,10 +103,6 @@ class StoriesActivity : ComponentActivity() {
                 OnboardingLauncher.openOnboardingFlow(this, OnboardingFlow.Upsell(OnboardingUpgradeSource.LOGIN_PLUS_PROMOTION))
             }
 
-            is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {
-                settings.showReferralWelcome.set(true, updateModifiedAt = false)
-            }
-
             is OnboardingFinish.DoneApplySuggestedFolders, null -> {
                 Timber.e("Unexpected result $result from onboarding activity")
             }

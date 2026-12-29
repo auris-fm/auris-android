@@ -73,12 +73,6 @@ class OnboardingActivityViewModel @Inject constructor(
                 showPlusPromotionForFreeUserFlow.value = true
             }
 
-            is OnboardingExitInfo.ShowReferralWelcome -> {
-                viewModelScope.launch {
-                    _finishState.emit(OnboardingFinish.DoneShowWelcomeInReferralFlow)
-                }
-            }
-
             is OnboardingExitInfo.ApplySuggestedFolders -> {
                 viewModelScope.launch {
                     _finishState.emit(OnboardingFinish.DoneApplySuggestedFolders(exitInfo.action))

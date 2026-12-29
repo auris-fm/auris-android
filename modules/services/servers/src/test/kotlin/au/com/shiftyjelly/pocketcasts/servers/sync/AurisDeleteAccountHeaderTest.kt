@@ -26,7 +26,6 @@ class AurisDeleteAccountHeaderTest {
             accountService = accountService,
             settings = mock<Settings>(),
             cache = mock(),
-            appPlatform = mock(),
         )
 
         manager.aurisDeleteAccount(AccessToken("auris-token-7"))

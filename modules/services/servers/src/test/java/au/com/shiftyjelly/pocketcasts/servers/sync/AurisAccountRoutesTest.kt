@@ -246,12 +246,13 @@ class AurisAccountRoutesTest {
     }
 
     @Test
-    fun `no Pocket Casts host is in this build's token origins`() {
+    fun `the token origins list only the Auris origins, exactly`() {
         // The files/subscription/password endpoints were removed because they carried our bearer
-        // to api.pocketcasts.com. The only way that can return is through the build's origin list,
-        // so no pocketcasts host may ever be listed there.
-        val origins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim)
-        val leaking = origins.filter { it.contains("pocketcasts.com") }
-        assertTrue("pocketcasts hosts must not carry our bearer: $leaking", leaking.isEmpty())
+        // to api.pocketcasts.com. The only way a host receives the bearer is this build list, so
+        // it is compared exactly: any other host (api.pocketcasts.net, pca.st, a look-alike) is a
+        // leak, and a substring check would not see it.
+        val origins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim).filter(String::isNotEmpty)
+        val allowed = setOf("https://api.auris.fm", "https://api-staging.auris.fm")
+        assertTrue("unexpected token origins: $origins", origins.all { it in allowed })
     }
 }

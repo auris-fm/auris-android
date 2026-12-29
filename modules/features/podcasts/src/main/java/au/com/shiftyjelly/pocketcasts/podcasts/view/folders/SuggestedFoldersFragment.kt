@@ -82,7 +82,6 @@ class SuggestedFoldersFragment : BaseDialogFragment() {
 
             is OnboardingFinish.DoneGoToDiscover,
             is OnboardingFinish.DoneShowPlusPromotion,
-            is OnboardingFinish.DoneShowWelcomeInReferralFlow,
             null,
             -> {
                 Timber.w("Unexpected onboarding result: $result")

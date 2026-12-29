@@ -45,7 +45,6 @@ class OffOriginHandOutTest {
         accountService = retrofit.create(AurisAccountService::class.java),
         settings = mock<Settings>(),
         cache = dagger.Lazy { mock<Cache>() },
-        appPlatform = au.com.shiftyjelly.pocketcasts.utils.AppPlatform.Phone,
     )
 
     @Test
@@ -78,5 +77,45 @@ class OffOriginHandOutTest {
         val refresh = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("/api/v1/account/refresh", refresh.path)
         assertNull("the refresh is not interceptor-bearered", refresh.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `a pocket casts host gets no authorization, though every sync method is handed a token`() {
+        // SyncServiceManager takes a token on every remaining method (the sync endpoints still live
+        // on the Pocket Casts host). It is handed one here; the request that leaves must not carry
+        // it, because the bearer is added by the interceptor only for the Auris origin and this
+        // client has no such interceptor at all.
+        val retrofit = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient())
+            .addConverterFactory(retrofit2.converter.protobuf.ProtoConverterFactory.create())
+            .addConverterFactory(
+                MoshiConverterFactory.create(
+                    Moshi.Builder()
+                        .add(au.com.shiftyjelly.pocketcasts.preferences.AccessToken::class.java, au.com.shiftyjelly.pocketcasts.preferences.AccessToken.Adapter)
+                        .build(),
+                ),
+            )
+            .build()
+        val manager = SyncServiceManager(
+            service = retrofit.create(SyncService::class.java),
+            accountService = retrofit.create(AurisAccountService::class.java),
+            settings = mock<Settings>(),
+            cache = dagger.Lazy { mock<Cache>() },
+        )
+        // A well-formed but empty protobuf body: the call must succeed so the recorded request
+        // is the whole exchange.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(ByteArray(0))))
+
+        kotlinx.coroutines.runBlocking {
+            manager.getStarredEpisodes(AccessToken("session-token"))
+        }
+
+        val recorded = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/starred/list", recorded.path)
+        assertNull(
+            "the session credential never reaches a Pocket Casts host",
+            recorded.getHeader("Authorization"),
+        )
     }
 }

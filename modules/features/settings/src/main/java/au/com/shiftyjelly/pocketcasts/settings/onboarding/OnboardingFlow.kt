@@ -53,11 +53,6 @@ sealed interface OnboardingFlow : Parcelable {
     }
 
     @Parcelize
-    data object ReferralLoginOrSignUp : OnboardingFlow {
-        override val analyticsValue get() = OnboardingFlowType.ReferralLoginOrSignup
-    }
-
-    @Parcelize
     data class Upsell(
         override val source: OnboardingUpgradeSource,
     ) : OnboardingFlow {

@@ -8,7 +8,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import au.com.shiftyjelly.pocketcasts.models.entity.BaseEpisode
 import au.com.shiftyjelly.pocketcasts.models.entity.Podcast
+import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.PlaybackEffects
+import au.com.shiftyjelly.pocketcasts.models.type.UserEpisodeServerStatus
 import au.com.shiftyjelly.pocketcasts.repositories.extensions.getArtworkUrl
 import au.com.shiftyjelly.pocketcasts.repositories.stats.PlaybackStatsCollector
 import com.google.android.gms.cast.MediaInfo
@@ -428,6 +430,12 @@ class CastPlayer(
             return null
         }
         val url = episodeLocation?.uri ?: return null
+        if (episode is UserEpisode && (episode.serverStatus != UserEpisodeServerStatus.UPLOADED || episode.downloadUrl == null)) {
+            // The server-side file refresh is retired, so a cloud file no longer has a URL a
+            // cast receiver could fetch. Report the refusal rather than a silent no-op.
+            onPlayerEvent(this, PlayerEvent.PlayerError("Unable to cast local file"))
+            return null
+        }
         val mediaInfo = buildMediaInfo(url, episode, podcast)
         val loadOptions = MediaLoadOptions.Builder()
             .setAutoplay(autoPlay)

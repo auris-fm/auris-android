@@ -14,7 +14,6 @@ import com.pocketcasts.service.api.PodcastRatingShowRequest
 import com.pocketcasts.service.api.PodcastRatingsResponse
 import com.pocketcasts.service.api.PodcastsEpisodesRequest
 import com.pocketcasts.service.api.StarredEpisodesResponse
-import com.pocketcasts.service.api.SupportFeedbackRequest
 import com.pocketcasts.service.api.SyncUpdateRequest
 import com.pocketcasts.service.api.SyncUpdateResponse
 import com.pocketcasts.service.api.UpNextResponse
@@ -38,9 +37,6 @@ import retrofit2.http.Path
 import com.pocketcasts.service.api.UpNextSyncRequest as UpNextSyncRequestProtobuf
 
 interface SyncService {
-    @POST("/user/delete_account")
-    suspend fun deleteAccount(): UserChangeResponse
-
     @POST("/user/named_settings/update")
     suspend fun namedSettings(@Body request: NamedSettingsRequest): NamedSettingsResponse
 
@@ -119,14 +115,6 @@ interface SyncService {
     @Headers("Content-Type: application/octet-stream")
     @GET("/user/podcast_rating/list")
     suspend fun getPodcastRatings(): Response<PodcastRatingsResponse>
-
-    @Headers("Content-Type: application/octet-stream")
-    @POST("/anonymous/feedback")
-    suspend fun sendAnonymousFeedback(@Body request: SupportFeedbackRequest): Response<Void>
-
-    @Headers("Content-Type: application/octet-stream")
-    @POST("/support/feedback")
-    suspend fun sendFeedback(@Body request: SupportFeedbackRequest): Response<Void>
 
     @Headers("Content-Type: application/octet-stream")
     @POST("/starred/list")

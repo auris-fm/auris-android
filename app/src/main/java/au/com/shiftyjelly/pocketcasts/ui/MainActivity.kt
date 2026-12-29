@@ -454,10 +454,6 @@ class MainActivity :
                 }
             }
 
-            is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {
-                settings.showReferralWelcome.set(true, updateModifiedAt = false)
-            }
-
             is OnboardingFinish.DoneApplySuggestedFolders, null -> {
                 Timber.e("Unexpected result $result from onboarding activity")
             }
@@ -897,6 +893,7 @@ class MainActivity :
                         }
 
                         settings.freeAccountEncouragementLastShown.set(Instant.now(), updateModifiedAt = true)
+                        openOnboardingFlow(OnboardingFlow.AccountEncouragement)
                     }
                 }
             }

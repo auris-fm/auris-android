@@ -27,9 +27,6 @@ class OnboardingActivityContract : ActivityResultContract<Intent, OnboardingActi
         data object DoneShowPlusPromotion : OnboardingFinish
 
         @Parcelize
-        data object DoneShowWelcomeInReferralFlow : OnboardingFinish
-
-        @Parcelize
         data class DoneApplySuggestedFolders(
             val action: SuggestedFoldersAction,
         ) : OnboardingFinish

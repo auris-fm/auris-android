@@ -1,8 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.servers.sync
 
-import android.os.Build
 import au.com.shiftyjelly.pocketcasts.models.entity.PlaylistEntity
-import au.com.shiftyjelly.pocketcasts.models.entity.UserEpisode
 import au.com.shiftyjelly.pocketcasts.models.to.HistorySyncRequest
 import au.com.shiftyjelly.pocketcasts.models.to.HistorySyncResponse
 import au.com.shiftyjelly.pocketcasts.models.to.StatsBundle
@@ -10,7 +8,6 @@ import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.servers.di.Cached
-import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailCodeRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisEmailSignInRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisGoogleSignInRequest
@@ -18,22 +15,8 @@ import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisRefreshRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisSession
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsAcceptance
 import au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisTermsRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.forgotpassword.ForgotPasswordResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearSyncRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceApproveRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceAuthorizeRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceAuthorizeResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceTokenRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceTokenResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.ExchangeSonosResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginGoogleRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginPocketCastsRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.LoginTokenResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.register.RegisterRequest
-import au.com.shiftyjelly.pocketcasts.utils.AppPlatform
 import au.com.shiftyjelly.pocketcasts.utils.extensions.parseIsoDate
 import com.google.protobuf.StringValue
 import com.pocketcasts.service.api.BookmarksResponse
@@ -44,12 +27,7 @@ import com.pocketcasts.service.api.PodcastRatingResponse
 import com.pocketcasts.service.api.PodcastRatingShowRequest
 import com.pocketcasts.service.api.PodcastRatingsResponse
 import com.pocketcasts.service.api.PodcastsEpisodesRequest
-import com.pocketcasts.service.api.ReferralCodeResponse
-import com.pocketcasts.service.api.ReferralRedemptionRequest
-import com.pocketcasts.service.api.ReferralRedemptionResponse
-import com.pocketcasts.service.api.ReferralValidationResponse
 import com.pocketcasts.service.api.StarredEpisodesResponse
-import com.pocketcasts.service.api.SupportFeedbackRequest
 import com.pocketcasts.service.api.SyncUpdateRequest
 import com.pocketcasts.service.api.SyncUpdateResponse
 import com.pocketcasts.service.api.UpNextResponse
@@ -58,22 +36,16 @@ import com.pocketcasts.service.api.UserPodcastListResponse
 import com.pocketcasts.service.api.UuidsRequest
 import com.pocketcasts.service.api.WebFeedCreateRequest
 import com.pocketcasts.service.api.WebFeedCreateResponse
-import com.pocketcasts.service.api.WinbackResponse
 import com.pocketcasts.service.api.bookmarkRequest
 import com.pocketcasts.service.api.userPlaylistListRequest
 import com.pocketcasts.service.api.userPodcastListRequest
 import dagger.Lazy
 import io.reactivex.Completable
-import io.reactivex.Single
-import java.io.File
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.asRequestBody
 import retrofit2.HttpException
 import retrofit2.Response
 
@@ -91,14 +63,9 @@ open class SyncServiceManager @Inject constructor(
     private val accountService: au.com.shiftyjelly.pocketcasts.servers.sync.auris.AurisAccountService,
     val settings: Settings,
     @Cached val cache: Lazy<Cache>,
-    appPlatform: AppPlatform,
 ) {
 
     companion object {
-        const val SCOPE_MOBILE = "mobile"
-        const val SCOPE_TV = "tv"
-        const val SCOPE_WATCH = "watch"
-
         private val userPodcastListRequest = userPodcastListRequest {
             v = Settings.SYNC_API_VERSION.toString()
             m = Settings.SYNC_API_MODEL
@@ -108,12 +75,6 @@ open class SyncServiceManager @Inject constructor(
             v = Settings.SYNC_API_VERSION.toString()
             m = Settings.SYNC_API_MODEL
         }
-    }
-
-    private val scope = when (appPlatform) {
-        AppPlatform.Tv -> SCOPE_TV
-        AppPlatform.WearOs -> SCOPE_WATCH
-        AppPlatform.Phone, AppPlatform.Automotive -> SCOPE_MOBILE
     }
 
     /**
@@ -287,24 +248,6 @@ open class SyncServiceManager @Inject constructor(
         return service.getPodcastRatings().body()
     }
 
-    suspend fun sendAnonymousFeedback(subject: String, inbox: String, message: String): Response<Void> {
-        val request = SupportFeedbackRequest.newBuilder()
-            .setSubject(subject)
-            .setInbox(inbox)
-            .setMessage(message)
-            .build()
-        return service.sendAnonymousFeedback(request)
-    }
-
-    suspend fun sendFeedback(subject: String, inbox: String, message: String, token: AccessToken): Response<Void> {
-        val request = SupportFeedbackRequest.newBuilder()
-            .setSubject(subject)
-            .setInbox(inbox)
-            .setMessage(message)
-            .build()
-        return service.sendFeedback(request)
-    }
-
     suspend fun getStarredEpisodes(token: AccessToken): StarredEpisodesResponse {
         return service.getStarredEpisodes()
     }
@@ -333,20 +276,5 @@ open class SyncServiceManager @Inject constructor(
             model = Settings.SYNC_API_MODEL,
             version = Settings.SYNC_API_VERSION,
         )
-    }
-
-    private fun addDeviceFields(fields: MutableMap<String, String>) {
-        with(fields) {
-            put("device", settings.getUniqueDeviceId())
-            put("v", Settings.PARSER_VERSION)
-            // Pocket Casts' servers read the version pair from these fields (same pin as the
-            // user agent), so they stay at the pair those servers have always seen.
-            put("av", InterceptorModule.PC_PINNED_VERSION_NAME)
-            put("ac", InterceptorModule.PC_PINNED_VERSION_CODE)
-            put("dt", "2")
-            put("c", Locale.getDefault().country)
-            put("l", Locale.getDefault().language)
-            put("m", Build.MODEL)
-        }
     }
 }

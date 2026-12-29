@@ -24,16 +24,10 @@ import au.com.shiftyjelly.pocketcasts.utils.extensions.requireBoolean
 import au.com.shiftyjelly.pocketcasts.utils.extensions.requireSerializable
 
 object OnboardingFlowRoutes {
-    const val CREATE_FREE_ACCOUNT = "create_free_account"
-    const val ENCOURAGE_FREE_ACCOUNT = "encourage_free_account"
-    const val FORGOT_PASSWORD = "forgot_password"
-    const val LOG_IN = "log_in"
-    const val LOG_IN_OR_SIGN_UP = "log_in_or_sign_up"
-    const val ROUTE_INTRO_CAROUSEL = "new_intro_carousel"
-
     /** First-run setup: the opening, then the four setup steps. */
     const val ROUTE_SETUP = "setup"
-    const val ROUTE_LOG_IN = "new_log_in"
+
+    /** The Auris emailed-code sign-in, destination for every signed-out entry. */
     const val ROUTE_SIGN_UP = "new_sign_up"
 
     object PlusUpgrade {
@@ -62,7 +56,6 @@ object OnboardingFlowRoutes {
         is OnboardingFlow.Welcome,
         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
         is OnboardingFlow.EngageSdk,
-        is OnboardingFlow.ReferralLoginOrSignUp,
         is OnboardingFlow.AccountEncouragement,
         is OnboardingFlow.LoggedOut,
         is OnboardingFlow.DeviceApproval,
@@ -137,7 +130,6 @@ object OnboardingFlowRoutes {
                         is OnboardingFlow.InitialOnboarding,
                         is OnboardingFlow.LoggedOut,
                         is OnboardingFlow.PlusAccountUpgradeNeedsLogin,
-                        is OnboardingFlow.ReferralLoginOrSignUp,
                         is OnboardingFlow.Welcome,
                         -> Unit
                     }

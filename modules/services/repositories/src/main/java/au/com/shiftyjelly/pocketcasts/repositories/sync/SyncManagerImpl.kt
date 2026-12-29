@@ -405,14 +405,6 @@ class SyncManagerImpl @Inject constructor(
         }
     }
 
-    override suspend fun sendAnonymousFeedback(subject: String, inbox: String, message: String): Response<Void> {
-        return syncServiceManager.sendAnonymousFeedback(subject, inbox, message)
-    }
-
-    override suspend fun sendFeedback(subject: String, inbox: String, message: String): Response<Void> = getCacheTokenOrLogin { token ->
-        syncServiceManager.sendFeedback(subject, inbox, message, token)
-    }
-
     override suspend fun loadStats(): StatsBundle = getCacheTokenOrLogin { token ->
         syncServiceManager.loadStats(token)
     }

@@ -2,10 +2,17 @@ package au.com.shiftyjelly.pocketcasts.servers.interceptors
 
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.servers.BuildConfig
+import au.com.shiftyjelly.pocketcasts.servers.OkHttpInterceptor
+import au.com.shiftyjelly.pocketcasts.servers.addInterceptors
+import au.com.shiftyjelly.pocketcasts.servers.di.InterceptorModule
+import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
-import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -20,13 +27,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The Pocket Casts API calls are gone: password login, files, subscription, promo, referral,
- * Sonos and device pairing all carried our account bearer to `api.pocketcasts.com`. Whatever
- * else a Pocket Casts host is still asked (artwork, transcripts, a redirect), it is asked
- * without an Authorization header.
+ * No request to a Pocket Casts host may carry our account bearer.
  *
- * The interceptor is driven directly with a recording chain, so the request it decides on has
- * the Pocket Casts host name and nothing leaves the machine.
+ * The leak this pins was `UserFileAuthInterceptor` on the `@Downloads` and `@Player` clients,
+ * which sent the bearer to `https://api.pocketcasts.com/files`. The check therefore builds the
+ * clients from the providers' real interceptor lists (`InterceptorModule`), with the real
+ * `AurisTokenInterceptor` armed for an Auris origin, and drives a `https://api.pocketcasts.com`
+ * request through each: an Authorization header added anywhere in the chain shows up on the
+ * request the network layer sees.
  */
 @RunWith(RobolectricTestRunner::class)
 class NoAuthorizationToPocketCastsHostsTest {
@@ -36,48 +44,86 @@ class NoAuthorizationToPocketCastsHostsTest {
         "refresh.pocketcasts.com",
         "cache.pocketcasts.com",
         "static.pocketcasts.com",
+        "api.pocketcasts.net",
+        "pca.st",
     )
 
     private val tokenHandler = FakeTokenHandler(AccessToken("auris-access-token"))
 
-    private val interceptor = AurisTokenInterceptor(tokenHandler, listOf(AURIS_ORIGIN))
-
     @Test
-    fun `no request to a Pocket Casts host carries our authorization`() {
-        for (host in pocketCastsHosts) {
-            val chain = RecordingChain(
-                Request.Builder().url("http://$host/v1/test".toHttpUrl()).build(),
-            )
+    fun `no client the providers build sends our authorization to a Pocket Casts host`() {
+        val i18n = InternationalizationInterceptor(
+            allowedHosts = listOf(BuildConfig.WEB_BASE_HOST, BuildConfig.SERVER_SHORT_HOST),
+            provideLocale = { java.util.Locale.US },
+            provideRegion = { "US" },
+        )
+        val token = AurisTokenInterceptor(tokenHandler, listOf(AURIS_ORIGIN))
+        val terms = TermsOutdatedSignalling { }
 
-            interceptor.intercept(chain)
+        val lists: Map<String, List<OkHttpInterceptor>> = mapOf(
+            "cached" to InterceptorModule.provideCachedInterceptors(i18n),
+            "noCache" to InterceptorModule.provideNoCacheInterceptors(i18n),
+            "noCacheTokened" to InterceptorModule.provideNoCacheTokenedInterceptors(token, i18n, terms),
+            "downloads" to InterceptorModule.provideDownloadsInterceptors(i18n),
+            "player" to InterceptorModule.providePlayerInterceptors(i18n),
+            "artwork" to InterceptorModule.provideArtworkInterceptors(i18n),
+            "transcripts" to InterceptorModule.provideTranscriptsInterceptors(i18n),
+        )
 
-            assertNull(
-                "no bearer reaches $host: ${chain.forwarded.single().header("Authorization")}",
-                chain.forwarded.single().header("Authorization"),
-            )
+        for ((clientName, interceptorList) in lists) {
+            for (host in pocketCastsHosts) {
+                val seeingNetwork = RecordingInterceptor()
+                val client = OkHttpClient.Builder()
+                    .addInterceptors(interceptorList)
+                    .addInterceptor(seeingNetwork)
+                    .build()
+                val request = Request.Builder()
+                    .url("https://$host/files/url/token/episode-uuid".toHttpUrl())
+                    .build()
+
+                client.newCall(request).execute()
+                    .use { response -> assertEquals(200, response.code) }
+
+                val seen = seeingNetwork.requests.single()
+                assertNull(
+                    "$clientName client sent an Authorization header to $host",
+                    seen.header("Authorization"),
+                )
+            }
         }
     }
 
     @Test
     fun `the auris origin still gets the token, so the interceptor is armed`() {
-        val chain = RecordingChain(
-            Request.Builder().url("$AURIS_ORIGIN/api/v1/cloud/route".toHttpUrl()).build(),
-        )
+        val seeingNetwork = RecordingInterceptor()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(AurisTokenInterceptor(tokenHandler, listOf(AURIS_ORIGIN)))
+            .addInterceptor(seeingNetwork)
+            .build()
 
-        interceptor.intercept(chain)
+        client.newCall(
+            Request.Builder().url("$AURIS_ORIGIN/api/v1/cloud/route".toHttpUrl()).build(),
+        ).execute().use { response -> assertEquals(200, response.code) }
 
         assertEquals(
             "Bearer auris-access-token",
-            chain.forwarded.single().header("Authorization"),
+            seeingNetwork.requests.single().header("Authorization"),
         )
     }
 
     @Test
-    fun `the build's token origins do not include a Pocket Casts host`() {
-        val origins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim)
+    fun `the build's token origins list only the Auris origins`() {
+        // The list is a build input (root build.gradle.kts); an entry is a host that receives our
+        // bearer. Anything that is not the Auris API host is a leak waiting to happen, so the
+        // list is compared exactly, not by substring.
+        val origins = BuildConfig.AURIS_TOKEN_ORIGINS.split(",").map(String::trim).filter(String::isNotEmpty)
         assertTrue(
-            "no pocketcasts host may carry our bearer: $origins",
-            origins.none { it.contains("pocketcasts.com") },
+            "unexpected token origins: $origins",
+            origins.all { it in AURIS_ORIGINS },
+        )
+        assertTrue(
+            "the account base must be an Auris origin: ${BuildConfig.AURIS_ACCOUNT_BASE_URL} in $origins",
+            BuildConfig.AURIS_ACCOUNT_BASE_URL.trimEnd('/') in origins,
         )
     }
 
@@ -87,13 +133,13 @@ class NoAuthorizationToPocketCastsHostsTest {
         override fun invalidateAccessToken() = Unit
     }
 
-    private class RecordingChain(private val request: Request) : okhttp3.Interceptor.Chain {
-        val forwarded = mutableListOf<Request>()
+    /** Stands in for the network: records what actually leaves the chain and answers 200. */
+    private class RecordingInterceptor : Interceptor {
+        val requests = mutableListOf<Request>()
 
-        override fun request(): Request = request
-
-        override fun proceed(request: Request): Response {
-            forwarded += request
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            requests += request
             return Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
@@ -102,50 +148,12 @@ class NoAuthorizationToPocketCastsHostsTest {
                 .body("".toResponseBody("application/json".toMediaType()))
                 .build()
         }
-
-        private fun unsupported(): Nothing = throw UnsupportedOperationException("not used")
-        override fun call(): okhttp3.Call = unsupported()
-        override fun connection(): okhttp3.Connection? = null
-        override fun connectTimeoutMillis(): Int = 10_000
-        override fun withConnectTimeout(timeout: Int, unit: TimeUnit): okhttp3.Interceptor.Chain = this
-        override fun readTimeoutMillis(): Int = 10_000
-        override fun withReadTimeout(timeout: Int, unit: TimeUnit): okhttp3.Interceptor.Chain = this
-        override fun writeTimeoutMillis(): Int = 10_000
-        override fun withWriteTimeout(timeout: Int, unit: TimeUnit): okhttp3.Interceptor.Chain = this
-        override fun withDns(dns: okhttp3.Dns): okhttp3.Interceptor.Chain = this
-        override fun withSocketFactory(socketFactory: javax.net.SocketFactory): okhttp3.Interceptor.Chain = this
-        override fun withRetryOnConnectionFailure(retryOnConnectionFailure: Boolean): okhttp3.Interceptor.Chain = this
-        override fun withAuthenticator(authenticator: okhttp3.Authenticator): okhttp3.Interceptor.Chain = this
-        override fun withCookieJar(cookieJar: okhttp3.CookieJar): okhttp3.Interceptor.Chain = this
-        override fun withCache(cache: okhttp3.Cache?): okhttp3.Interceptor.Chain = this
-        override fun withProxy(proxy: java.net.Proxy?): okhttp3.Interceptor.Chain = this
-        override fun withProxySelector(proxySelector: java.net.ProxySelector): okhttp3.Interceptor.Chain = this
-        override fun withProxyAuthenticator(proxyAuthenticator: okhttp3.Authenticator): okhttp3.Interceptor.Chain = this
-        override fun withSslSocketFactory(sslSocketFactory: javax.net.ssl.SSLSocketFactory?, x509TrustManager: javax.net.ssl.X509TrustManager?): okhttp3.Interceptor.Chain = this
-        override fun withHostnameVerifier(hostnameVerifier: javax.net.ssl.HostnameVerifier): okhttp3.Interceptor.Chain = this
-        override fun withCertificatePinner(certificatePinner: okhttp3.CertificatePinner): okhttp3.Interceptor.Chain = this
-        override fun withConnectionPool(connectionPool: okhttp3.ConnectionPool): okhttp3.Interceptor.Chain = this
-        override val followSslRedirects: Boolean get() = true
-        override val followRedirects: Boolean get() = true
-        override val dns: okhttp3.Dns get() = unsupported()
-        override val socketFactory: javax.net.SocketFactory get() = unsupported()
-        override val retryOnConnectionFailure: Boolean get() = true
-        override val authenticator: okhttp3.Authenticator get() = unsupported()
-        override val cookieJar: okhttp3.CookieJar get() = unsupported()
-        override val cache: okhttp3.Cache? get() = null
-        override val proxy: java.net.Proxy? get() = null
-        override val proxySelector: java.net.ProxySelector get() = unsupported()
-        override val proxyAuthenticator: okhttp3.Authenticator get() = unsupported()
-        override val sslSocketFactoryOrNull: javax.net.ssl.SSLSocketFactory? get() = null
-        override val x509TrustManagerOrNull: javax.net.ssl.X509TrustManager? get() = null
-        override val hostnameVerifier: javax.net.ssl.HostnameVerifier get() = unsupported()
-        override val certificatePinner: okhttp3.CertificatePinner get() = unsupported()
-        override val connectionPool: okhttp3.ConnectionPool get() = unsupported()
-        override val eventListener: okhttp3.EventListener get() = unsupported()
     }
 
     private companion object {
-        // An Auris origin the interceptor is armed for: not a Pocket Casts host.
+        // The same pair the root build lists for the shipping and staging Auris APIs; the
+        // debug-family build derives its list from them.
+        val AURIS_ORIGINS = setOf("https://api.auris.fm", "https://api-staging.auris.fm")
         const val AURIS_ORIGIN = "http://127.0.0.1:38999"
     }
 }

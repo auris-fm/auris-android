@@ -10,22 +10,13 @@ import au.com.shiftyjelly.pocketcasts.models.to.StatsBundle
 import au.com.shiftyjelly.pocketcasts.preferences.AccessToken
 import au.com.shiftyjelly.pocketcasts.preferences.RefreshToken
 import au.com.shiftyjelly.pocketcasts.servers.sync.EpisodeSyncRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.FileAccount
-import au.com.shiftyjelly.pocketcasts.servers.sync.FilePost
-import au.com.shiftyjelly.pocketcasts.servers.sync.FilesResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.LoginIdentity
 import au.com.shiftyjelly.pocketcasts.servers.sync.NamedSettingsCaller
 import au.com.shiftyjelly.pocketcasts.servers.sync.PodcastEpisodesResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.PromoCodeResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.ServerFile
-import au.com.shiftyjelly.pocketcasts.servers.sync.SubscriptionPurchaseRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.SubscriptionStatusResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.UpNextSyncRequest
 import au.com.shiftyjelly.pocketcasts.servers.sync.UpNextSyncResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.UserChangeResponse
 import au.com.shiftyjelly.pocketcasts.servers.sync.history.HistoryYearResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.DeviceAuthorizeResponse
-import au.com.shiftyjelly.pocketcasts.servers.sync.login.ExchangeSonosResponse
 import com.automattic.eventhorizon.OnboardingFlowType
 import com.jakewharton.rxrelay2.BehaviorRelay
 import com.pocketcasts.service.api.BookmarksResponse
@@ -34,9 +25,6 @@ import com.pocketcasts.service.api.Playback2026Archetype
 import com.pocketcasts.service.api.PodcastRatingResponse
 import com.pocketcasts.service.api.PodcastRatingsResponse
 import com.pocketcasts.service.api.PodcastsEpisodesRequest
-import com.pocketcasts.service.api.ReferralCodeResponse
-import com.pocketcasts.service.api.ReferralRedemptionResponse
-import com.pocketcasts.service.api.ReferralValidationResponse
 import com.pocketcasts.service.api.StarredEpisodesResponse
 import com.pocketcasts.service.api.SyncUpdateRequest
 import com.pocketcasts.service.api.SyncUpdateResponse
@@ -44,7 +32,6 @@ import com.pocketcasts.service.api.UpNextResponse
 import com.pocketcasts.service.api.UserPlaylistListResponse
 import com.pocketcasts.service.api.UserPodcastListResponse
 import com.pocketcasts.service.api.WebFeedCreateResponse
-import com.pocketcasts.service.api.WinbackResponse
 import io.reactivex.Completable
 import io.reactivex.Single
 import java.io.File
@@ -144,6 +131,4 @@ interface SyncManager : NamedSettingsCaller {
     suspend fun upNextSync(request: UpNextSyncRequest): UpNextSyncResponse
     suspend fun upNextSyncProtobuf(request: UpNextSyncRequestProtobuf): UpNextResponse
     suspend fun getBookmarks(): List<Bookmark>
-    suspend fun sendAnonymousFeedback(subject: String, inbox: String, message: String): Response<Void>
-    suspend fun sendFeedback(subject: String, inbox: String, message: String): Response<Void>
 }

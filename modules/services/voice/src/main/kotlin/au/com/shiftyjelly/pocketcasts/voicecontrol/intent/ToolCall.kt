@@ -34,7 +34,8 @@ data class ToolCall(
                 return if (name == "no_match") ToolCall("no_match", "", emptyMap()) else null
             }
 
-            val action = json.optString(ACTION_KEY) ?: return null
+            if (!json.has(ACTION_KEY)) return null
+            val action = json.optString(ACTION_KEY)
             val params = mutableMapOf<String, Any?>()
             val paramsObj = json.optJSONObject("parameters") ?: json.optJSONObject("params")
             if (paramsObj != null) {

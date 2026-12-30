@@ -75,9 +75,6 @@ internal class PodcastSync(
                 record {
                     podcast = syncUserPodcast {
                         uuid = localPodcast.uuid
-                        folderUuid = stringValue {
-                            value = localPodcast.folderUuid?.takeIf(String::isNotBlank) ?: Folder.HOME_FOLDER_UUID
-                        }
                         isDeleted = boolValue {
                             value = !localPodcast.isSubscribed
                         }
@@ -162,7 +159,7 @@ private fun Podcast.applyServerPodcast(serverPodcast: UserPodcastResponse) = app
         addedDate ?: Date(),
         serverPodcast.dateAddedOrNull?.toDate() ?: Date(),
     )
-    folderUuid = serverPodcast.folderUuidOrNull?.value
+    // Folders stay local: never apply the server's folder assignment.
     serverPodcast.sortPositionOrNull?.value?.let { value ->
         sortPosition = value
     }
@@ -175,7 +172,7 @@ private fun Podcast.applyServerPodcast(serverPodcast: UserPodcastResponse) = app
 
 private fun Podcast.applyServerPodcast(serverPodcast: SyncUserPodcast) = apply {
     addedDate = serverPodcast.dateAddedOrNull?.toDate()
-    folderUuid = serverPodcast.folderUuidOrNull?.value
+    // Folders stay local: never apply the server's folder assignment.
     serverPodcast.sortPositionOrNull?.value?.let { value ->
         sortPosition = value
     }

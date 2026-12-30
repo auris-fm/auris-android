@@ -103,35 +103,35 @@ class CloudSettingsViewModelTest {
     }
 
     @Test
-    fun `uiState reflects the initial preference values from settings`() = runTest {
+    fun `uiState reflects the local preference values, storage switches stay hard off`() = runTest {
         cloudAddToUpNextFlow.value = true
         deleteLocalFileAfterPlayingFlow.value = true
-        deleteCloudFileAfterPlayingFlow.value = false
+        deleteCloudFileAfterPlayingFlow.value = true
         cloudAutoUploadFlow.value = true
-        cloudAutoDownloadFlow.value = false
+        cloudAutoDownloadFlow.value = true
         cloudDownloadOnlyOnWifiFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
             assertTrue(state.cloudAddToUpNext)
             assertTrue(state.deleteLocalFileAfterPlaying)
+            // The Pocket Casts storage switches never reflect the settings.
             assertFalse(state.deleteCloudFileAfterPlaying)
-            assertTrue(state.cloudAutoUpload)
+            assertFalse(state.cloudAutoUpload)
             assertFalse(state.cloudAutoDownload)
-            assertTrue(state.cloudDownloadOnlyOnWifi)
+            assertFalse(state.cloudDownloadOnlyOnWifi)
         }
     }
 
     @Test
-    fun `uiState emits updated preference values as settings flows change`() = runTest {
+    fun `storage switches stay hard off whatever the settings flows emit`() = runTest {
+        cloudAutoUploadFlow.value = true
+        cloudDownloadOnlyOnWifiFlow.value = true
+
         createViewModel().uiState.test {
-            assertFalse(awaitItem().cloudAutoUpload)
-
-            cloudAutoUploadFlow.value = true
-            assertTrue(awaitItem().cloudAutoUpload)
-
-            cloudDownloadOnlyOnWifiFlow.value = true
-            assertTrue(awaitItem().cloudDownloadOnlyOnWifi)
+            val state = awaitItem()
+            assertFalse(state.cloudAutoUpload)
+            assertFalse(state.cloudDownloadOnlyOnWifi)
         }
     }
 
@@ -154,68 +154,53 @@ class CloudSettingsViewModelTest {
     }
 
     @Test
-    fun `isSignedInAsPlusOrPatron is false when signed out`() = runTest {
-        cloudAutoUploadFlow.value = true
+    fun `isSignedInAsPlusOrPatron is true when signed out`() = runTest {
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.cloudAddToUpNext)
+            assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
 
     @Test
-    fun `isSignedInAsPlusOrPatron is false when signed in as a free user`() = runTest {
+    fun `isSignedInAsPlusOrPatron is true when signed in without a subscription`() = runTest {
         signedInAs(subscription = null)
-        cloudAutoUploadFlow.value = true
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.cloudAddToUpNext)
+            assertTrue(state.isSignedInAsPlusOrPatron)
         }
     }
 
     @Test
-    fun `isUpgradeBannerVisible is true when not Plus or Patron and not previously dismissed`() = runTest {
-        createViewModel().uiState.test {
-            assertTrue(awaitItem().isUpgradeBannerVisible)
-        }
-    }
-
-    @Test
-    fun `isUpgradeBannerVisible is false when signed in as Plus even if not previously dismissed`() = runTest {
-        signedInAs(Subscription.PlusPreview)
-
+    fun `isUpgradeBannerVisible is false, signed in or not`() = runTest {
         createViewModel().uiState.test {
             assertFalse(awaitItem().isUpgradeBannerVisible)
         }
     }
 
     @Test
-    fun `isUpgradeBannerVisible is false when previously dismissed even if not Plus or Patron`() = runTest {
+    fun `isUpgradeBannerVisible is false when previously dismissed`() = runTest {
         whenever(settings.getUpgradeClosedCloudSettings()).thenReturn(true)
-        cloudAutoUploadFlow.value = true
+        cloudAddToUpNextFlow.value = true
 
         createViewModel().uiState.test {
             val state = awaitItem()
-            assertTrue(state.cloudAutoUpload)
-            assertFalse(state.isSignedInAsPlusOrPatron)
+            assertTrue(state.cloudAddToUpNext)
+            assertTrue(state.isSignedInAsPlusOrPatron)
             assertFalse(state.isUpgradeBannerVisible)
         }
     }
 
     @Test
-    fun `onUpgradeBannerDismissed persists the setting, hides the banner, and tracks the event`() = runTest {
+    fun `onUpgradeBannerDismissed persists the setting and tracks the event`() = runTest {
         val viewModel = createViewModel()
 
-        viewModel.uiState.test {
-            assertTrue(awaitItem().isUpgradeBannerVisible)
-
-            viewModel.onUpgradeBannerDismissed(SourceView.FILES_SETTINGS)
-
-            assertFalse(awaitItem().isUpgradeBannerVisible)
-        }
+        viewModel.onUpgradeBannerDismissed(SourceView.FILES_SETTINGS)
 
         verify(settings).setUpgradeClosedCloudSettings(true)
         assertEquals(

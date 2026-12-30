@@ -89,17 +89,19 @@ class PodcastsViewModelTest {
     fun `shows played podcasts when hiding is off`() = runTest {
         val viewModel = createViewModel(hidePlayedPodcasts = false, subscription = null)
 
+        // The entitlement grants folders to every user, so the home grid shows the folder too.
         assertEquals(
-            listOf(unplayedPodcast.uuid, playedPodcast.uuid, playedPodcastInFolder.uuid),
+            listOf(unplayedPodcast.uuid, playedPodcast.uuid, "folder"),
             viewModel.loadedItems().map(FolderItem::uuid),
         )
     }
 
     @Test
-    fun `hides played podcasts for free users`() = runTest {
+    fun `hides played podcasts regardless of the raw tier`() = runTest {
+        // The entitlement grants folders to every user, so the home grid shows the folder too.
         val viewModel = createViewModel(hidePlayedPodcasts = true, subscription = null)
 
-        assertEquals(listOf(unplayedPodcast.uuid), viewModel.loadedItems().map(FolderItem::uuid))
+        assertEquals(listOf(unplayedPodcast.uuid, "folder"), viewModel.loadedItems().map(FolderItem::uuid))
     }
 
     @Test
@@ -108,7 +110,7 @@ class PodcastsViewModelTest {
         val viewModel = createViewModel(hidePlayedPodcasts = true, subscription = null)
 
         assertEquals(
-            listOf(unplayedPodcast.uuid, playedPodcast.uuid, playedPodcastInFolder.uuid),
+            listOf(unplayedPodcast.uuid, playedPodcast.uuid, "folder"),
             viewModel.loadedItems().map(FolderItem::uuid),
         )
     }
@@ -116,7 +118,7 @@ class PodcastsViewModelTest {
     @Test
     fun `shows played podcasts when the feature flag is turned off while observing`() = runTest {
         val viewModel = createViewModel(hidePlayedPodcasts = true, subscription = null)
-        assertEquals(listOf(unplayedPodcast.uuid), viewModel.loadedItems().map(FolderItem::uuid))
+        assertEquals(listOf(unplayedPodcast.uuid, "folder"), viewModel.loadedItems().map(FolderItem::uuid))
 
         FeatureFlag.setEnabled(Feature.HIDE_PLAYED_PODCASTS, false)
 
@@ -168,7 +170,7 @@ class PodcastsViewModelTest {
         val captor = argumentCaptor<List<FolderItem>>()
         verify(folderManager).updateSortPosition(captor.capture())
         assertEquals(
-            listOf(secondUnplayedPodcast.uuid, playedPodcast.uuid, unplayedPodcast.uuid),
+            listOf(secondUnplayedPodcast.uuid, playedPodcast.uuid, unplayedPodcast.uuid, "folder"),
             captor.firstValue.map(FolderItem::uuid),
         )
     }

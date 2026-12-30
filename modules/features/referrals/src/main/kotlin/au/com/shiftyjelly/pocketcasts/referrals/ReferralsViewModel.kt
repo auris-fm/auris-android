@@ -59,8 +59,9 @@ class ReferralsViewModel @Inject constructor(
         ) { signInState, claimCode ->
             UiState.Loaded(
                 referralPlan = referralPlan,
-                showIcon = signInState.isSignedInAsPlusOrPatron,
-                showProfileBanner = signInState.isNoAccountOrFree && claimCode.isNotEmpty(),
+                // Referrals stay retired: hard off in code.
+                showIcon = false,
+                showProfileBanner = false,
             )
         }
     }

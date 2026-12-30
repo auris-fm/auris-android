@@ -51,6 +51,12 @@ class OnboardingActivity : AppCompatActivity() {
     @SuppressLint("SourceLockedOrientationActivity")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The entitlement grants every Plus feature: a paywall-only flow must
+        // never be presented, no matter which stale gate dispatched it.
+        if (onboardingFlow.isPaywallOnly) {
+            finish()
+            return
+        }
         // Make content edge-to-edge
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT != Build.VERSION_CODES.O) {

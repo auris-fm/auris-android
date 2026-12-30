@@ -24,9 +24,6 @@ class OnboardingActivityContract : ActivityResultContract<Intent, OnboardingActi
         data object DoneGoToDiscover : OnboardingFinish
 
         @Parcelize
-        data object DoneShowPlusPromotion : OnboardingFinish
-
-        @Parcelize
         data object DoneShowWelcomeInReferralFlow : OnboardingFinish
 
         @Parcelize

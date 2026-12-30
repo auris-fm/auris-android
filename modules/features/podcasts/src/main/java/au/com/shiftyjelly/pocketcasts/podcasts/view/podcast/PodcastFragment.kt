@@ -688,10 +688,6 @@ class PodcastFragment : BaseFragment() {
         }
     }
 
-    private fun onGetBookmarksClicked() {
-        viewModel.onGetBookmarksClicked()
-    }
-
     private val args get() = requireArguments().requireParcelable<PodcastFragmentArgs>(NEW_INSTANCE_ARGS)
 
     val podcastUuid: String
@@ -786,7 +782,6 @@ class PodcastFragment : BaseFragment() {
             onBookmarkSwipeDelete = ::onSwipeDeleteBookmarkClick,
             ratingsViewModel = ratingsViewModel,
             onHeadsetSettingsClicked = ::onHeadsetSettingsClicked,
-            onGetBookmarksClicked = ::onGetBookmarksClicked,
             onChangeHeaderExpanded = { uuid, isExpanded ->
                 viewModel.updateIsHeaderExpanded(uuid, isExpanded)
             },
@@ -1102,14 +1097,6 @@ class PodcastFragment : BaseFragment() {
 
         viewModel.signInState.observe(viewLifecycleOwner) { signInState ->
             adapter?.setSignInState(signInState)
-        }
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                settings.cachedSubscription.flow.collect { subscription ->
-                    adapter?.setBookmarksAvailable(subscription != null)
-                }
-            }
         }
 
         viewModel.podcast.observe(

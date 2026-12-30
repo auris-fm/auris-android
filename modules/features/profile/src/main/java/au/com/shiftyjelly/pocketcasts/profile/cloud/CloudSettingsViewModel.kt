@@ -43,17 +43,18 @@ class CloudSettingsViewModel @Inject constructor(
         settings.cloudDownloadOnlyOnWifi.flow,
         userManager.getSignInState().asFlow(),
         isUpgradeBannerDismissed,
-        transform = { addToUpNext, deleteLocal, deleteCloud, autoUpload, autoDownload, onlyOnWifi, signInState, bannerDismissed ->
-            val isSignedInAsPlusOrPatron = signInState.isSignedInAsPlusOrPatron
+        transform = { addToUpNext, deleteLocal, _, _, _, _, _, _ ->
+            // The Pocket Casts storage switches stay hard off in code: no
+            // account, subscription or setting can switch them on.
             UiState(
                 cloudAddToUpNext = addToUpNext,
                 deleteLocalFileAfterPlaying = deleteLocal,
-                deleteCloudFileAfterPlaying = deleteCloud,
-                cloudAutoUpload = autoUpload,
-                cloudAutoDownload = autoDownload,
-                cloudDownloadOnlyOnWifi = onlyOnWifi,
-                isSignedInAsPlusOrPatron = isSignedInAsPlusOrPatron,
-                isUpgradeBannerVisible = !isSignedInAsPlusOrPatron && !bannerDismissed,
+                deleteCloudFileAfterPlaying = false,
+                cloudAutoUpload = false,
+                cloudAutoDownload = false,
+                cloudDownloadOnlyOnWifi = false,
+                isSignedInAsPlusOrPatron = true,
+                isUpgradeBannerVisible = false,
             )
         },
     ).stateIn(
@@ -62,10 +63,10 @@ class CloudSettingsViewModel @Inject constructor(
         initialValue = UiState(
             cloudAddToUpNext = settings.cloudAddToUpNext.value,
             deleteLocalFileAfterPlaying = settings.deleteLocalFileAfterPlaying.value,
-            deleteCloudFileAfterPlaying = settings.deleteCloudFileAfterPlaying.value,
-            cloudAutoUpload = settings.cloudAutoUpload.value,
-            cloudAutoDownload = settings.cloudAutoDownload.value,
-            cloudDownloadOnlyOnWifi = settings.cloudDownloadOnlyOnWifi.value,
+            deleteCloudFileAfterPlaying = false,
+            cloudAutoUpload = false,
+            cloudAutoDownload = false,
+            cloudDownloadOnlyOnWifi = false,
         ),
     )
 

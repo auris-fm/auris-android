@@ -33,7 +33,6 @@ import au.com.shiftyjelly.pocketcasts.views.helper.DeleteState
 import com.automattic.eventhorizon.EpisodeChatTooltipDismissedEvent
 import com.automattic.eventhorizon.EpisodeChatTooltipShownEvent
 import com.automattic.eventhorizon.EpisodeChatTooltipTappedEvent
-import com.automattic.eventhorizon.EpisodeChatUnavailableTappedEvent
 import com.automattic.eventhorizon.EventHorizon
 import com.automattic.eventhorizon.PlayerShelfActionTappedEvent
 import com.automattic.eventhorizon.PlayerShelfOverflowMenuShownEvent
@@ -128,12 +127,9 @@ class ShelfSharedViewModel @Inject constructor(
         showTooltip && isPlayerOpen && !isDismissed && isSmartBookmarksEnabled
     }
 
-    private val episodeChatPromoActiveFlow = combine(
-        playerOpenState,
-        settings.episodeChatTooltipDismissed.flow,
-    ) { isPlayerOpen, isDismissed ->
-        isPlayerOpen && !isDismissed
-    }
+    // Episode chat is a Pocket Casts server feature and stays off, so its
+    // shelf tooltip never shows.
+    private val episodeChatPromoActiveFlow = flowOf(false)
 
     private val promoStateFlow = combine(
         smartBookmarksPromoActiveFlow,
@@ -141,12 +137,10 @@ class ShelfSharedViewModel @Inject constructor(
         ::PromoState,
     )
 
-    private val shelfItemsFlow = combine(
-        settings.shelfItems.flow,
-        FeatureFlag.isEnabledFlow(Feature.EPISODE_CHAT),
-    ) { shelfItems, isEpisodeChatEnabled ->
-        if (isEpisodeChatEnabled) shelfItems else shelfItems - ShelfItem.EpisodeChat
-    }
+    // Episode chat is a Pocket Casts server feature: it stays off in code,
+    // whatever any flag says.
+    private val shelfItemsFlow = settings.shelfItems.flow
+        .map { shelfItems -> shelfItems - ShelfItem.EpisodeChat }
 
     val uiState = combine(
         shelfItemsFlow,
@@ -404,12 +398,8 @@ class ShelfSharedViewModel @Inject constructor(
         }
         trackShelfAction(ShelfItem.Bookmark, source)
         viewModelScope.launch {
-            val isPaidUser = settings.cachedSubscription.value != null
-            if (isPaidUser) {
-                _navigationState.emit(NavigationState.ShowAddBookmark)
-            } else {
-                _navigationState.emit(NavigationState.StartUpsellFlow(onboardingUpgradeSource))
-            }
+            // The entitlement grants bookmarks: no upsell.
+            _navigationState.emit(NavigationState.ShowAddBookmark)
         }
     }
 
@@ -470,40 +460,14 @@ class ShelfSharedViewModel @Inject constructor(
         }
     }
 
+    // Episode chat is a Pocket Casts server feature and stays off: the shelf
+    // item is removed in code, so this never fires.
     fun onEpisodeChatClick(
         podcast: Podcast,
         episode: PodcastEpisode,
         isEpisodeChatAvailable: Boolean,
         source: ShelfItemSource,
-    ) {
-        if (!isEpisodeChatAvailable) {
-            eventHorizon.track(
-                EpisodeChatUnavailableTappedEvent(
-                    episodeUuid = episode.uuid,
-                    podcastUuid = episode.podcastUuid,
-                    entryPoint = source.chatEntryPoint.analyticsValue,
-                ),
-            )
-            viewModelScope.launch { _snackbarMessages.emit(SnackbarMessage.EpisodeChatNeedsTranscript) }
-            return
-        }
-        trackShelfAction(ShelfItem.EpisodeChat, source)
-        if (uiState.value.showEpisodeChatTooltip) {
-            eventHorizon.track(EpisodeChatTooltipDismissedEvent)
-        }
-        dismissEpisodeChatTooltip()
-        showEpisodeChat(podcast, episode, source.chatEntryPoint)
-    }
-
-    private fun showEpisodeChat(podcast: Podcast, episode: PodcastEpisode, entryPoint: ChatEntryPoint) {
-        viewModelScope.launch {
-            val access = EpisodeChatAccess.from(
-                isPlusUser = settings.cachedSubscription.value != null,
-                isSignedIn = syncManager.isLoggedIn(),
-            )
-            _navigationState.emit(NavigationState.ShowEpisodeChat(podcast, episode, access, entryPoint))
-        }
-    }
+    ) = Unit
 
     fun onEpisodeChatSignInClick() {
         viewModelScope.launch { _navigationState.emit(NavigationState.StartEpisodeChatSignIn) }

@@ -9,11 +9,8 @@ import au.com.shiftyjelly.pocketcasts.models.type.SyncStatus
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeDefault
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForPodcast
 import au.com.shiftyjelly.pocketcasts.preferences.model.BookmarksSortTypeForProfile
+import au.com.shiftyjelly.pocketcasts.repositories.di.DefaultDispatcher
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
-import au.com.shiftyjelly.pocketcasts.repositories.transcript.TranscriptWindowExtractor
-import au.com.shiftyjelly.pocketcasts.servers.podcast.PodcastCacheServiceManager
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichRequest
-import au.com.shiftyjelly.pocketcasts.servers.sync.bookmark.BookmarkEnrichResponse
 import com.automattic.eventhorizon.BookmarkCreatedEvent
 import com.automattic.eventhorizon.BookmarkEnrichmentTriggerType
 import com.automattic.eventhorizon.BookmarkSourceType
@@ -26,6 +23,7 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,14 +38,14 @@ class BookmarkManagerImpl @Inject constructor(
     appDatabase: AppDatabase,
     private val eventHorizon: EventHorizon,
     private val syncManager: SyncManager,
-    private val podcastCacheServiceManager: PodcastCacheServiceManager,
-    private val transcriptWindowExtractor: TranscriptWindowExtractor,
     private val bookmarkGenerationAnalytics: BookmarkGenerationAnalytics,
+    @DefaultDispatcher
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BookmarkManager,
     CoroutineScope {
 
     override val coroutineContext: CoroutineContext
-        get() = Dispatchers.Default
+        get() = defaultDispatcher
 
     override var sourceView = SourceView.UNKNOWN
 
@@ -265,106 +263,17 @@ class BookmarkManagerImpl @Inject constructor(
         return bookmarkDao.hasBookmarksFlow(episodeUuid)
     }
 
-    override fun enrichBookmark(bookmark: Bookmark, source: SourceViewType) {
-        launch(Dispatchers.IO) {
-            try {
-                val suggestion = suggestBookmark(bookmark.episodeUuid, bookmark.timeSecs) ?: return@launch
-                bookmarkGenerationAnalytics.report(
-                    generation = suggestion.generation,
-                    episodeUuid = bookmark.episodeUuid,
-                    podcastUuid = bookmark.podcastUuid.takeIf { it.isNotBlank() },
-                    trigger = BookmarkEnrichmentTriggerType.Background,
-                    source = source,
-                )
-                val now = System.currentTimeMillis()
-                val title = suggestion.generation.title?.takeIf { it.isNotBlank() }
-                    ?: BookmarkTitleFallback.fromPassage(suggestion.passage)
-                bookmarkDao.updateGeneratedData(
-                    bookmarkUuid = bookmark.uuid,
-                    title = title,
-                    titleModified = now.takeIf { title != null },
-                    passage = suggestion.passage,
-                    passageLocation = suggestion.passageLocation,
-                    passageModified = now,
-                    referenceTime = suggestion.referenceTimeSecs,
-                    referenceTimeModified = now,
-                    syncStatus = SyncStatus.NOT_SYNCED,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "Smart bookmark enrichment failed for ${bookmark.uuid}")
-            }
-        }
-    }
+    // Smart bookmark enrichment needs Pocket Casts' transcript and enrich APIs:
+    // hard off in code, whatever the flags say.
+    override fun enrichBookmark(bookmark: Bookmark, source: SourceViewType) = Unit
 
-    override fun enrichBookmarkPassage(bookmark: Bookmark, useFallbackTitle: Boolean) {
-        launch(Dispatchers.IO) {
-            try {
-                val window = transcriptWindowExtractor.extractWindow(
-                    episodeUuid = bookmark.episodeUuid,
-                    timeSecs = bookmark.timeSecs,
-                ) ?: return@launch
-                val now = System.currentTimeMillis()
-                val title = if (useFallbackTitle) BookmarkTitleFallback.fromPassage(window.passage) else null
-                bookmarkDao.updateGeneratedData(
-                    bookmarkUuid = bookmark.uuid,
-                    title = title,
-                    titleModified = now.takeIf { title != null },
-                    passage = window.passage,
-                    passageLocation = window.location,
-                    passageModified = now,
-                    referenceTime = window.referenceTimeSecs,
-                    referenceTimeModified = now,
-                    syncStatus = SyncStatus.NOT_SYNCED,
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.e(e, "Smart bookmark passage enrichment failed for ${bookmark.uuid}")
-            }
-        }
-    }
+    override fun enrichBookmarkPassage(bookmark: Bookmark, useFallbackTitle: Boolean) = Unit
 
-    override suspend fun suggestBookmark(episodeUuid: String, timeSecs: Int): BookmarkSuggestion? = withContext(Dispatchers.IO) {
-        val window = transcriptWindowExtractor.extractWindow(episodeUuid = episodeUuid, timeSecs = timeSecs) ?: return@withContext null
-        BookmarkSuggestion(
-            passage = window.passage,
-            passageLocation = window.location,
-            referenceTimeSecs = window.referenceTimeSecs,
-            generation = generateTitle(window.passage),
-        )
-    }
+    override suspend fun suggestBookmark(episodeUuid: String, timeSecs: Int): BookmarkSuggestion? = null
 
-    override suspend fun suggestTitle(passage: String): TitleGeneration = withContext(Dispatchers.IO) {
-        generateTitle(passage)
-    }
-
-    private suspend fun generateTitle(snippet: String): TitleGeneration {
-        val startMs = System.currentTimeMillis()
-        val response = try {
-            callEnrichApi(snippet)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Timber.e(e, "Smart bookmark title generation failed")
-            return TitleGeneration(title = null, durationMs = System.currentTimeMillis() - startMs, failureReason = "unknown")
-        }
-        val durationMs = System.currentTimeMillis() - startMs
-        response.error?.let { Timber.w("Smart bookmark enrichment returned error: $it") }
-        val title = response.title?.takeIf { it.isNotBlank() }
-        val failureReason = when {
-            title != null -> null
-            response.error != null -> "server_error"
-            else -> "server_empty_title"
-        }
-        return TitleGeneration(title = title, durationMs = durationMs, failureReason = failureReason)
-    }
-
-    private suspend fun callEnrichApi(snippet: String): BookmarkEnrichResponse {
-        // Pocket Casts serves this, not the Auris API, so the account session token stays out of it.
-        return podcastCacheServiceManager.enrichBookmark(
-            request = BookmarkEnrichRequest(transcriptSnippet = snippet),
-        )
-    }
+    override suspend fun suggestTitle(passage: String): TitleGeneration = TitleGeneration(
+        title = null,
+        durationMs = 0,
+        failureReason = TitleGeneration.HARD_OFF_REASON,
+    )
 }

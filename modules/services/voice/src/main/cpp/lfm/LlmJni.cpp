@@ -26,13 +26,6 @@ std::vector<int> jintArrayToVector(JNIEnv* env, jintArray array) {
     return values;
 }
 
-std::vector<float> jfloatArrayToVector(JNIEnv* env, jfloatArray array) {
-    const jsize length = env->GetArrayLength(array);
-    std::vector<float> values(static_cast<std::size_t>(length));
-    env->GetFloatArrayRegion(array, 0, length, values.data());
-    return values;
-}
-
 jintArray vectorToJintArray(JNIEnv* env, const std::vector<int>& values) {
     jintArray array = env->NewIntArray(static_cast<jsize>(values.size()));
     if (array == nullptr) {
@@ -51,52 +44,6 @@ Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_lastError(
     JNIEnv* env,
     jclass) {
     return stringToJstring(env, g_lastError);
-}
-
-JNIEXPORT jboolean JNICALL
-Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeLoadClassifier(
-    JNIEnv* env,
-    jclass,
-    jstring classifierPath,
-    jstring labelMapPath,
-    jint expectedHiddenSize) {
-    try {
-        g_lastError.clear();
-        const std::string classifier = jstringToString(env, classifierPath);
-        const std::string labelMap = jstringToString(env, labelMapPath);
-        return LfmRuntimeHolder::instance().loadClassifierOnly(
-            classifier,
-            labelMap,
-            static_cast<int>(expectedHiddenSize))
-            ? JNI_TRUE
-            : JNI_FALSE;
-    } catch (const std::exception& error) {
-        setLastError(error);
-        return JNI_FALSE;
-    }
-}
-
-JNIEXPORT jstring JNICALL
-Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeClassifyEmbedding(
-    JNIEnv* env,
-    jclass,
-    jfloatArray embedding) {
-    try {
-        g_lastError.clear();
-        const auto values = jfloatArrayToVector(env, embedding);
-        return stringToJstring(env, LfmRuntimeHolder::instance().classifyEmbedding(values));
-    } catch (const std::exception& error) {
-        setLastError(error);
-        return nullptr;
-    }
-}
-
-JNIEXPORT void JNICALL
-Java_au_com_shiftyjelly_pocketcasts_voicecontrol_intent_lfm_LfmNative_nativeReleaseClassifier(
-    JNIEnv*,
-    jclass) {
-    LfmRuntimeHolder::instance().releaseClassifierOnly();
-    g_lastError.clear();
 }
 
 JNIEXPORT jboolean JNICALL

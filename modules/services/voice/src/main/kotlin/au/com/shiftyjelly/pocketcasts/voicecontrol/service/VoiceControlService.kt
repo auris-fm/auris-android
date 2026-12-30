@@ -392,9 +392,6 @@ class VoiceControlService : Service() {
     private var teardownOutcome: TeardownOutcome? = null
 
     companion object {
-        // Bounded re-sampling rounds for engine work; exhaustion refuses to release.
-        private const val MAX_ENGINE_JOIN_ROUNDS = 8
-
         // A barrier-owned job that never finishes must not hang the teardown; the engine quiescence
         // check below still decides whether resources may be released.
         private const val BARRIER_JOIN_TIMEOUT_MS = 5_000L

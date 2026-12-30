@@ -2269,10 +2269,6 @@ class VoiceAsrEngine @Inject constructor(
         /** -1 = no handover waiting; otherwise the interrupted capture's seq. */
         const val NO_HANDOVER_SEQ = -1L
 
-        /** Barge-in onset gate bounds: the correlator's minimum window (100 ms at 16 kHz), and the cap on how long the decision may wait for it. */
-        private const val ONSET_MIN_ANALYSIS_SAMPLES = 1_600
-        private const val ONSET_DECISION_BOUND_MS = 300L
-
         /**
          * Marks a tracked job that finished with no cause, so the outcome map never stores null
          * (ConcurrentHashMap rejects null values).

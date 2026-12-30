@@ -259,7 +259,7 @@ done | grep --line-buffered -iE "<keywords>"
 **Do not hardcode keywords here.** To build the `<keywords>` pattern, scan both Kotlin and native sources for log output:
 
 - **Kotlin:** Grep `Timber\.[idwe]\(` in the relevant module's `src/main/`. Extract distinctive message prefixes (text before `%` or `$`). Use full prefixes with trailing punctuation to avoid false matches — e.g. `Intent:` not `Intent`, `Executing:` not `Execut`.
-- **JNI/NDK (C++):** Grep `#define LOG_TAG` in `src/main/cpp/` for native log tags. Also include upstream library tags like `whisper.cpp`. Common tags: `OboeCapture`, `NativeVAD`, `WhisperJni`, `EmbeddingJni`, `NativeWakeWord`, `NativeVadProc`, `whisper.cpp`.
+- **JNI/NDK (C++):** Grep `#define LOG_TAG` in `src/main/cpp/` for native log tags. Common tags: `OboeCapture`, `NativeVAD`, `VoicePipeline`, `LfmRuntime`, `LlmJni`.
 
 Combine both into a grep alternation. **Exclude noisy tags:** use logcat's `OkHttp:S` filter spec to suppress OkHttp at the source, avoiding data payloads that may accidentally match keywords. The full command:
 

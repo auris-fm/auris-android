@@ -112,12 +112,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
             val modelState by modelManager.downloadState
                 .collectAsState(ModelDownloadState.NotStarted)
             val selectedBackend = asrBackendSelector.select()
-            val recognitionBackend = when (selectedBackend) {
-                is SenseVoiceBackend -> RecognitionBackend.SenseVoice
-                is CanaryFlashBackend -> RecognitionBackend.CanaryFlash
-                null -> null
-                else -> null
-            }
             // Readiness is the selected backend's OWN model files, the same surface
             // VoiceControlService uses. The shared downloadState flow reports Ready only
             // once the whole model set (LFM router included) is on disk.
@@ -233,7 +227,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
             val sharing = if (sharingState.settingAvailable && (sharingState.projectionObserved || sharingState.durableChoiceKnown)) sharingState else null
             VoiceControlSettingsPage(
                 enabled = !enabled,
-                recognitionBackend = recognitionBackend,
                 recognitionRows = recognitionRows,
                 wakeWordReady = detectorReady,
                 statusText = voiceControlStatus(
@@ -286,7 +279,6 @@ class VoiceControlSettingsFragment : BaseFragment() {
 @Composable
 private fun VoiceControlSettingsPage(
     enabled: Boolean,
-    recognitionBackend: RecognitionBackend?,
     recognitionRows: RecognitionRows,
     wakeWordReady: Boolean,
     statusText: String,
@@ -389,7 +381,6 @@ private fun VoiceControlSettingsPagePreview(
     AppTheme(themeType) {
         VoiceControlSettingsPage(
             enabled = true,
-            recognitionBackend = RecognitionBackend.SenseVoice,
             recognitionRows = RecognitionRows(
                 recognitionText = "SenseVoice ready",
                 recognitionProgressText = "",

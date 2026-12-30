@@ -177,8 +177,6 @@ class VoiceControlService : Service() {
      */
     @Volatile
     private var teardownSession: VoiceSessionGate.Session? = null
-    private var lastIntentType: String? = null
-    private var lastCommandTime: Long = 0L
 
     // ONE OWNER of the session lifecycle: start/attached/committed/ended
     // are queued events on a single lane; the state machine is Starting -> Live(job) -> Ended and
@@ -394,9 +392,6 @@ class VoiceControlService : Service() {
     private var teardownOutcome: TeardownOutcome? = null
 
     companion object {
-        // Bounded re-sampling rounds for engine work; exhaustion refuses to release.
-        private const val MAX_ENGINE_JOIN_ROUNDS = 8
-
         // A barrier-owned job that never finishes must not hang the teardown; the engine quiescence
         // check below still decides whether resources may be released.
         private const val BARRIER_JOIN_TIMEOUT_MS = 5_000L
@@ -419,7 +414,6 @@ class VoiceControlService : Service() {
             "foreground",
         )
 
-        private const val COMMAND_DEBOUNCE_MS = 2000L
         internal const val STOP_ACTION = "au.com.shiftyjelly.pocketcasts.voicecontrol.action.STOP"
 
         /** The spec's closed runtime-reason mapping for a pipeline that ended on its own. */
@@ -434,7 +428,7 @@ class VoiceControlService : Service() {
             // Stop came from the user, not from Android: the controller must not bring the service
             // back on the next foreground, or the button would silently do nothing.
             voiceControlServiceController.onServiceStoppedByUser()
-            // ONE STOP AUTHORITY: the platform path stops through the seam, exactly like onDestroy.
+            // ONE STOP AUTHORITY: the platform path stops through the seam.
             observeTeardown(lifecycle.stop())
             return START_NOT_STICKY
         }
@@ -1973,13 +1967,6 @@ class VoiceControlService : Service() {
                         // may have taken effect before throwing, so replaying it could perform
                         // destructive cleanup twice, and no recheck can prove otherwise. It is
                         // therefore never exempt.
-                        // a failed stop or abnormal finish stays unproven.
-                        // Only A quiescence hold may be cleared by observing quiescence (reviewer
-                        // 97ab6e9a). `Residual` with no error is a work-outstanding hold that a
-                        // Recheck can legitimately resolve. `AmbiguousRelease` is NOT: the release
-                        // May have taken effect before throwing, so replaying it could perform
-                        // Destructive cleanup twice, and no recheck can prove otherwise. It is
-                        // Therefore never exempt.
                         unresolvedHold = previous.verdict.takeIf {
                             when (it) {
                                 is EngineQuiescence.Verdict.Residual -> it.error != null

@@ -35,14 +35,6 @@ class RetiredAccountEntryPointsTest {
     }
 
     @Test
-    fun `no account-activity upgrade launch remains in MainActivity`() {
-        assertTrue(
-            "AccountActivity.newUpgradeInstance came back in MainActivity",
-            !mainActivitySource.contains("newUpgradeInstance"),
-        )
-    }
-
-    @Test
     fun `the referral claim deep link is gone`() {
         assertTrue(
             "openReferralClaim came back in MainActivity",

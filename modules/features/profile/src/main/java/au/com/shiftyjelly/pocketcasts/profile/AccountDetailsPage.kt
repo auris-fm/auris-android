@@ -61,6 +61,7 @@ internal fun AccountDetailsPage(
     theme: Theme.ThemeType,
     onNavigateBack: () -> Unit,
     onClickHeader: () -> Unit,
+    onChangeAvatar: (String) -> Unit,
     onChangeEmail: () -> Unit,
     onChangePassword: () -> Unit,
     onUpgradeToPatron: () -> Unit,
@@ -164,6 +165,7 @@ internal fun AccountDetailsPage(
                     AccountSections(
                         state = sectionsState,
                         config = sectionsConfig,
+                        onChangeAvatar = onChangeAvatar,
                         onChangeEmail = onChangeEmail,
                         onChangePassword = onChangePassword,
                         onUpgradeToPatron = onUpgradeToPatron,
@@ -316,6 +318,7 @@ private fun AccountDetailsPageStub(
         theme = theme,
         onNavigateBack = {},
         onClickHeader = {},
+        onChangeAvatar = {},
         onChangeEmail = {},
         onChangePassword = {},
         onUpgradeToPatron = {},

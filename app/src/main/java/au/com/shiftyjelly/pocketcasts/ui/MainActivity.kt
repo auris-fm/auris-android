@@ -62,6 +62,7 @@ import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
+import au.com.shiftyjelly.pocketcasts.account.AccountActivity
 import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
@@ -163,7 +164,6 @@ import au.com.shiftyjelly.pocketcasts.profile.ProfileFragment
 import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.di.NotificationPermissionChecker
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
@@ -203,7 +203,6 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
-import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -1873,6 +1872,27 @@ class MainActivity :
     override fun onSearchFolderClick(folderUuid: String) {
         val fragment = PodcastsFragment.newInstance(folderUuid)
         addFragment(fragment)
+    }
+
+    override fun showAccountUpgradeNow(autoSelectPlus: Boolean) {
+        showAccountUpgradeNowDialog(autoSelectPlus = autoSelectPlus)
+    }
+
+    private fun showAccountUpgradeNowDialog(autoSelectPlus: Boolean = false) {
+        val observer: Observer<SignInState> = Observer { value ->
+            val intent = if (value.isSignedInAsFree) {
+                AccountActivity.newUpgradeInstance(this)
+            } else if (autoSelectPlus) {
+                AccountActivity.newAutoSelectPlusInstance(
+                    this,
+                )
+            } else {
+                Intent(this, AccountActivity::class.java)
+            }
+            startActivity(intent)
+        }
+
+        viewModel.signInState.observeOnce(this, observer)
     }
 
     override fun onNewIntent(intent: Intent) {

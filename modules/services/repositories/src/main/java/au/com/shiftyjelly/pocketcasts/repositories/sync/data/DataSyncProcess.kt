@@ -13,7 +13,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.FolderManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.podcast.UserEpisodeManager
 import au.com.shiftyjelly.pocketcasts.repositories.ratings.RatingsManager
-import au.com.shiftyjelly.pocketcasts.repositories.subscription.SubscriptionManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncHistoryTask
 import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.repositories.sync.UpNextSyncWorker
@@ -56,7 +55,6 @@ class DataSyncProcess(
     private val userEpisodeManager: UserEpisodeManager,
     private val playbackManager: PlaybackManager,
     private val statsManager: StatsManager,
-    private val subscriptionManager: SubscriptionManager,
     private val ratingsManager: RatingsManager,
     private val whatsNewManager: WhatsNewManager,
     private val appDatabase: AppDatabase,
@@ -83,7 +81,6 @@ class DataSyncProcess(
                     val newSyncTime = syncData(lastSyncTime)
                     settings.setLastModified(newSyncTime.toString())
                     syncSettings(lastSyncTime)
-                    syncCloudFiles()
                     syncBrokenFiles()
                     syncPlaybackHistory()
                     syncPodcastRatings()
@@ -202,15 +199,6 @@ class DataSyncProcess(
     private suspend fun syncSettings(lastSyncTime: Instant) {
         logProcess("settings") {
             SyncSettingsTask.run(settings, lastSyncTime, syncManager).getOrThrow()
-        }
-    }
-
-    private suspend fun syncCloudFiles() {
-        logProcess("cloud-files") {
-            val subscription = subscriptionManager.fetchFreshSubscription()
-            if (subscription != null) {
-                userEpisodeManager.syncFiles(playbackManager)
-            }
         }
     }
 

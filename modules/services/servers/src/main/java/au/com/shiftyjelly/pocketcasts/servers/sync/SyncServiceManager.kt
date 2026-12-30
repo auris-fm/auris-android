@@ -99,7 +99,7 @@ open class SyncServiceManager @Inject constructor(
         const val SCOPE_TV = "tv"
         const val SCOPE_WATCH = "watch"
 
-        // Credentials come from UserFileAuthInterceptor, not from the URL.
+        // The credentials are not in the URL.
         internal const val USER_FILE_PLAYBACK_PATH = "/files/url/token/"
 
         private val userPodcastListRequest = userPodcastListRequest {

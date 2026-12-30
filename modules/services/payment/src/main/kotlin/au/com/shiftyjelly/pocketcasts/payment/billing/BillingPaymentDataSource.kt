@@ -10,7 +10,6 @@ import au.com.shiftyjelly.pocketcasts.payment.PaymentResultCode
 import au.com.shiftyjelly.pocketcasts.payment.Product
 import au.com.shiftyjelly.pocketcasts.payment.Purchase
 import au.com.shiftyjelly.pocketcasts.payment.SubscriptionPlan
-import au.com.shiftyjelly.pocketcasts.payment.flatMap
 import au.com.shiftyjelly.pocketcasts.payment.map
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
@@ -80,28 +79,10 @@ internal class BillingPaymentDataSource(
         key: SubscriptionPlan.Key,
         activity: Activity,
     ): PaymentResult<Unit> {
-        return connection.withConnectedClient { client ->
-            client.queryProductDetails(AllSubscriptionsQueryProductDetailsParams)
-                .toPaymentResult()
-                .flatMap { productDetails ->
-                    client.queryPurchasesAsync(SubscriptionsQueryPurchasesParams)
-                        .toPaymentResult()
-                        .map { purchases -> productDetails to purchases }
-                }
-                .flatMap { (productDetails, purchases) ->
-                    val params = mapper.toBillingFlowRequest(key, productDetails, purchases)?.toGoogleParams()
-                    if (params == null) {
-                        PaymentResult.Failure(PaymentResultCode.DeveloperError, "Couldn't create billing flow params")
-                    } else {
-                        val billingResult = client.launchBillingFlow(activity, params)
-                        if (billingResult.isOk()) {
-                            PaymentResult.Success(Unit)
-                        } else {
-                            billingResult.toPaymentFailure()
-                        }
-                    }
-                }
-        }
+        // Auris has no store: starting the Google billing flow would charge the user for a
+        // purchase nothing can acknowledge. Refuse before any connection is made. Mock
+        // purchases (tests and demos) go through MockPaymentDataSource and are unaffected.
+        return PaymentResult.Failure(PaymentResultCode.Error, "There is no store to purchase from")
     }
 
     override suspend fun acknowledgePurchase(purchase: Purchase): PaymentResult<Purchase> {

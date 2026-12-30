@@ -12,7 +12,6 @@ import au.com.shiftyjelly.pocketcasts.repositories.podcast.PodcastManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.StatsManager
 import au.com.shiftyjelly.pocketcasts.repositories.user.UserManager
 import au.com.shiftyjelly.pocketcasts.repositories.whatsnew.WhatsNewManager
-import au.com.shiftyjelly.pocketcasts.utils.Gravatar
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import com.automattic.eventhorizon.BlogsShownEvent
@@ -77,7 +76,8 @@ class ProfileViewModel @Inject constructor(
     ) { state, isProfileSharingEnabled ->
         when (state) {
             is SignInState.SignedIn -> ProfileHeaderState(
-                imageUrl = Gravatar.getUrl(state.email),
+                // Gravatar is no longer fetched: the avatar falls back to the local placeholder.
+                imageUrl = null,
                 subscriptionTier = state.subscription?.tier,
                 email = state.email,
                 expiresIn = state.subscription?.expiresIn,

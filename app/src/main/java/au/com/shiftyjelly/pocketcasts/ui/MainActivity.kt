@@ -1427,7 +1427,7 @@ class MainActivity :
             }
 
             // The TrialFinished sheet led into the Pocket Casts register endpoint (account_nav_graph);
-            // it is retired. The stale-expired-gift state it reacted to is also no longer refreshed.
+            // it is retired.
             // Result is intentionally ignored; failures are logged internally by sendAuthToDataLayer
             lifecycleScope.launch { watchSync.sendAuthToDataLayer() }
         }

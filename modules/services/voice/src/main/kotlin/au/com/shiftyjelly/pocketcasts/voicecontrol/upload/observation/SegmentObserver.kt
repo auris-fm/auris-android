@@ -56,9 +56,6 @@ class SegmentObserver(
     private var cumulativeAccounted = 0
     private var totalRetainedBytes = 0L
 
-    /** Cap on retained collection audio (per-clip bound of plan Task 5 enforced early). */
-    var maxRetainedBytes: Long = DEFAULT_MAX_RETAINED_BYTES
-
     /**
      * P1 (reviewer 0cd7e39d): the sink owns retained state; the INVOKED backend/router identity
      * is stored beside the candidate (never on the issued context). A backend replaced between

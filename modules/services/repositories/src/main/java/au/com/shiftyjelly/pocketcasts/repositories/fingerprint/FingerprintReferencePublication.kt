@@ -136,6 +136,7 @@ class FingerprintReferencePublication {
     /** Reference time gated on matched content. Returns null during ads or unmapped regions. */
     fun matchedReferenceTime(forPlaybackTimeMs: Int): Double? = matchedReferenceTimeFrom(snapshotPlaybackToReference, forPlaybackTimeMs)
 
+    @Volatile
     private var lastMatchedContentResult = true
 
     private fun matchedReferenceTimeFrom(entries: List<TimeMappingEntry>, forPlaybackTimeMs: Int): Double? {

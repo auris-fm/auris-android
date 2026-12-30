@@ -174,7 +174,7 @@ class AddFileActivity :
     // Casts call, no banner and no upsell.
     private val isReadOnly = false
     private val isUpgradeVisible = false
-    private var isImageClickable by mutableStateOf(true)
+    private val isImageClickable = true
     private var selectedIndex by mutableIntStateOf(1)
     private var colours = emptyList<AddFileColour>()
     private lateinit var contentView: ComposeView

@@ -81,7 +81,6 @@ class SuggestedFoldersFragment : BaseDialogFragment() {
             is OnboardingFinish.Done -> Unit
 
             is OnboardingFinish.DoneGoToDiscover,
-            is OnboardingFinish.DoneShowPlusPromotion,
             is OnboardingFinish.DoneShowWelcomeInReferralFlow,
             null,
             -> {

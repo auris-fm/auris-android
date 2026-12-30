@@ -38,6 +38,7 @@ class AccountSectionsRetirementTest {
         // be absent, because there is nothing behind them to show.
         val available = sections(canChangeCredentials = true, canUpgradeAccount = true)
 
+        assertFalse("the Gravatar avatar row is retired", AccountSection.ChangeAvatar in available)
         assertFalse("change email is retired", AccountSection.ChangeEmail in available)
         assertFalse("change password is retired", AccountSection.ChangePassword in available)
         assertFalse("upgrading is retired", AccountSection.UpgradeToPatron in available)

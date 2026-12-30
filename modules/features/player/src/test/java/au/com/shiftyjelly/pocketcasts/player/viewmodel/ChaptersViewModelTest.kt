@@ -43,7 +43,6 @@ import java.util.Date
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -65,7 +64,6 @@ import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -266,11 +264,11 @@ class ChaptersViewModelTest {
     }
 
     @Test
-    fun `free user cant skip chapters`() = runTest {
+    fun `chapter skipping is granted whatever the raw tier`() = runTest {
         subscriptionFlow.value = null
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().canSkipChapters)
+            assertTrue(awaitItem().canSkipChapters)
         }
     }
 
@@ -308,25 +306,26 @@ class ChaptersViewModelTest {
         chaptersViewModel.uiState.test {
             assertFalse(awaitItem().isTogglingChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(true)
+            chaptersViewModel.enableTogglingChapters(true)
             assertTrue(awaitItem().isTogglingChapters)
 
-            chaptersViewModel.enableTogglingOrUpsell(false)
+            chaptersViewModel.enableTogglingChapters(false)
             assertFalse(awaitItem().isTogglingChapters)
         }
     }
 
     @Test
-    fun `free user cant toggle chapters`() = runTest {
+    fun `chapter toggling is granted whatever the raw tier`() = runTest {
         subscriptionFlow.value = null
 
         chaptersViewModel.uiState.test {
+            assertTrue(awaitItem().canSkipChapters)
+
+            chaptersViewModel.enableTogglingChapters(true)
+            assertTrue(awaitItem().isTogglingChapters)
+
+            chaptersViewModel.enableTogglingChapters(false)
             assertFalse(awaitItem().isTogglingChapters)
-
-            chaptersViewModel.enableTogglingOrUpsell(true)
-            chaptersViewModel.enableTogglingOrUpsell(false)
-
-            expectNoEvents()
         }
     }
 
@@ -435,50 +434,39 @@ class ChaptersViewModelTest {
     }
 
     @Test
-    fun `prompt shown reports the upsell to free users`() = runTest {
+    fun `the chapters upsell is never shown and never reported`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         whenever(episodeManager.findEpisodeByUuid("id")).thenReturn(episode)
         subscriptionFlow.value = null
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            assertTrue(awaitItem().showUpsell)
+            val state = awaitItem()
+            assertNull(state.generatedChaptersPrompt)
+            assertFalse(state.showChaptersTab)
             chaptersViewModel.trackChaptersShown(ChaptersShownSource.EpisodeDetails)
             cancelAndIgnoreRemainingEvents()
         }
 
-        assertEquals(
-            GeneratedChaptersPromptShownEvent(
-                episodeUuid = "id",
-                podcastUuid = episode.podcastOrSubstituteUuid,
-                prompt = GeneratedChaptersPromptType.PlusUpsell,
-                source = ChaptersShownSource.EpisodeDetails,
-            ),
-            eventSink.pollEvent(),
-        )
+        assertTrue(eventSink.isEmpty())
     }
 
     @Test
-    fun `prompt shown reports no chapters yet to subscribers who have not opted in`() = runTest {
+    fun `the generate empty states are hard off`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         whenever(episodeManager.findEpisodeByUuid("id")).thenReturn(episode)
         chaptersFlow.value = Chapters()
+        showGeneratedChaptersFlow.value = true
 
         chaptersViewModel.uiState.test {
-            assertEquals(EmptyState.NoChaptersYet, awaitItem().emptyState)
+            val state = awaitItem()
+            assertNull(state.emptyState)
+            assertFalse(state.showChaptersTab)
             chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
             cancelAndIgnoreRemainingEvents()
         }
 
-        assertEquals(
-            GeneratedChaptersPromptShownEvent(
-                episodeUuid = "id",
-                podcastUuid = episode.podcastOrSubstituteUuid,
-                prompt = GeneratedChaptersPromptType.NoChaptersYet,
-                source = ChaptersShownSource.FullscreenPlayer,
-            ),
-            eventSink.pollEvent(),
-        )
+        assertTrue(eventSink.isEmpty())
     }
 
     @Test
@@ -505,51 +493,24 @@ class ChaptersViewModelTest {
     }
 
     @Test
-    fun `prompt shown reports the loaded prompt before the ui state is collected`() = runTest {
+    fun `no prompt is reported before the ui state is collected`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         whenever(episodeManager.findEpisodeByUuid("id")).thenReturn(episode)
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
 
-        assertEquals(
-            GeneratedChaptersPromptShownEvent(
-                episodeUuid = "id",
-                podcastUuid = episode.podcastOrSubstituteUuid,
-                prompt = GeneratedChaptersPromptType.NoChaptersYet,
-                source = ChaptersShownSource.FullscreenPlayer,
-            ),
-            eventSink.pollEvent(),
-        )
-    }
-
-    @Test
-    fun `prompt shown is reported once per episode and prompt`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        whenever(episodeManager.findEpisodeByUuid("id")).thenReturn(episode)
-        chaptersFlow.value = Chapters()
-
-        chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
-        chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
-        chaptersFlow.value = Chapters(hasHiddenGeneratedChapters = true)
-        chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
-
-        assertEquals(GeneratedChaptersPromptType.NoChaptersYet, (eventSink.pollEvent() as GeneratedChaptersPromptShownEvent).prompt)
-        assertEquals(GeneratedChaptersPromptType.GeneratedChaptersOff, (eventSink.pollEvent() as GeneratedChaptersPromptShownEvent).prompt)
         assertTrue(eventSink.isEmpty())
     }
 
     @Test
-    fun `prompt shown is not reported while generating`() = runTest {
+    fun `only the off state reports a prompt`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         whenever(episodeManager.findEpisodeByUuid("id")).thenReturn(episode)
         chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        whenever(transcriptManager.loadGeneratedChapters("id")).doSuspendableAnswer { CompletableDeferred<GeneratedChaptersResult>().await() }
-        val viewModel = createViewModel()
 
-        viewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
-
+        chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
+        chaptersViewModel.trackChaptersShown(ChaptersShownSource.FullscreenPlayer)
         assertTrue(eventSink.isEmpty())
     }
 
@@ -645,15 +606,15 @@ class ChaptersViewModelTest {
     }
 
     @Test
-    fun `show upsell for free users on a podcast episode without chapters`() = runTest {
+    fun `no upsell on a podcast episode without chapters`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         subscriptionFlow.value = null
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertTrue(state.showUpsell)
-            assertTrue(state.showChaptersTab)
+            assertNull(state.generatedChaptersPrompt)
+            assertFalse(state.showChaptersTab)
         }
     }
 
@@ -663,7 +624,7 @@ class ChaptersViewModelTest {
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -673,19 +634,19 @@ class ChaptersViewModelTest {
         subscriptionFlow.value = null
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
     @Test
-    fun `show upsell on podcast episodes without a generated transcript`() = runTest {
+    fun `no upsell on podcast episodes without a generated transcript`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         subscriptionFlow.value = null
         chaptersFlow.value = Chapters()
         episodeFlow.value = episode.copy(hasGeneratedTranscript = false)
 
         chaptersViewModel.uiState.test {
-            assertTrue(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
@@ -698,7 +659,7 @@ class ChaptersViewModelTest {
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertFalse(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertFalse(state.showChaptersTab)
         }
     }
@@ -710,168 +671,32 @@ class ChaptersViewModelTest {
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            assertFalse(awaitItem().showUpsell)
+            assertNull(awaitItem().generatedChaptersPrompt)
         }
     }
 
     @Test
-    fun `free user without chapters still gets the upsell instead of a generate prompt`() = runTest {
+    fun `no upsell and no generate state without chapters`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         subscriptionFlow.value = null
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
             val state = awaitItem()
-            assertTrue(state.showUpsell)
+            assertNull(state.generatedChaptersPrompt)
             assertNull(state.emptyState)
         }
     }
 
     @Test
-    fun `show no chapters yet to subscribers who have not turned on generated chapters`() = runTest {
+    fun `no chapters-yet state is offered to subscribers`() = runTest {
         FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
         chaptersFlow.value = Chapters()
 
         chaptersViewModel.uiState.test {
-            val state = awaitItem()
-            assertEquals(EmptyState.NoChaptersYet, state.emptyState)
-            assertTrue(state.showChaptersTab)
-        }
-    }
-
-    @Test
-    fun `show generating chapters while the first load is in flight`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        val load = CompletableDeferred<GeneratedChaptersResult>()
-        whenever(transcriptManager.loadGeneratedChapters("id")).doSuspendableAnswer { load.await() }
-        val viewModel = createViewModel()
-
-        viewModel.uiState.test {
-            val loading = awaitItem()
-            assertEquals(EmptyState.GeneratingChapters, loading.emptyState)
-            assertTrue(loading.showChaptersTab)
-
-            load.complete(GeneratedChaptersResult.Unavailable)
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-        }
-    }
-
-    @Test
-    fun `keep generating until chapters saved by a successful load arrive`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-
-        createViewModel().uiState.test {
-            assertEquals(EmptyState.GeneratingChapters, awaitItem().emptyState)
-
-            chaptersFlow.value = chapters
-            assertNull(awaitItem().emptyState)
-            expectNoEvents()
-        }
-    }
-
-    @Test
-    fun `show no chapters for this episode right away when none are available`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        whenever(transcriptManager.loadGeneratedChapters("id")).thenReturn(GeneratedChaptersResult.Unavailable)
-
-        createViewModel().uiState.test {
-            val state = awaitItem()
-            assertEquals(EmptyState.NoGeneratedChapters, state.emptyState)
-            assertTrue(state.showChaptersTab)
-        }
-        assertEquals(0, testScheduler.currentTime)
-    }
-
-    @Test
-    fun `show no chapters after loading fails for 30 seconds and keep retrying quietly`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        whenever(transcriptManager.loadGeneratedChapters("id")).thenReturn(GeneratedChaptersResult.Failed)
-        clearInvocations(transcriptManager)
-
-        createViewModel().uiState.test {
-            assertEquals(EmptyState.GeneratingChapters, awaitItem().emptyState)
-
-            advanceTimeBy(29.seconds)
-            runCurrent()
-            expectNoEvents()
-
-            advanceTimeBy(1.seconds)
-            runCurrent()
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-            verifyBlocking(transcriptManager, times(4)) { loadGeneratedChapters("id") }
-
-            whenever(transcriptManager.loadGeneratedChapters("id")).doSuspendableAnswer {
-                chaptersFlow.value = chapters
-                GeneratedChaptersResult.Loaded
-            }
-            advanceTimeBy(40.seconds)
-            runCurrent()
-            assertNull(awaitItem().emptyState)
-            verifyBlocking(transcriptManager, times(5)) { loadGeneratedChapters("id") }
-        }
-    }
-
-    @Test
-    fun `stop retrying generated chapters after the last backoff`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        whenever(transcriptManager.loadGeneratedChapters("id")).thenReturn(GeneratedChaptersResult.Failed)
-        clearInvocations(transcriptManager)
-
-        createViewModel().uiState.test {
-            assertEquals(EmptyState.GeneratingChapters, awaitItem().emptyState)
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-
-            advanceTimeBy(10.minutes)
-            verifyBlocking(transcriptManager, times(6)) { loadGeneratedChapters("id") }
-            expectNoEvents()
-        }
-    }
-
-    @Test
-    fun `reload generated chapters when the episode gets a generated transcript`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-        val load = CompletableDeferred<GeneratedChaptersResult>()
-        whenever(transcriptManager.loadGeneratedChapters("id")).thenReturn(GeneratedChaptersResult.Unavailable)
-
-        createViewModel().uiState.test {
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-
-            whenever(transcriptManager.loadGeneratedChapters("id")).doSuspendableAnswer { load.await() }
-            episodeFlow.value = episode.copy(hasGeneratedTranscript = true)
-            assertEquals(EmptyState.GeneratingChapters, awaitItem().emptyState)
-
-            chaptersFlow.value = chapters
-            load.complete(GeneratedChaptersResult.Loaded)
-            assertNull(expectMostRecentItem().emptyState)
-        }
-    }
-
-    @Test
-    fun `show the chapters list when generated chapters arrive`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        showGeneratedChaptersFlow.value = true
-
-        chaptersViewModel.uiState.test {
-            assertEquals(EmptyState.GeneratingChapters, awaitItem().emptyState)
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-
-            chaptersFlow.value = chapters
             val state = awaitItem()
             assertNull(state.emptyState)
-            assertEquals(3, state.chaptersCount)
+            assertFalse(state.showChaptersTab)
         }
     }
 
@@ -905,29 +730,6 @@ class ChaptersViewModelTest {
 
         verify(showGeneratedChapters).set(true, updateModifiedAt = true)
         assertEquals(SettingsGeneralGeneratedChaptersToggledEvent(enabled = true, source = GeneratedChaptersToggleSourceType.ChaptersGenerateButton), eventSink.pollEvent())
-    }
-
-    @Test
-    fun `turning on generated chapters loads them and shows generating meanwhile`() = runTest {
-        FeatureFlag.setEnabled(Feature.GENERATED_CHAPTERS, true)
-        chaptersFlow.value = Chapters()
-        isGeneratedChaptersAllowed.value = false
-        clearInvocations(transcriptManager)
-
-        createViewModel().uiState.test {
-            assertEquals(EmptyState.NoChaptersYet, awaitItem().emptyState)
-            verifyBlocking(transcriptManager, never()) { loadGeneratedChapters(any()) }
-
-            val load = CompletableDeferred<GeneratedChaptersResult>()
-            whenever(transcriptManager.loadGeneratedChapters("id")).doSuspendableAnswer { load.await() }
-            showGeneratedChaptersFlow.value = true
-            isGeneratedChaptersAllowed.value = true
-            assertEquals(EmptyState.GeneratingChapters, expectMostRecentItem().emptyState)
-            verifyBlocking(transcriptManager, atLeastOnce()) { loadGeneratedChapters("id") }
-
-            load.complete(GeneratedChaptersResult.Unavailable)
-            assertEquals(EmptyState.NoGeneratedChapters, awaitItem().emptyState)
-        }
     }
 
     private fun createViewModel() = ChaptersViewModel(

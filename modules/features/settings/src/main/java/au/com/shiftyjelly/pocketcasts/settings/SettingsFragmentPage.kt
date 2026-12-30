@@ -28,9 +28,6 @@ import au.com.shiftyjelly.pocketcasts.settings.about.AboutFragment
 import au.com.shiftyjelly.pocketcasts.settings.developer.DeveloperFragment
 import au.com.shiftyjelly.pocketcasts.settings.history.HistoryFragment
 import au.com.shiftyjelly.pocketcasts.settings.notifications.NotificationsSettingsFragment
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.settings.privacy.PrivacyFragment
 import au.com.shiftyjelly.pocketcasts.settings.voice.VoiceControlSettingsFragment
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
@@ -81,18 +78,7 @@ fun SettingsFragmentPage(
                 }
             }
 
-            if (!signInState.isSignedIn || signInState.isSignedInAsFree) {
-                item {
-                    PlusRow(onClick = {
-                        OnboardingLauncher.openOnboardingFlow(
-                            requireNotNull(context.getActivity()),
-                            OnboardingFlow.Upsell(
-                                OnboardingUpgradeSource.SETTINGS,
-                            ),
-                        )
-                    })
-                }
-            }
+            // The entitlement grants Plus: there is no upgrade row.
             item {
                 GeneralRow(onClick = { openFragment(PlaybackSettingsFragment()) })
             }
@@ -176,19 +162,6 @@ private fun BatteryOptimizationRow(onClick: () -> Unit) {
         iconGradientColors = listOf(
             MaterialTheme.theme.colors.gradient03A,
             MaterialTheme.theme.colors.gradient03E,
-        ),
-        modifier = Modifier.rowModifier(onClick),
-    )
-}
-
-@Composable
-private fun PlusRow(onClick: () -> Unit) {
-    SettingRow(
-        primaryText = stringResource(LR.string.pocket_casts_plus),
-        icon = painterResource(IR.drawable.ic_plus),
-        iconGradientColors = listOf(
-            MaterialTheme.theme.colors.gradient01A,
-            MaterialTheme.theme.colors.gradient01E,
         ),
         modifier = Modifier.rowModifier(onClick),
     )

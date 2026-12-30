@@ -18,6 +18,9 @@ class BookmarkGenerationAnalytics @Inject constructor(
         trigger: BookmarkEnrichmentTriggerType,
         source: SourceViewType,
     ) {
+        // A generation that was hard off never ran: reporting it as a failure would fabricate
+        // telemetry for a call that is never made.
+        if (generation.isHardOff) return
         val reason = generation.failureReason
         if (reason == null) {
             eventHorizon.track(

@@ -57,8 +57,6 @@ class DeepLinkFactory(
         ShareListNativeAdapter(),
         SubscribeOnAndroidAdapter(),
         AppleAdapter(),
-        CloudFilesAdapter(),
-        UpsellAdapter(),
         UpgradeAccountAdapter(),
         FeaturesAdapter(),
         PromoCodeAdapter(),
@@ -400,34 +398,6 @@ private class AppleAdapter : DeepLinkAdapter {
     }
 }
 
-private class CloudFilesAdapter : DeepLinkAdapter {
-    override fun create(intent: Intent): DeepLink? {
-        val uriData = intent.data
-        val scheme = uriData?.scheme
-        val host = uriData?.host
-
-        return if (intent.action == ACTION_VIEW && scheme == "pktc" && host == "cloudfiles") {
-            CloudFilesDeepLink
-        } else {
-            null
-        }
-    }
-}
-
-private class UpsellAdapter : DeepLinkAdapter {
-    override fun create(intent: Intent): DeepLink? {
-        val uriData = intent.data
-        val scheme = uriData?.scheme
-        val host = uriData?.host
-
-        return if (intent.action == ACTION_VIEW && scheme == "pktc" && host == "upsell") {
-            UpsellDeepLink
-        } else {
-            null
-        }
-    }
-}
-
 private class UpgradeAccountAdapter : DeepLinkAdapter {
     override fun create(intent: Intent): DeepLink? {
         val uriData = intent.data
@@ -629,6 +599,7 @@ private class OpmlAdapter(
             "applink",
             "sharelist",
             "cloudfiles",
+            "upsell",
             "upgrade",
             "redeem",
             "settings",

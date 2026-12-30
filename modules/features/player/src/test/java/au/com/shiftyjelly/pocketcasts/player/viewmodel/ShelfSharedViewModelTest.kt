@@ -297,7 +297,7 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `given bookmark feature not available, when add bookmark button clicked, then upsell flow is started`() = runTest {
+    fun `the add-bookmark upsell flow never starts`() = runTest {
         initViewModel(subscription = null)
 
         shelfSharedViewModel.navigationState.test {
@@ -305,10 +305,7 @@ class ShelfSharedViewModelTest {
                 OnboardingUpgradeSource.BOOKMARKS_SHELF_ACTION,
                 ShelfItemSource.Shelf,
             )
-            assertEquals(
-                NavigationState.StartUpsellFlow(OnboardingUpgradeSource.BOOKMARKS_SHELF_ACTION),
-                awaitItem(),
-            )
+            assertEquals(NavigationState.ShowAddBookmark, awaitItem())
         }
     }
 
@@ -511,21 +508,21 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `given episode chat enabled and transcript available, then episode chat is first in the overflow menu`() = runTest {
+    fun `episode chat never appears in the overflow menu, enabled or not`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = true, isEpisodeChatEnabled = true)
 
         val state = awaitLoadedState()
 
-        assertEquals(ShelfItem.EpisodeChat, state.playerBottomSheetShelfItems.first())
+        assertFalse(ShelfItem.EpisodeChat in state.playerBottomSheetShelfItems)
     }
 
     @Test
-    fun `given episode chat enabled and no transcript, then episode chat stays in the overflow menu`() = runTest {
+    fun `episode chat never appears in the overflow menu without a transcript`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = false, isEpisodeChatEnabled = true)
 
         val state = awaitLoadedState()
 
-        assertEquals(ShelfItem.EpisodeChat, state.playerBottomSheetShelfItems.first())
+        assertFalse(ShelfItem.EpisodeChat in state.playerBottomSheetShelfItems)
     }
 
     @Test
@@ -538,26 +535,26 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `given episode chat on shelf and no transcript, then it keeps its shelf slot`() = runTest {
+    fun `episode chat never keeps a shelf slot`() = runTest {
         val shelfItems = listOf(ShelfItem.EpisodeChat) + (ShelfItem.entries - ShelfItem.EpisodeChat)
         initViewModel(currentEpisode = transcriptEpisode, shelfItems = shelfItems, isEpisodeChatEnabled = true)
 
         val state = awaitLoadedState()
 
-        assertEquals(shelfItems.take(4), state.playerShelfItems)
+        assertFalse(ShelfItem.EpisodeChat in state.playerShelfItems)
     }
 
     @Test
-    fun `given episode chat enabled and transcript not loaded, when player opened, then show notes are loaded`() = runTest {
+    fun `given episode chat enabled and transcript not loaded, when player opened, then the chat pre-load never runs`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, shelfItems = transcriptInOverflowItems, isEpisodeChatEnabled = true)
 
         shelfSharedViewModel.setPlayerOpen(true)
 
-        verify(showNotesManager).loadShowNotes(podcastUuid = "podcastUuid", episodeUuid = "episodeUuid")
+        verify(showNotesManager, never()).loadShowNotes(any(), any())
     }
 
     @Test
-    fun `given episode chat enabled and only an author transcript, when player opened, then show notes are loaded`() = runTest {
+    fun `given only an author transcript, when player opened, then the chat pre-load never runs`() = runTest {
         initViewModel(
             currentEpisode = transcriptEpisode,
             shelfItems = transcriptInOverflowItems,
@@ -568,11 +565,11 @@ class ShelfSharedViewModelTest {
 
         shelfSharedViewModel.setPlayerOpen(true)
 
-        verify(showNotesManager).loadShowNotes(podcastUuid = "podcastUuid", episodeUuid = "episodeUuid")
+        verify(showNotesManager, never()).loadShowNotes(any(), any())
     }
 
     @Test
-    fun `given only an author transcript, when episode chat is turned on with the player open, then show notes are loaded`() = runTest {
+    fun `turning the episode chat flag on never enables the pre-load`() = runTest {
         initViewModel(
             currentEpisode = transcriptEpisode,
             shelfItems = transcriptOnShelfItems,
@@ -584,7 +581,7 @@ class ShelfSharedViewModelTest {
 
         FeatureFlag.setEnabled(Feature.EPISODE_CHAT, true)
 
-        verify(showNotesManager).loadShowNotes(podcastUuid = "podcastUuid", episodeUuid = "episodeUuid")
+        verify(showNotesManager, never()).loadShowNotes(any(), any())
     }
 
     @Test
@@ -602,118 +599,67 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `given paid user, when episode chat clicked, then chat is shown`() = runTest {
+    fun `episode chat click is a dead end for a paid user`() = runTest {
         initViewModel(subscription = plusSubscription)
         val podcast = Podcast(uuid = "podcastUuid")
 
         shelfSharedViewModel.navigationState.test {
             shelfSharedViewModel.onEpisodeChatClick(podcast, transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.OverflowMenu)
-            assertEquals(
-                NavigationState.ShowEpisodeChat(
-                    podcast = podcast,
-                    episode = transcriptEpisode,
-                    access = EpisodeChatAccess.Chat(isBeta = false),
-                    entryPoint = ChatEntryPoint.MoreActions,
-                ),
-                awaitItem(),
-            )
+            expectNoEvents()
         }
     }
 
     @Test
-    fun `given signed in free user and free beta, when episode chat clicked, then beta chat is shown`() = runTest {
+    fun `episode chat click is a dead end for a free beta user`() = runTest {
         initViewModel(subscription = null)
-        FeatureFlag.setEnabled(Feature.EPISODE_CHAT_FREE_BETA, true)
-        whenever(syncManager.isLoggedIn()).thenReturn(true)
         val podcast = Podcast(uuid = "podcastUuid")
 
         shelfSharedViewModel.navigationState.test {
             shelfSharedViewModel.onEpisodeChatClick(podcast, transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.Shelf)
-            assertEquals(
-                NavigationState.ShowEpisodeChat(
-                    podcast = podcast,
-                    episode = transcriptEpisode,
-                    access = EpisodeChatAccess.Chat(isBeta = true),
-                    entryPoint = ChatEntryPoint.PlayerShelf,
-                ),
-                awaitItem(),
-            )
+            expectNoEvents()
         }
     }
 
     @Test
-    fun `given signed out user and free beta, when episode chat clicked, then sign in is offered`() = runTest {
+    fun `episode chat click is a dead end for a signed out user`() = runTest {
         initViewModel(subscription = null)
-        FeatureFlag.setEnabled(Feature.EPISODE_CHAT_FREE_BETA, true)
-        whenever(syncManager.isLoggedIn()).thenReturn(false)
         val podcast = Podcast(uuid = "podcastUuid")
 
         shelfSharedViewModel.navigationState.test {
             shelfSharedViewModel.onEpisodeChatClick(podcast, transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.Shelf)
-            assertEquals(
-                NavigationState.ShowEpisodeChat(
-                    podcast = podcast,
-                    episode = transcriptEpisode,
-                    access = EpisodeChatAccess.SignIn,
-                    entryPoint = ChatEntryPoint.PlayerShelf,
-                ),
-                awaitItem(),
-            )
+            expectNoEvents()
         }
     }
 
     @Test
-    fun `given signed out user without free beta, when episode chat clicked, then paywall is shown`() = runTest {
+    fun `episode chat click is a dead end without the free beta`() = runTest {
         initViewModel(subscription = null)
-        FeatureFlag.setEnabled(Feature.EPISODE_CHAT_FREE_BETA, false)
-        whenever(syncManager.isLoggedIn()).thenReturn(false)
         val podcast = Podcast(uuid = "podcastUuid")
 
         shelfSharedViewModel.navigationState.test {
             shelfSharedViewModel.onEpisodeChatClick(podcast, transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.Shelf)
-            assertEquals(
-                NavigationState.ShowEpisodeChat(
-                    podcast = podcast,
-                    episode = transcriptEpisode,
-                    access = EpisodeChatAccess.Paywall,
-                    entryPoint = ChatEntryPoint.PlayerShelf,
-                ),
-                awaitItem(),
-            )
+            expectNoEvents()
         }
     }
 
     @Test
-    fun `when sign in tapped on the episode chat sheet, then sign in starts`() = runTest {
+    fun `the episode chat sign-in entry stays wired though the sheet never shows`() = runTest {
         initViewModel(subscription = null)
-        FeatureFlag.setEnabled(Feature.EPISODE_CHAT_FREE_BETA, true)
-        whenever(syncManager.isLoggedIn()).thenReturn(false)
-        val podcast = Podcast(uuid = "podcastUuid")
 
         shelfSharedViewModel.navigationState.test {
-            shelfSharedViewModel.onEpisodeChatClick(podcast, transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.Shelf)
-            skipItems(1)
             shelfSharedViewModel.onEpisodeChatSignInClick()
             assertEquals(NavigationState.StartEpisodeChatSignIn, awaitItem())
         }
     }
 
     @Test
-    fun `given no transcript, when episode chat clicked, then the needs transcript message is shown`() = runTest {
+    fun `episode chat click never shows the needs-transcript message`() = runTest {
         initViewModel(subscription = plusSubscription)
 
         shelfSharedViewModel.snackbarMessages.test {
             shelfSharedViewModel.onEpisodeChatClick(Podcast(uuid = "podcastUuid"), transcriptEpisode, isEpisodeChatAvailable = false, ShelfItemSource.OverflowMenu)
-            assertEquals(SnackbarMessage.EpisodeChatNeedsTranscript, awaitItem())
+            expectNoEvents()
         }
-        assertEquals(
-            EpisodeChatUnavailableTappedEvent(
-                episodeUuid = "episodeUuid",
-                podcastUuid = "podcastUuid",
-                entryPoint = EpisodeChatEntryPointType.MoreActions,
-            ),
-            eventSink.pollEvent(),
-        )
         assertTrue(eventSink.isEmpty())
     }
 
@@ -722,7 +668,7 @@ class ShelfSharedViewModelTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = false, isEpisodeChatEnabled = true)
         shelfSharedViewModel.setPlayerOpen(true)
 
-        assertFalse(awaitLoadedState { it.isEpisodeChatPromoActive }.showEpisodeChatTooltip)
+        assertFalse(awaitLoadedState().showEpisodeChatTooltip)
     }
 
     @Test
@@ -750,15 +696,15 @@ class ShelfSharedViewModelTest {
         )
         shelfSharedViewModel.setPlayerOpen(true)
 
-        assertFalse(awaitLoadedState { it.isEpisodeChatPromoActive }.showEpisodeChatTooltip)
+        assertFalse(awaitLoadedState().showEpisodeChatTooltip)
     }
 
     @Test
-    fun `given episode chat in overflow menu and player open, then episode chat tooltip is shown`() = runTest {
+    fun `the episode chat tooltip never shows, in the overflow menu or not`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = true, isEpisodeChatEnabled = true)
         shelfSharedViewModel.setPlayerOpen(true)
 
-        assertTrue(awaitLoadedState { it.isEpisodeChatPromoActive }.showEpisodeChatTooltip)
+        assertFalse(awaitLoadedState().showEpisodeChatTooltip)
     }
 
     @Test
@@ -785,7 +731,7 @@ class ShelfSharedViewModelTest {
         )
         shelfSharedViewModel.setPlayerOpen(true)
 
-        assertFalse(awaitLoadedState { it.isEpisodeChatPromoActive }.showEpisodeChatTooltip)
+        assertFalse(awaitLoadedState().showEpisodeChatTooltip)
     }
 
     @Test
@@ -803,6 +749,7 @@ class ShelfSharedViewModelTest {
 
     @Test
     fun `when episode chat tooltip tapped, then dismissal is saved and tapped is tracked`() = runTest {
+        whenever(settings.episodeChatTooltipDismissed).thenReturn(episodeChatTooltipDismissedSetting)
         initViewModel()
 
         shelfSharedViewModel.onEpisodeChatTooltipTapped()
@@ -834,38 +781,22 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `given episode chat tooltip showing, when episode chat clicked, then tooltip dismissed is tracked`() = runTest {
+    fun `episode chat click never tracks the tooltip dismissal`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = true, isEpisodeChatEnabled = true)
         shelfSharedViewModel.setPlayerOpen(true)
-        awaitLoadedState { it.showEpisodeChatTooltip }
+        awaitLoadedState()
 
         shelfSharedViewModel.onEpisodeChatClick(Podcast(uuid = "podcastUuid"), transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.OverflowMenu)
 
-        assertEquals(
-            PlayerShelfActionTappedEvent(from = ShelfActionSourceType.OverflowMenu, action = ShelfActionType.EpisodeChat),
-            eventSink.pollEvent(),
-        )
-        assertEquals(EpisodeChatTooltipDismissedEvent, eventSink.pollEvent())
+        verify(episodeChatTooltipDismissedSetting, never()).set(any(), any(), any(), any())
+        assertTrue(eventSink.isEmpty())
     }
 
     @Test
-    fun `given episode chat tooltip showing, when more button clicked, then tooltip is dismissed and tracked`() = runTest {
+    fun `the more button never dismisses the episode chat tooltip because it never shows`() = runTest {
         initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = true, isEpisodeChatEnabled = true)
         shelfSharedViewModel.setPlayerOpen(true)
-        awaitLoadedState { it.showEpisodeChatTooltip }
-
-        shelfSharedViewModel.onMoreClick()
-
-        verify(episodeChatTooltipDismissedSetting).set(true, updateModifiedAt = false)
-        assertEquals(PlayerShelfOverflowMenuShownEvent, eventSink.pollEvent())
-        assertEquals(EpisodeChatTooltipDismissedEvent, eventSink.pollEvent())
-    }
-
-    @Test
-    fun `given episode chat tooltip not showing, when more button clicked, then tooltip is kept for later`() = runTest {
-        initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = false, isEpisodeChatEnabled = true)
-        shelfSharedViewModel.setPlayerOpen(true)
-        awaitLoadedState { it.isEpisodeChatPromoActive }
+        awaitLoadedState()
 
         shelfSharedViewModel.onMoreClick()
 
@@ -875,12 +806,25 @@ class ShelfSharedViewModelTest {
     }
 
     @Test
-    fun `when episode chat clicked, then episode chat tooltip is dismissed`() = runTest {
+    fun `the more button keeps the (never shown) episode chat tooltip for later`() = runTest {
+        initViewModel(currentEpisode = transcriptEpisode, isTranscriptAvailable = false, isEpisodeChatEnabled = true)
+        shelfSharedViewModel.setPlayerOpen(true)
+        awaitLoadedState()
+
+        shelfSharedViewModel.onMoreClick()
+
+        verify(episodeChatTooltipDismissedSetting, never()).set(any(), any(), any(), any())
+        assertEquals(PlayerShelfOverflowMenuShownEvent, eventSink.pollEvent())
+        assertTrue(eventSink.isEmpty())
+    }
+
+    @Test
+    fun `episode chat click never persists a tooltip dismissal`() = runTest {
         initViewModel()
 
         shelfSharedViewModel.onEpisodeChatClick(Podcast(uuid = "podcastUuid"), transcriptEpisode, isEpisodeChatAvailable = true, ShelfItemSource.OverflowMenu)
 
-        verify(episodeChatTooltipDismissedSetting).set(true, updateModifiedAt = false)
+        verify(episodeChatTooltipDismissedSetting, never()).set(any(), any(), any(), any())
     }
 
     private suspend fun awaitLoadedState(
@@ -941,13 +885,6 @@ class ShelfSharedViewModelTest {
         val smartBookmarksTooltipDismissedSetting = mock<UserSetting<Boolean>>()
         whenever(smartBookmarksTooltipDismissedSetting.flow).thenReturn(MutableStateFlow(false))
         whenever(settings.smartBookmarksTooltipDismissed).thenReturn(smartBookmarksTooltipDismissedSetting)
-
-        whenever(episodeChatTooltipDismissedSetting.flow).thenReturn(MutableStateFlow(isEpisodeChatTooltipDismissed))
-        whenever(settings.episodeChatTooltipDismissed).thenReturn(episodeChatTooltipDismissedSetting)
-
-        val userSubscriptionSetting = mock<UserSetting<Subscription?>>()
-        whenever(userSubscriptionSetting.value).thenReturn(subscription)
-        whenever(settings.cachedSubscription).thenReturn(userSubscriptionSetting)
 
         whenever(playbackManager.streamVideoState).thenReturn(MutableStateFlow(streamVideoState))
         whenever(playbackManager.streamHlsAvailable).thenReturn(MutableStateFlow(hlsAvailable))

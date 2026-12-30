@@ -40,7 +40,6 @@ import au.com.shiftyjelly.pocketcasts.podcasts.R
 import au.com.shiftyjelly.pocketcasts.podcasts.databinding.AdapterEpisodeBinding
 import au.com.shiftyjelly.pocketcasts.podcasts.databinding.AdapterEpisodeHeaderBinding
 import au.com.shiftyjelly.pocketcasts.podcasts.view.podcast.adapter.BookmarkHeaderViewHolder
-import au.com.shiftyjelly.pocketcasts.podcasts.view.podcast.adapter.BookmarkUpsellViewHolder
 import au.com.shiftyjelly.pocketcasts.podcasts.view.podcast.adapter.BookmarkViewHolder
 import au.com.shiftyjelly.pocketcasts.podcasts.view.podcast.adapter.DividerSubTitleViewHolder
 import au.com.shiftyjelly.pocketcasts.podcasts.view.podcast.adapter.EmptyListViewHolder
@@ -143,7 +142,6 @@ class PodcastAdapter(
     private val onBookmarkSwipeShare: (Bookmark, settleRow: () -> Unit) -> Unit,
     private val onBookmarkSwipeDelete: (Bookmark, settleRow: () -> Unit) -> Unit,
     private val onHeadsetSettingsClicked: () -> Unit,
-    private val onGetBookmarksClicked: () -> Unit,
     private val onChangeHeaderExpanded: (String, Boolean) -> Unit,
     private val onDescriptionExpanded: (Boolean) -> Unit,
     private val onClickRating: (Podcast) -> Unit,
@@ -190,8 +188,6 @@ class PodcastAdapter(
         val isSelected: (Bookmark) -> Boolean,
     )
 
-    object BookmarkUpsell
-
     data class EmptyList(
         val title: String,
         val subtitle: String = "",
@@ -228,7 +224,6 @@ class PodcastAdapter(
         private const val VIEW_TYPE_TABS = 100
         private const val VIEW_TYPE_BOOKMARKS = 101
         private const val VIEW_TYPE_BOOKMARK_HEADER = 102
-        private const val VIEW_TYPE_BOOKMARK_UPSELL = 103
         private const val VIEW_TYPE_EMPTY_LIST = 104
         const val VIEW_TYPE_PODCAST_HEADER = 105
         private const val VIEW_TYPE_RECOMMENDED_PODCAST = 106
@@ -248,8 +243,6 @@ class PodcastAdapter(
     private var tintColor: Int = context.getThemeColor(UR.attr.primary_icon_01)
     private var signInState: SignInState = SignInState.SignedOut
     private var ratingState: RatingState = RatingState.Loading
-
-    private var bookmarksAvailable: Boolean = false
 
     var castConnected: Boolean = false
         set(value) {
@@ -305,8 +298,6 @@ class PodcastAdapter(
             VIEW_TYPE_BOOKMARKS -> BookmarkViewHolder(ComposeView(parent.context), theme)
 
             VIEW_TYPE_BOOKMARK_HEADER -> BookmarkHeaderViewHolder(ComposeView(parent.context), theme)
-
-            VIEW_TYPE_BOOKMARK_UPSELL -> BookmarkUpsellViewHolder(ComposeView(parent.context), onGetBookmarksClicked, theme)
 
             VIEW_TYPE_EMPTY_LIST -> EmptyListViewHolder(ComposeView(parent.context), theme)
 
@@ -365,8 +356,6 @@ class PodcastAdapter(
             is BookmarkViewHolder -> holder.bind(getItem(position) as BookmarkItemData)
 
             is BookmarkHeaderViewHolder -> holder.bind(getItem(position) as BookmarkHeader)
-
-            is BookmarkUpsellViewHolder -> holder.bind()
 
             is EmptyListViewHolder -> holder.bind(getItem(position) as EmptyList)
 
@@ -580,9 +569,7 @@ class PodcastAdapter(
             add(Podcast())
             add(TabsHeader(selectedTab = PodcastTab.BOOKMARKS, onTabClicked = onTabClicked))
 
-            if (!bookmarksAvailable) {
-                add(BookmarkUpsell)
-            } else if (searchTerm.isEmpty() && bookmarks.isEmpty()) {
+            if (searchTerm.isEmpty() && bookmarks.isEmpty()) {
                 val resources = context.resources
                 add(
                     EmptyList(
@@ -722,10 +709,6 @@ class PodcastAdapter(
         submitList(content)
     }
 
-    fun setBookmarksAvailable(bookmarksAvailable: Boolean) {
-        this.bookmarksAvailable = bookmarksAvailable
-    }
-
     fun setError() {
         submitList(emptyList())
     }
@@ -740,7 +723,6 @@ class PodcastAdapter(
             is TabsHeader -> VIEW_TYPE_TABS
             is BookmarkItemData -> VIEW_TYPE_BOOKMARKS
             is BookmarkHeader -> VIEW_TYPE_BOOKMARK_HEADER
-            is BookmarkUpsell -> VIEW_TYPE_BOOKMARK_UPSELL
             is EmptyList -> VIEW_TYPE_EMPTY_LIST
             is RecommendedPodcast -> VIEW_TYPE_RECOMMENDED_PODCAST
             is DividerSubTitleRow -> VIEW_TYPE_DIVIDER_SUBTITLE
@@ -758,7 +740,6 @@ class PodcastAdapter(
             is EpisodeLimitRow -> Long.MAX_VALUE - 2
             is TabsHeader -> Long.MAX_VALUE - 4
             is BookmarkHeader -> Long.MAX_VALUE - 5
-            is BookmarkUpsell -> Long.MAX_VALUE - 6
             is EmptyList -> Long.MAX_VALUE - 7
             is DividerRow -> item.groupIndex.toLong()
             is PodcastEpisode -> item.adapterId

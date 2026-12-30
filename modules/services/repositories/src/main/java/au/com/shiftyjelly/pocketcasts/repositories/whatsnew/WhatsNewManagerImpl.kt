@@ -7,20 +7,14 @@ import au.com.shiftyjelly.pocketcasts.repositories.sync.SyncManager
 import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewCatalog
 import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewContent
 import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewMessage
-import au.com.shiftyjelly.pocketcasts.servers.whatsnew.WhatsNewServiceManager
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.ReleaseVersion
-import java.net.HttpURLConnection.HTTP_GATEWAY_TIMEOUT
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,16 +25,10 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx2.asFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
-import retrofit2.HttpException
-import timber.log.Timber
 
 @Singleton
 class WhatsNewManagerImpl @Inject constructor(
-    private val serviceManager: WhatsNewServiceManager,
     private val readStateStore: WhatsNewReadStateStore,
     private val settings: Settings,
     private val syncManager: SyncManager,
@@ -83,8 +71,6 @@ class WhatsNewManagerImpl @Inject constructor(
         isDotEnabled && messages.any(readState::isUnseen)
     }.distinctUntilChanged()
 
-    private val refreshLock = Mutex()
-
     private val syncRequests = Channel<Unit>(Channel.CONFLATED)
 
     private val accountGeneration = AtomicInteger()
@@ -92,12 +78,7 @@ class WhatsNewManagerImpl @Inject constructor(
     init {
         applicationScope.launch(ioDispatcher) {
             for (request in syncRequests) {
-                try {
-                    performReadStateSync()
-                } catch (e: Exception) {
-                    ensureActive()
-                    Timber.w(e, "Could not sync the What's New read state")
-                }
+                performReadStateSync()
             }
         }
         applicationScope.launch {
@@ -159,57 +140,14 @@ class WhatsNewManagerImpl @Inject constructor(
 
     private val WhatsNewMessage.pollId get() = (content as? WhatsNewContent.Research)?.research?.poll?.pollId
 
+    // What's New is served by Pocket Casts: hard off in code, whatever the
+    // flags say.
     private suspend fun refreshCatalog(cacheControl: CacheControl?) {
-        FeatureFlag.awaitProvidersInitialised()
-        if (!FeatureFlag.isEnabled(Feature.WHATS_NEW_FEED)) return
-
-        refreshLock.withLock {
-            withContext(ioDispatcher) {
-                if (_catalog.value == null) {
-                    fetchCatalog(CacheControl.FORCE_CACHE)
-                }
-                fetchCatalog(cacheControl)
-            }
-        }
-        evaluatedAt.value = Instant.now()
-        syncReadState()
+        @Suppress("UNUSED_PARAMETER")
+        val ignored = cacheControl
     }
 
-    private suspend fun performReadStateSync() {
-        FeatureFlag.awaitProvidersInitialised()
-        if (!FeatureFlag.isEnabled(Feature.WHATS_NEW_FEED) || !syncManager.isLoggedIn()) return
-        val generation = accountGeneration.get()
-        val messageIds = _catalog.value?.messages?.map(WhatsNewMessage::id)?.toSet().orEmpty()
-        if (messageIds.isEmpty()) return
-        val state = readState.value
-        val unread = state.pendingUnreadMessageIds intersect messageIds
-        if (unread.isNotEmpty()) {
-            syncManager.markWhatsNewAsUnread(unread)
-            if (generation != accountGeneration.get()) return
-            readStateStore.markAsUploaded(unreadMessageIds = unread)
-        }
-        val read = state.pendingReadMessageIds intersect messageIds
-        if (read.isNotEmpty()) {
-            syncManager.markWhatsNewAsRead(read)
-            if (generation != accountGeneration.get()) return
-            readStateStore.markAsUploaded(readMessageIds = read)
-        }
-        val accountRead = syncManager.getWhatsNewReadMessageIds(messageIds)
-        if (generation == accountGeneration.get()) {
-            readStateStore.applyAccountReadState(messageIds, accountRead)
-        }
-    }
-
-    private suspend fun fetchCatalog(cacheControl: CacheControl?) {
-        try {
-            _catalog.value = serviceManager.getCatalog(cacheControl)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val isCacheMiss = cacheControl?.onlyIfCached == true && (e as? HttpException)?.code() == HTTP_GATEWAY_TIMEOUT
-            if (!isCacheMiss) {
-                Timber.w(e, "Could not refresh the What's New catalog")
-            }
-        }
-    }
+    // What's New read state is synced to Pocket Casts: hard off in code,
+    // whatever the flags say.
+    private suspend fun performReadStateSync() = Unit
 }

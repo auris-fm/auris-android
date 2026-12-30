@@ -12,7 +12,6 @@ import au.com.shiftyjelly.pocketcasts.servers.interceptors.AurisTokenInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.BasicAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.HttpStatusUrlLoggingInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.interceptors.InternationalizationInterceptor
-import au.com.shiftyjelly.pocketcasts.servers.interceptors.UserFileAuthInterceptor
 import au.com.shiftyjelly.pocketcasts.servers.sync.TermsOutdatedSignalling
 import au.com.shiftyjelly.pocketcasts.servers.sync.TokenHandler
 import au.com.shiftyjelly.pocketcasts.servers.toClientInterceptor
@@ -28,7 +27,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.net.HttpURLConnection
 import kotlin.time.Duration.Companion.minutes
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
@@ -136,17 +134,6 @@ object InterceptorModule {
     )
 
     @Provides
-    @UserFileInterceptor
-    fun provideUserFileAuthInterceptor(
-        tokenHandler: TokenHandler,
-    ): Interceptor {
-        return UserFileAuthInterceptor(
-            apiUrl = Settings.SERVER_API_URL.toHttpUrl(),
-            tokenHandler = tokenHandler,
-        )
-    }
-
-    @Provides
     @I18nInterceptor
     fun provideI18nInterceptor(
         @ApplicationContext context: Context,
@@ -230,7 +217,6 @@ object InterceptorModule {
     @Downloads
     fun provideDownloadsInterceptors(
         @I18nInterceptor i18nInterceptor: Interceptor,
-        @UserFileInterceptor userFileAuthInterceptor: Interceptor,
     ): List<OkHttpInterceptor> {
         return buildList {
             add(publicUserAgentInterceptor.toClientInterceptor())
@@ -238,7 +224,6 @@ object InterceptorModule {
             add(crashLoggingInterceptor.toClientInterceptor())
             add(basicAuthInterceptor)
             add(downloadsCleanAndRetryInterceptor)
-            add(userFileAuthInterceptor.toClientInterceptor())
 
             if (BuildConfig.DEBUG) {
                 val loggingInterceptor = HttpLoggingInterceptor().apply {
@@ -275,7 +260,6 @@ object InterceptorModule {
     @Player
     fun providePlayerInterceptors(
         @I18nInterceptor i18nInterceptor: Interceptor,
-        @UserFileInterceptor userFileAuthInterceptor: Interceptor,
     ): List<OkHttpInterceptor> {
         return buildList {
             add(publicUserAgentInterceptor.toClientInterceptor())
@@ -283,7 +267,6 @@ object InterceptorModule {
             add(crashLoggingInterceptor.toClientInterceptor())
             add(basicAuthInterceptor)
             add(playerCleanAndRetryInterceptor)
-            add(userFileAuthInterceptor.toClientInterceptor())
 
             if (BuildConfig.DEBUG) {
                 val loggingInterceptor = HttpLoggingInterceptor().apply {

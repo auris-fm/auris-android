@@ -137,19 +137,8 @@ internal fun ShowNotesResponse.findTranscripts(
     showNotesBaseUrl: HttpUrl,
 ): List<Transcript>? {
     val episode = podcast?.episodes?.firstOrNull { it.uuid == episodeUuid } ?: return null
-    return buildList {
-        addAll(episode.transcripts?.mapNotNull { it.toTranscript(episodeUuid, isGenerated = false) }.orEmpty())
-        if (hasGeneratedTranscript) {
-            add(
-                Transcript(
-                    episodeUuid = episodeUuid,
-                    url = generatedTranscriptUrl(showNotesBaseUrl, podcastUuid, episodeUuid),
-                    type = "text/vtt",
-                    isGenerated = true,
-                ),
-            )
-        }
-    }
+    // Generated transcripts come only from Pocket Casts: hard off in code.
+    return episode.transcripts?.mapNotNull { it.toTranscript(episodeUuid, isGenerated = false) }.orEmpty()
 }
 
 internal fun generatedTranscriptUrl(

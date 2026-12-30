@@ -1,8 +1,6 @@
 package au.com.shiftyjelly.pocketcasts.endofyear.playback2026
 
 import android.content.Context
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
-import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import com.automattic.eventhorizon.EndOfYearStoryOpenSourceType
 import java.time.Year
 
@@ -18,8 +16,8 @@ object Playback2026 {
         WhatsNew(EndOfYearStoryOpenSourceType.WhatsNew),
     }
 
-    fun start(context: Context, source: Source) {
-        if (!FeatureFlag.isEnabled(Feature.PLAYBACK_2026)) return
-        context.startActivity(Playback2026Activity.newIntent(context, source))
-    }
+    // Playback builds on Pocket Casts' servers: hard off in code, whatever the
+    // flags say.
+    @Suppress("UNUSED_PARAMETER")
+    fun start(context: Context, source: Source) = Unit
 }

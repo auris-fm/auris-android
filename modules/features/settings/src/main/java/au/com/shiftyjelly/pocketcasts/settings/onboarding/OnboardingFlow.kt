@@ -94,6 +94,18 @@ sealed interface OnboardingFlow : Parcelable {
         override val analyticsValue get() = OnboardingFlowType.PlusAccountUpgrade
         override val source get() = OnboardingUpgradeSource.PROFILE
     }
+
+    /**
+     * Flows whose only purpose is presenting the paywall. The entitlement
+     * grants every Plus feature, so none of these may ever open: callers that
+     * reach one are refused outright instead.
+     */
+    val isPaywallOnly: Boolean
+        get() = this is PlusAccountUpgrade ||
+            this is PatronAccountUpgrade ||
+            this is Upsell ||
+            this is UpsellSuggestedFolder ||
+            this is AccountUpgrade
 }
 
 enum class SuggestedFoldersAction {

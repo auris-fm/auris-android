@@ -64,7 +64,6 @@ import androidx.transition.Slide
 import au.com.shiftyjelly.pocketcasts.R
 import au.com.shiftyjelly.pocketcasts.account.AccountActivity
 import au.com.shiftyjelly.pocketcasts.account.deviceapprove.DeviceApproveFragment
-import au.com.shiftyjelly.pocketcasts.account.onboarding.AccountBenefitsFragment
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivity
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract
 import au.com.shiftyjelly.pocketcasts.account.onboarding.OnboardingActivityContract.OnboardingFinish
@@ -81,7 +80,6 @@ import au.com.shiftyjelly.pocketcasts.deeplink.AddBookmarkDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.AppOpenDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.AssistantDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.ChangeBookmarkTitleDeepLink
-import au.com.shiftyjelly.pocketcasts.deeplink.CloudFilesDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.CreateAccountDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.DeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.DeepLink.Companion.EXTRA_PAGE
@@ -117,7 +115,6 @@ import au.com.shiftyjelly.pocketcasts.deeplink.StaffPicksDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.ThemesDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.TrendingDeepLink
 import au.com.shiftyjelly.pocketcasts.deeplink.UpgradeAccountDeepLink
-import au.com.shiftyjelly.pocketcasts.deeplink.UpsellDeepLink
 import au.com.shiftyjelly.pocketcasts.discover.util.DiscoverDeepLinkManager
 import au.com.shiftyjelly.pocketcasts.discover.util.DiscoverDeepLinkManager.Companion.RECOMMENDATIONS_USER
 import au.com.shiftyjelly.pocketcasts.discover.util.DiscoverDeepLinkManager.Companion.STAFF_PICKS_LIST_ID
@@ -163,11 +160,8 @@ import au.com.shiftyjelly.pocketcasts.preferences.Settings
 import au.com.shiftyjelly.pocketcasts.preferences.model.AppReviewReason
 import au.com.shiftyjelly.pocketcasts.profile.ProfileFragment
 import au.com.shiftyjelly.pocketcasts.profile.SubCancelledFragment
-import au.com.shiftyjelly.pocketcasts.profile.TrialFinishedFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFileBottomSheetFragment
 import au.com.shiftyjelly.pocketcasts.profile.cloud.CloudFilesFragment
-import au.com.shiftyjelly.pocketcasts.profile.sonos.SonosAppLinkActivity
-import au.com.shiftyjelly.pocketcasts.referrals.ReferralsGuestPassFragment
 import au.com.shiftyjelly.pocketcasts.repositories.appreview.AppReviewManager
 import au.com.shiftyjelly.pocketcasts.repositories.di.NotificationPermissionChecker
 import au.com.shiftyjelly.pocketcasts.repositories.endofyear.EndOfYearManager
@@ -197,7 +191,6 @@ import au.com.shiftyjelly.pocketcasts.settings.SettingsFragment
 import au.com.shiftyjelly.pocketcasts.settings.developer.DeveloperFragment
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingFlow
 import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingLauncher
-import au.com.shiftyjelly.pocketcasts.settings.onboarding.OnboardingUpgradeSource
 import au.com.shiftyjelly.pocketcasts.settings.whatsnew.WhatsNewFragment
 import au.com.shiftyjelly.pocketcasts.ui.MainActivityViewModel.NavigationState
 import au.com.shiftyjelly.pocketcasts.ui.helper.FragmentHostListener
@@ -207,7 +200,6 @@ import au.com.shiftyjelly.pocketcasts.ui.helper.TermsUpdatedDialog
 import au.com.shiftyjelly.pocketcasts.ui.theme.Theme
 import au.com.shiftyjelly.pocketcasts.utils.AccountEncouragement
 import au.com.shiftyjelly.pocketcasts.utils.Network
-import au.com.shiftyjelly.pocketcasts.utils.Util
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.Feature
 import au.com.shiftyjelly.pocketcasts.utils.featureflag.FeatureFlag
 import au.com.shiftyjelly.pocketcasts.utils.log.LogBuffer
@@ -447,16 +439,6 @@ class MainActivity :
             is OnboardingFinish.DoneGoToDiscover -> {
                 finishInitialOnboarding()
                 openTab(VR.id.navigation_discover)
-            }
-
-            is OnboardingFinish.DoneShowPlusPromotion -> {
-                lifecycleScope.launch {
-                    if (!settings.hasCompletedOnboarding()) {
-                        openLandingTabAfterOnboarding()
-                    }
-                    finishInitialOnboarding()
-                    OnboardingLauncher.openOnboardingFlow(this@MainActivity, OnboardingFlow.Upsell(OnboardingUpgradeSource.FINISHED_ONBOARDING))
-                }
             }
 
             is OnboardingFinish.DoneShowWelcomeInReferralFlow -> {
@@ -903,11 +885,9 @@ class MainActivity :
 
                         settings.freeAccountEncouragementLastShown.set(Instant.now(), updateModifiedAt = true)
 
-                        if (Util.isTablet(this@MainActivity)) {
-                            AccountBenefitsFragment().show(supportFragmentManager, "account_benefits_fragment")
-                        } else {
-                            openOnboardingFlow(OnboardingFlow.AccountEncouragement)
-                        }
+                        // The old tablet-only benefits sheet led into the retired Pocket Casts account
+                        // screens; the emailed-code onboarding is the only signed-out entry now.
+                        openOnboardingFlow(OnboardingFlow.AccountEncouragement)
                     }
                 }
             }
@@ -1433,13 +1413,8 @@ class MainActivity :
                 applicationScope.launch { userEpisodeManager.removeCloudStatusFromFiles(playbackManager) }
             }
 
-            if (viewModel.shouldShowTrialFinished(signinState)) {
-                val trialFinished = TrialFinishedFragment()
-                showBottomSheet(trialFinished) {
-                    settings.setTrialFinishedSeen(true)
-                }
-            }
-
+            // The TrialFinished sheet led into the Pocket Casts register endpoint (account_nav_graph);
+            // it is retired.
             // Result is intentionally ignored; failures are logged internally by sendAuthToDataLayer
             lifecycleScope.launch { watchSync.sendAuthToDataLayer() }
         }
@@ -2028,25 +2003,16 @@ class MainActivity :
                     openPodcastUrl(deepLink.url)
                 }
 
-                is SonosDeepLink -> {
-                    startActivityForResult(
-                        SonosAppLinkActivity.buildIntent(deepLink.state, this),
-                        SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT,
-                    )
-                }
+                // Sonos app-link is retired: the deep link opens the app as usual, nothing else.
+                is SonosDeepLink -> Unit
 
                 is ShareListDeepLink -> {
                     addFragment(ShareListIncomingFragment.newInstance(deepLink.path, SourceView.fromString(deepLink.sourceView)))
                 }
 
-                is CloudFilesDeepLink -> {
-                    openCloudFiles()
-                }
-
-                is UpsellDeepLink -> {
-                    closePlayer()
-                    openOnboardingFlow(OnboardingFlow.Upsell(OnboardingUpgradeSource.DEEP_LINK))
-                }
+                // pktc://cloudfiles and pktc://upsell are retired: cloud files
+                // are Pocket Casts account storage and the entitlement grants
+                // every Plus feature, so neither resolves to anything.
 
                 is SmartFoldersDeepLink -> {
                     if (supportFragmentManager.findFragmentByTag("suggested_folders") == null) {
@@ -2146,13 +2112,6 @@ class MainActivity :
             val fragment = PodcastListFragment.newInstance(discoverList)
             addFragment(fragment)
         }
-    }
-
-    private fun openReferralClaim(code: String) {
-        settings.referralClaimCode.set(code, false)
-        openTab(VR.id.navigation_profile)
-        val fragment = ReferralsGuestPassFragment.newInstance(ReferralsGuestPassFragment.ReferralsPageType.Claim)
-        showBottomSheet(fragment)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -2335,16 +2294,6 @@ class MainActivity :
     private fun openAppForRetiredAccountDeepLink() {
         closePlayer()
         openTab(VR.id.navigation_podcasts)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (requestCode == SonosAppLinkActivity.SONOS_APP_ACTIVITY_RESULT) {
-            setResult(Activity.RESULT_OK, data)
-            finish()
-        }
     }
 
     private fun trackTabOpened(tab: Int, isInitial: Boolean = false) {

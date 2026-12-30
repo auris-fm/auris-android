@@ -169,9 +169,12 @@ class AddFileActivity :
     private var artworkImage by mutableStateOf<Bitmap?>(null)
     private var imageButtonRes by mutableIntStateOf(LR.string.profile_files_add_custom_image)
     private var isLoading by mutableStateOf(false)
-    private var isReadOnly by mutableStateOf(false)
-    private var isUpgradeVisible by mutableStateOf(false)
-    private var isImageClickable by mutableStateOf(false)
+
+    // The form is always editable and saving is local only: no Pocket
+    // Casts call, no banner and no upsell.
+    private val isReadOnly = false
+    private val isUpgradeVisible = false
+    private var isImageClickable by mutableStateOf(true)
     private var selectedIndex by mutableIntStateOf(1)
     private var colours = emptyList<AddFileColour>()
     private lateinit var contentView: ComposeView
@@ -233,12 +236,6 @@ class AddFileActivity :
                 )
             }
         }
-
-        // The form is always editable and saving is local only: no Pocket
-        // Casts call, no banner and no upsell.
-        isReadOnly = false
-        isUpgradeVisible = false
-        isImageClickable = true
 
         val existingUuid = this.existingUuid
         launchedFileChooser = savedInstanceState?.getBoolean(STATE_LAUNCHED_FILE_CHOOSER, false) ?: false

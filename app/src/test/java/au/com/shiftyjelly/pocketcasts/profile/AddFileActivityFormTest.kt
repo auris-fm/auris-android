@@ -36,7 +36,7 @@ import org.robolectric.shadows.ShadowDialog
  * upgrade banner and no lock icon, and tapping Save with a name reaches the
  * invalid-file dialog.
  *
- * `AddFileFormTest` covered the form data only; this fails if `AddFileActivity`
+ * This fails if `AddFileActivity`
  * re-locks the form or blocks the save path.
  */
 @HiltAndroidTest
